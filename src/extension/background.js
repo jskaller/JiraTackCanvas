@@ -353,6 +353,58 @@ async function crawlSite(startLinks, baseHost, depth, pageCap) {
   return { pages: pages, discovered: discovered };
 }
 
+// --- Accessibility (D51) ---------------------------------------------------
+// axe-core needs a live DOM with computed styles, so it runs in the isolated
+// world: injected from the package on first use, then asked for a scan.
+function runAxe(tabId, sendResponse) {
+  chrome.scripting.executeScript({
+    target: { tabId: tabId },
+    files: ['axe.js'],
+  }, function () {
+    if (chrome.runtime.lastError) {
+      sendResponse({ ok: false, error: chrome.runtime.lastError.message });
+      return;
+    }
+    chrome.scripting.executeScript({
+      target: { tabId: tabId },
+      func: function () {
+        if (typeof axe === 'undefined') return { ok: false, error: 'axe did not load' };
+        return axe.run(document, {
+          runOnly: {
+            type: 'tag',
+            values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+          },
+        }).then(function (results) {
+          return {
+            ok: true,
+            violations: (results.violations || []).map(function (violation) {
+              return {
+                id: violation.id,
+                impact: violation.impact || 'minor',
+                help: violation.help || violation.id,
+                helpUrl: violation.helpUrl || '',
+                nodes: (violation.nodes || []).slice(0, 20).map(function (node) {
+                  return {
+                    target: Array.isArray(node.target) ? node.target.join(' ') : String(node.target || ''),
+                    summary: node.failureSummary || '',
+                  };
+                }),
+              };
+            }),
+          };
+        });
+      },
+    }, function (results) {
+      var error = chrome.runtime.lastError;
+      if (error) {
+        sendResponse({ ok: false, error: error.message });
+        return;
+      }
+      sendResponse((results && results[0] && results[0].result) || { ok: false, error: 'No result' });
+    });
+  });
+}
+
 async function checkLinks(payload, sendResponse) {
   var urls = (payload && Array.isArray(payload.urls) ? payload.urls : [])
     .filter(function (url) { return typeof url === 'string' && /^https?:\/\//i.test(url); })
@@ -619,6 +671,11 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 
   if (message.type === 'jiratack-link-check') {
     checkLinks(message, sendResponse);
+    return true;
+  }
+
+  if (message.type === 'jiratack-axe-run' && sender && sender.tab) {
+    runAxe(sender.tab.id, sendResponse);
     return true;
   }
 

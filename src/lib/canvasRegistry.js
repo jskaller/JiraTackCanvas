@@ -346,6 +346,22 @@ export async function setCanvasFolder(key, folder) {
   return writeCanvasRecord({ ...record, folder: folder || null });
 }
 
+/**
+ * The QA pack's style guide (D51): the colours and font families a canvas is
+ * expected to use. Stored on the record so the tool needs no separate lookup.
+ */
+export async function setCanvasStyleGuide(key, guide) {
+  const record = await readCanvasRecord(key);
+  if (!record) return null;
+  const colours = Array.isArray(guide && guide.colours)
+    ? guide.colours.filter((value) => typeof value === 'string').slice(0, 200)
+    : [];
+  const fonts = Array.isArray(guide && guide.fonts)
+    ? guide.fonts.filter((value) => typeof value === 'string').slice(0, 50)
+    : [];
+  return writeCanvasRecord({ ...record, styleGuide: { colours, fonts } });
+}
+
 /** The canvas card preview lives on the record, so clearing cannot miss a key. */
 export async function setCanvasThumbnail(key, dataUrl) {
   const record = await readCanvasRecord(key);

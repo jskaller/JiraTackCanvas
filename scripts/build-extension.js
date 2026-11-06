@@ -39,6 +39,15 @@ for (const target of targets) {
 
   copy(bundle, path.join(target.dir, 'sdk.js'));
 
+  // Accessibility engine (D51): injected into the isolated world on demand.
+  // It ships in the package because MV3 forbids fetching code at runtime.
+  const axeSource = path.resolve('node_modules/axe-core/axe.min.js');
+  if (!fs.existsSync(axeSource)) {
+    console.error('[JiraTack] axe-core is missing. Run `npm install`.');
+    process.exit(1);
+  }
+  copy(axeSource, path.join(target.dir, 'axe.js'));
+
   // dist keeps the placeholder; the extension must self-identify (D13/5.19).
   const versionFile = path.resolve('src/lib/version.js');
   if (fs.existsSync(versionFile)) {

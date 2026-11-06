@@ -6,6 +6,7 @@ import {
   renameCanvas,
   assignCanvasFolder,
   clearCanvasPreview,
+  setCanvasStyleGuide,
 } from '../api';
 import FieldPrefillEditor from './FieldPrefillEditor';
 import { toSafeHttpUrl } from '@shared/safeUrl';
@@ -35,6 +36,11 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
   const [rows, setRows] = useState([]);
   const [fieldsBusy, setFieldsBusy] = useState(false);
   const [fieldsSaved, setFieldsSaved] = useState(false);
+  const [styleColours, setStyleColours] = useState('');
+  const [styleFonts, setStyleFonts] = useState('');
+  const [styleBusy, setStyleBusy] = useState(false);
+  const [styleSaved, setStyleSaved] = useState(false);
+  const [styleError, setStyleError] = useState(null);
 
   useEffect(() => {
     setName(canvas.canvasName);
@@ -66,6 +72,9 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
           fieldId: field.fieldId || '',
           value: field.value || '',
         })));
+        const guide = stored && stored.ok && stored.data ? stored.data.styleGuide || {} : {};
+        setStyleColours((guide.colours || []).join('\n'));
+        setStyleFonts((guide.fonts || []).join('\n'));
       })
       .catch(() => {
         if (alive) setFieldsError('Fields could not be loaded.');
@@ -127,6 +136,25 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
     } catch (e) {
       setPreviewNote(e && e.message ? e.message : 'Could not clear the preview.');
     }
+  }
+
+  async function handleSaveStyleGuide() {
+    setStyleBusy(true);
+    setStyleError(null);
+    setStyleSaved(false);
+    const colours = styleColours.split('\n').map((line) => line.trim()).filter(Boolean);
+    const fonts = styleFonts.split('\n').map((line) => line.trim()).filter(Boolean);
+    try {
+      const result = await setCanvasStyleGuide(canvas.canvasKey, colours, fonts);
+      if (!result || !result.ok) {
+        setStyleError((result && result.error && result.error.message) || 'Could not save the style guide.');
+      } else {
+        setStyleSaved(true);
+      }
+    } catch (e) {
+      setStyleError(e && e.message ? e.message : 'Could not save the style guide.');
+    }
+    setStyleBusy(false);
   }
 
   async function handleSaveFields() {
@@ -316,6 +344,47 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
           <div className="jt-modal-actions">
             <button type="button" className="jt-button jt-button-primary" onClick={handleSaveFields} disabled={fieldsBusy}>
               {fieldsBusy ? 'Saving…' : 'Save fields'}
+            </button>
+          </div>
+
+          <h3 className="jt-subhead">Style guide (QA pack)</h3>
+          <p className="jt-muted">
+            The colours and font families this canvas is expected to use. The QA style-guide scan
+            compares the page against this list; leave it empty to use the page&apos;s own design
+            tokens instead. One entry per line — hex or rgb() colours, font family names.
+          </p>
+          <label className="jt-field">
+            <span className="jt-field-label">Colours</span>
+            <textarea
+              className="jt-input"
+              rows={4}
+              spellCheck="false"
+              placeholder={'#0052cc\n#172b4d\nrgb(255, 171, 0)'}
+              value={styleColours}
+              onChange={(event) => setStyleColours(event.target.value)}
+            />
+          </label>
+          <label className="jt-field">
+            <span className="jt-field-label">Fonts</span>
+            <textarea
+              className="jt-input"
+              rows={3}
+              spellCheck="false"
+              placeholder={'Inter\nRoboto Mono'}
+              value={styleFonts}
+              onChange={(event) => setStyleFonts(event.target.value)}
+            />
+          </label>
+          {styleError && <div className="jt-banner jt-banner-error">{styleError}</div>}
+          {styleSaved && <div className="jt-banner jt-banner-success">Style guide saved.</div>}
+          <div className="jt-modal-actions">
+            <button
+              type="button"
+              className="jt-button"
+              onClick={handleSaveStyleGuide}
+              disabled={styleBusy}
+            >
+              {styleBusy ? 'Saving…' : 'Save style guide'}
             </button>
           </div>
 

@@ -92,6 +92,31 @@ window.addEventListener('message', function (event) {
     return;
   }
 
+  if (data.type === 'axe-request') {
+    // Accessibility scan: axe runs in the isolated world, injected from the
+    // package by the service worker. The page world never sees it.
+    if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
+    try {
+      chrome.runtime.sendMessage({ type: 'jiratack-axe-run' }, function (response) {
+        void chrome.runtime.lastError;
+        window.postMessage({
+          source: 'jiratack',
+          type: 'axe-result',
+          requestId: data.requestId,
+          result: response || { ok: false, error: 'The extension did not answer.' },
+        }, '*');
+      });
+    } catch (e) {
+      window.postMessage({
+        source: 'jiratack',
+        type: 'axe-result',
+        requestId: data.requestId,
+        result: { ok: false, error: 'The extension was reloaded.' },
+      }, '*');
+    }
+    return;
+  }
+
   if (data.type === 'carry-overlay') {
     // The reviewer picked a ticket that lives on another URL. The background
     // re-injects the overlay on the next page (D40), but only for this

@@ -86,6 +86,10 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'getIssueTypes', { projectKey }, true);
   }
 
+  async function getStyleGuide(config, session, canvasId) {
+    return postAction(config, session, 'getStyleGuide', { canvasId }, true);
+  }
+
   async function listCanvasesForUser(config, session) {
     return postAction(config, session, 'listCanvasesForUser', {}, true);
   }
@@ -182,6 +186,7 @@ export function createApiClient(options = {}) {
     updatePinPosition,
     getPriorities,
     getIssueTypes,
+    getStyleGuide,
     listCanvasesForUser,
     createCanvas,
     searchUsers,
@@ -201,6 +206,7 @@ export const updateIssue = browserClient.updateIssue;
 export const updatePinPosition = browserClient.updatePinPosition;
 export const getPriorities = browserClient.getPriorities;
 export const getIssueTypes = browserClient.getIssueTypes;
+export const getStyleGuide = browserClient.getStyleGuide;
 export const listCanvasesForUser = browserClient.listCanvasesForUser;
 export const createCanvas = browserClient.createCanvas;
 export const searchUsers = browserClient.searchUsers;

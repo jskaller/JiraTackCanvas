@@ -1,5 +1,5 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
@@ -9,6 +9,8 @@ import { collectMissingAssets } from './qaAssets.js';
 import { collectPageLinks, checkLinks } from './qaLinks.js';
 import { collectHygieneIssues } from './qaHygiene.js';
 import { collectStyleGuideIssues } from './qaStyleGuide.js';
+import { collectReadabilityIssues } from './qaReadability.js';
+import { collectAccessibilityIssues } from './qaAccessibility.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
 import { installTextSuggest } from './textSuggest.js';
@@ -1203,6 +1205,24 @@ async function captureForTicket(clientX, clientY) {
  * detail; element-based tools will supply a real selector later.
  */
 /**
+ * Style guide scan (D51): the canvas guide when one is configured, otherwise the
+ * page's own :root tokens.
+ */
+async function runStyleGuideCheck() {
+  if (!current || !current.session || !current.canvasName) {
+    return { ok: false, error: 'Open a canvas first.' };
+  }
+  let guide = null;
+  try {
+    const result = await getStyleGuide(current.config, current.session, current.canvasName);
+    guide = result && result.ok ? result.data : null;
+  } catch (e) {
+    guide = null;
+  }
+  return collectStyleGuideIssues(guide);
+}
+
+/**
  * Page link check: collect the anchors here, probe them in the service worker.
  */
 async function runPageLinkCheck() {
@@ -2047,7 +2067,9 @@ async function init(config) {
         if (id === 'missing-assets') return collectMissingAssets();
         if (id === 'links') return runPageLinkCheck();
         if (id === 'hygiene') return collectHygieneIssues();
-        if (id === 'style-guide') return collectStyleGuideIssues();
+        if (id === 'style-guide') return runStyleGuideCheck();
+        if (id === 'readability') return collectReadabilityIssues();
+        if (id === 'accessibility') return collectAccessibilityIssues();
         return { ok: false, error: 'Not built yet' };
       },
       onRaise: (payload) => raiseQaFinding(payload),

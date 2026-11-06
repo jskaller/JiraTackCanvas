@@ -10,6 +10,7 @@ import { updatePinPosition } from './actions/updatePinPosition.js';
 import { searchUsers } from './actions/searchUsers.js';
 import { getPriorities } from './actions/priorities.js';
 import { getIssueTypes } from './actions/getIssueTypes.js';
+import { getStyleGuide } from './actions/getStyleGuide.js';
 import { listCanvasesForUser } from './actions/listCanvasesForUser.js';
 import { createCanvas } from './actions/createCanvas.js';
 import { beginScreenshotUpload, uploadScreenshotChunk } from './actions/screenshotUpload.js';
@@ -142,6 +143,13 @@ export const handler = async (req, context) => {
       const auth = await authenticate(req, context, ['create', 'universal', 'guest_create']);
       if (!auth.ok) return envelope(auth);
       return envelope(await getIssueTypes(payload, auth.claims), { okStatus: true });
+    }
+
+    // D51: the QA pack is not available to guests, so neither is its config.
+    if (action === 'getStyleGuide') {
+      const auth = await authenticate(req, context, ['create', 'view', 'universal']);
+      if (!auth.ok) return envelope(auth);
+      return envelope(await getStyleGuide(payload, auth.claims), { okStatus: true });
     }
 
     if (action === 'listCanvasesForUser') {

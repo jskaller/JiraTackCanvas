@@ -24,6 +24,7 @@ import {
   renameCanvasRecord,
   setCanvasArchived,
   setCanvasFolder,
+  setCanvasStyleGuide as setCanvasStyleGuideRecord,
 } from '../../lib/canvasRegistry.js';
 import { createInvite } from '../../lib/invites.js';
 import { tokenReference } from '../../lib/tokenRef.js';
@@ -117,6 +118,8 @@ export async function getCanvasConfig(context, payload) {
         thumbnailCaptured: Boolean(record && record.thumbnailVersion === 2 && record.thumbnail),
         thumbnailNote: (record && record.thumbnailNote) || null,
         prefillFields: readCanvasPrefill(stored),
+        // D51: the QA pack's per-canvas style guide.
+        styleGuide: (record && record.styleGuide) || null,
       },
     };
   } catch (e) {
@@ -210,6 +213,45 @@ export async function assignCanvasFolder(context, payload) {
     if (!updated) return errorResult('NOT_FOUND', 'That canvas is not known.');
     await invalidateCanvasSummary(context && context.accountId);
     return { ok: true, data: { canvasKey, folder: updated.folder || null } };
+  } catch (e) {
+    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+  }
+}
+
+/**
+ * The QA pack's style guide (D51), stored on the canvas record so the extension
+ * receives it with the pins it already fetches.
+ */
+export async function setCanvasStyleGuide(context, payload) {
+  const denied = await requireAdmin(context, 'Only Jira admins can configure a style guide.');
+  if (denied) return denied;
+
+  const canvasKey = payload && typeof payload.canvasKey === 'string' ? payload.canvasKey.trim() : '';
+  if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
+
+  const rawColours = payload && Array.isArray(payload.colours) ? payload.colours : [];
+  const rawFonts = payload && Array.isArray(payload.fonts) ? payload.fonts : [];
+
+  const colours = [];
+  for (const value of rawColours.slice(0, 200)) {
+    if (typeof value !== 'string') continue;
+    const trimmed = value.trim().toLowerCase();
+    if (/^#[0-9a-f]{3,8}$/.test(trimmed) || /^rgba?\([\d\s,.%]+\)$/.test(trimmed)) {
+      if (!colours.includes(trimmed)) colours.push(trimmed);
+    }
+  }
+  const fonts = [];
+  for (const value of rawFonts.slice(0, 50)) {
+    if (typeof value !== 'string') continue;
+    const trimmed = value.trim().slice(0, 120);
+    if (trimmed && !fonts.includes(trimmed)) fonts.push(trimmed);
+  }
+
+  try {
+    const updated = await setCanvasStyleGuideRecord(canvasKey, { colours, fonts });
+    if (!updated) return errorResult('NOT_FOUND', 'That canvas is not known.');
+    await invalidateCanvasSummary(context && context.accountId);
+    return { ok: true, data: { canvasKey, colours, fonts } };
   } catch (e) {
     return errorResult('INTERNAL', e && e.message ? e.message : String(e));
   }

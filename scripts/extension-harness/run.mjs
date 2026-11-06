@@ -421,6 +421,44 @@ async function main() {
           qaStyle !== 'no-button' && qaStyle !== 'timeout',
           String(qaStyle),
         );
+
+        const qaRead = await page.evaluate(`(async () => {
+          const button = document.querySelector('[data-qa-run="readability"]');
+          if (!button) return 'no-button';
+          button.click();
+          const started = Date.now();
+          while (Date.now() - started < 3000) {
+            const state = document.querySelector('[data-qa-state="readability"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
+            await new Promise((r) => window.setTimeout(r, 50));
+          }
+          return 'timeout';
+        })()`);
+        record(
+          'qa: the readability scan runs and reports a result',
+          qaRead !== 'no-button' && qaRead !== 'timeout',
+          String(qaRead),
+        );
+
+        const qaAxe = await page.evaluate(`(async () => {
+          const button = document.querySelector('[data-qa-run="accessibility"]');
+          if (!button) return 'no-button';
+          button.click();
+          const started = Date.now();
+          while (Date.now() - started < 20000) {
+            const state = document.querySelector('[data-qa-state="accessibility"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
+            await new Promise((r) => window.setTimeout(r, 100));
+          }
+          return 'timeout';
+        })()`);
+        record(
+          'qa: the accessibility scan runs through the isolated world',
+          qaAxe !== 'no-button' && qaAxe !== 'timeout',
+          String(qaAxe),
+        );
       }
 
       if (fixture.canvasId !== 'universal') {

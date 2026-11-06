@@ -24,6 +24,7 @@
     "@forge/kvs": "^1",
     "@forge/react": "^11",
     "@forge/resolver": "^1",
+    "axe-core": "^4.14.0",
     "html2canvas": "^1.4",
     "jsonwebtoken": "^9"
   },

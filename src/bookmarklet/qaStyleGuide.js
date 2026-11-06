@@ -106,18 +106,43 @@ function elementLabel(element) {
   return cls ? `${tag}.${cls}` : tag;
 }
 
-export function collectStyleGuideIssues() {
+export function collectStyleGuideIssues(configured) {
   if (typeof document === 'undefined') {
     return { ok: false, error: 'No document to scan' };
   }
 
-  const guide = readDeclaredTokens();
+  const declared = readDeclaredTokens();
+
+  // A canvas-level guide wins when it exists; otherwise the page's own tokens
+  // stand in, so the tool works before anyone configures it.
+  const configuredColours = Array.isArray(configured && configured.colours) ? configured.colours : [];
+  const configuredFonts = Array.isArray(configured && configured.fonts) ? configured.fonts : [];
+  const useConfigured = configuredColours.length > 0 || configuredFonts.length > 0;
+
+  const guide = {
+    colours: new Set(
+      (useConfigured ? configuredColours : Array.from(declared.colours))
+        .map(parseCssColour)
+        .filter(Boolean),
+    ),
+    fonts: new Set(
+      (useConfigured ? configuredFonts : Array.from(declared.fonts))
+        .map(firstFamily)
+        .filter(Boolean),
+    ),
+    sizes: useConfigured ? new Set() : declared.sizes,
+  };
+  const source = useConfigured ? 'canvas' : 'tokens';
+
   if (guide.colours.size === 0 && guide.fonts.size === 0) {
     return {
       ok: true,
+      source,
       declared: { colours: 0, fonts: 0, sizes: 0 },
       findings: [],
-      note: 'This page declares no design tokens on :root.',
+      note: useConfigured
+        ? 'The canvas style guide has no usable colours or fonts.'
+        : 'This page declares no design tokens on :root.',
     };
   }
 
@@ -187,6 +212,7 @@ export function collectStyleGuideIssues() {
 
   return {
     ok: true,
+    source,
     declared: {
       colours: guide.colours.size,
       fonts: guide.fonts.size,

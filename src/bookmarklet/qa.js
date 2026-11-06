@@ -15,16 +15,18 @@ import { summariseMissingAssets } from './qaAssets.js';
 import { summariseLinks } from './qaLinks.js';
 import { summariseHygiene } from './qaHygiene.js';
 import { summariseStyleGuide } from './qaStyleGuide.js';
+import { summariseReadability } from './qaReadability.js';
+import { summariseAccessibility } from './qaAccessibility.js';
 
 export const QA_TOOLS = [
   { id: 'style-guide', name: 'Style guide', implemented: true },
-  { id: 'accessibility', name: 'Accessibility (WCAG 2.2)' },
+  { id: 'accessibility', name: 'Accessibility (WCAG 2.2)', implemented: true },
   { id: 'links', name: 'Link checker', implemented: true },
   { id: 'assets', name: 'Large assets' },
   { id: 'network', name: 'Network failures', implemented: true },
   { id: 'spelling', name: 'Spelling' },
   { id: 'grammar', name: 'Common grammar' },
-  { id: 'readability', name: 'Readability' },
+  { id: 'readability', name: 'Readability', implemented: true },
   { id: 'diff', name: 'Diff check' },
   { id: 'copy-doc', name: 'Copy doc review' },
   { id: 'hygiene', name: 'Page hygiene', implemented: true },
@@ -166,6 +168,22 @@ export function createQaLauncher({ host, runTool, onRaise }) {
       entry.state.textContent = summariseStyleGuide(result);
       renderDetails(entry, (result.findings || []).map((finding) => ({
         text: finding.message,
+        finding,
+      })));
+      return;
+    }
+    if (entry.tool.id === 'readability') {
+      entry.state.textContent = summariseReadability(result);
+      renderDetails(entry, (result.findings || []).map((finding) => ({
+        text: `${finding.message} \u2014 ${finding.target}`,
+        finding,
+      })));
+      return;
+    }
+    if (entry.tool.id === 'accessibility') {
+      entry.state.textContent = summariseAccessibility(result);
+      renderDetails(entry, (result.findings || []).map((finding) => ({
+        text: `${finding.message} \u2014 ${finding.target}`,
         finding,
       })));
       return;

@@ -58,6 +58,11 @@ export function assignCanvasFolder(canvasKey, folder) {
   return invoke('assignCanvasFolder', { canvasKey, folder });
 }
 
+// D51: the QA pack's per-canvas style guide.
+export function setCanvasStyleGuide(canvasKey, colours, fonts) {
+  return invoke('setCanvasStyleGuide', { canvasKey, colours, fonts });
+}
+
 export function clearCanvasPreview(canvasKey) {
   return invoke('clearCanvasPreview', { canvasKey });
 }
