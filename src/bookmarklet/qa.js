@@ -5,17 +5,19 @@
  * the pack (`session.qaAvailable`) and the user turned it on for this browser
  * (`config.qaTools`). Guests never see it.
  *
- * The panel is deliberately inert for now. Every tool reports its own run
- * state, and a tool that has not run must never look like one that found
- * nothing — so the placeholder state is "Not run", not an empty result.
+ * Every tool owns its own run state. "Not run" is deliberately distinct from a
+ * clean result — an empty list and a missing scan are different facts, and
+ * conflating them is how a QA team stops trusting the panel.
  */
+
+import { summariseNetwork } from './qaNetwork.js';
 
 export const QA_TOOLS = [
   { id: 'style-guide', name: 'Style guide' },
   { id: 'accessibility', name: 'Accessibility (WCAG 2.2)' },
   { id: 'links', name: 'Link checker' },
   { id: 'assets', name: 'Large assets' },
-  { id: 'network', name: 'Network failures' },
+  { id: 'network', name: 'Network failures', implemented: true },
   { id: 'spelling', name: 'Spelling' },
   { id: 'grammar', name: 'Common grammar' },
   { id: 'readability', name: 'Readability' },
@@ -29,7 +31,7 @@ export const QA_TOOLS = [
 const FONT = 'font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
 const SHADOW = 'box-shadow:0 8px 24px rgba(9,30,66,.28);';
 
-export function createQaLauncher({ host }) {
+export function createQaLauncher({ host, runTool }) {
   if (!host) return null;
 
   const button = document.createElement('button');
@@ -58,23 +60,130 @@ export function createQaLauncher({ host }) {
   head.appendChild(close);
 
   const list = document.createElement('div');
-  list.style.cssText = 'overflow:auto;padding:4px 0;';
-  QA_TOOLS.forEach((tool) => {
-    const row = document.createElement('div');
-    row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;';
-    const name = document.createElement('span');
-    name.textContent = tool.name;
-    const state = document.createElement('span');
-    state.textContent = 'Not run';
-    state.style.cssText = 'flex:0 0 auto;color:#6b778c;font-size:11px;';
-    row.appendChild(name);
-    row.appendChild(state);
-    list.appendChild(row);
-  });
+  list.style.cssText = 'overflow:auto;padding:0;';
 
   const foot = document.createElement('div');
   foot.style.cssText = 'padding:8px 10px;border-top:1px solid #f4f5f7;color:#6b778c;font-size:11px;';
   foot.textContent = 'Nothing runs until you start it.';
+
+  const rows = new Map();
+
+  function renderDetails(entry, lines) {
+    entry.details.textContent = '';
+    if (!lines.length) {
+      entry.details.hidden = true;
+      return;
+    }
+    const shown = lines.slice(0, 50);
+    shown.forEach((line) => {
+      const item = document.createElement('div');
+      item.textContent = line;
+      item.style.cssText = 'padding:2px 0;word-break:break-all;';
+      entry.details.appendChild(item);
+    });
+    if (lines.length > shown.length) {
+      const more = document.createElement('div');
+      more.textContent = `\u2026and ${lines.length - shown.length} more`;
+      more.style.cssText = 'padding:2px 0;color:#6b778c;';
+      entry.details.appendChild(more);
+    }
+    entry.details.hidden = false;
+  }
+
+  function applyNetwork(entry, result) {
+    entry.state.textContent = summariseNetwork(result);
+    if (result && result.ok === true && result.unknown > 0) {
+      entry.state.title = `${result.unknown} response(s) could not be read (cross-origin without Timing-Allow-Origin).`;
+    }
+    const findings = (result && result.findings) || [];
+    renderDetails(entry, findings.map((finding) => `${finding.status}  ${finding.url}`));
+  }
+
+  function applyResult(entry, result) {
+    if (!result || result.ok !== true) {
+      entry.state.textContent = (result && result.error) || 'Failed';
+      renderDetails(entry, []);
+      return;
+    }
+    if (entry.tool.id === 'network') {
+      applyNetwork(entry, result);
+      return;
+    }
+    const count = Array.isArray(result.findings) ? result.findings.length : 0;
+    entry.state.textContent = count === 0 ? 'No issues' : `${count} found`;
+    renderDetails(entry, (result.findings || []).map((finding) => finding.message || finding.url || ''));
+  }
+
+  async function start(entry) {
+    if (entry.running || typeof runTool !== 'function') return;
+    entry.running = true;
+    entry.state.textContent = 'Running\u2026';
+    entry.details.hidden = true;
+    try {
+      const result = await runTool(entry.tool.id);
+      applyResult(entry, result);
+    } catch (e) {
+      entry.state.textContent = 'Failed';
+      renderDetails(entry, [String((e && e.message) || e)]);
+    } finally {
+      entry.running = false;
+    }
+  }
+
+  QA_TOOLS.forEach((tool) => {
+    const row = document.createElement('div');
+    row.dataset.qaRow = tool.id;
+    row.style.cssText = 'padding:6px 10px;border-bottom:1px solid #fafbfc;';
+
+    const line = document.createElement('div');
+    line.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
+
+    const name = document.createElement('span');
+    name.textContent = tool.name;
+
+    const right = document.createElement('span');
+    right.style.cssText = 'display:flex;align-items:center;gap:6px;flex:0 0 auto;';
+
+    const state = document.createElement('span');
+    state.dataset.qaState = tool.id;
+    state.textContent = 'Not run';
+    state.style.cssText = 'color:#6b778c;font-size:11px;';
+    right.appendChild(state);
+
+    let runButton = null;
+    if (tool.implemented) {
+      runButton = document.createElement('button');
+      runButton.type = 'button';
+      runButton.dataset.qaRun = tool.id;
+      runButton.textContent = 'Run';
+      runButton.style.cssText = 'padding:2px 8px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:11px;cursor:pointer;';
+      right.appendChild(runButton);
+    }
+
+    line.appendChild(name);
+    line.appendChild(right);
+
+    const details = document.createElement('div');
+    details.dataset.qaDetails = tool.id;
+    details.style.cssText = 'display:none;margin-top:4px;font-size:11px;color:#42526e;max-height:180px;overflow:auto;';
+    details.hidden = true;
+
+    row.appendChild(line);
+    row.appendChild(details);
+
+    const entry = { tool, row, state, details, running: false };
+    if (runButton) runButton.addEventListener('click', () => start(entry));
+
+    // Results are collapsed by default; clicking the row reveals them.
+    row.addEventListener('click', (event) => {
+      if (event.target && event.target.closest && event.target.closest('button')) return;
+      if (details.hidden && details.childNodes.length === 0) return;
+      details.hidden = !details.hidden;
+    });
+
+    list.appendChild(row);
+    rows.set(tool.id, entry);
+  });
 
   panel.appendChild(head);
   panel.appendChild(list);

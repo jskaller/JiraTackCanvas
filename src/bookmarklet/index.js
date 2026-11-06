@@ -4,6 +4,7 @@ import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
 import { createQaLauncher } from './qa.js';
+import { collectNetworkFailures } from './qaNetwork.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
 import { installTextSuggest } from './textSuggest.js';
@@ -1973,7 +1974,13 @@ async function init(config) {
     };
     current.layoutMode = applyLayoutMode(getStoredLayoutMode());
     setStoredLayoutMode(current.layoutMode);
-    current.qaLauncher = createQaLauncher({ host: overlay.qaHostEl });
+    current.qaLauncher = createQaLauncher({
+      host: overlay.qaHostEl,
+      runTool: (id) => {
+        if (id === 'network') return collectNetworkFailures();
+        return { ok: false, error: 'Not built yet' };
+      },
+    });
     current.textSuggest = installTextSuggest({
       host: overlay.overlayEl,
       canStart: () => Boolean(

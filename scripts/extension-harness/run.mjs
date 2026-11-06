@@ -317,6 +317,26 @@ async function main() {
           qa.present === true && qa.open === true && qa.rows >= 13,
           JSON.stringify(qa),
         );
+
+        // The first real tool: running it must move the row out of "Not run".
+        const qaRun = await page.evaluate(`(async () => {
+          const button = document.querySelector('[data-qa-run="network"]');
+          if (!button) return 'no-button';
+          button.click();
+          const started = Date.now();
+          while (Date.now() - started < 3000) {
+            const state = document.querySelector('[data-qa-state="network"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
+            await new Promise((r) => window.setTimeout(r, 50));
+          }
+          return 'timeout';
+        })()`);
+        record(
+          'qa: the network scan runs and reports a result',
+          qaRun !== 'no-button' && qaRun !== 'timeout',
+          String(qaRun),
+        );
       }
 
       if (fixture.canvasId !== 'universal') {
