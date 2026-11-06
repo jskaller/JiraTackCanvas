@@ -337,6 +337,25 @@ async function main() {
           qaRun !== 'no-button' && qaRun !== 'timeout',
           String(qaRun),
         );
+
+        const qaAssets = await page.evaluate(`(async () => {
+          const button = document.querySelector('[data-qa-run="missing-assets"]');
+          if (!button) return 'no-button';
+          button.click();
+          const started = Date.now();
+          while (Date.now() - started < 3000) {
+            const state = document.querySelector('[data-qa-state="missing-assets"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
+            await new Promise((r) => window.setTimeout(r, 50));
+          }
+          return 'timeout';
+        })()`);
+        record(
+          'qa: the missing-assets scan runs and reports a result',
+          qaAssets !== 'no-button' && qaAssets !== 'timeout',
+          String(qaAssets),
+        );
       }
 
       if (fixture.canvasId !== 'universal') {

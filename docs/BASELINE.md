@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.107.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-06T20:31Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.108.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-06T20:34Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `c9d3e8b99afd` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `c5180a282fae` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-06.** Development runs the current tree as app **5.107.0**, SDK `c9d3e8b99afd`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-06.** Development runs the current tree as app **5.108.0**, SDK `c5180a282fae`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -98,6 +98,7 @@
 | QA gate diagnostic: one console line, logged only when the gate changes, naming availability, per-browser preference and guest status so a missing launcher can be traced instead of guessed. | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.105.0 |
 | QA tool 12 (D51): per-tool run states plus passive network capture — buffered resource entries, responseStatus failures, and unreadable cross-origin responses counted as unknown rather than passed or failed. | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.106.0 |
 | QA findings raise as pins: each network finding has a Raise action that opens the normal ticket form pre-filled with the tool, status and URL, pinning at the viewport centre because the finding has no element. | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.107.0 |
+| QA tool 7 (D51): missing assets — images, media and stylesheets that already failed to load, with 'still loading' deliberately excluded so lazy images are not false positives. | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.108.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

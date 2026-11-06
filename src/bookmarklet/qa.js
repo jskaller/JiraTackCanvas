@@ -11,6 +11,7 @@
  */
 
 import { summariseNetwork } from './qaNetwork.js';
+import { summariseMissingAssets } from './qaAssets.js';
 
 export const QA_TOOLS = [
   { id: 'style-guide', name: 'Style guide' },
@@ -24,7 +25,7 @@ export const QA_TOOLS = [
   { id: 'diff', name: 'Diff check' },
   { id: 'copy-doc', name: 'Copy doc review' },
   { id: 'hygiene', name: 'Page hygiene' },
-  { id: 'missing-assets', name: 'Missing assets' },
+  { id: 'missing-assets', name: 'Missing assets', implemented: true },
   { id: 'status', name: 'Status automation' },
 ];
 
@@ -129,6 +130,14 @@ export function createQaLauncher({ host, runTool, onRaise }) {
     }
     if (entry.tool.id === 'network') {
       applyNetwork(entry, result);
+      return;
+    }
+    if (entry.tool.id === 'missing-assets') {
+      entry.state.textContent = summariseMissingAssets(result);
+      renderDetails(entry, (result.findings || []).map((finding) => ({
+        text: `${finding.tag}  ${finding.url}`,
+        finding,
+      })));
       return;
     }
     const count = Array.isArray(result.findings) ? result.findings.length : 0;

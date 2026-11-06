@@ -4,8 +4,8 @@ Working reference for the QA pack while it is being built. The **decisions** liv
 `DECISIONS.md` (D49 pack, D50 pricing) and `docs/ALIGNMENT-DECISIONS.md` (PR-21 edition).
 This file owns the **tool list, the rules each tool applies, and the build notes**.
 
-**Status:** design settled. Built so far: the gated QA shell (D51) and tool 12, passive
-network capture. Everything else is unbuilt.
+**Status:** design settled. Built so far: the gated QA shell (D51), tool 12 (passive
+network capture) and tool 7 (missing assets). Everything else is unbuilt.
 
 ---
 

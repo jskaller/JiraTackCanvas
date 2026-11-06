@@ -5,6 +5,7 @@ import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
 import { createQaLauncher } from './qa.js';
 import { collectNetworkFailures } from './qaNetwork.js';
+import { collectMissingAssets } from './qaAssets.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
 import { installTextSuggest } from './textSuggest.js';
@@ -2029,6 +2030,7 @@ async function init(config) {
       host: overlay.qaHostEl,
       runTool: (id) => {
         if (id === 'network') return collectNetworkFailures();
+        if (id === 'missing-assets') return collectMissingAssets();
         return { ok: false, error: 'Not built yet' };
       },
       onRaise: (payload) => raiseQaFinding(payload),
