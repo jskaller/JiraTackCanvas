@@ -11,6 +11,8 @@ import { collectHygieneIssues } from './qaHygiene.js';
 import { collectStyleGuideIssues } from './qaStyleGuide.js';
 import { collectReadabilityIssues } from './qaReadability.js';
 import { collectAccessibilityIssues } from './qaAccessibility.js';
+import { collectGrammarIssues } from './qaGrammar.js';
+import { collectLargeAssetIssues } from './qaLargeAssets.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
 import { installTextSuggest } from './textSuggest.js';
@@ -2070,6 +2072,8 @@ async function init(config) {
         if (id === 'style-guide') return runStyleGuideCheck();
         if (id === 'readability') return collectReadabilityIssues();
         if (id === 'accessibility') return collectAccessibilityIssues();
+        if (id === 'grammar') return collectGrammarIssues();
+        if (id === 'assets') return collectLargeAssetIssues();
         return { ok: false, error: 'Not built yet' };
       },
       onRaise: (payload) => raiseQaFinding(payload),

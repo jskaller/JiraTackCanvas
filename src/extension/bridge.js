@@ -117,6 +117,35 @@ window.addEventListener('message', function (event) {
     return;
   }
 
+  if (data.type === 'asset-probe-request') {
+    // Large-asset checker: sizes are hidden from the page for cross-origin
+    // images, so the worker fetches headers only.
+    if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
+    if (!Array.isArray(data.urls)) return;
+    try {
+      chrome.runtime.sendMessage({
+        type: 'jiratack-asset-check',
+        urls: data.urls,
+      }, function (response) {
+        void chrome.runtime.lastError;
+        window.postMessage({
+          source: 'jiratack',
+          type: 'asset-probe-result',
+          requestId: data.requestId,
+          result: response || { ok: false, error: 'The extension did not answer.' },
+        }, '*');
+      });
+    } catch (e) {
+      window.postMessage({
+        source: 'jiratack',
+        type: 'asset-probe-result',
+        requestId: data.requestId,
+        result: { ok: false, error: 'The extension was reloaded.' },
+      }, '*');
+    }
+    return;
+  }
+
   if (data.type === 'carry-overlay') {
     // The reviewer picked a ticket that lives on another URL. The background
     // re-injects the overlay on the next page (D40), but only for this

@@ -459,6 +459,44 @@ async function main() {
           qaAxe !== 'no-button' && qaAxe !== 'timeout',
           String(qaAxe),
         );
+
+        const qaGrammar = await page.evaluate(`(async () => {
+          const button = document.querySelector('[data-qa-run="grammar"]');
+          if (!button) return 'no-button';
+          button.click();
+          const started = Date.now();
+          while (Date.now() - started < 3000) {
+            const state = document.querySelector('[data-qa-state="grammar"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
+            await new Promise((r) => window.setTimeout(r, 50));
+          }
+          return 'timeout';
+        })()`);
+        record(
+          'qa: the grammar scan runs and reports a result',
+          qaGrammar !== 'no-button' && qaGrammar !== 'timeout',
+          String(qaGrammar),
+        );
+
+        const qaAssetsRun = await page.evaluate(`(async () => {
+          const button = document.querySelector('[data-qa-run="assets"]');
+          if (!button) return 'no-button';
+          button.click();
+          const started = Date.now();
+          while (Date.now() - started < 15000) {
+            const state = document.querySelector('[data-qa-state="assets"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
+            await new Promise((r) => window.setTimeout(r, 100));
+          }
+          return 'timeout';
+        })()`);
+        record(
+          'qa: the large-asset scan runs and reports a result',
+          qaAssetsRun !== 'no-button' && qaAssetsRun !== 'timeout',
+          String(qaAssetsRun),
+        );
       }
 
       if (fixture.canvasId !== 'universal') {

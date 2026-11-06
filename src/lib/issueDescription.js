@@ -8,6 +8,34 @@ function headerNode(guest) {
   };
 }
 
+/**
+ * One line naming the environment the pin was dropped in (D51). The viewport is
+ * the one captured at pin time, not the one in use when someone reads the
+ * ticket.
+ */
+function captureNode(capture) {
+  if (!capture) return null;
+  const viewport = capture.viewport || null;
+  const environment = capture.environment || null;
+  const parts = [];
+
+  if (viewport && viewport.width && viewport.height) {
+    const ratio = Number(viewport.devicePixelRatio) || 1;
+    const suffix = ratio !== 1 ? ` @ ${ratio}\u00d7` : '';
+    parts.push(`Viewport ${viewport.width} \u00d7 ${viewport.height}${suffix}`);
+  }
+  if (environment && (environment.browser || environment.os)) {
+    const browser = environment.browser || 'browser';
+    parts.push(environment.os ? `${browser} on ${environment.os}` : browser);
+  }
+  if (parts.length === 0) return null;
+
+  return {
+    type: 'paragraph',
+    content: [{ type: 'text', text: parts.join(' \u00b7 ') }],
+  };
+}
+
 function linkNode(url) {
   return {
     type: 'paragraph',
@@ -38,9 +66,10 @@ function extraNode(label, value) {
  *   <user text>
  *   <canvas auxiliary fields, D41>
  *   <optional console output code block>
+ *   <capture context line, D51>
  *   Page: <link>
  */
-export function buildIssueDescription({ guest, bodyAdf, bodyText, consoleLog, pageUrl, extras }) {
+export function buildIssueDescription({ guest, bodyAdf, bodyText, consoleLog, pageUrl, extras, capture }) {
   const content = [headerNode(guest)];
 
   let body = [];
@@ -65,6 +94,9 @@ export function buildIssueDescription({ guest, bodyAdf, bodyText, consoleLog, pa
       { type: 'codeBlock', attrs: {}, content: [{ type: 'text', text: consoleLog }] },
     );
   }
+
+  const context = captureNode(capture);
+  if (context) content.push(context);
 
   if (typeof pageUrl === 'string' && pageUrl.length > 0) {
     content.push(linkNode(pageUrl));

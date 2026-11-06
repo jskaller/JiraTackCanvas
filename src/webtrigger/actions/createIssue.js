@@ -287,6 +287,7 @@ export async function createIssue(payload, claims) {
     bodyAdf: payload.descriptionAdf,
     pageUrl: canonical,
     consoleLog: payload.consoleLog,
+    capture: payload.captureContext,
     extras: prefillDescriptionEntries(prefillFallback),
   });
 

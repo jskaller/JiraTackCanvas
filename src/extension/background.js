@@ -405,6 +405,79 @@ function runAxe(tabId, sendResponse) {
   });
 }
 
+// --- Large assets (D51) ----------------------------------------------------
+// Size is not readable from the page for cross-origin images, so the worker
+// asks for headers only. A ranged GET fills in servers that omit Content-Length.
+
+async function probeAsset(url) {
+  var controller = new AbortController();
+  var timer = setTimeout(function () {
+    try { controller.abort(); } catch (e) { /* ignore */ }
+  }, LINK_TIMEOUT_MS);
+  try {
+    var head = await fetch(url, {
+      method: 'HEAD',
+      redirect: 'follow',
+      credentials: 'include',
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    var type = String(head.headers.get('content-type') || '').toLowerCase();
+    var bytes = Number(head.headers.get('content-length') || 0);
+
+    if (!bytes) {
+      var rangeController = new AbortController();
+      var rangeTimer = setTimeout(function () {
+        try { rangeController.abort(); } catch (e) { /* ignore */ }
+      }, LINK_TIMEOUT_MS);
+      try {
+        var ranged = await fetch(url, {
+          method: 'GET',
+          headers: { Range: 'bytes=0-0' },
+          redirect: 'follow',
+          credentials: 'include',
+          signal: rangeController.signal,
+        });
+        clearTimeout(rangeTimer);
+        var contentRange = String(ranged.headers.get('content-range') || '');
+        var match = /\/(\d+)\s*$/.exec(contentRange);
+        if (match) bytes = Number(match[1]);
+        try { if (ranged.body && ranged.body.cancel) ranged.body.cancel(); } catch (e) { /* ignore */ }
+      } catch (e) {
+        clearTimeout(rangeTimer);
+      }
+    }
+
+    return { url: url, status: head.status || 0, bytes: bytes || 0, type: type };
+  } catch (error) {
+    clearTimeout(timer);
+    return { url: url, status: 0, bytes: 0, type: '', aborted: Boolean(error && error.name === 'AbortError') };
+  }
+}
+
+async function checkAssets(urls, sendResponse) {
+  var list = (Array.isArray(urls) ? urls : [])
+    .filter(function (url) { return typeof url === 'string' && /^https?:\/\//i.test(url); })
+    .slice(0, 60);
+
+  var results = new Array(list.length);
+  var next = 0;
+  async function worker() {
+    for (;;) {
+      var index = next;
+      next += 1;
+      if (index >= list.length) return;
+      results[index] = await probeAsset(list[index]);
+    }
+  }
+  var lanes = Math.min(LINK_CONCURRENCY, list.length);
+  var workers = [];
+  for (var lane = 0; lane < lanes; lane += 1) workers.push(worker());
+  await Promise.all(workers);
+
+  sendResponse({ ok: true, assets: results });
+}
+
 async function checkLinks(payload, sendResponse) {
   var urls = (payload && Array.isArray(payload.urls) ? payload.urls : [])
     .filter(function (url) { return typeof url === 'string' && /^https?:\/\//i.test(url); })
@@ -671,6 +744,11 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 
   if (message.type === 'jiratack-link-check') {
     checkLinks(message, sendResponse);
+    return true;
+  }
+
+  if (message.type === 'jiratack-asset-check') {
+    checkAssets(message.urls, sendResponse);
     return true;
   }
 
