@@ -4,9 +4,11 @@ Working reference for the QA pack while it is being built. The **decisions** liv
 `DECISIONS.md` (D49 pack, D50 pricing) and `docs/ALIGNMENT-DECISIONS.md` (PR-21 edition).
 This file owns the **tool list, the rules each tool applies, and the build notes**.
 
-**Status:** design settled. Built so far: the gated QA shell (D51), tool 12 (passive
-network capture), tool 7 (missing assets), tool 6 (link checker, depth 2) and tool 15
-(page hygiene). Everything else is unbuilt.
+**Status:** design settled. Built: the gated QA shell (D51), tools 1 (spelling), 2 (grammar), 3
+(readability), 4 (diff), 6 (links, depth 2), 7 (missing assets), 8 (accessibility), 13 (large
+assets), 14 (style guide), 15 (page hygiene), plus the capture-context line in the ticket
+description. Unbuilt: 5 (copy doc), 9–10 (status automation), 11 (capture context is stored but
+not surfaced anywhere new).
 
 ---
 

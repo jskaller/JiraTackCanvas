@@ -20,6 +20,7 @@ import { summariseAccessibility } from './qaAccessibility.js';
 import { summariseGrammar } from './qaGrammar.js';
 import { summariseLargeAssets } from './qaLargeAssets.js';
 import { summariseDiff } from './qaDiff.js';
+import { summariseSpelling } from './qaSpelling.js';
 
 export const QA_TOOLS = [
   { id: 'style-guide', name: 'Style guide', implemented: true },
@@ -27,7 +28,7 @@ export const QA_TOOLS = [
   { id: 'links', name: 'Link checker', implemented: true },
   { id: 'assets', name: 'Large assets', implemented: true },
   { id: 'network', name: 'Network failures', implemented: true },
-  { id: 'spelling', name: 'Spelling' },
+  { id: 'spelling', name: 'Spelling', implemented: true },
   { id: 'grammar', name: 'Common grammar', implemented: true },
   { id: 'readability', name: 'Readability', implemented: true },
   { id: 'diff', name: 'Diff check', implemented: true },
@@ -211,6 +212,14 @@ export function createQaLauncher({ host, runTool, onRaise }) {
       entry.state.textContent = summariseDiff(result);
       renderDetails(entry, (result.findings || []).map((finding) => ({
         text: `${finding.message}  (${finding.target})`,
+        finding,
+      })));
+      return;
+    }
+    if (entry.tool.id === 'spelling') {
+      entry.state.textContent = summariseSpelling(result);
+      renderDetails(entry, (result.findings || []).map((finding) => ({
+        text: `${finding.message} \u2014 ${finding.target}`,
         finding,
       })));
       return;

@@ -5,7 +5,8 @@
   "scripts": {
     "build:bookmarklet": "vite build --config vite.bookmarklet.config.js",
     "build:dashboard": "vite build --config vite.dashboard.config.js",
-    "build": "npm run build:bookmarklet && npm run build:dashboard && node scripts/embed-sdk.js",
+    "build:spelling": "vite build --config vite.spelling.config.js",
+    "build": "npm run build:bookmarklet && npm run build:dashboard && npm run build:spelling && node scripts/embed-sdk.js",
     "deploy": "forge deploy -e development",
     "tunnel": "forge tunnel",
     "build:extension": "node scripts/build-extension.js",
@@ -25,8 +26,10 @@
     "@forge/react": "^11",
     "@forge/resolver": "^1",
     "axe-core": "^4.14.0",
+    "dictionary-en": "^4.0.0",
     "html2canvas": "^1.4",
-    "jsonwebtoken": "^9"
+    "jsonwebtoken": "^9",
+    "nspell": "^2.1.5"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4",

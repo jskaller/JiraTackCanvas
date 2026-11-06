@@ -497,6 +497,25 @@ async function main() {
           qaAssetsRun !== 'no-button' && qaAssetsRun !== 'timeout',
           String(qaAssetsRun),
         );
+
+        const qaSpelling = await page.evaluate(`(async () => {
+          const button = document.querySelector('[data-qa-run="spelling"]');
+          if (!button) return 'no-button';
+          button.click();
+          const started = Date.now();
+          while (Date.now() - started < 20000) {
+            const state = document.querySelector('[data-qa-state="spelling"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
+            await new Promise((r) => window.setTimeout(r, 100));
+          }
+          return 'timeout';
+        })()`);
+        record(
+          'qa: the spelling scan runs from its own bundle',
+          qaSpelling !== 'no-button' && qaSpelling !== 'timeout',
+          String(qaSpelling),
+        );
       }
 
       if (fixture.canvasId !== 'universal') {

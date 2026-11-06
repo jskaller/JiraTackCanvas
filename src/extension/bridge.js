@@ -117,6 +117,34 @@ window.addEventListener('message', function (event) {
     return;
   }
 
+  if (data.type === 'spelling-request') {
+    // Spelling runs in the isolated world from its own bundle (D51).
+    if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
+    if (!Array.isArray(data.blocks)) return;
+    try {
+      chrome.runtime.sendMessage({
+        type: 'jiratack-spelling-run',
+        blocks: data.blocks,
+      }, function (response) {
+        void chrome.runtime.lastError;
+        window.postMessage({
+          source: 'jiratack',
+          type: 'spelling-result',
+          requestId: data.requestId,
+          result: response || { ok: false, error: 'The extension did not answer.' },
+        }, '*');
+      });
+    } catch (e) {
+      window.postMessage({
+        source: 'jiratack',
+        type: 'spelling-result',
+        requestId: data.requestId,
+        result: { ok: false, error: 'The extension was reloaded.' },
+      }, '*');
+    }
+    return;
+  }
+
   if (data.type === 'asset-probe-request') {
     // Large-asset checker: sizes are hidden from the page for cross-origin
     // images, so the worker fetches headers only.

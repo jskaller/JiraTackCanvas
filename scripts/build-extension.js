@@ -48,6 +48,14 @@ for (const target of targets) {
   }
   copy(axeSource, path.join(target.dir, 'axe.js'));
 
+  // Spelling engine (D51): its own bundle, injected on first use.
+  const spellingSource = path.resolve('dist/spelling/spelling.js');
+  if (!fs.existsSync(spellingSource)) {
+    console.error('[JiraTack] spelling bundle missing. Run `npm run build:spelling`.');
+    process.exit(1);
+  }
+  copy(spellingSource, path.join(target.dir, 'spelling.js'));
+
   // dist keeps the placeholder; the extension must self-identify (D13/5.19).
   const versionFile = path.resolve('src/lib/version.js');
   if (fs.existsSync(versionFile)) {

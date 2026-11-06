@@ -478,6 +478,47 @@ async function checkAssets(urls, sendResponse) {
   sendResponse({ ok: true, assets: results });
 }
 
+// --- Spelling (D51) --------------------------------------------------------
+// Its own bundle, injected into the isolated world once per tab. The worker
+// checks the loaded flag first so the ~600 KB dictionary is parsed once.
+function runSpelling(tabId, blocks, sendResponse) {
+  function call() {
+    chrome.scripting.executeScript({
+      target: { tabId: tabId },
+      func: function (input) {
+        if (typeof window.__jiratackSpelling !== 'function') {
+          return { ok: false, error: 'The spelling engine did not load.' };
+        }
+        return { ok: true, blocks: window.__jiratackSpelling(input) };
+      },
+      args: [blocks],
+    }, function (results) {
+      var error = chrome.runtime.lastError;
+      if (error) { sendResponse({ ok: false, error: error.message }); return; }
+      sendResponse((results && results[0] && results[0].result) || { ok: false, error: 'No result' });
+    });
+  }
+
+  chrome.scripting.executeScript({
+    target: { tabId: tabId },
+    func: function () { return Boolean(window.__jiratackSpellingLoaded); },
+  }, function (probe) {
+    void chrome.runtime.lastError;
+    var loaded = probe && probe[0] && probe[0].result === true;
+    if (loaded) { call(); return; }
+    chrome.scripting.executeScript({
+      target: { tabId: tabId },
+      files: ['spelling.js'],
+    }, function () {
+      if (chrome.runtime.lastError) {
+        sendResponse({ ok: false, error: chrome.runtime.lastError.message });
+        return;
+      }
+      call();
+    });
+  });
+}
+
 async function checkLinks(payload, sendResponse) {
   var urls = (payload && Array.isArray(payload.urls) ? payload.urls : [])
     .filter(function (url) { return typeof url === 'string' && /^https?:\/\//i.test(url); })
@@ -744,6 +785,11 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 
   if (message.type === 'jiratack-link-check') {
     checkLinks(message, sendResponse);
+    return true;
+  }
+
+  if (message.type === 'jiratack-spelling-run' && sender && sender.tab) {
+    runSpelling(sender.tab.id, message.blocks, sendResponse);
     return true;
   }
 
