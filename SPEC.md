@@ -248,7 +248,7 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 
 4. The web trigger looks up `userTokens:<token>`, then `canvasTokens:<token>`; rejects missing (`TOKEN_INVALID`), revoked (`TOKEN_INVALID`), or expired (`TOKEN_EXPIRED`) records.
 
-5. It mints an HS256 JWT and returns `{ sessionJwt, expiresAt, canvasId, canvasName, scope, permittedProjects, isAdmin, displayName, apiUrl, sdkUrl, jiraBaseUrl, configVersion }`, plus `issuer` and `permittedCanvases` for guest tokens.
+5. It mints an HS256 JWT and returns `{ sessionJwt, expiresAt, canvasId, canvasName, scope, permittedProjects, isAdmin, displayName, apiUrl, sdkUrl, jiraBaseUrl, configVersion, qaAvailable }`, plus `issuer` and `permittedCanvases` for guest tokens. `qaAvailable` reflects `installationConfig.qaPackEnabled` (D51): the client hides the QA UI without it, and the server re-checks every QA write.
 
 6. The SDK stores the JWT in `sessionStorage` and retries once with a forced exchange on `TOKEN_EXPIRED`/`TOKEN_INVALID`.
 
@@ -689,6 +689,7 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
   },
   "archivedCanvases": [],
   "deletedCanvases": [],
+  "qaPackEnabled": false,
   "configVersion": "sha256-hex",
   "updatedAt": 0,
   "schemaVersion": 1
@@ -696,6 +697,8 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
 ```
 
 - `configVersion` = SHA-256 of canonical `JSON.stringify({ projects, viewPermissionMode })`. There is no `fieldRegistry`.
+
+- `qaPackEnabled` (D51) makes the QA pack available to the installation and is surfaced to clients as the `qaAvailable` claim. It stands in for the App Editions check until editions exist, and is deliberately **not** part of `configVersion` — toggling it must not invalidate client config caches.
 
 - Project entries are merged over `PROJECT_DEFAULTS` on read, so a missing project has `enabled: true` and `filteredStatusIds: null` (the Done default, §17).
 

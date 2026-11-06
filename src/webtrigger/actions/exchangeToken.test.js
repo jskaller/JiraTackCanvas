@@ -216,3 +216,23 @@ test('a guest heartbeat is keyed by the guest, not the sponsor', async () => {
   assert.equal(readKvs(guestKey).id, 'binding-jane');
   assert.equal(readKvs('meterActive:user:acc-issuer'), undefined);
 });
+
+// D51: the client hides the QA UI without this claim. It is a rendering hint,
+// never proof - every QA write re-checks server-side.
+test('qaAvailable follows the installation flag and defaults off', async () => {
+  seedKvs({ [`canvasTokens:${TOKEN}`]: canvasRecord() });
+
+  const off = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+  assert.equal(off.ok, true);
+  assert.equal(off.data.qaAvailable, false);
+
+  resetKvs();
+  seedKvs({
+    [`canvasTokens:${TOKEN}`]: canvasRecord(),
+    installationConfig: { qaPackEnabled: true },
+  });
+
+  const on = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+  assert.equal(on.ok, true);
+  assert.equal(on.data.qaAvailable, true);
+});

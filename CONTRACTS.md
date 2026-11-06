@@ -70,6 +70,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
   },
   "archivedCanvases": [],
   "deletedCanvases": [],
+  "qaPackEnabled": false,
   "configVersion": "sha256hex",
   "updatedAt": 1234567890,
   "schemaVersion": 1
@@ -77,6 +78,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
 ```
 
 - `viewPermissionMode`: `"per_user_projects"` (default) | `"open"` (D9).
+- `qaPackEnabled` (D51): whether the QA pack is available to this installation. It stands in for the App Editions check until editions exist; it is **not** part of `configVersion`, so toggling it does not invalidate client config caches.
 
 - `configVersion` = SHA-256 hex of canonical `JSON.stringify({ projects, viewPermissionMode })`. Recomputed on every write. **`fieldRegistry` is not part of it; the key no longer exists.**
 
@@ -221,7 +223,7 @@ Request:  { action: "exchangeToken", payload: { canvasToken: string } }
 Auth:     none
 Success:  { sessionJwt, expiresAt, canvasId, canvasName, scope, permittedProjects,
             isAdmin, displayName, accountId, apiUrl, sdkUrl, installUrl,
-            currentSdkVersion, jiraBaseUrl, configVersion }
+            currentSdkVersion, jiraBaseUrl, configVersion, qaAvailable }
 Guest:    … + { issuer, guestId, permittedCanvases, pairingId,
                 guestName, guestEmail, issuerName, issuerEmail }
 ```
@@ -252,7 +254,7 @@ Request:  { action: "exchangeLoginCode", payload: { code: string } }
 Auth:     none — the code is the credential
 Success:  { token, accountId, isAdmin, permittedProjects, permittedCanvases,
             displayName, expiresAt, apiUrl, sdkUrl, currentSdkVersion,
-            jiraBaseUrl, installUrl, configVersion }
+            jiraBaseUrl, installUrl, configVersion, qaAvailable }
 ```
 
 - `code` is 32 random bytes as 64 lowercase hex characters. Anything else → `TOKEN_INVALID` without a store read.

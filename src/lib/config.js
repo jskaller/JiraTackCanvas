@@ -12,6 +12,9 @@ const DEFAULT_CONFIG = {
   // Extension publication URLs (D43). Empty until the listings exist.
   chromeStoreUrl: '',
   firefoxXpiUrl: '',
+  // QA pack availability (D51). Stands in for the edition check until App
+  // Editions exist; when they do, this becomes the licence read.
+  qaPackEnabled: false,
   configVersion: '',
   updatedAt: 0,
   schemaVersion: 1,

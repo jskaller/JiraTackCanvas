@@ -90,6 +90,9 @@ async function commonResponse(config, extra) {
       currentSdkVersion: SDK_VERSION,
       jiraBaseUrl,
       configVersion: config.configVersion || '',
+      // D51: the client hides the QA UI without this, and the server re-checks
+      // it on every QA write. It is a convenience for rendering, never proof.
+      qaAvailable: config.qaPackEnabled === true,
       ...extra,
     },
   };
