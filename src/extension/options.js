@@ -3,6 +3,18 @@ import { parseBookmarkletConfig, describeConfig } from './extensionConfig.js';
 const input = document.getElementById('input');
 const status = document.getElementById('status');
 const KEY = 'jiratackConfig';
+const QA_KEY = 'jiratackQaTools';
+const qa = document.getElementById('qa');
+
+chrome.storage.local.get([QA_KEY], (result) => {
+  if (qa) qa.checked = Boolean(result && result[QA_KEY] === true);
+});
+
+if (qa) {
+  qa.addEventListener('change', () => {
+    chrome.storage.local.set({ [QA_KEY]: qa.checked === true });
+  });
+}
 
 function render(config) {
   status.textContent = describeConfig(config);

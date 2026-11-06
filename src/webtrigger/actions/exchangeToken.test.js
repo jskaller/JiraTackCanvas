@@ -219,6 +219,29 @@ test('a guest heartbeat is keyed by the guest, not the sponsor', async () => {
 
 // D51: the client hides the QA UI without this claim. It is a rendering hint,
 // never proof - every QA write re-checks server-side.
+test('a guest session never carries QA availability, even when the site has the pack', async () => {
+  seedKvs({
+    installationConfig: { qaPackEnabled: true },
+    [`canvasTokens:${TOKEN}`]: {
+      scope: 'guest_create',
+      guestName: 'Guest Reviewer',
+      guestEmail: 'guest@example.com',
+      issuer: 'acc-issuer',
+      installationId: 'inst-1',
+      permittedProjectsJson: '*',
+      permittedCanvases: ['Guarded canvas'],
+      issuedAt: NOW,
+      linkExpiresAt: NOW + 24 * 60 * 60 * 1000,
+      revoked: false,
+    },
+  });
+
+  const result = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.qaAvailable, false);
+});
+
 test('qaAvailable follows the installation flag and defaults off', async () => {
   seedKvs({ [`canvasTokens:${TOKEN}`]: canvasRecord() });
 

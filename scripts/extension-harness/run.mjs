@@ -127,6 +127,7 @@ async function main() {
       sdkVersion,
       // background.js sets this; the harness calls init directly, so mirror it
       channel: 'extension',
+      qaTools: true,
       // The harness cannot grant activeTab, so keep the extension on the
       // html2canvas path rather than waiting for a denied tab capture.
       tabScreenshot: false,
@@ -295,6 +296,28 @@ async function main() {
       record(`${fixture.path}: overlay rendered`, state.overlay === true, String(state.overlay));
       record(`${fixture.path}: sidebar rendered`, state.sidebar === true, String(state.sidebar));
       record(`${fixture.path}: init ran with canvas`, Boolean(state.canvas), String(state.canvas));
+
+      if (fixture.path === '/strict') {
+        // D51: the QA launcher needs both gates - the session claim and the
+        // per-browser preference - and it must show tools, not results.
+        const qa = JSON.parse(await page.evaluate(`(() => {
+          const button = document.getElementById('jiratack-qa-launcher');
+          if (!button) return JSON.stringify({ present: false });
+          button.click();
+          const panel = document.getElementById('jiratack-qa-panel');
+          return JSON.stringify({
+            present: true,
+            open: panel ? getComputedStyle(panel).display !== 'none' : false,
+            rows: panel ? panel.querySelectorAll('div').length : 0,
+            firstRow: panel ? (panel.textContent || '').slice(0, 40) : '',
+          });
+        })()`));
+        record(
+          'qa: launcher renders when the pack and the preference are on',
+          qa.present === true && qa.open === true && qa.rows >= 13,
+          JSON.stringify(qa),
+        );
+      }
 
       if (fixture.canvasId !== 'universal') {
         // The toolbar button enrolls itself from this view (D39): it must carry

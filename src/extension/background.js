@@ -245,7 +245,20 @@ function ensureOffscreen(cb) {
   });
 }
 
+// D51: the QA tools are a licensed extra, but the extension ships one package.
+// Both gates must be open: the server said this installation has the pack, and
+// the user turned it on for this browser.
 function startOverlay(tabId, config) {
+  chrome.storage.local.get(['jiratackQaTools'], function (pref) {
+    void chrome.runtime.lastError;
+    var withQa = Object.assign({}, config, {
+      qaTools: Boolean(pref && pref.jiratackQaTools === true),
+    });
+    startOverlayWithConfig(tabId, withQa);
+  });
+}
+
+function startOverlayWithConfig(tabId, config) {
   // The bridge is isolated-world on purpose: the SDK cannot call chrome APIs.
   chrome.scripting.executeScript({
     target: { tabId: tabId },

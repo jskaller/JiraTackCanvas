@@ -2,7 +2,7 @@ import { postJson } from './transport.js';
 const SESSION_KEY_PREFIX = 'jiratack_jwt_';
 // Bump whenever the session shape changes. Cached sessions from an older shape
 // are re-exchanged instead of being reused with missing fields.
-const SESSION_SCHEMA = 4;
+const SESSION_SCHEMA = 5;
 
 /**
  * Sync storage adapter used by the bookmarklet. A Chrome extension can pass
@@ -175,6 +175,9 @@ export function createSessionManager(storage) {
       displayName: data.displayName || null,
       accountId: data.accountId || null,
       isAdmin: data.isAdmin === true,
+      // D51: render the QA surface only when the server says the installation
+      // has it. The client gate is convenience; QA writes are re-checked.
+      qaAvailable: data.qaAvailable === true,
     };
     write(canvasId, session);
     return session;

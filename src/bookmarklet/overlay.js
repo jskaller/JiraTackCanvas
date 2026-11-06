@@ -18,6 +18,10 @@ export function createOverlay() {
   textPreviewHost.id = 'jiratack-text-preview-host';
   const capturePopoverHost = make('div', 'jiratack-capture-popover-host');
   capturePopoverHost.id = 'jiratack-capture-popover-host';
+  // QA launcher host (D51): a sibling of the sidebar so the panel can sit over
+  // the page without disturbing the pin list's layout.
+  const qaHost = make('div', 'jiratack-qa-host');
+  qaHost.id = 'jiratack-qa-host';
   const sidebar = make('aside', 'jiratack-sidebar');
 
   const header = make('div', null, 'jiratack-sidebar-header');
@@ -35,6 +39,7 @@ export function createOverlay() {
   overlay.appendChild(textPreviewHost);
   overlay.appendChild(sidebar);
   overlay.appendChild(capturePopoverHost);
+  overlay.appendChild(qaHost);
   overlay.appendChild(toast);
 
   // Mount on <html> rather than <body> so the Fit-page transform:scale on
@@ -47,6 +52,7 @@ export function createOverlay() {
     pinsEl: pins,
     textPreviewHostEl: textPreviewHost,
     capturePopoverHostEl: capturePopoverHost,
+    qaHostEl: qaHost,
     sidebarEl: sidebar,
     headerEl: header,
     canvasSelectorEl: canvasSelector,

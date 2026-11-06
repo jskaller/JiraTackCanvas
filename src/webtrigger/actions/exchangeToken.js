@@ -294,6 +294,9 @@ export async function exchangeToken(payload, request) {
         guestEmail: invite.guestEmail || null,
         issuerName: invite.issuedByName || displayName || null,
         issuerEmail: invite.issuerEmail || null,
+        // D51: guests never receive the QA pack, whatever the sponsor's
+        // installation has. Stated here as well as enforced when QA actions land.
+        qaAvailable: false,
       });
     }
   }

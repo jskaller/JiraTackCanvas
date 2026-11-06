@@ -3,6 +3,7 @@ import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAt
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
+import { createQaLauncher } from './qa.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
 import { installTextSuggest } from './textSuggest.js';
@@ -878,6 +879,17 @@ function renderPinsAndSidebar() {
   const hasCanvas = Boolean(current.canvasName);
   const guest = Boolean(session && session.scope === 'guest_create');
   const composing = Boolean(current.composing);
+
+  // D51: both gates - the installation has the pack, and this browser opted in.
+  // Guests never get it, whatever their sponsor's licence says.
+  if (current.qaLauncher) {
+    current.qaLauncher.setEnabled(Boolean(
+      !guest
+      && session
+      && session.qaAvailable === true
+      && config.qaTools === true,
+    ));
+  }
 
   if (current.pinModeController) {
     current.pinModeController.destroy();
@@ -1811,7 +1823,13 @@ function teardown(clearStoredSession) {
     } catch (e) {
       // ignore
     }
+    try {
+      if (current.qaLauncher) current.qaLauncher.destroy();
+    } catch (e) {
+      // ignore
+    }
     current.formController = null;
+    current.qaLauncher = null;
   }
 
   if (clearStoredSession) {
@@ -1940,9 +1958,11 @@ async function init(config) {
       pendingMove: null,
       composing: false,
       composeListOpen: false,
+      qaLauncher: null,
     };
     current.layoutMode = applyLayoutMode(getStoredLayoutMode());
     setStoredLayoutMode(current.layoutMode);
+    current.qaLauncher = createQaLauncher({ host: overlay.qaHostEl });
     current.textSuggest = installTextSuggest({
       host: overlay.overlayEl,
       canStart: () => Boolean(

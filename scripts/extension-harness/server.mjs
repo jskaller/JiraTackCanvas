@@ -141,6 +141,7 @@ function apiServer(state) {
             isAdmin: true,
             displayName: 'Fixture user',
             accountId: 'fixture-account-1',
+            qaAvailable: true,
             apiUrl: state.apiUrl,
             sdkUrl: state.sdkUrl,
             installUrl: null,
