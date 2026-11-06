@@ -216,39 +216,207 @@ async function probeLink(url) {
   return head;
 }
 
-async function checkLinks(urls, sendResponse) {
-  var list = (Array.isArray(urls) ? urls : [])
+// --- Recursion (depth 1-2) -------------------------------------------------
+// A linked page must be fetched to see its links. The service worker has no
+// DOM, so parsing happens in the offscreen document on Chrome and inline on
+// Firefox, whose background is a page.
+
+function stripWww(host) {
+  return String(host || '').toLowerCase().replace(/^www\./, '');
+}
+
+function sameSite(url, baseHost) {
+  try {
+    var host = stripWww(new URL(url).hostname);
+    var base = stripWww(baseHost);
+    if (!host || !base) return false;
+    return host === base || host.indexOf('.' + base) === host.length - ('.' + base).length
+      || base.indexOf('.' + host) === base.length - ('.' + host).length;
+  } catch (e) {
+    return false;
+  }
+}
+
+function extractLinksFromHtml(html, baseUrl) {
+  var doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  var seen = {};
+  var links = [];
+  var anchors = doc.querySelectorAll('a[href]');
+  for (var index = 0; index < anchors.length; index += 1) {
+    var raw = anchors[index].getAttribute('href') || '';
+    if (!raw) continue;
+    var absolute;
+    try {
+      absolute = new URL(raw, baseUrl).toString().split('#')[0];
+    } catch (e) {
+      continue;
+    }
+    if (!/^https?:\/\//i.test(absolute) || seen[absolute]) continue;
+    seen[absolute] = true;
+    links.push(absolute);
+  }
+  return { ok: true, links: links.slice(0, 500) };
+}
+
+function parseLinks(html, baseUrl) {
+  if (typeof DOMParser !== 'undefined') {
+    try {
+      return Promise.resolve(extractLinksFromHtml(html, baseUrl));
+    } catch (e) {
+      return Promise.resolve({ ok: false, error: String((e && e.message) || e) });
+    }
+  }
+  return new Promise(function (resolve) {
+    ensureOffscreen(function (ok) {
+      if (!ok) {
+        resolve({ ok: false, error: 'The HTML parser is unavailable.' });
+        return;
+      }
+      try {
+        chrome.runtime.sendMessage({
+          type: 'jiratack-parse-links',
+          html: html,
+          baseUrl: baseUrl,
+        }, function (response) {
+          void chrome.runtime.lastError;
+          resolve(response || { ok: false, error: 'No parser response.' });
+        });
+      } catch (e) {
+        resolve({ ok: false, error: String((e && e.message) || e) });
+      }
+    });
+  });
+}
+
+async function fetchPage(url) {
+  var controller = new AbortController();
+  var timer = setTimeout(function () {
+    try { controller.abort(); } catch (e) { /* ignore */ }
+  }, LINK_TIMEOUT_MS);
+  try {
+    var response = await fetch(url, {
+      method: 'GET',
+      redirect: 'follow',
+      credentials: 'include',
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    var type = String(response.headers.get('content-type') || '').toLowerCase();
+    var length = Number(response.headers.get('content-length') || 0);
+    if (!response.ok || type.indexOf('text/html') === -1 || length > 2000000) {
+      try { if (response.body && response.body.cancel) response.body.cancel(); } catch (e) { /* ignore */ }
+      return { ok: false, status: response.status || 0 };
+    }
+    var html = await response.text();
+    return { ok: true, status: response.status, html: html.slice(0, 500000) };
+  } catch (error) {
+    clearTimeout(timer);
+    return { ok: false, status: 0, aborted: Boolean(error && error.name === 'AbortError') };
+  }
+}
+
+async function crawlSite(startLinks, baseHost, depth, pageCap) {
+  var visited = {};
+  var pages = [];
+  var discovered = [];
+  var queue = startLinks
+    .filter(function (url) { return sameSite(url, baseHost); })
+    .map(function (url) { return { url: url, level: 1 }; });
+
+  while (queue.length > 0 && pages.length < pageCap) {
+    var next = queue.shift();
+    if (visited[next.url]) continue;
+    visited[next.url] = true;
+
+    var page = await fetchPage(next.url);
+    pages.push({
+      url: next.url,
+      status: page.status,
+      classification: page.status === 0
+        ? (page.aborted ? 'timeout' : 'unreachable')
+        : classifyLinkStatus(page.status),
+    });
+
+    if (!page.ok || next.level >= depth) continue;
+
+    var parsed = await parseLinks(page.html, next.url);
+    if (!parsed || parsed.ok !== true) continue;
+
+    parsed.links.forEach(function (link) {
+      discovered.push(link);
+      if (sameSite(link, baseHost) && !visited[link]) {
+        queue.push({ url: link, level: next.level + 1 });
+      }
+    });
+  }
+
+  return { pages: pages, discovered: discovered };
+}
+
+async function checkLinks(payload, sendResponse) {
+  var urls = (payload && Array.isArray(payload.urls) ? payload.urls : [])
     .filter(function (url) { return typeof url === 'string' && /^https?:\/\//i.test(url); })
     .slice(0, LINK_LIMIT);
 
-  var results = new Array(list.length);
-  var counts = {};
-  var next = 0;
+  var baseHost = (payload && typeof payload.baseHost === 'string') ? payload.baseHost : '';
+  var depth = Math.min(Math.max(Number(payload && payload.depth) || 0, 0), 2);
+  var pageCap = Math.min(Math.max(Number(payload && payload.pageCap) || 20, 0), 50);
 
+  var crawled = { pages: [], discovered: [] };
+  if (depth > 0 && baseHost && urls.length > 0) {
+    crawled = await crawlSite(urls, baseHost, depth, pageCap);
+  }
+
+  var known = {};
+  crawled.pages.forEach(function (page) { known[page.url] = page; });
+
+  var pending = [];
+  var queued = {};
+  function queue(url) {
+    if (!url || known[url] || queued[url]) return;
+    queued[url] = true;
+    pending.push(url);
+  }
+  urls.forEach(queue);
+  crawled.discovered.forEach(queue);
+  pending = pending.slice(0, Math.max(0, LINK_LIMIT - crawled.pages.length));
+
+  var probed = new Array(pending.length);
+  var next = 0;
   async function worker() {
     for (;;) {
       var index = next;
       next += 1;
-      if (index >= list.length) return;
-      var outcome = await probeLink(list[index]);
-      var classification = outcome.status === 0
-        ? (outcome.aborted ? 'timeout' : 'unreachable')
-        : classifyLinkStatus(outcome.status);
-      counts[classification] = (counts[classification] || 0) + 1;
-      results[index] = {
-        url: list[index],
+      if (index >= pending.length) return;
+      var outcome = await probeLink(pending[index]);
+      probed[index] = {
+        url: pending[index],
         status: outcome.status,
-        classification: classification,
+        classification: outcome.status === 0
+          ? (outcome.aborted ? 'timeout' : 'unreachable')
+          : classifyLinkStatus(outcome.status),
       };
     }
   }
 
+  var lanes = Math.min(LINK_CONCURRENCY, pending.length);
   var workers = [];
-  var lanes = Math.min(LINK_CONCURRENCY, list.length);
   for (var lane = 0; lane < lanes; lane += 1) workers.push(worker());
   await Promise.all(workers);
 
-  sendResponse({ ok: true, checked: results.length, counts: counts, results: results });
+  var results = crawled.pages.concat(probed);
+  var counts = {};
+  results.forEach(function (row) {
+    counts[row.classification] = (counts[row.classification] || 0) + 1;
+  });
+
+  sendResponse({
+    ok: true,
+    checked: results.length,
+    pagesCrawled: crawled.pages.length,
+    counts: counts,
+    results: results,
+  });
 }
 
 function installRelayIntoOpenTabs() {
@@ -320,8 +488,8 @@ function ensureOffscreen(cb) {
   }
   chrome.offscreen.createDocument({
     url: 'offscreen.html',
-    reasons: ['USER_MEDIA'],
-    justification: 'Record the current tab as ticket evidence',
+    reasons: ['USER_MEDIA', 'DOM_PARSER'],
+    justification: 'Record the current tab as ticket evidence, and parse fetched HTML for the QA link checker.',
   }, function () {
     var error = chrome.runtime.lastError;
     // A second start reuses the existing document. Any other failure is real.
@@ -450,7 +618,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   if (message.type === 'jiratack-link-check') {
-    checkLinks(message.urls, sendResponse);
+    checkLinks(message, sendResponse);
     return true;
   }
 

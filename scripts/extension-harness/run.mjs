@@ -378,6 +378,11 @@ async function main() {
           /broken/.test(String(qaLinks)),
           String(qaLinks),
         );
+        record(
+          'qa: the link check crawls same-site pages and parses their links',
+          /2 broken/.test(String(qaLinks)) && /[2-9] pages/.test(String(qaLinks)),
+          String(qaLinks),
+        );
       }
 
       if (fixture.canvasId !== 'universal') {

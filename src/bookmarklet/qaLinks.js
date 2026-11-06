@@ -6,8 +6,10 @@
  * responses have no status), which is why the network step lives in the
  * extension and not here.
  *
- * Depth-0 only in this slice: it checks the links on the page you are reviewing.
- * Following those links to check their links is the next increment.
+ * Depth-0 checks the links on the page you are reviewing. With a depth and a
+ * base host, same-site pages are fetched so their links can be checked too —
+ * cross-site links are checked but never followed, because crawling someone
+ * else's site is not what a reviewer asked for.
  */
 
 const SKIP_SCHEME = /^(mailto:|tel:|javascript:|data:|blob:|sms:|#)/i;
@@ -85,6 +87,11 @@ export function checkLinks(links, timeoutMs = 60000) {
       type: 'link-check-request',
       requestId,
       links: links.map((link) => link.url),
+      // Depth 2 by default (D51): follow same-site pages two hops out, page cap
+      // 20. Cross-site links are checked at depth 0 but never followed.
+      baseHost: window.location.hostname,
+      depth: 2,
+      pageCap: 20,
     }, '*');
   });
 }
@@ -96,5 +103,7 @@ export function summariseLinks(result) {
   const unverified = counts.unverified || 0;
   const parts = [broken === 0 ? 'No broken links' : `${broken} broken`];
   if (unverified > 0) parts.push(`${unverified} unverified`);
+  const pages = result.pagesCrawled || 0;
+  if (pages > 0) parts.push(`${pages} page${pages === 1 ? '' : 's'}`);
   return parts.join(' \u00b7 ');
 }

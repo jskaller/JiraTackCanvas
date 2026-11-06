@@ -5,8 +5,8 @@ Working reference for the QA pack while it is being built. The **decisions** liv
 This file owns the **tool list, the rules each tool applies, and the build notes**.
 
 **Status:** design settled. Built so far: the gated QA shell (D51), tool 12 (passive
-network capture), tool 7 (missing assets), and tool 6 at **depth 0** (links on the page
-being reviewed; following them is the next increment). Everything else is unbuilt.
+network capture), tool 7 (missing assets) and tool 6 (link checker, depth 2). Everything
+else is unbuilt.
 
 ---
 
@@ -203,7 +203,7 @@ WASM included — but they are instantiated lazily.
   page-world `no-cors` fetch returns an opaque response with no status.
 - **Probe:** `HEAD` with a 5 s `AbortController` timeout, concurrency 5, total cap ~500 URLs.
   On 405/501 retry once with `GET`, read the status and **cancel the body**.
-- **Recursion:** **depth 2 by default** (configurable 1–2), page cap ~50, hard bail-out. Every link found
+- **Recursion:** **depth 2 by default** (configurable 1–2), page cap **20**, hard bail-out. Every link found
   is checked regardless of origin; only pages on the site under review are followed.
 - **Dedupe** by normalised URL using `src/shared/urlNormalize.js`.
 - **HTML parsing** happens in the offscreen document (`DOM_PARSER`) on Chrome and in the

@@ -64,7 +64,9 @@ function pageServer() {
 
     if (url.pathname === '/plain') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(PAGE('Plain fixture', ''));
+      // The deep link exists only here, so finding it proves the crawl parsed
+      // this page rather than reusing the depth-0 list.
+      res.end(PAGE('Plain fixture', '<a href="/only-on-plain">deep broken</a>'));
       return;
     }
 

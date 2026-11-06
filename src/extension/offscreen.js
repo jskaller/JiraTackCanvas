@@ -161,6 +161,36 @@ function start(message) {
 
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   if (!message) return;
+
+  // QA link checker (D51): the service worker has no DOM, so fetched HTML is
+  // parsed here and only the links travel back.
+  if (message.type === 'jiratack-parse-links') {
+    try {
+      var doc = new DOMParser().parseFromString(String(message.html || ''), 'text/html');
+      var base = String(message.baseUrl || '');
+      var seen = {};
+      var links = [];
+      Array.prototype.forEach.call(doc.querySelectorAll('a[href]'), function (anchor) {
+        var raw = anchor.getAttribute('href') || '';
+        if (!raw) return;
+        var absolute;
+        try {
+          absolute = new URL(raw, base).toString().split('#')[0];
+        } catch (e) {
+          return;
+        }
+        if (!/^https?:\/\//i.test(absolute)) return;
+        if (seen[absolute]) return;
+        seen[absolute] = true;
+        links.push(absolute);
+      });
+      sendResponse({ ok: true, links: links.slice(0, 500) });
+    } catch (e) {
+      sendResponse({ ok: false, error: String((e && e.message) || e) });
+    }
+    return;
+  }
+
   if (message.type === 'jiratack-offscreen-start') {
     start(message);
     sendResponse({ ok: true });

@@ -69,6 +69,9 @@ window.addEventListener('message', function (event) {
       chrome.runtime.sendMessage({
         type: 'jiratack-link-check',
         urls: urls,
+        baseHost: typeof data.baseHost === 'string' ? data.baseHost : '',
+        depth: Number(data.depth) || 0,
+        pageCap: Number(data.pageCap) || 20,
       }, function (response) {
         void chrome.runtime.lastError;
         window.postMessage({
