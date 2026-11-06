@@ -402,6 +402,25 @@ async function main() {
           qaHygiene !== 'no-button' && qaHygiene !== 'timeout',
           String(qaHygiene),
         );
+
+        const qaStyle = await page.evaluate(`(async () => {
+          const button = document.querySelector('[data-qa-run="style-guide"]');
+          if (!button) return 'no-button';
+          button.click();
+          const started = Date.now();
+          while (Date.now() - started < 3000) {
+            const state = document.querySelector('[data-qa-state="style-guide"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
+            await new Promise((r) => window.setTimeout(r, 50));
+          }
+          return 'timeout';
+        })()`);
+        record(
+          'qa: the style-guide scan runs and reports a result',
+          qaStyle !== 'no-button' && qaStyle !== 'timeout',
+          String(qaStyle),
+        );
       }
 
       if (fixture.canvasId !== 'universal') {

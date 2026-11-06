@@ -335,6 +335,12 @@ stays with tool #8.
   1. **Paste the `:root` block.** Design tokens as CSS custom properties; colours and font
      stacks are parsed out. Lowest friction, and most teams already have tokens.
   2. **Paste a plain list.** Hexes one per line, font families one per line.
+
+  **Built so far (v1): the page's own `:root` tokens.** The scan reads the custom properties
+  the page declares and compares computed colours, font families and type sizes against them.
+  No configuration is needed, and a page that declares nothing is reported as "No tokens
+  declared" rather than silently passing. The explicit per-canvas guide (1 and 2 above) is the
+  next step, because a page can declare only a subset of the brand.
 - **Fonts:** computed `font-family` is the declared stack, not the rendered font. Match the
   first family, allow the guide's family anywhere in the stack, and use
   `document.fonts.check()` to report a brand font that failed to load and is rendering a

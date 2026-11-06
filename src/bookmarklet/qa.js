@@ -14,9 +14,10 @@ import { summariseNetwork } from './qaNetwork.js';
 import { summariseMissingAssets } from './qaAssets.js';
 import { summariseLinks } from './qaLinks.js';
 import { summariseHygiene } from './qaHygiene.js';
+import { summariseStyleGuide } from './qaStyleGuide.js';
 
 export const QA_TOOLS = [
-  { id: 'style-guide', name: 'Style guide' },
+  { id: 'style-guide', name: 'Style guide', implemented: true },
   { id: 'accessibility', name: 'Accessibility (WCAG 2.2)' },
   { id: 'links', name: 'Link checker', implemented: true },
   { id: 'assets', name: 'Large assets' },
@@ -157,6 +158,14 @@ export function createQaLauncher({ host, runTool, onRaise }) {
       entry.state.textContent = summariseHygiene(result);
       renderDetails(entry, (result.findings || []).map((finding) => ({
         text: `${finding.message}${finding.target ? ` \u2014 ${finding.target}` : ''}`,
+        finding,
+      })));
+      return;
+    }
+    if (entry.tool.id === 'style-guide') {
+      entry.state.textContent = summariseStyleGuide(result);
+      renderDetails(entry, (result.findings || []).map((finding) => ({
+        text: finding.message,
         finding,
       })));
       return;
