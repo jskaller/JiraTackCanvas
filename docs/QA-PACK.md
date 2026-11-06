@@ -5,8 +5,8 @@ Working reference for the QA pack while it is being built. The **decisions** liv
 This file owns the **tool list, the rules each tool applies, and the build notes**.
 
 **Status:** design settled. Built so far: the gated QA shell (D51), tool 12 (passive
-network capture), tool 7 (missing assets) and tool 6 (link checker, depth 2). Everything
-else is unbuilt.
+network capture), tool 7 (missing assets), tool 6 (link checker, depth 2) and tool 15
+(page hygiene). Everything else is unbuilt.
 
 ---
 

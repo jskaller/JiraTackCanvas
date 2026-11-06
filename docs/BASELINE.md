@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.110.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-06T21:02Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.111.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-06T21:04Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `2abe54055586` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `88f3ca1811ce` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-06.** Development runs the current tree as app **5.110.0**, SDK `2abe54055586`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-06.** Development runs the current tree as app **5.111.0**, SDK `88f3ca1811ce`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -101,6 +101,7 @@
 | QA tool 7 (D51): missing assets — images, media and stylesheets that already failed to load, with 'still loading' deliberately excluded so lazy images are not false positives. | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.108.0 |
 | QA tool 6 at depth 0 (D51): the page's anchors are collected in the SDK, probed by the service worker (HEAD, GET fallback with the body cancelled, concurrency 5, 5s timeout) and classified; 401/403 report unverified rather than broken. | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.109.0 |
 | Link checker recursion (D51): same-site pages are fetched to depth 2 (page cap 20) and parsed in the offscreen document (Firefox parses inline), so links found on linked pages are checked too; cross-site links are checked but never followed. | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.110.0 |
+| QA tool 15 (D51): page hygiene — duplicate ids, skipped heading levels, deprecated tags, inline handlers, javascript: links, unlabelled fields and broken in-page anchors, each naming its element. | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.111.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

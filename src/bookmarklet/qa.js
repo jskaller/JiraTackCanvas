@@ -13,6 +13,7 @@
 import { summariseNetwork } from './qaNetwork.js';
 import { summariseMissingAssets } from './qaAssets.js';
 import { summariseLinks } from './qaLinks.js';
+import { summariseHygiene } from './qaHygiene.js';
 
 export const QA_TOOLS = [
   { id: 'style-guide', name: 'Style guide' },
@@ -25,7 +26,7 @@ export const QA_TOOLS = [
   { id: 'readability', name: 'Readability' },
   { id: 'diff', name: 'Diff check' },
   { id: 'copy-doc', name: 'Copy doc review' },
-  { id: 'hygiene', name: 'Page hygiene' },
+  { id: 'hygiene', name: 'Page hygiene', implemented: true },
   { id: 'missing-assets', name: 'Missing assets', implemented: true },
   { id: 'status', name: 'Status automation' },
 ];
@@ -149,6 +150,14 @@ export function createQaLauncher({ host, runTool, onRaise }) {
       renderDetails(entry, flagged.map((row) => ({
         text: `${row.classification}${row.status ? ` ${row.status}` : ''}  ${row.url}`,
         finding: { message: row.classification, url: row.url, status: row.status },
+      })));
+      return;
+    }
+    if (entry.tool.id === 'hygiene') {
+      entry.state.textContent = summariseHygiene(result);
+      renderDetails(entry, (result.findings || []).map((finding) => ({
+        text: `${finding.message}${finding.target ? ` \u2014 ${finding.target}` : ''}`,
+        finding,
       })));
       return;
     }

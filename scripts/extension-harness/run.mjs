@@ -383,6 +383,25 @@ async function main() {
           /2 broken/.test(String(qaLinks)) && /[2-9] pages/.test(String(qaLinks)),
           String(qaLinks),
         );
+
+        const qaHygiene = await page.evaluate(`(async () => {
+          const button = document.querySelector('[data-qa-run="hygiene"]');
+          if (!button) return 'no-button';
+          button.click();
+          const started = Date.now();
+          while (Date.now() - started < 3000) {
+            const state = document.querySelector('[data-qa-state="hygiene"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
+            await new Promise((r) => window.setTimeout(r, 50));
+          }
+          return 'timeout';
+        })()`);
+        record(
+          'qa: the hygiene scan runs and reports a result',
+          qaHygiene !== 'no-button' && qaHygiene !== 'timeout',
+          String(qaHygiene),
+        );
       }
 
       if (fixture.canvasId !== 'universal') {

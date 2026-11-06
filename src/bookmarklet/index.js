@@ -7,6 +7,7 @@ import { createQaLauncher } from './qa.js';
 import { collectNetworkFailures } from './qaNetwork.js';
 import { collectMissingAssets } from './qaAssets.js';
 import { collectPageLinks, checkLinks } from './qaLinks.js';
+import { collectHygieneIssues } from './qaHygiene.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
 import { installTextSuggest } from './textSuggest.js';
@@ -2044,6 +2045,7 @@ async function init(config) {
         if (id === 'network') return collectNetworkFailures();
         if (id === 'missing-assets') return collectMissingAssets();
         if (id === 'links') return runPageLinkCheck();
+        if (id === 'hygiene') return collectHygieneIssues();
         return { ok: false, error: 'Not built yet' };
       },
       onRaise: (payload) => raiseQaFinding(payload),
