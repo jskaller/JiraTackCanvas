@@ -882,13 +882,24 @@ function renderPinsAndSidebar() {
 
   // D51: both gates - the installation has the pack, and this browser opted in.
   // Guests never get it, whatever their sponsor's licence says.
+  const qaGate = Boolean(
+    !guest
+    && session
+    && session.qaAvailable === true
+    && config.qaTools === true,
+  );
+  // One line per change, so a missing launcher is diagnosable instead of a guess.
+  if (current.qaGate !== qaGate) {
+    current.qaGate = qaGate;
+    console.log(
+      `[JiraTack] QA gate ${qaGate ? 'on' : 'off'}`
+      + ` (available=${session ? session.qaAvailable : 'no-session'}`
+      + `, preference=${config.qaTools}`
+      + `, guest=${guest})`,
+    );
+  }
   if (current.qaLauncher) {
-    current.qaLauncher.setEnabled(Boolean(
-      !guest
-      && session
-      && session.qaAvailable === true
-      && config.qaTools === true,
-    ));
+    current.qaLauncher.setEnabled(qaGate);
   }
 
   if (current.pinModeController) {
