@@ -182,6 +182,20 @@ const AdminApp = () => {
     }
   };
 
+  // D51: the installation-level gate. The client shows the QA launcher only when
+  // this is on AND the user turned it on for their browser.
+  const setQaPack = async (enabled) => {
+    setError(null);
+    try {
+      const res = await invoke('setInstallationConfig', { qaPackEnabled: enabled === true });
+      if (res && res.ok && res.data) {
+        setConfig({ ...DEFAULT_CONFIG, ...res.data });
+      }
+    } catch (err) {
+      setError(err && err.message ? err.message : 'Unknown error');
+    }
+  };
+
   const selectedFieldIds = Array.isArray(config.textFields) ? config.textFields.map((field) => field.id) : [];
 
   const saveTextFields = async (nextIds) => {
@@ -427,6 +441,19 @@ const AdminApp = () => {
             Open
           </Button>
         </Inline>
+      </Stack>
+
+      <Stack space="space.100">
+        <Heading level="h4">QA pack</Heading>
+        <Text>
+          Makes the QA tools available to every user on this site. Each person still turns them on in
+          their own browser, and guests never receive them. Sold as an edition, never per user.
+        </Text>
+        <Checkbox
+          label={config.qaPackEnabled ? 'QA pack is enabled for this site' : 'QA pack is disabled'}
+          isChecked={config.qaPackEnabled === true}
+          onChange={() => setQaPack(config.qaPackEnabled !== true)}
+        />
       </Stack>
 
       <Stack space="space.100">

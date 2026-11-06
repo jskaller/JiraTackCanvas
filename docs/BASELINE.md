@@ -13,8 +13,8 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.102.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-06T19:16Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.103.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-06T19:37Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
 | SDK hash (deployed) | `e791700885fe` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-06.** Development runs the current tree as app **5.102.0**, SDK `e791700885fe`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-06.** Development runs the current tree as app **5.103.0**, SDK `e791700885fe`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -94,6 +94,7 @@
 | Quiet pin-placement warning: the 'pin is absolute' console.warn now fires once per pin per placement mode instead of on every render (it repeated on each 15-second poll). | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.100.0 |
 | QA pack gating (D51): installationConfig.qaPackEnabled is surfaced as the qaAvailable claim on every credential exchange, defaulting off; clients hide the QA UI without it and the server will re-check every QA write. | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.101.0 |
 | QA shell (D51): the session carries qaAvailable (false for guests), the extension passes a per-browser qaTools preference into the overlay, and the SDK renders a QA launcher whose panel lists every tool as 'Not run' until one is started. | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.102.0 |
+| QA pack admin toggle (D51): the admin page can switch qaPackEnabled on or off for the installation, so the gate can be exercised without editing storage by hand. | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.103.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

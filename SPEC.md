@@ -648,7 +648,7 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
 
 ### 8.4 Admin page (`jira:adminPage`)
 
-- License status, `viewPermissionMode` (`per_user_projects` | `open`), **guest invitations** (reviewer, email, sponsor, status, pairings, pin count, link expiry, with Deactivate/Activate, New link, Revoke, and **Revoke guest** — every invitation for the same reviewer binding, D48), archived/deleted canvas lists.
+- License status, `viewPermissionMode` (`per_user_projects` | `open`), **QA pack** availability (D51 — the installation-level gate; each person still opts in per browser), **guest invitations** (reviewer, email, sponsor, status, pairings, pin count, link expiry, with Deactivate/Activate, New link, Revoke, and **Revoke guest** — every invitation for the same reviewer binding, D48), archived/deleted canvas lists.
 - **Canvas registry health** on demand: counts and samples for orphaned name-index rows, unindexed canvases, duplicate labels (both keys plus ticket counts), previews stored/missing, legacy preview keys, and tickets without a canvas key or without a canvas. **Repair index** restores missing index rows; it never edits tickets.
 
 - Admin-only via `requireAdmin`.
