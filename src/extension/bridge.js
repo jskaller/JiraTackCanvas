@@ -57,6 +57,38 @@ window.addEventListener('message', function (event) {
     return;
   }
 
+  if (data.type === 'link-check-request') {
+    // QA link checker: the page cannot read cross-origin statuses, so the
+    // service worker does the probing and the answer is posted back here.
+    if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
+    if (!Array.isArray(data.links)) return;
+    var urls = data.links.filter(function (url) {
+      return typeof url === 'string' && /^https?:\/\//i.test(url) && url.length <= 2000;
+    }).slice(0, 300);
+    try {
+      chrome.runtime.sendMessage({
+        type: 'jiratack-link-check',
+        urls: urls,
+      }, function (response) {
+        void chrome.runtime.lastError;
+        window.postMessage({
+          source: 'jiratack',
+          type: 'link-check-result',
+          requestId: data.requestId,
+          result: response || { ok: false, error: 'The extension did not answer.' },
+        }, '*');
+      });
+    } catch (e) {
+      window.postMessage({
+        source: 'jiratack',
+        type: 'link-check-result',
+        requestId: data.requestId,
+        result: { ok: false, error: 'The extension was reloaded.' },
+      }, '*');
+    }
+    return;
+  }
+
   if (data.type === 'carry-overlay') {
     // The reviewer picked a ticket that lives on another URL. The background
     // re-injects the overlay on the next page (D40), but only for this

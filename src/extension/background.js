@@ -163,6 +163,94 @@ function connectExtension(message, sendResponse) {
 // the extension was installed. The user is asked to return to the JiraTack tab
 // after installing, so inject the relay there now rather than making them
 // reload and wonder why nothing happened.
+// QA link checker (D51). The page cannot read cross-origin statuses, so the
+// service worker probes them. HEAD first; GET only where HEAD is refused, with
+// the body cancelled immediately so a link never downloads a file.
+var LINK_CONCURRENCY = 5;
+var LINK_TIMEOUT_MS = 5000;
+var LINK_LIMIT = 300;
+
+function classifyLinkStatus(status) {
+  if (status >= 200 && status < 300) return 'ok';
+  if (status >= 300 && status < 400) return 'redirect';
+  if (status === 401 || status === 403) return 'unverified';
+  if (status === 404 || status === 410) return 'broken';
+  if (status === 429) return 'rate-limited';
+  if (status >= 500) return 'server-error';
+  if (status >= 400) return 'broken';
+  return 'unreachable';
+}
+
+function probeOnce(url, method) {
+  return new Promise(function (resolve) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () {
+      try { controller.abort(); } catch (e) { /* ignore */ }
+    }, LINK_TIMEOUT_MS);
+
+    fetch(url, {
+      method: method,
+      redirect: 'follow',
+      credentials: 'include',
+      signal: controller.signal,
+    }).then(function (response) {
+      clearTimeout(timer);
+      // A ranged or plain GET stays a status check: never keep the body.
+      if (method === 'GET') {
+        try { if (response.body && response.body.cancel) response.body.cancel(); } catch (e) { /* ignore */ }
+      }
+      resolve({ status: response.status || 0, aborted: false });
+    }, function (error) {
+      clearTimeout(timer);
+      resolve({ status: 0, aborted: Boolean(error && error.name === 'AbortError') });
+    });
+  });
+}
+
+async function probeLink(url) {
+  var head = await probeOnce(url, 'HEAD');
+  if (!head.aborted && (head.status === 405 || head.status === 501)) {
+    var get = await probeOnce(url, 'GET');
+    if (get.status) return get;
+  }
+  return head;
+}
+
+async function checkLinks(urls, sendResponse) {
+  var list = (Array.isArray(urls) ? urls : [])
+    .filter(function (url) { return typeof url === 'string' && /^https?:\/\//i.test(url); })
+    .slice(0, LINK_LIMIT);
+
+  var results = new Array(list.length);
+  var counts = {};
+  var next = 0;
+
+  async function worker() {
+    for (;;) {
+      var index = next;
+      next += 1;
+      if (index >= list.length) return;
+      var outcome = await probeLink(list[index]);
+      var classification = outcome.status === 0
+        ? (outcome.aborted ? 'timeout' : 'unreachable')
+        : classifyLinkStatus(outcome.status);
+      counts[classification] = (counts[classification] || 0) + 1;
+      results[index] = {
+        url: list[index],
+        status: outcome.status,
+        classification: classification,
+      };
+    }
+  }
+
+  var workers = [];
+  var lanes = Math.min(LINK_CONCURRENCY, list.length);
+  for (var lane = 0; lane < lanes; lane += 1) workers.push(worker());
+  await Promise.all(workers);
+
+  sendResponse({ ok: true, checked: results.length, counts: counts, results: results });
+}
+
 function installRelayIntoOpenTabs() {
   if (!chrome.scripting || !chrome.tabs) return;
   chrome.tabs.query({
@@ -358,6 +446,11 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       return false;
     }
     connectExtension(message, sendResponse);
+    return true;
+  }
+
+  if (message.type === 'jiratack-link-check') {
+    checkLinks(message.urls, sendResponse);
     return true;
   }
 

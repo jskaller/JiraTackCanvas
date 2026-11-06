@@ -17,6 +17,7 @@ const PAGE = (title, body) => `<!doctype html>
     <p id="copy">Original headline text for the text-edit fixture.</p>
   </div>
   <button id="action">Do the thing</button>
+  <p id="links"><a href="/plain">ok link</a> <a href="/broken-link">broken link</a></p>
   ${body || ''}
   <script nonce="abc" src="/page.js"></script>
 </body></html>`;

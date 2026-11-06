@@ -12,11 +12,12 @@
 
 import { summariseNetwork } from './qaNetwork.js';
 import { summariseMissingAssets } from './qaAssets.js';
+import { summariseLinks } from './qaLinks.js';
 
 export const QA_TOOLS = [
   { id: 'style-guide', name: 'Style guide' },
   { id: 'accessibility', name: 'Accessibility (WCAG 2.2)' },
-  { id: 'links', name: 'Link checker' },
+  { id: 'links', name: 'Link checker', implemented: true },
   { id: 'assets', name: 'Large assets' },
   { id: 'network', name: 'Network failures', implemented: true },
   { id: 'spelling', name: 'Spelling' },
@@ -137,6 +138,17 @@ export function createQaLauncher({ host, runTool, onRaise }) {
       renderDetails(entry, (result.findings || []).map((finding) => ({
         text: `${finding.tag}  ${finding.url}`,
         finding,
+      })));
+      return;
+    }
+    if (entry.tool.id === 'links') {
+      entry.state.textContent = summariseLinks(result);
+      const flagged = (result.results || []).filter(
+        (row) => row.classification !== 'ok' && row.classification !== 'redirect',
+      );
+      renderDetails(entry, flagged.map((row) => ({
+        text: `${row.classification}${row.status ? ` ${row.status}` : ''}  ${row.url}`,
+        finding: { message: row.classification, url: row.url, status: row.status },
       })));
       return;
     }

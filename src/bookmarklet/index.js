@@ -6,6 +6,7 @@ import { renderSidebar } from './sidebar.js';
 import { createQaLauncher } from './qa.js';
 import { collectNetworkFailures } from './qaNetwork.js';
 import { collectMissingAssets } from './qaAssets.js';
+import { collectPageLinks, checkLinks } from './qaLinks.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
 import { installTextSuggest } from './textSuggest.js';
@@ -1199,6 +1200,17 @@ async function captureForTicket(clientX, clientY) {
  * at the centre of the current viewport and the finding itself carries the
  * detail; element-based tools will supply a real selector later.
  */
+/**
+ * Page link check: collect the anchors here, probe them in the service worker.
+ */
+async function runPageLinkCheck() {
+  const collected = collectPageLinks();
+  if (!collected || collected.ok !== true) return collected;
+  const result = await checkLinks(collected.links);
+  if (!result || result.ok !== true) return result || { ok: false, error: 'No result' };
+  return { ...result, scanned: collected.scanned };
+}
+
 async function raiseQaFinding({ tool, finding }) {
   if (!current || current.composing || !current.canvasName) return;
   const { overlay } = current;
@@ -2031,6 +2043,7 @@ async function init(config) {
       runTool: (id) => {
         if (id === 'network') return collectNetworkFailures();
         if (id === 'missing-assets') return collectMissingAssets();
+        if (id === 'links') return runPageLinkCheck();
         return { ok: false, error: 'Not built yet' };
       },
       onRaise: (payload) => raiseQaFinding(payload),

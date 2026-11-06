@@ -356,6 +356,28 @@ async function main() {
           qaAssets !== 'no-button' && qaAssets !== 'timeout',
           String(qaAssets),
         );
+
+        // The link checker must actually probe: the fixture page links one good
+        // URL and one that 404s, and the service worker is the only thing that
+        // can read the status of either.
+        const qaLinks = await page.evaluate(`(async () => {
+          const button = document.querySelector('[data-qa-run="links"]');
+          if (!button) return 'no-button';
+          button.click();
+          const started = Date.now();
+          while (Date.now() - started < 8000) {
+            const state = document.querySelector('[data-qa-state="links"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
+            await new Promise((r) => window.setTimeout(r, 100));
+          }
+          return 'timeout';
+        })()`);
+        record(
+          'qa: the link check probes through the service worker',
+          /broken/.test(String(qaLinks)),
+          String(qaLinks),
+        );
       }
 
       if (fixture.canvasId !== 'universal') {
