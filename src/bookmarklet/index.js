@@ -15,6 +15,7 @@ import { collectGrammarIssues } from './qaGrammar.js';
 import { collectLargeAssetIssues } from './qaLargeAssets.js';
 import { collectDiffIssues } from './qaDiff.js';
 import { collectSpellingIssues } from './qaSpelling.js';
+import { collectCopyDocIssues } from './qaCopyDoc.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
 import { installTextSuggest } from './textSuggest.js';
@@ -2066,7 +2067,7 @@ async function init(config) {
     setStoredLayoutMode(current.layoutMode);
     current.qaLauncher = createQaLauncher({
       host: overlay.qaHostEl,
-      runTool: (id) => {
+      runTool: (id, input) => {
         if (id === 'network') return collectNetworkFailures();
         if (id === 'missing-assets') return collectMissingAssets();
         if (id === 'links') return runPageLinkCheck();
@@ -2078,6 +2079,7 @@ async function init(config) {
         if (id === 'assets') return collectLargeAssetIssues();
         if (id === 'diff') return collectDiffIssues();
         if (id === 'spelling') return collectSpellingIssues();
+        if (id === 'copy-doc') return collectCopyDocIssues(input);
         return { ok: false, error: 'Not built yet' };
       },
       onRaise: (payload) => raiseQaFinding(payload),

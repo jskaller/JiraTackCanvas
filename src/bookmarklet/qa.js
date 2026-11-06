@@ -21,6 +21,7 @@ import { summariseGrammar } from './qaGrammar.js';
 import { summariseLargeAssets } from './qaLargeAssets.js';
 import { summariseDiff } from './qaDiff.js';
 import { summariseSpelling } from './qaSpelling.js';
+import { summariseCopyDoc } from './qaCopyDoc.js';
 
 export const QA_TOOLS = [
   { id: 'style-guide', name: 'Style guide', implemented: true },
@@ -32,7 +33,7 @@ export const QA_TOOLS = [
   { id: 'grammar', name: 'Common grammar', implemented: true },
   { id: 'readability', name: 'Readability', implemented: true },
   { id: 'diff', name: 'Diff check', implemented: true },
-  { id: 'copy-doc', name: 'Copy doc review' },
+  { id: 'copy-doc', name: 'Copy doc review', implemented: true, needsText: true },
   { id: 'hygiene', name: 'Page hygiene', implemented: true },
   { id: 'missing-assets', name: 'Missing assets', implemented: true },
   { id: 'status', name: 'Status automation' },
@@ -224,6 +225,14 @@ export function createQaLauncher({ host, runTool, onRaise }) {
       })));
       return;
     }
+    if (entry.tool.id === 'copy-doc') {
+      entry.state.textContent = summariseCopyDoc(result);
+      renderDetails(entry, (result.findings || []).map((finding) => ({
+        text: `${finding.message}  (${finding.target})`,
+        finding,
+      })));
+      return;
+    }
     const count = Array.isArray(result.findings) ? result.findings.length : 0;
     entry.state.textContent = count === 0 ? 'No issues' : `${count} found`;
     renderDetails(entry, (result.findings || []).map((finding) => ({
@@ -232,13 +241,13 @@ export function createQaLauncher({ host, runTool, onRaise }) {
     })));
   }
 
-  async function start(entry) {
+  async function start(entry, input) {
     if (entry.running || typeof runTool !== 'function') return;
     entry.running = true;
     entry.state.textContent = 'Running\u2026';
     entry.details.hidden = true;
     try {
-      const result = await runTool(entry.tool.id);
+      const result = await runTool(entry.tool.id, input);
       applyResult(entry, result);
     } catch (e) {
       entry.state.textContent = 'Failed';
@@ -269,7 +278,7 @@ export function createQaLauncher({ host, runTool, onRaise }) {
     right.appendChild(state);
 
     let runButton = null;
-    if (tool.implemented) {
+    if (tool.implemented && !tool.needsText) {
       runButton = document.createElement('button');
       runButton.type = 'button';
       runButton.dataset.qaRun = tool.id;
@@ -287,9 +296,34 @@ export function createQaLauncher({ host, runTool, onRaise }) {
     details.hidden = true;
 
     row.appendChild(line);
-    row.appendChild(details);
 
     const entry = { tool, row, state, details, running: false };
+
+    // A tool that needs input gets its own control rather than a bare Run.
+    if (tool.needsText) {
+      const input = document.createElement('textarea');
+      input.dataset.qaInput = tool.id;
+      input.placeholder = 'Paste the reference document';
+      input.style.cssText = 'width:100%;box-sizing:border-box;margin-top:6px;padding:5px 6px;border:1px solid #dfe1e6;border-radius:4px;background:#fff;color:#172b4d;font:inherit;font-size:11px;min-height:54px;resize:vertical;';
+      input.addEventListener('click', (event) => event.stopPropagation());
+
+      const compare = document.createElement('button');
+      compare.type = 'button';
+      compare.dataset.qaRun = tool.id;
+      compare.textContent = 'Compare';
+      compare.style.cssText = 'margin-top:4px;padding:2px 8px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:11px;cursor:pointer;';
+      compare.addEventListener('click', (event) => {
+        event.stopPropagation();
+        start(entry, input.value);
+      });
+
+      row.appendChild(input);
+      row.appendChild(compare);
+      entry.input = input;
+    }
+
+    row.appendChild(details);
+
     if (runButton) runButton.addEventListener('click', () => start(entry));
 
     // Results are collapsed by default; clicking the row reveals them.

@@ -516,6 +516,25 @@ async function main() {
           qaSpelling !== 'no-button' && qaSpelling !== 'timeout',
           String(qaSpelling),
         );
+
+        const qaCopy = await page.evaluate(`(async () => {
+          const button = document.querySelector('[data-qa-run="copy-doc"]');
+          if (!button) return 'no-button';
+          button.click();
+          const started = Date.now();
+          while (Date.now() - started < 3000) {
+            const state = document.querySelector('[data-qa-state="copy-doc"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
+            await new Promise((r) => window.setTimeout(r, 50));
+          }
+          return 'timeout';
+        })()`);
+        record(
+          'qa: the copy-doc tool asks for a reference document',
+          /reference/i.test(String(qaCopy)),
+          String(qaCopy),
+        );
       }
 
       if (fixture.canvasId !== 'universal') {
