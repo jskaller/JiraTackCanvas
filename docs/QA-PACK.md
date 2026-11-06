@@ -78,7 +78,7 @@ allowed below ~480 px.
 | --- | --- | --- |
 | `nspell` + `dictionary-en` | Spelling, with suggestions (~600 KB) | **approved** |
 | `write-good` rule set, hand-curated | Style rules — passive voice, weasel words, clichés, wordiness (~90 KB) | **approved** |
-| `compromise` (`builds/one`) | Optional custom heuristics — capitalisation, repeated words (~95 KB) | **approved if needed** |
+| `compromise` (`builds/one`) | Part-of-speech tagging for the grammar rules — noun/verb context instead of hand-maintained word lists (~95 KB) | **approved, required** |
 | Squoosh codec WASM (mozjpeg for JPEG, WebP for the rest) | Large-asset re-encode tier | **approved** |
 | `wasm-unsafe-eval` in `content_security_policy.extension_pages` | Instantiating the Squoosh codecs in the offscreen document | **approved** |
 | `axe-core` 4.14.0 (MPL-2.0) | Accessibility scan — WCAG 2.2 A/AA. File-level copyleft: bundle it, keep the notice, do not modify its files | **approved** |
@@ -92,12 +92,18 @@ user would carry for a capability now available in ~1 MB. Also rejected: `sa11y`
 (GPL-2.0-or-later — bundling it would oblige the extension to be GPL; it is also a
 content-author UI rather than an engine).
 
+**Borrowed, not vendored:** `opengrammer` (MIT) supplies the *rule taxonomy* and the curated
+word lists, with attribution in a third-party notices file. Its rule code is **not** used: it
+spawns a `Worker` on every match and discards the result, which is unusable in a content
+script. `grammarify` and `@saplingai/sapling-js` are rejected (native Node dependency; cloud
+egress).
+
 ### Package size
 
 | Component | Installed | Download (gzip) |
 | --- | --- | --- |
 | Current extension | 464 KB | ~120 KB |
-| Spelling + style + compromise | ~800 KB | ~250 KB |
+| Spelling + grammar + style (nspell, dictionary, rules, compromise) | ~800 KB | ~250 KB |
 | axe-core (minified) | 636 KB | 177 KB |
 | Squoosh encoders (WebP + mozjpeg) | 595 KB | 188 KB |
 | QA UI and tool logic | ~200 KB | ~60 KB |
@@ -114,7 +120,7 @@ WASM included — but they are instantiated lazily.
 | # | Tool | Verdict | Runs in | Effort |
 | --- | --- | --- | --- | --- |
 | 1 | Spelling — selection + full page | Yes — nspell + dictionary | content script | 1.5–2 d |
-| 2 | Style rules — selection + full page | Yes — curated rules; **no deep grammar** | content script | shared with 1 |
+| 2 | Common grammar mistakes + style — selection + full page | Yes — own rules + `compromise`; no agreement/tense | content script | 1.5–2 d |
 | 3 | Readability — selection + full page | Yes | page | 0.5–1 d |
 | 4 | Diff check — selection vs pasted text | Yes | page | 1–2 d |
 | 5 | Copy doc review | Partial | page | 3–5 d |
@@ -133,25 +139,37 @@ WASM included — but they are instantiated lazily.
 
 ## Tool details
 
-### 1–2. Spelling and style
+### 1. Spelling
 
-- **Spelling:** `nspell` + `dictionary-en` (~600 KB), with suggestions. English (en-US) only; a
-  GB dictionary exists if it is ever needed. Per-canvas ignore list for brands and product
-  names, or the false-positive rate makes it untrustworthy.
-- **Style:** a curated `write-good` rule set — passive voice, weasel words, clichés,
-  wordiness, adverbs, repeated words, indefinite article. Each rule is individually
-  toggleable, and the controversial ones (passive voice especially) are **off by default**:
-  flagging every passive sentence annoys anyone who writes well.
-- **No deep grammar.** Subject–verb agreement and tense are not available offline at this
-  size. The UI says **style**, not grammar. Over-promising here is how the tool loses trust
-  at the first missed error.
+- **Engine:** `nspell` + `dictionary-en` (~600 KB), with suggestions. English (en-US) only; a
+  GB dictionary exists if it is ever needed.
+- **Ignore list per canvas** for brands and product names, or the false-positive rate makes it
+  untrustworthy.
+- **Selection mode** lints only the selected text.
+
+### 2. Common grammar mistakes and style
+
+- **Grammar rules:** our own engine, ~20 rules in the shape
+  `{ id, category, severity, message, suggestions, test(tokens, index) }`. Categories are the
+  toggles: homophones, apostrophes/contractions, capitalisation after a period, repeated
+  words, double spaces, punctuation spacing, `a`/`an`.
+- **Taxonomy borrowed from `opengrammer`** (MIT) and its curated word lists, with attribution.
+  Its code is not vendored — it spawns a Worker per match.
+- **Part-of-speech tagging via `compromise`**, so `their` + noun versus `they're` + verb is
+  decided properly rather than by a hand-maintained noun list. This is the difference between
+  a useful rule set and a noisy one.
+- **Style rules:** a curated `write-good` set — passive voice, weasel words, clichés,
+  wordiness, adverbs. Each rule individually toggleable; the controversial ones (passive
+  voice especially) are **off by default**.
+- **No deep grammar.** Subject–verb agreement and tense are out of scope at this size. The UI
+  says **common grammar mistakes**, not "grammar", and never promises proofreading.
+- **False-positive fixtures are the test suite:** "Their car is red" passes,
+  "Their going home" flags, "they're booking process" flags `their`.
 - **Runs in the extension's analysis content script**, not the page world: it needs the live
-  DOM, and the isolated world is not governed by the page's CSP. nspell is plain JS, so the
-  WASM CSP entry is not involved.
+  DOM, and the isolated world is not governed by the page's CSP.
 - **Text extraction** covers visible text blocks, excluding editable fields, code blocks and
   the overlay. Findings highlight in place using the same path+offset approach as
   `textChange.anchor`.
-- **Selection mode** lints only the selected text.
 - **Effort:** ~2–3 days, shared with #3.
 
 ### 3. Readability
@@ -370,6 +388,7 @@ stays with tool #8.
 | Accessibility engine | `axe-core` 4.14.0 (MPL-2.0). Sa11y rejected on licence |
 | Spelling engine | `nspell` + `dictionary-en` (~600 KB). **Harper rejected**: 19.9 MB WASM for a capability now available in ~1 MB |
 | Style rules | Curated `write-good` set, individually toggleable, passive voice off by default. No deep grammar — the UI says "style" |
+| Grammar rules | Our own ~20-rule engine with stable ids and toggles; taxonomy and word lists borrowed from `opengrammer` (MIT, attributed), code not vendored; `compromise` for POS tagging |
 | Colour checker | Renamed **Style guide checker**; v1 checks colours, font families and type scale, configured from a `:root` paste or a plain list |
 | Default crawl depth | **2**, configurable 1–2 |
 | Capture-context display | One line in the ticket **description** (viewport at pin-drop time); **no** issue-panel section |
