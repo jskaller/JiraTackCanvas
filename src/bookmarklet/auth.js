@@ -107,8 +107,13 @@ export function createSessionManager(storage) {
 
   async function exchange(config, options = {}) {
     const canvasId = config.canvasId;
-    if (!options.force) {
-      const cached = read(canvasId);
+    const cached = read(canvasId);
+    // D51: a session minted before the QA pack was enabled carries
+    // `qaAvailable: false` for up to its 8-hour life, which would hide the tools
+    // from someone who just enabled them. When this browser wants QA tools, that
+    // answer is stale by definition, so exchange again.
+    const qaStale = config.qaTools === true && cached && cached.qaAvailable !== true;
+    if (!options.force && !qaStale) {
       if (
         cached
         && cached.expiresAt > Date.now()

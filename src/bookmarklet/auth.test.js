@@ -80,6 +80,16 @@ const run = async () => {
   await manager.exchange({ canvasId: 'guest', apiUrl: 'https://api', token: 'inviteA.install1' });
   check('legacy session is re-exchanged', calls, 3);
 
+  // D51: enabling QA tools invalidates a cached session that says unavailable.
+  responder = () => ({ scope: 'create', qaAvailable: false });
+  await manager.exchange({ canvasId: 'qa', apiUrl: 'https://api', token: 'inviteQA.install3' });
+  const afterOff = calls;
+
+  responder = () => ({ scope: 'create', qaAvailable: true });
+  const fresh = await manager.exchange({ canvasId: 'qa', apiUrl: 'https://api', token: 'inviteQA.install3', qaTools: true });
+  check('enabling QA tools forces a fresh exchange', calls, afterOff + 1);
+  check('fresh session carries qaAvailable', fresh.qaAvailable, true);
+
   console.log(`\n${passed}/${passed + failed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);
 };
