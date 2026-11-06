@@ -1191,6 +1191,57 @@ async function captureForTicket(clientX, clientY) {
  * newest non-empty value for each field. The seed ticket is bookkeeping, not a
  * previous ticket.
  */
+/**
+ * Raise a QA finding as a ticket (D51).
+ *
+ * Findings are page- or URL-level, so there is no element to pin. The pin goes
+ * at the centre of the current viewport and the finding itself carries the
+ * detail; element-based tools will supply a real selector later.
+ */
+async function raiseQaFinding({ tool, finding }) {
+  if (!current || current.composing || !current.canvasName) return;
+  const { overlay } = current;
+
+  const clientX = Math.round(window.innerWidth / 2);
+  const clientY = Math.round(window.innerHeight / 2);
+  const docWidth = Math.max(1, document.documentElement.scrollWidth || window.innerWidth);
+  const docHeight = Math.max(1, document.documentElement.scrollHeight || window.innerHeight);
+  const pinPosition = `${(((window.scrollX + clientX) / docWidth) * 100).toFixed(1)},${(((window.scrollY + clientY) / docHeight) * 100).toFixed(1)}`;
+
+  const capture = {
+    selector: null,
+    pinPosition,
+    clientX,
+    clientY,
+    consoleSnapshot: '',
+    elementTag: null,
+  };
+
+  if (current.qaLauncher) current.qaLauncher.setOpen(false);
+  clearPendingPin();
+  current.pendingPin = createPendingPin(overlay.overlayEl, capture);
+
+  const summary = `${tool.name}: ${finding.message || 'issue'}`.slice(0, 240);
+  const description = [
+    `${tool.name} finding`,
+    finding.message || '',
+    finding.url || window.location.href,
+  ].filter(Boolean).join('\n');
+
+  const screenshotDataUrl = await captureForTicket(clientX, clientY);
+  if (!current) return;
+
+  openTicketForm({
+    capture,
+    screenshotDataUrl,
+    initialSummary: summary,
+    initialDescription: description,
+    textChange: null,
+    textSelection: null,
+    defaults: computeDefaults(),
+  });
+}
+
 function computeDefaults() {
   if (!current || !current.session) return {};
   const session = current.session;
@@ -1980,6 +2031,7 @@ async function init(config) {
         if (id === 'network') return collectNetworkFailures();
         return { ok: false, error: 'Not built yet' };
       },
+      onRaise: (payload) => raiseQaFinding(payload),
     });
     current.textSuggest = installTextSuggest({
       host: overlay.overlayEl,

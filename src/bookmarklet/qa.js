@@ -31,7 +31,7 @@ export const QA_TOOLS = [
 const FONT = 'font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
 const SHADOW = 'box-shadow:0 8px 24px rgba(9,30,66,.28);';
 
-export function createQaLauncher({ host, runTool }) {
+export function createQaLauncher({ host, runTool, onRaise }) {
   if (!host) return null;
 
   const button = document.createElement('button');
@@ -68,22 +68,41 @@ export function createQaLauncher({ host, runTool }) {
 
   const rows = new Map();
 
-  function renderDetails(entry, lines) {
+  function renderDetails(entry, items) {
     entry.details.textContent = '';
-    if (!lines.length) {
+    if (!items.length) {
       entry.details.hidden = true;
       return;
     }
-    const shown = lines.slice(0, 50);
-    shown.forEach((line) => {
-      const item = document.createElement('div');
-      item.textContent = line;
-      item.style.cssText = 'padding:2px 0;word-break:break-all;';
-      entry.details.appendChild(item);
+    const shown = items.slice(0, 50);
+    shown.forEach((item) => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:6px;padding:2px 0;';
+
+      const text = document.createElement('span');
+      text.textContent = item.text;
+      text.style.cssText = 'word-break:break-all;min-width:0;';
+      row.appendChild(text);
+
+      // A finding becomes a pin; that is what turns the panel into a workflow.
+      if (item.finding && typeof onRaise === 'function') {
+        const raise = document.createElement('button');
+        raise.type = 'button';
+        raise.dataset.qaRaise = entry.tool.id;
+        raise.textContent = 'Raise';
+        raise.style.cssText = 'flex:0 0 auto;padding:1px 6px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#0052cc;font:inherit;font-size:10px;cursor:pointer;';
+        raise.addEventListener('click', (event) => {
+          event.stopPropagation();
+          onRaise({ tool: entry.tool, finding: item.finding });
+        });
+        row.appendChild(raise);
+      }
+
+      entry.details.appendChild(row);
     });
-    if (lines.length > shown.length) {
+    if (items.length > shown.length) {
       const more = document.createElement('div');
-      more.textContent = `\u2026and ${lines.length - shown.length} more`;
+      more.textContent = `\u2026and ${items.length - shown.length} more`;
       more.style.cssText = 'padding:2px 0;color:#6b778c;';
       entry.details.appendChild(more);
     }
@@ -96,7 +115,10 @@ export function createQaLauncher({ host, runTool }) {
       entry.state.title = `${result.unknown} response(s) could not be read (cross-origin without Timing-Allow-Origin).`;
     }
     const findings = (result && result.findings) || [];
-    renderDetails(entry, findings.map((finding) => `${finding.status}  ${finding.url}`));
+    renderDetails(entry, findings.map((finding) => ({
+      text: `${finding.status}  ${finding.url}`,
+      finding,
+    })));
   }
 
   function applyResult(entry, result) {
@@ -111,7 +133,10 @@ export function createQaLauncher({ host, runTool }) {
     }
     const count = Array.isArray(result.findings) ? result.findings.length : 0;
     entry.state.textContent = count === 0 ? 'No issues' : `${count} found`;
-    renderDetails(entry, (result.findings || []).map((finding) => finding.message || finding.url || ''));
+    renderDetails(entry, (result.findings || []).map((finding) => ({
+      text: finding.message || finding.url || '',
+      finding,
+    })));
   }
 
   async function start(entry) {
@@ -124,7 +149,7 @@ export function createQaLauncher({ host, runTool }) {
       applyResult(entry, result);
     } catch (e) {
       entry.state.textContent = 'Failed';
-      renderDetails(entry, [String((e && e.message) || e)]);
+      renderDetails(entry, [{ text: String((e && e.message) || e) }]);
     } finally {
       entry.running = false;
     }
