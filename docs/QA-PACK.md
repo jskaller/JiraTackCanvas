@@ -31,11 +31,12 @@ edition (PR-21).
 
 | Shared (built once) | Used by |
 | --- | --- |
-| Offscreen WASM host, lazily instantiated per engine | Harper, Squoosh codec, axe |
+| Offscreen document (WASM host) | Squoosh codecs only |
+| Analysis content script (DOM + pure-JS engines) | axe-core, nspell, style rules |
 | SW fetch layer — HEAD, ranged GET, 5 s abort, concurrency, body cancel | Link checker, large assets |
 | DOM extractors (text blocks, images, links, computed styles) | Every scan tool |
 | Findings model `{ tool, rule, severity, target, message, fix, evidence }` | All tools |
-| Per-canvas config and ignore lists | Spelling/grammar, thresholds, palette |
+| Per-canvas config and ignore lists | Spelling/style, thresholds, palette |
 
 **Independent runs.** Results are keyed by `tool + canonical URL + run id`, never a shared
 blob. Three states are always distinct in the UI:
@@ -57,9 +58,17 @@ its own probing.
 **One scheduler, per-tool quotas.** Link check and image audit share the SW fetch layer.
 Without a shared budget, running both starves the UI and hammers the site.
 
-**Failure isolation.** A codec OOM must not silently kill Harper for the session. If an
-engine restarts, dependent tools report "engine restarted — re-run" rather than showing
-stale findings.
+**Failure isolation.** A codec OOM must not silently kill the spelling engine for the
+session. If an engine restarts, dependent tools report "engine restarted — re-run" rather
+than showing stale findings.
+
+**One results surface.** Everything renders in the injected overlay — no browser side panel,
+because Chrome's `sidePanel` and Firefox's `sidebar_action` are different APIs and would mean
+a second UI to build and maintain. Width is user-selectable: open at 480 px, drag between
+320 and 720, remembered per browser, with presets. The panel width follows the drag live; the
+page layout (push margin, fixed-element shift, fit scale) is applied on release, because
+reflowing the host page on every pixel janks on heavy sites. The page content area is never
+allowed below ~480 px.
 
 ---
 
@@ -67,15 +76,36 @@ stale findings.
 
 | Dependency | For | Status |
 | --- | --- | --- |
-| `harper.js` v3.0.0 (Apache-2.0) + `fflate` | Spelling and grammar | **approved** |
-| Squoosh codec WASM (one codec: mozjpeg for JPEG, WebP for the rest) | Large-asset re-encode tier | **approved** |
-| `wasm-unsafe-eval` in `content_security_policy.extension_pages` | Instantiating the WASM engines | **approved** |
+| `nspell` + `dictionary-en` | Spelling, with suggestions (~600 KB) | **approved** |
+| `write-good` rule set, hand-curated | Style rules — passive voice, weasel words, clichés, wordiness (~90 KB) | **approved** |
+| `compromise` (`builds/one`) | Optional custom heuristics — capitalisation, repeated words (~95 KB) | **approved if needed** |
+| Squoosh codec WASM (mozjpeg for JPEG, WebP for the rest) | Large-asset re-encode tier | **approved** |
+| `wasm-unsafe-eval` in `content_security_policy.extension_pages` | Instantiating the Squoosh codecs in the offscreen document | **approved** |
 | `axe-core` 4.14.0 (MPL-2.0) | Accessibility scan — WCAG 2.2 A/AA. File-level copyleft: bundle it, keep the notice, do not modify its files | **approved** |
 | `mammoth` | DOCX import for copy-doc review | not needed for v1 |
 
-No package is added without approval (AGENTS.md).
+All of the above are MIT or BSD except axe-core (MPL-2.0). No package is added without
+approval (AGENTS.md).
 
-**Rejected:** `sa11y` (GPL-2.0-or-later — bundling it would oblige the extension to be GPL). It is also a content-author UI rather than an engine. Worth borrowing its plain-language fix copy, not its code.
+**Rejected:** `harper.js` — 19.9 MB of WASM (8.2 MB gzipped) for the whole package, which every
+user would carry for a capability now available in ~1 MB. Also rejected: `sa11y`
+(GPL-2.0-or-later — bundling it would oblige the extension to be GPL; it is also a
+content-author UI rather than an engine).
+
+### Package size
+
+| Component | Installed | Download (gzip) |
+| --- | --- | --- |
+| Current extension | 464 KB | ~120 KB |
+| Spelling + style + compromise | ~800 KB | ~250 KB |
+| axe-core (minified) | 636 KB | 177 KB |
+| Squoosh encoders (WebP + mozjpeg) | 595 KB | 188 KB |
+| QA UI and tool logic | ~200 KB | ~60 KB |
+| **Total** | **~2.7 MB** | **~800 KB** |
+
+This is the reason Harper was dropped: 2.7 MB is unremarkable for a browser extension,
+22 MB is not. Engines still ship in the package — MV3 forbids remotely hosted code,
+WASM included — but they are instantiated lazily.
 
 ---
 
@@ -83,8 +113,8 @@ No package is added without approval (AGENTS.md).
 
 | # | Tool | Verdict | Runs in | Effort |
 | --- | --- | --- | --- | --- |
-| 1 | Spelling — selection + full page | Yes, via Harper | offscreen | shared with 2 |
-| 2 | Grammar — selection + full page | Yes, via Harper | offscreen | 3–4 d combined |
+| 1 | Spelling — selection + full page | Yes — nspell + dictionary | content script | 1.5–2 d |
+| 2 | Style rules — selection + full page | Yes — curated rules; **no deep grammar** | content script | shared with 1 |
 | 3 | Readability — selection + full page | Yes | page | 0.5–1 d |
 | 4 | Diff check — selection vs pasted text | Yes | page | 1–2 d |
 | 5 | Copy doc review | Partial | page | 3–5 d |
@@ -103,23 +133,26 @@ No package is added without approval (AGENTS.md).
 
 ## Tool details
 
-### 1–2. Spelling and grammar
+### 1–2. Spelling and style
 
-- **Engine:** `harper.js` v3.0.0 (Apache-2.0), local WASM. No network, no text leaves the browser.
-- **Before committing:** measure the **shipped artifact** — the npm package unpacks to 94.8 MB
-  but that includes node and web builds. The real WASM + glue should be single-digit MB.
-  This measurement gates packaging and the store listing.
-- **Runs in the offscreen document**, not the page world: the injected SDK lives under the
-  host page's CSP, which blocks `wasm-eval`. The offscreen document is persistent for the
-  session; instantiate lazily on the first scan (instantiation is noticeable).
-- **Spelling and grammar are one engine** with two rule groups; there is no separate word list.
-- **Text extraction** happens in the page world (visible text blocks, excluding editable
-  fields, code blocks and the overlay); **offsets are mapped back to DOM ranges** using the
-  same path+offset approach as `textChange.anchor`, so findings can be highlighted in place.
-- **Selection mode** lints only the selected text and highlights inside that range.
-- **English only.** Put it in the listing copy.
-- **Ignore list per canvas** (brand names, product names), or the false-positive rate makes
-  the tool untrustworthy.
+- **Spelling:** `nspell` + `dictionary-en` (~600 KB), with suggestions. English (en-US) only; a
+  GB dictionary exists if it is ever needed. Per-canvas ignore list for brands and product
+  names, or the false-positive rate makes it untrustworthy.
+- **Style:** a curated `write-good` rule set — passive voice, weasel words, clichés,
+  wordiness, adverbs, repeated words, indefinite article. Each rule is individually
+  toggleable, and the controversial ones (passive voice especially) are **off by default**:
+  flagging every passive sentence annoys anyone who writes well.
+- **No deep grammar.** Subject–verb agreement and tense are not available offline at this
+  size. The UI says **style**, not grammar. Over-promising here is how the tool loses trust
+  at the first missed error.
+- **Runs in the extension's analysis content script**, not the page world: it needs the live
+  DOM, and the isolated world is not governed by the page's CSP. nspell is plain JS, so the
+  WASM CSP entry is not involved.
+- **Text extraction** covers visible text blocks, excluding editable fields, code blocks and
+  the overlay. Findings highlight in place using the same path+offset approach as
+  `textChange.anchor`.
+- **Selection mode** lints only the selected text.
+- **Effort:** ~2–3 days, shared with #3.
 
 ### 3. Readability
 
@@ -335,10 +368,12 @@ stays with tool #8.
 | Question | Decision |
 | --- | --- |
 | Accessibility engine | `axe-core` 4.14.0 (MPL-2.0). Sa11y rejected on licence |
+| Spelling engine | `nspell` + `dictionary-en` (~600 KB). **Harper rejected**: 19.9 MB WASM for a capability now available in ~1 MB |
+| Style rules | Curated `write-good` set, individually toggleable, passive voice off by default. No deep grammar — the UI says "style" |
 | Colour checker | Renamed **Style guide checker**; v1 checks colours, font families and type scale, configured from a `:root` paste or a plain list |
 | Default crawl depth | **2**, configurable 1–2 |
 | Capture-context display | One line in the ticket **description** (viewport at pin-drop time); **no** issue-panel section |
-| Harper packaging | **Gate:** measure the shipped WASM artifact before any packaging or listing decision |
+| Results surface | Injected overlay only; **user-selectable width** (default 480, clamp 320–720, applied on release) |
 | DOCX import | Not in v1 |
 
 Nothing is waiting on a decision now; what remains is build order.

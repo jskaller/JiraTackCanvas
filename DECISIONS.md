@@ -822,6 +822,28 @@ The tool list, per-tool rules and build notes are kept in `docs/QA-PACK.md`.
 
 **Applies to:** `docs/ALIGNMENT-DECISIONS.md` PR-19…PR-23, B-06; `docs/MARKETPLACE.md`.
 
+### D51 — QA pack architecture: one package, gated by the Jira side
+
+**Status:** Resolved (2026-11-06)
+
+**Question:** the QA tools are an optional licensed tier, but a store listing ships one artifact. Where does the code live, and what decides whether it runs?
+
+**Resolution:**
+
+1. **One extension binary.** Two extensions would mean two listings, two reviews, two installs and a migration path for customers. A companion extension adds cross-extension IPC for no security gain. Everything ships in one package; the licence decides whether it is usable.
+2. **Three gates, three owners.** The **edition** (Atlassian licence) decides whether the pack is available at all, and is read server-side into a `qaAvailable` session claim. The **user** decides whether it is on in this browser (a stored preference). The **server** re-checks every QA write and returns `UPGRADE_REQUIRED`.
+3. **Engines ship in the package.** MV3 forbids remotely hosted code, WebAssembly included, so they cannot be fetched on first use. They are *instantiated* lazily; the package carries them either way.
+4. **Placement.** DOM extraction, spelling, style rules and axe-core run in the extension's analysis content script (live DOM, isolated world, page CSP not involved). Cross-origin probing runs in the service worker. Squoosh's WASM runs in the offscreen document, which is the only place the `wasm-unsafe-eval` CSP applies.
+5. **One results surface.** The injected overlay, with user-selectable width (default 480, clamp 320–720, page layout applied on release). No browser side panel: Chrome's `sidePanel` and Firefox's `sidebar_action` are different APIs and would mean a second UI.
+6. **Trust boundary, stated honestly.** Purely local analysis can be unlocked by patching the extension; that is unavoidable for any client-side feature. The gate therefore protects what has value: the UI is hidden unless `qaAvailable`, and every write is server-checked.
+7. **Staleness.** The session lasts 8 h, so a downgrade hides the UI at the next exchange while writes are refused immediately. If the server cannot be reached, the gate stays closed rather than half-working on defaults.
+
+**Rejected alternatives:** two extensions (listings, review, migration); a companion add-on (IPC, same problems); remote-loaded engines (MV3 forbids it, WASM included); a browser side panel as the primary surface (split UI, two APIs); client-only gating (no protection for writes).
+
+**Known limitations:** the pack cannot be sold before the extension is published and editions are enabled; `editionsEnabled` is irreversible; local-only tools are patchable by design.
+
+**Applies to:** `docs/QA-PACK.md`; DECISIONS D49, D50; PR-21; `src/extension/*`, `src/bookmarklet/*`, `src/webtrigger/actions/exchangeToken.js`.
+
 ## How to update this file
 
 When a decision is resolved:
