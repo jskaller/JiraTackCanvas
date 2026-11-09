@@ -28,7 +28,12 @@ not surfaced anywhere new).
 
 - **Triage (built):** every finding is Keep or Stet, per reviewer, synced through
   `qaGetDecisions`/`qaSaveDecisions` and keyed by canvas+page+tool. The review queue walks
-  open findings with `K`/`S`. Decisions survive a re-run because findings carry stable keys.
+  open findings with `K`/`S`; `M` mutes a rule for that reviewer. Decisions survive a re-run
+  because findings carry stable keys.
+- **Ignore list (built, Q17):** shared canvas config (`qaIgnore`, `qaGetIgnore`/
+  `qaSetIgnore`). Two stets of the same term offer promotion, with a confirmation because it
+  affects every reviewer. Ignored terms are filtered from later scans and counted, not
+  silently dropped.
 
 ---
 

@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  filterIgnoredResult,
   findingKey,
+  ignoredTermOf,
   makeFinding,
   normaliseText,
   sentenceAround,
@@ -104,4 +106,32 @@ test('withKey leaves an existing key alone', () => {
 
 test('FIRST is where the fixture sentence starts looking for the match', () => {
   assert.equal(FIRST, PAGE.indexOf('quick'));
+});
+
+test('the ignored term is read from whichever field the tool used', () => {
+  assert.equal(ignoredTermOf({ word: ' JiraTack ' }), 'jiratack');
+  assert.equal(ignoredTermOf({ evidence: { word: 'JiraTack' } }), 'jiratack');
+  assert.equal(ignoredTermOf({ evidence: { matched: 'their going' } }), 'their going');
+  assert.equal(ignoredTermOf({ snippet: 'teh' }), 'teh');
+  assert.equal(ignoredTermOf({ message: 'no term here' }), '');
+});
+
+test('ignored findings are dropped and counted', () => {
+  const result = {
+    ok: true,
+    findings: [
+      { message: 'a', word: 'JiraTack' },
+      { message: 'b', word: 'teh' },
+      { message: 'c', word: 'recieve' },
+    ],
+  };
+  const filtered = filterIgnoredResult(result, [{ term: 'jiratack' }, { term: 'recieve' }]);
+  assert.deepEqual(filtered.findings.map((finding) => finding.message), ['b']);
+  assert.equal(filtered.ignored, 2);
+});
+
+test('a result with nothing ignored is returned untouched', () => {
+  const result = { ok: true, findings: [{ message: 'a', word: 'teh' }] };
+  assert.equal(filterIgnoredResult(result, ['jiratack']), result);
+  assert.equal(filterIgnoredResult(result, []), result);
 });

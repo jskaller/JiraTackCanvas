@@ -1,9 +1,10 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
 import { createQaLauncher } from './qa.js';
+import { filterIgnoredResult } from './qaFindings.js';
 import { collectNetworkFailures } from './qaNetwork.js';
 import { collectMissingAssets } from './qaAssets.js';
 import { collectPageLinks, checkLinks } from './qaLinks.js';
@@ -913,6 +914,25 @@ function renderPinsAndSidebar() {
   if (current.qaLauncher) {
     current.qaLauncher.setEnabled(qaGate);
     current.qaLauncher.setAccount(session ? session.accountId || null : null);
+  }
+
+  // Q17: the ignore list is shared per canvas, so load it once when the gate
+  // opens on a canvas (and again if the canvas changes).
+  if (!qaGate) {
+    current.qaIgnore = [];
+    current.qaIgnoreCanvas = null;
+  } else if (current.canvasName && current.qaIgnoreCanvas !== current.canvasName) {
+    current.qaIgnoreCanvas = current.canvasName;
+    const canvasForIgnore = current.canvasName;
+    getQaIgnore(config, session, canvasForIgnore)
+      .then((data) => {
+        if (!current || current.canvasName !== canvasForIgnore) return;
+        current.qaIgnore = (data && data.terms) || [];
+        if (current.qaLauncher) current.qaLauncher.setIgnored(current.qaIgnore);
+      })
+      .catch(() => {
+        // The tools still run; only the ignore list is missing.
+      });
   }
 
   if (current.pinModeController) {
@@ -2063,26 +2083,34 @@ async function init(config) {
       composing: false,
       composeListOpen: false,
       qaLauncher: null,
+      qaIgnore: [],
+      qaIgnoreCanvas: null,
     };
     current.layoutMode = applyLayoutMode(getStoredLayoutMode());
     setStoredLayoutMode(current.layoutMode);
+
+    async function runQaTool(id, input) {
+      if (id === 'network') return collectNetworkFailures();
+      if (id === 'missing-assets') return collectMissingAssets();
+      if (id === 'links') return runPageLinkCheck();
+      if (id === 'hygiene') return collectHygieneIssues();
+      if (id === 'style-guide') return runStyleGuideCheck();
+      if (id === 'readability') return collectReadabilityIssues();
+      if (id === 'accessibility') return collectAccessibilityIssues();
+      if (id === 'grammar') return collectGrammarIssues();
+      if (id === 'assets') return collectLargeAssetIssues();
+      if (id === 'diff') return collectDiffIssues();
+      if (id === 'spelling') return collectSpellingIssues();
+      if (id === 'copy-doc') return collectCopyDocIssues(input);
+      return { ok: false, error: 'Not built yet' };
+    }
+
     current.qaLauncher = createQaLauncher({
       host: overlay.qaHostEl,
-      runTool: (id, input) => {
-        if (id === 'network') return collectNetworkFailures();
-        if (id === 'missing-assets') return collectMissingAssets();
-        if (id === 'links') return runPageLinkCheck();
-        if (id === 'hygiene') return collectHygieneIssues();
-        if (id === 'style-guide') return runStyleGuideCheck();
-        if (id === 'readability') return collectReadabilityIssues();
-        if (id === 'accessibility') return collectAccessibilityIssues();
-        if (id === 'grammar') return collectGrammarIssues();
-        if (id === 'assets') return collectLargeAssetIssues();
-        if (id === 'diff') return collectDiffIssues();
-        if (id === 'spelling') return collectSpellingIssues();
-        if (id === 'copy-doc') return collectCopyDocIssues(input);
-        return { ok: false, error: 'Not built yet' };
-      },
+      runTool: async (id, input) => filterIgnoredResult(
+        await runQaTool(id, input),
+        current ? current.qaIgnore : [],
+      ),
       onRaise: (payload) => raiseQaFinding(payload),
       // Decisions are keyed by canvas+page, so triage needs an open canvas.
       canDecide: () => Boolean(current && current.canvasName),
@@ -2109,6 +2137,21 @@ async function init(config) {
             decisions: (state && state.decisions) || {},
             suppressedRules: (state && state.suppressedRules) || {},
           });
+        },
+        // Q17: the ignore list is shared canvas config, so the panel reads it
+        // and can promote a repeated stet into it (with a confirmation).
+        getIgnored: () => (current && Array.isArray(current.qaIgnore) ? current.qaIgnore : []),
+        addIgnore: async (term) => {
+          if (!current || !current.session || !current.canvasName) {
+            throw new Error('No canvas is open.');
+          }
+          const data = await setQaIgnore(current.config, current.session, {
+            canvasId: current.canvasName,
+            term,
+            action: 'add',
+          });
+          if (current) current.qaIgnore = (data && data.terms) || [];
+          return current ? current.qaIgnore : [];
         },
       },
     });

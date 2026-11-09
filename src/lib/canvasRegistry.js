@@ -362,8 +362,35 @@ export async function setCanvasStyleGuide(key, guide) {
   return writeCanvasRecord({ ...record, styleGuide: { colours, fonts } });
 }
 
-/** The canvas card preview lives on the record, so clearing cannot miss a key. */
-export async function setCanvasThumbnail(key, dataUrl) {
+/**
+ * QA ignore list for a canvas (Q17): brand names, product names and values the
+ * team has agreed are correct. Shared config, not a reviewer decision — a brand
+ * name is a fact about the client, not an opinion — so it lives on the record
+ * next to the style guide.
+ */
+export async function setCanvasIgnoreList(key, terms) {
+  const record = await readCanvasRecord(key);
+  if (!record) return null;
+  const cleaned = (Array.isArray(terms) ? terms : [])
+    .map((entry) => {
+      if (typeof entry === 'string') return { term: entry, by: null, at: null };
+      if (entry && typeof entry.term === 'string') {
+        return {
+          term: entry.term,
+          by: typeof entry.by === 'string' ? entry.by : null,
+          at: typeof entry.at === 'string' ? entry.at : null,
+        };
+      }
+      return null;
+    })
+    .filter(Boolean)
+    .map((entry) => ({ ...entry, term: entry.term.trim().slice(0, 80) }))
+    .filter((entry) => entry.term.length > 0)
+    .slice(0, 300);
+  return writeCanvasRecord({ ...record, qaIgnore: cleaned });
+}
+
+/** The canvas card preview lives on the record, so clearing cannot miss a key. */export async function setCanvasThumbnail(key, dataUrl) {
   const record = await readCanvasRecord(key);
   if (!record) return null;
   const next = {

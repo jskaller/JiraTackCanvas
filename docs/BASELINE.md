@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.120.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-09T20:25Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.121.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-09T22:53Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `0139382b580f` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `e5714bccb79b` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-09.** Development runs the current tree as app **5.120.0**, SDK `0139382b580f`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-09.** Development runs the current tree as app **5.121.0**, SDK `e5714bccb79b`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -111,6 +111,7 @@
 | QA tranche 1: reviewer decisions (Q7) stored per account, synced across that reviewer's browsers and never shared; new qaGetDecisions/qaSaveDecisions actions with the pack gate and guest refusal; UPGRADE_REQUIRED registered. Fixes getStyleGuide importing canAccessCanvas from the wrong module. | working tree (uncommitted) | **Deployed** 2026-11-09 as 5.118.0 |
 | QA tranche 2a: panel shell — one table-driven renderer in place of thirteen branches, alphabetical tools, resizable width (480 default, 320-720, remembered), run states with elapsed time and cancel, severity filters, and a timestamp/page line on every result. | working tree (uncommitted) | **Deployed** 2026-11-09 as 5.119.0 |
 | QA tranche 2b (part 1): Keep/Stet triage per finding with a review queue (K/S), synced per reviewer and surviving re-runs; triage requires an open canvas. Fixes every scan excluding JiraTack's own overlay/sidebar, which had made the link checker report JiraTack's own links. | working tree (uncommitted) | **Deployed** 2026-11-09 as 5.120.0 |
+| QA tranche 2b (part 2): rule mute (M, per reviewer, undoable) and the shared canvas ignore list with Q17 promotion after two stets; ignored terms are filtered from later scans and counted. New qaGetIgnore/qaSetIgnore actions. | working tree (uncommitted) | **Deployed** 2026-11-09 as 5.121.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

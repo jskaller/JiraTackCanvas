@@ -99,6 +99,15 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'qaSaveDecisions', payload, true);
   }
 
+  /** Q17: the canvas-wide ignore list (shared config, not a decision). */
+  async function getQaIgnore(config, session, canvasId) {
+    return postAction(config, session, 'qaGetIgnore', { canvasId }, true);
+  }
+
+  async function setQaIgnore(config, session, payload) {
+    return postAction(config, session, 'qaSetIgnore', payload, true);
+  }
+
   async function listCanvasesForUser(config, session) {
     return postAction(config, session, 'listCanvasesForUser', {}, true);
   }
@@ -198,6 +207,8 @@ export function createApiClient(options = {}) {
     getStyleGuide,
     getQaDecisions,
     saveQaDecisions,
+    getQaIgnore,
+    setQaIgnore,
     listCanvasesForUser,
     createCanvas,
     searchUsers,
@@ -220,6 +231,8 @@ export const getIssueTypes = browserClient.getIssueTypes;
 export const getStyleGuide = browserClient.getStyleGuide;
 export const getQaDecisions = browserClient.getQaDecisions;
 export const saveQaDecisions = browserClient.saveQaDecisions;
+export const getQaIgnore = browserClient.getQaIgnore;
+export const setQaIgnore = browserClient.setQaIgnore;
 export const listCanvasesForUser = browserClient.listCanvasesForUser;
 export const createCanvas = browserClient.createCanvas;
 export const searchUsers = browserClient.searchUsers;

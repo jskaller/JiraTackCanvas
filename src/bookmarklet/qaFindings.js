@@ -92,6 +92,45 @@ export function withKey(tool, finding) {
   return makeFinding(tool, finding || {});
 }
 
+/**
+ * The word or phrase an ignore list would match, if this finding has one.
+ *
+ * Tools disagree about where they put it (spelling keeps `word`, grammar keeps
+ * `snippet`, newer tools use `evidence`), so the lookup is centralised rather
+ * than repeated in the panel and the filter.
+ */
+export function ignoredTermOf(finding) {
+  if (!finding || typeof finding !== 'object') return '';
+  const candidates = [
+    finding.word,
+    finding.evidence && finding.evidence.word,
+    finding.evidence && finding.evidence.matched,
+    finding.snippet,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim().length > 0) {
+      return candidate.trim().toLowerCase();
+    }
+  }
+  return '';
+}
+
+/** Drops findings the canvas has already agreed to ignore (Q17). */
+export function filterIgnoredResult(result, terms) {
+  if (!result || result.ok !== true || !Array.isArray(result.findings)) return result;
+  const ignored = new Set(
+    (Array.isArray(terms) ? terms : [])
+      .map((entry) => (entry && typeof entry === 'object' ? entry.term : entry))
+      .filter((term) => typeof term === 'string' && term.trim().length > 0)
+      .map((term) => term.trim().toLowerCase()),
+  );
+  if (ignored.size === 0) return result;
+
+  const kept = result.findings.filter((finding) => !ignored.has(ignoredTermOf(finding)));
+  if (kept.length === result.findings.length) return result;
+  return { ...result, findings: kept, ignored: result.findings.length - kept.length };
+}
+
 function isTerminator(text, index) {
   const char = text[index];
   if (char !== '.' && char !== '!' && char !== '?') return false;

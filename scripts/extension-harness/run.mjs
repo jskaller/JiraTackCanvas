@@ -493,6 +493,43 @@ async function main() {
           JSON.stringify(qaFilter),
         );
 
+        // Rule suppression (2b): a noisy rule is muted for this reviewer, and
+        // the rows disappear without losing the finding's decision.
+        const qaMute = JSON.parse(await page.evaluate(`(async () => {
+          const review = document.querySelector('[data-qa-review="links"]');
+          if (!review) return JSON.stringify({ ok: false, reason: 'no-review-button' });
+          review.click();
+          await new Promise((r) => window.setTimeout(r, 60));
+          const panel = document.getElementById('jiratack-qa-panel');
+          let error = '';
+          window.addEventListener('error', (event) => { error = event.message; }, { once: true });
+          panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }));
+          await new Promise((r) => window.setTimeout(r, 150));
+          const rows = document.querySelectorAll('[data-qa-rows="links"] [data-qa-status]');
+          const line = document.querySelector('[data-qa-decisions="links"]');
+          const unmute = document.querySelector('[data-qa-unmute]');
+          return JSON.stringify({
+            ok: true,
+            rows: rows.length,
+            line: line ? line.textContent : '',
+            unmute: Boolean(unmute),
+            error,
+          });
+        })()`));
+        record(
+          'qa: muting a rule hides its rows and offers an unmute',
+          qaMute.ok === true
+            && qaMute.rows === 0
+            && /hidden by rule/.test(String(qaMute.line))
+            && qaMute.unmute === true,
+          JSON.stringify(qaMute),
+        );
+
+        await page.evaluate(`(() => {
+          const unmute = document.querySelector('[data-qa-unmute]');
+          if (unmute) unmute.click();
+        })()`);
+
         const qaHygiene = await page.evaluate(`(async () => {
           const button = document.querySelector('[data-qa-run="hygiene"]');
           if (!button) return 'no-button';

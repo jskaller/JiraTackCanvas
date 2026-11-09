@@ -856,7 +856,9 @@ A floating panel, separate from the sidebar, available only when `qaAvailable` i
 - **Run per tool**, with a **Cancel** that stops waiting immediately: the scan may finish in the background, but its result is ignored and never rendered.
 - **Results are rows, not a blob.** Each row carries its severity, and the panel offers filters derived from what actually came back (All, errors, warnings, suggestions, unverified). Rows are capped at 50 per filter with an explicit "…and N more".
 - **Every finding is triaged Keep or Stet** (Q7/Q17). Keep marks it for the ticket; Stet accepts it as-is and leaves it out. Decisions belong to the reviewer, follow them between browsers, and survive a re-run because each finding has a stable key. When no canvas is open the panel says so and disables triage, because decisions are keyed by canvas and page.
-- **Review queue:** *Review N* walks the open findings one at a time with `K` keep, `S` stet, arrow keys to move, `Escape` to stop.
+- **Review queue:** *Review N* walks the open findings one at a time with `K` keep, `S` stet, `M` mute the rule, arrow keys to move, `Escape` to stop. Only one queue runs at a time, so a key never lands on a tool the reviewer is not looking at.
+- **Muted rules** are a reviewer-level decision: the rule's rows hide, the decision line says how many, and *Unmute* restores them.
+- **Shared ignore list (Q17).** Stetting the same term twice offers to add it to the canvas ignore list — a shared write, so it asks first and says who it affects. Ignored terms are filtered out of later scans, and the tool reports how many were ignored rather than silently returning fewer findings.
 - **Each result records when and where it ran** (`14:32 · /pricing`), and says "another page" when the page has changed since, rather than passing stale findings off as current.
 - **Width** opens at 480 px, drags between 320 and 720, adjusts by 20 px with the arrow keys on the grip, and is remembered per browser. The panel floats; it does not reflow the host page.
 - Each finding offers **Raise**, which still opens the normal ticket form; the group raise arrives with the QA ticket hierarchy.

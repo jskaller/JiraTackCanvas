@@ -27,13 +27,16 @@ import { summariseLargeAssets } from './qaLargeAssets.js';
 import { summariseDiff } from './qaDiff.js';
 import { summariseSpelling } from './qaSpelling.js';
 import { summariseCopyDoc } from './qaCopyDoc.js';
-import { withKey } from './qaFindings.js';
+import { ignoredTermOf, withKey } from './qaFindings.js';
 import {
   DECISION,
   decisionFor,
   emptyDecisions,
+  isRuleSuppressed,
   setDecision,
+  suppressRule,
   tally,
+  unsuppressRule,
 } from './qaDecisions.js';
 import { normalizeUrl } from '../shared/urlNormalize.js';
 
@@ -242,6 +245,25 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
 
   const rows = new Map();
 
+  // Q17: the canvas ignore list is shared config, loaded by the host.
+  let ignoredItems = [];
+  let ignoredSet = new Set();
+
+  function setIgnored(list) {
+    ignoredItems = Array.isArray(list) ? list : [];
+    ignoredSet = new Set(
+      ignoredItems
+        .map((entry) => (entry && typeof entry === 'object' ? entry.term : entry))
+        .filter((term) => typeof term === 'string' && term.trim().length > 0)
+        .map((term) => term.trim().toLowerCase()),
+    );
+    Array.from(rows.values()).forEach((entry) => {
+      renderChips(entry);
+      renderRows(entry);
+      renderDecisionLine(entry);
+    });
+  }
+
   function setWidth(next, persist) {
     const clamped = Math.max(WIDTH.min, Math.min(WIDTH.max, Math.round(next)));
     panel.style.width = `${clamped}px`;
@@ -338,12 +360,15 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
       entry.decisionText.textContent = 'Select a canvas to keep decisions';
       entry.decisionLine.style.color = '#974f0c';
       if (entry.reviewButton) entry.reviewButton.hidden = true;
+      renderMuted(entry);
+      renderPrompt(entry);
       return;
     }
     const counts = tally((entry.rows || []).map((row) => ({ key: row.key, rule: row.rule })), entry.decisions);
     const parts = [`${counts.open} open`];
     if (counts.kept > 0) parts.push(`${counts.kept} kept`);
     if (counts.stet > 0) parts.push(`${counts.stet} stet`);
+    if (counts.suppressed > 0) parts.push(`${counts.suppressed} hidden by rule`);
     if (entry.saveError) parts.push('not saved');
     entry.decisionText.textContent = entry.rows.length > 0 ? parts.join(' \u00b7 ') : '';
     entry.decisionLine.style.color = entry.saveError ? '#bf2600' : '#6b778c';
@@ -351,6 +376,96 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
       entry.reviewButton.textContent = entry.reviewing ? 'Stop' : `Review ${counts.open}`;
       entry.reviewButton.hidden = entry.rows.length === 0 || (!entry.reviewing && counts.open === 0);
     }
+    renderMuted(entry);
+    renderPrompt(entry);
+  }
+
+  function renderMuted(entry) {
+    entry.unmute.textContent = '';
+    const muted = Object.keys(entry.decisions.suppressedRules || {});
+    muted.forEach((rule) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.dataset.qaUnmute = rule;
+      chip.textContent = `Unmute ${rule}`;
+      chip.style.cssText = 'padding:1px 6px;border:1px solid #dfe1e6;border-radius:10px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+      chip.addEventListener('click', (event) => {
+        event.stopPropagation();
+        entry.decisions = unsuppressRule(entry.decisions, rule);
+        scheduleSave(entry);
+        renderChips(entry);
+        renderRows(entry);
+        renderDecisionLine(entry);
+      });
+      entry.unmute.appendChild(chip);
+    });
+    entry.unmute.hidden = muted.length === 0;
+  }
+
+  function renderPrompt(entry) {
+    entry.prompt.textContent = '';
+    const term = entry.promptTerm;
+    entry.prompt.hidden = !term;
+    if (!term) return;
+
+    const label = document.createElement('span');
+    label.textContent = `Ignore "${term}" on this canvas?`;
+    label.style.cssText = 'font-size:10px;color:#974f0c;';
+
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.dataset.qaIgnoreAdd = term;
+    add.textContent = 'Add to ignore list';
+    add.title = 'Shared with every reviewer of this canvas';
+    add.style.cssText = 'padding:1px 6px;border:1px solid #974f0c;border-radius:10px;background:#fff;color:#974f0c;font:inherit;font-size:10px;cursor:pointer;';
+    add.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      if (!decisionStore || typeof decisionStore.addIgnore !== 'function') return;
+      try {
+        const terms = await decisionStore.addIgnore(term);
+        ignoredItems = Array.isArray(terms) ? terms : ignoredItems;
+        ignoredSet = new Set(
+          ignoredItems
+            .map((item) => (item && typeof item === 'object' ? item.term : item))
+            .filter((value) => typeof value === 'string' && value.trim().length > 0)
+            .map((value) => value.trim().toLowerCase()),
+        );
+      } catch (e) {
+        entry.saveError = true;
+      }
+      entry.promptTerm = null;
+      renderChips(entry);
+      renderRows(entry);
+      renderDecisionLine(entry);
+    });
+
+    const no = document.createElement('button');
+    no.type = 'button';
+    no.dataset.qaIgnoreNo = term;
+    no.textContent = 'No';
+    no.style.cssText = 'padding:1px 6px;border:1px solid #dfe1e6;border-radius:10px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+    no.addEventListener('click', (event) => {
+      event.stopPropagation();
+      entry.dismissedIgnore.add(term);
+      entry.promptTerm = null;
+      renderDecisionLine(entry);
+    });
+
+    entry.prompt.appendChild(label);
+    entry.prompt.appendChild(add);
+    entry.prompt.appendChild(no);
+  }
+
+  /** Mute a rule for this reviewer: noisy rule, not a wrong finding. */
+  function muteRule(entry, rule) {
+    if (!rule) return;
+    entry.decisions = suppressRule(entry.decisions, rule, { by: entry.accountId });
+    scheduleSave(entry);
+    renderChips(entry);
+    renderRows(entry);
+
+    renderDecisionLine(entry);
+    if (entry.reviewing) advanceQueue(entry);
   }
 
   // --- rows and filters ----------------------------------------------------
@@ -428,6 +543,19 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
     scheduleSave(entry);
     renderChips(entry);
     renderRows(entry);
+
+    // Q17: the same term stetted twice is a candidate for the shared ignore
+    // list, because repeating a stet is the sign that it is a fact, not an
+    // opinion. Promotion is offered, never automatic.
+    if (next === DECISION.STET) {
+      const term = ignoredTermOf(row.finding);
+      if (term && !ignoredSet.has(term) && !entry.dismissedIgnore.has(term)) {
+        const count = (entry.stetCounts.get(term) || 0) + 1;
+        entry.stetCounts.set(term, count);
+        if (count >= 2) entry.promptTerm = term;
+      }
+    }
+
     renderDecisionLine(entry);
     if (entry.reviewing) advanceQueue(entry);
   }
@@ -503,7 +631,9 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
   function renderRows(entry) {
     entry.rowsEl.textContent = '';
     const all = entry.rows || [];
-    const visible = visibleRows(entry);
+    const visible = visibleRows(entry)
+      .filter((row) => !isRuleSuppressed(entry.decisions, row.rule))
+      .filter((row) => !ignoredSet.has(ignoredTermOf(row.finding)));
 
     if (all.length === 0) {
       entry.rowsEl.hidden = true;
@@ -531,7 +661,10 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
 
   // --- review queue --------------------------------------------------------
   function openRows(entry) {
-    return (entry.rows || []).filter((row) => kindOf(entry, row) === DECISION.OPEN);
+    return (entry.rows || [])
+      .filter((row) => kindOf(entry, row) === DECISION.OPEN)
+      .filter((row) => !isRuleSuppressed(entry.decisions, row.rule))
+      .filter((row) => !ignoredSet.has(ignoredTermOf(row.finding)));
   }
 
   function focusCurrent(entry) {
@@ -543,6 +676,11 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
   function startReview(entry) {
     const pending = openRows(entry);
     if (pending.length === 0) return;
+    // One queue at a time: keys must never land on a tool the reviewer is not
+    // looking at.
+    Array.from(rows.values()).forEach((other) => {
+      if (other !== entry && other.reviewing) stopReview(other);
+    });
     entry.reviewing = true;
     entry.queue.currentKey = pending[0].key;
     entry.filter = 'all';
@@ -599,10 +737,14 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
       return;
     }
     const key = String(event.key || '').toLowerCase();
-    if (key !== 'k' && key !== 's') return;
+    if (key !== 'k' && key !== 's' && key !== 'm') return;
     const row = (entry.rows || []).find((candidate) => candidate.key === entry.queue.currentKey);
     if (!row) return;
     event.preventDefault();
+    if (key === 'm') {
+      muteRule(entry, row.rule);
+      return;
+    }
     decide(entry, row, key === 'k' ? DECISION.KEPT : DECISION.STET);
   });
 
@@ -679,6 +821,11 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
     });
     entry.filter = 'all';
     entry.note = viewResult.note || '';
+    if (Number(result.ignored) > 0) {
+      entry.note = [entry.note, `${result.ignored} ignored by the canvas list`]
+        .filter(Boolean)
+        .join(' \u00b7 ');
+    }
     entry.resultAt = new Date();
     entry.resultUrl = window.location.href;
 
@@ -821,10 +968,20 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
 
       const decisionLine = document.createElement('div');
       decisionLine.dataset.qaDecisions = tool.id;
-      decisionLine.style.cssText = 'display:flex;align-items:center;gap:6px;padding:2px 0 4px;color:#6b778c;';
+      decisionLine.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:2px 0 4px;color:#6b778c;';
 
       const decisionText = document.createElement('span');
       decisionText.style.cssText = 'font-size:10px;';
+
+      const unmute = document.createElement('span');
+      unmute.dataset.qaUnmutes = tool.id;
+      unmute.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;';
+      unmute.hidden = true;
+
+      const prompt = document.createElement('span');
+      prompt.dataset.qaIgnorePrompt = tool.id;
+      prompt.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:4px;';
+      prompt.hidden = true;
 
       const reviewButton = document.createElement('button');
       reviewButton.type = 'button';
@@ -863,6 +1020,8 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
         noteEl,
         decisionLine,
         decisionText,
+        unmute,
+        prompt,
         reviewButton,
         filters,
         rowsEl,
@@ -883,10 +1042,15 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
         reviewing: false,
         queue: { currentKey: null, currentEl: null },
         accountId: null,
+        stetCounts: new Map(),
+        dismissedIgnore: new Set(),
+        promptTerm: null,
       };
 
       decisionLine.appendChild(decisionText);
       decisionLine.appendChild(reviewButton);
+      decisionLine.appendChild(unmute);
+      decisionLine.appendChild(prompt);
 
       // A tool that needs input gets its own control rather than a bare Run.
       if (tool.needsText) {
@@ -965,6 +1129,7 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
     setOpen,
     isOpen: () => open,
     width: () => Number(panel.dataset.qaWidth),
+    setIgnored,
     // The session identifies the reviewer; decisions are stamped with it.
     setAccount(accountId) {
       Array.from(rows.values()).forEach((entry) => {

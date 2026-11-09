@@ -457,9 +457,10 @@ Ordered so the risky global edits happen once, early, and behind a kill switch.
       behaviour before any shared code moves.
 - [x] **Tranche 2a — panel shell.** Table-driven renderer replacing the 13 branches, width,
       run states, filters, progress/cancel.
-- [x] **Tranche 2b — decisions (part 1).** Keep/Stet per finding, review queue with
-      `K`/`S`, per-reviewer sync, decisions survive a re-run. Still to come: rule
-      suppression, the shared ignore list, and stet→ignore-list promotion (Q17).
+- [x] **Tranche 2b — decisions.** Keep/Stet per finding, review queue with `K`/`S`, rule
+      mute with `M`, per-reviewer sync, decisions survive a re-run. Q17 promotion to the
+      shared canvas ignore list after two stets of the same term, and ignored terms are
+      filtered from later scans.
 - [ ] **Tranche 2c — raise.** Raise as QA group, master + subtasks, `qa` metadata, labels.
 - [ ] **Tranche 3 — tools 2–15.** Keys, decisions, payload, config, inputs and own UI, one
       tool at a time.

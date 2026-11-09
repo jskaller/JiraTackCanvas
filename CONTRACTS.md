@@ -628,6 +628,26 @@ suppressedRules: { [ruleId]:     { reason, by, at } }
 - More than 500 entries, or a record over 128 KB → `CAPACITY_EXCEEDED`.
 - `tool` must match `^[a-z0-9][a-z0-9-]{0,31}$`; a missing canvas, page or tool → `BAD_REQUEST`.
 
+### 3.13 `qaGetIgnore` / `qaSetIgnore` (Q17)
+
+```text
+Request (get): { action: "qaGetIgnore", payload: { canvasId } }
+Request (set): { action: "qaSetIgnore", payload: { canvasId, term, action?: "add" | "remove" } }
+Auth:          Bearer, scope create | view | universal (guests excluded)
+Gate:          claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success:       { ok: true, data: { terms: [{ term, by, at }], changed? } }
+```
+
+- The list lives on the **canvas record** as `qaIgnore`: shared config, not a reviewer
+  decision. A brand name is a fact about the client, not an opinion, so it must not have to be
+  repeated per person.
+- Any reviewer who can use the pack on that canvas may add or remove; the client confirms
+  before writing because it affects everyone.
+- Terms are trimmed to 80 characters and matched **case-insensitively**; adding a duplicate
+  keeps the existing entry (and its provenance) and reports `changed: false`. The list is
+  capped at 300 entries → `CAPACITY_EXCEEDED`.
+- A missing canvas → `NOT_FOUND`; a missing `canvasId` or blank `term` → `BAD_REQUEST`.
+
 ---
 
 ## Part 4 — Resolver contracts
