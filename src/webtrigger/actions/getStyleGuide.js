@@ -1,5 +1,5 @@
 import { errorResult } from '../../lib/errors.js';
-import { canAccessCanvas } from '../../lib/access.js';
+import { canAccessCanvas } from '../middleware/scope.js';
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
 
 /**

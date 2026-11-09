@@ -587,6 +587,47 @@ Success:  { priorities: [{ id, name }] }
 
 Proxies `GET /rest/api/3/priority` as the app. Accepts a plain array or `{ values: [] }`.
 
+### 3.11 `getStyleGuide` (D51) — backfilled
+
+```text
+Request:  { action: "getStyleGuide", payload: { canvasId: string } }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Success:  { ok: true, data: { colours: string[], fonts: string[] } }
+```
+
+Reads the canvas record's `styleGuide`. A canvas with no guide answers with empty arrays,
+not an error, so the caller can fall back to the page's own `:root` tokens. Missing
+`canvasId` → `BAD_REQUEST`; a guest without the canvas in `permittedCanvases` →
+`INSUFFICIENT_SCOPE`.
+
+### 3.12 `qaGetDecisions` / `qaSaveDecisions` (Q7)
+
+```text
+Request (get):  { action: "qaGetDecisions",  payload: { canvasId, pageUrl, tool } }
+Request (save): { action: "qaSaveDecisions", payload: { canvasId, pageUrl, tool,
+                                                        decisions, suppressedRules } }
+Auth:           Bearer, scope create | view | universal (guests excluded)
+Gate:           claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success (get):  { ok: true, data: { decisions, suppressedRules, updatedAt } }
+Success (save): { ok: true, data: { saved, suppressed, updatedAt } }
+
+decisions:       { [findingKey]: { state: "kept" | "stet", reason, by, at } }
+suppressedRules: { [ruleId]:     { reason, by, at } }
+```
+
+- **Per reviewer, never shared.** The store is keyed by the calling account, so a second
+  reviewer reads an empty record. The ticket is the shared audit trail.
+- **Key:** `qaDecisions:<sha256(accountId):12>:<sha256(canvasId):12>:<sha256(pageUrl):16>:<tool>`.
+  Hashing keeps identities and URLs out of key names.
+- **Page identity** is `normalizeUrl(pageUrl)` — the shared normaliser used for pin matching,
+  so tracking parameters do not split a page's decisions.
+- **Server-stamped:** `by` comes from the token, never the payload. `at` is set on change and
+  preserved when the state is unchanged, so pruning measures how long a decision has stood.
+- **Invalid entries are dropped** (unknown `state`, over-long key, malformed row) rather than
+  failing the save; one bad row must not lose the rest.
+- More than 500 entries, or a record over 128 KB → `CAPACITY_EXCEEDED`.
+- `tool` must match `^[a-z0-9][a-z0-9-]{0,31}$`; a missing canvas, page or tool → `BAD_REQUEST`.
+
 ---
 
 ## Part 4 — Resolver contracts
@@ -1266,6 +1307,7 @@ Rules:
 | `NOT_FOUND` | 404 | Ticket, project, canvas, or upload not found | Toast "Not found." |
 | `PROJECT_DISABLED` | 422 | JiraTack disabled for the target project | Inline error on the project selector |
 | `VALIDATION_ERROR` | 422 | Invalid input, expired upload, or Jira rejected the payload | Inline field errors plus Jira's messages |
+| `UPGRADE_REQUIRED` | 403 | The QA pack is not enabled for this installation (`qaAvailable` claim false) | Hide the QA surface; never a silent failure |
 | `INTERNAL` | 500 | Unexpected server failure | Toast "Something went wrong — try again." plus a `[JiraTack]` log line |
 
 ---

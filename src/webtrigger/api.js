@@ -11,6 +11,7 @@ import { searchUsers } from './actions/searchUsers.js';
 import { getPriorities } from './actions/priorities.js';
 import { getIssueTypes } from './actions/getIssueTypes.js';
 import { getStyleGuide } from './actions/getStyleGuide.js';
+import { qaGetDecisions, qaSaveDecisions } from './actions/qaDecisions.js';
 import { listCanvasesForUser } from './actions/listCanvasesForUser.js';
 import { createCanvas } from './actions/createCanvas.js';
 import { beginScreenshotUpload, uploadScreenshotChunk } from './actions/screenshotUpload.js';
@@ -150,6 +151,20 @@ export const handler = async (req, context) => {
       const auth = await authenticate(req, context, ['create', 'view', 'universal']);
       if (!auth.ok) return envelope(auth);
       return envelope(await getStyleGuide(payload, auth.claims), { okStatus: true });
+    }
+
+    // Q7: a reviewer's decisions follow them between browsers and are never
+    // shared, so the store is keyed by account and guests have no access.
+    if (action === 'qaGetDecisions') {
+      const auth = await authenticate(req, context, ['create', 'view', 'universal']);
+      if (!auth.ok) return envelope(auth);
+      return envelope(await qaGetDecisions(payload, auth.claims), { okStatus: true });
+    }
+
+    if (action === 'qaSaveDecisions') {
+      const auth = await authenticate(req, context, ['create', 'view', 'universal']);
+      if (!auth.ok) return envelope(auth);
+      return envelope(await qaSaveDecisions(payload, auth.claims), { okStatus: true });
     }
 
     if (action === 'listCanvasesForUser') {
