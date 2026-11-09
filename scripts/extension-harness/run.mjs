@@ -318,6 +318,34 @@ async function main() {
           JSON.stringify(qa),
         );
 
+        // Q7: decisions are keyed by canvas+page, so triage needs an open
+        // canvas. This fixture is the universal launcher, which starts with
+        // none selected.
+        const qaCanvas = await page.evaluate(`(async () => {
+          const started = Date.now();
+          let button = null;
+          while (Date.now() - started < 20000) {
+            button = document.querySelector('.jiratack-canvas-button');
+            if (button) break;
+            await new Promise((r) => window.setTimeout(r, 100));
+          }
+          if (!button) {
+            const sidebar = document.getElementById('jiratack-sidebar');
+            return 'no-canvas-button:' + (sidebar ? sidebar.textContent.slice(0, 160) : 'no-sidebar');
+          }
+          button.click();
+          while (Date.now() - started < 25000) {
+            if (window.__jiratackActiveCanvas === 'Fixture canvas') return 'selected';
+            await new Promise((r) => window.setTimeout(r, 100));
+          }
+          return 'timeout:' + String(window.__jiratackActiveCanvas);
+        })()`);
+        record(
+          'qa: a canvas can be selected before triage',
+          qaCanvas === 'selected',
+          String(qaCanvas),
+        );
+
         // Regression pin (tranche 1): adding identity and decisions must not
         // change what an untouched tool shows before it has run.
         const qaRows = JSON.parse(await page.evaluate(`(() => {
@@ -596,6 +624,60 @@ async function main() {
           'qa: the spelling scan runs from its own bundle',
           qaSpelling !== 'no-button' && qaSpelling !== 'timeout',
           String(qaSpelling),
+        );
+
+        // Triage (tranche 2b): the review queue, Keep/Stet, and the fact that a
+        // decision survives a re-run through the per-reviewer store.
+        const qaQueue = JSON.parse(await page.evaluate(`(async () => {
+          const review = document.querySelector('[data-qa-review="spelling"]');
+          if (!review) return JSON.stringify({ ok: false, reason: 'no-review-button' });
+          review.click();
+          await new Promise((r) => window.setTimeout(r, 60));
+          const current = document.querySelector('[data-qa-rows="spelling"] [data-qa-current="true"]');
+          const panel = document.getElementById('jiratack-qa-panel');
+          panel.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }));
+          await new Promise((r) => window.setTimeout(r, 120));
+          const line = document.querySelector('[data-qa-decisions="spelling"]');
+          return JSON.stringify({ ok: true, current: Boolean(current), line: line ? line.textContent : '' });
+        })()`));
+        record(
+          'qa: the review queue starts on the first open finding and answers to S',
+          qaQueue.ok === true && qaQueue.current === true && /1 stet/.test(String(qaQueue.line)),
+          JSON.stringify(qaQueue),
+        );
+
+        const qaSaved = await waitFor(async () => {
+          const save = servers.state.lastQaSave;
+          if (!save) return null;
+          const states = Object.values(save.decisions).map((entry) => entry.state);
+          return states.includes('stet') ? { key: save.key, states } : null;
+        }, { timeout: 6000, interval: 100 });
+        record(
+          'qa: a decision is saved through the per-reviewer store',
+          Boolean(qaSaved) && /spelling/.test(qaSaved.key),
+          JSON.stringify(qaSaved),
+        );
+
+        const qaRerun = await page.evaluate(`(async () => {
+          const run = document.querySelector('[data-qa-run="spelling"]');
+          if (!run) return 'no-button';
+          run.click();
+          const started = Date.now();
+          while (Date.now() - started < 20000) {
+            const state = document.querySelector('[data-qa-state="spelling"]');
+            const line = document.querySelector('[data-qa-decisions="spelling"]');
+            const stateText = state ? state.textContent : '';
+            if (stateText && stateText !== 'Not run' && stateText.indexOf('Running') !== 0
+              && line && /1 stet/.test(line.textContent)) return line.textContent;
+            await new Promise((r) => window.setTimeout(r, 100));
+          }
+          const line = document.querySelector('[data-qa-decisions="spelling"]');
+          return 'timeout:' + (line ? line.textContent : '');
+        })()`);
+        record(
+          'qa: a stet survives a re-run',
+          /1 stet/.test(String(qaRerun)),
+          String(qaRerun),
         );
 
         const qaCopy = await page.evaluate(`(async () => {

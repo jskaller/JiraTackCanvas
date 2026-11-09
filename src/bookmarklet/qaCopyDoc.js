@@ -14,6 +14,7 @@
 
 import { diffWords } from './qaDiff.js';
 
+import { isOwnNode } from './qaDom.js';
 const BLOCK_SELECTOR = 'p, li, blockquote, dd, figcaption, h1, h2, h3, h4, h5, h6';
 const MIN_OVERLAP = 0.25;
 const MAX_BLOCKS = 60;
@@ -55,6 +56,7 @@ export function pageCopy() {
   const blocks = [];
   const nodes = document.body ? document.body.querySelectorAll(BLOCK_SELECTOR) : [];
   for (let index = 0; index < nodes.length && blocks.length < MAX_BLOCKS; index += 1) {
+    if (isOwnNode(nodes[index])) continue;
     const text = (nodes[index].textContent || '').replace(/\s+/g, ' ').trim();
     if (text.length >= 12) blocks.push(text);
   }

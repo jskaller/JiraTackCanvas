@@ -90,6 +90,15 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'getStyleGuide', { canvasId }, true);
   }
 
+  /** Q7: the reviewer's own Keep/Stet state for one canvas + page + tool. */
+  async function getQaDecisions(config, session, payload) {
+    return postAction(config, session, 'qaGetDecisions', payload, true);
+  }
+
+  async function saveQaDecisions(config, session, payload) {
+    return postAction(config, session, 'qaSaveDecisions', payload, true);
+  }
+
   async function listCanvasesForUser(config, session) {
     return postAction(config, session, 'listCanvasesForUser', {}, true);
   }
@@ -187,6 +196,8 @@ export function createApiClient(options = {}) {
     getPriorities,
     getIssueTypes,
     getStyleGuide,
+    getQaDecisions,
+    saveQaDecisions,
     listCanvasesForUser,
     createCanvas,
     searchUsers,
@@ -207,6 +218,8 @@ export const updatePinPosition = browserClient.updatePinPosition;
 export const getPriorities = browserClient.getPriorities;
 export const getIssueTypes = browserClient.getIssueTypes;
 export const getStyleGuide = browserClient.getStyleGuide;
+export const getQaDecisions = browserClient.getQaDecisions;
+export const saveQaDecisions = browserClient.saveQaDecisions;
 export const listCanvasesForUser = browserClient.listCanvasesForUser;
 export const createCanvas = browserClient.createCanvas;
 export const searchUsers = browserClient.searchUsers;

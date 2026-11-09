@@ -9,6 +9,7 @@
  * marketing lines should come back clean, or the tool teaches people to ignore it.
  */
 
+import { isOwnNode } from './qaDom.js';
 const HARD_GRADE = 14;
 const HARD_EASE = 40;
 const MAX_FINDINGS = 40;
@@ -69,6 +70,7 @@ export function collectReadabilityIssues() {
   const findings = [];
 
   (document.body ? document.body.querySelectorAll(BLOCK_SELECTOR) : []).forEach((element) => {
+    if (isOwnNode(element)) return;
     const text = (element.textContent || '').replace(/\s+/g, ' ').trim();
     if (text.length < 80) return; // too short to be meaningful
     const metrics = measureReadability(text);

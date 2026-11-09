@@ -11,6 +11,7 @@
  * all or declare a subset of the brand.
  */
 
+import { isOwnNode } from './qaDom.js';
 const MAX_ELEMENTS = 2500;
 const MAX_FINDINGS = 120;
 
@@ -169,6 +170,7 @@ export function collectStyleGuideIssues(configured) {
   const elements = document.body ? document.body.querySelectorAll('*') : [];
   for (let index = 0; index < elements.length && scanned < MAX_ELEMENTS; index += 1) {
     const element = elements[index];
+    if (isOwnNode(element)) continue;
     scanned += 1;
     let computed;
     try {

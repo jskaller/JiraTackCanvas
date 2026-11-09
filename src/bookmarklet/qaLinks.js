@@ -12,6 +12,8 @@
  * else's site is not what a reviewer asked for.
  */
 
+import { isOwnNode } from './qaDom.js';
+
 const SKIP_SCHEME = /^(mailto:|tel:|javascript:|data:|blob:|sms:|#)/i;
 
 export function collectPageLinks() {
@@ -23,6 +25,7 @@ export function collectPageLinks() {
   const links = [];
 
   document.querySelectorAll('a[href]').forEach((anchor) => {
+    if (isOwnNode(anchor)) return;
     const raw = anchor.getAttribute('href') || '';
     if (!raw || SKIP_SCHEME.test(raw.trim())) return;
 

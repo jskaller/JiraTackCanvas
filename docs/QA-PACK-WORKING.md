@@ -457,8 +457,9 @@ Ordered so the risky global edits happen once, early, and behind a kill switch.
       behaviour before any shared code moves.
 - [x] **Tranche 2a — panel shell.** Table-driven renderer replacing the 13 branches, width,
       run states, filters, progress/cancel.
-- [ ] **Tranche 2b — decisions.** Keep/Stet, rule suppression, ignore list, promotion prompt,
-      review queue.
+- [x] **Tranche 2b — decisions (part 1).** Keep/Stet per finding, review queue with
+      `K`/`S`, per-reviewer sync, decisions survive a re-run. Still to come: rule
+      suppression, the shared ignore list, and stet→ignore-list promotion (Q17).
 - [ ] **Tranche 2c — raise.** Raise as QA group, master + subtasks, `qa` metadata, labels.
 - [ ] **Tranche 3 — tools 2–15.** Keys, decisions, payload, config, inputs and own UI, one
       tool at a time.
@@ -492,6 +493,9 @@ from tranche 1 stay green, and the new surfaces sit behind the QA gate plus a pe
 - Page-world CSP blocks fetch and `wasm-eval`; axe/offscreen/WASM run outside it, link and
   asset probes run in the service worker.
 - Never render "no issues" for a tool that has not run — on screen **or** in the ticket.
+- **Scans must exclude JiraTack's own chrome.** The overlay, sidebar and QA panel live in
+  the host document; without `isOwnNode` the link checker reports JiraTack's own links and
+  the text tools spell-check the panel. Every extractor filters through `qaDom.js`.
 - Reviewer decisions are **per reviewer account and server-synced** — a shared canvas-level
   store would be wrong, and so would a browser-only store. The ticket is the shared record.
 - The ignore list is **shared config** (canvas record) while decisions are private — two stores,

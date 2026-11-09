@@ -23,8 +23,12 @@ not surfaced anywhere new).
   appears here. No per-user admin grant.
 - **Guests never receive it.** A guest session's `sub` is the sponsor; the check must
   exclude `scope === 'guest_create'`.
-- **Findings become pins.** Every tool's output is a list of findings with a *Raise as
+- Findings become pins. Every tool's output is a list of findings with a *Raise as
   pin* action, reusing the existing ticket flow. No second data model.
+
+- **Triage (built):** every finding is Keep or Stet, per reviewer, synced through
+  `qaGetDecisions`/`qaSaveDecisions` and keyed by canvas+page+tool. The review queue walks
+  open findings with `K`/`S`. Decisions survive a re-run because findings carry stable keys.
 
 ---
 

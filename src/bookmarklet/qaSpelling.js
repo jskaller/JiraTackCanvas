@@ -6,6 +6,7 @@
  * bookmarklet never downloads 600 KB of words it may not use.
  */
 
+import { isOwnNode } from './qaDom.js';
 const BLOCK_SELECTOR = 'p, li, blockquote, dd, figcaption, td, h1, h2, h3, h4, h5, h6';
 const MAX_BLOCKS = 60;
 
@@ -20,6 +21,7 @@ export function collectTextBlocks() {
   const blocks = [];
   const nodes = document.body ? document.body.querySelectorAll(BLOCK_SELECTOR) : [];
   for (let index = 0; index < nodes.length && blocks.length < MAX_BLOCKS; index += 1) {
+    if (isOwnNode(nodes[index])) continue;
     const text = (nodes[index].textContent || '').replace(/\s+/g, ' ').trim();
     if (text.length < 12) continue;
     blocks.push({ label: label(nodes[index]), text: text.slice(0, 4000) });

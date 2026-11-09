@@ -1,5 +1,5 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
@@ -912,6 +912,7 @@ function renderPinsAndSidebar() {
   }
   if (current.qaLauncher) {
     current.qaLauncher.setEnabled(qaGate);
+    current.qaLauncher.setAccount(session ? session.accountId || null : null);
   }
 
   if (current.pinModeController) {
@@ -2083,6 +2084,33 @@ async function init(config) {
         return { ok: false, error: 'Not built yet' };
       },
       onRaise: (payload) => raiseQaFinding(payload),
+      // Decisions are keyed by canvas+page, so triage needs an open canvas.
+      canDecide: () => Boolean(current && current.canvasName),
+      // Q7: decisions follow the reviewer, so the store is per account and the
+      // page is normalised on the server. Failures leave the panel usable and
+      // say "not saved" rather than pretending the decision stuck.
+      decisions: {
+        load: async (toolId) => {
+          if (!current || !current.session || !current.canvasName) return null;
+          return getQaDecisions(current.config, current.session, {
+            canvasId: current.canvasName,
+            pageUrl: window.location.href,
+            tool: toolId,
+          });
+        },
+        save: async (toolId, state) => {
+          if (!current || !current.session || !current.canvasName) {
+            throw new Error('No canvas is open.');
+          }
+          return saveQaDecisions(current.config, current.session, {
+            canvasId: current.canvasName,
+            pageUrl: window.location.href,
+            tool: toolId,
+            decisions: (state && state.decisions) || {},
+            suppressedRules: (state && state.suppressedRules) || {},
+          });
+        },
+      },
     });
     current.textSuggest = installTextSuggest({
       host: overlay.overlayEl,

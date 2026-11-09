@@ -9,6 +9,7 @@
  * Spelling is a separate tool: it needs a dictionary and is not bundled here.
  */
 
+import { isOwnNode } from './qaDom.js';
 const BLOCK_SELECTOR = 'p, li, blockquote, dd, figcaption, td, h1, h2, h3, h4, h5, h6';
 
 const RULES = [
@@ -107,6 +108,7 @@ export function collectGrammarIssues() {
 
   const blocks = document.body ? document.body.querySelectorAll(BLOCK_SELECTOR) : [];
   blocks.forEach((element) => {
+    if (isOwnNode(element)) return;
     const text = (element.textContent || '').replace(/\s+/g, ' ').trim();
     if (text.length < 12) return;
     scanned += 1;

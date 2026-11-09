@@ -199,6 +199,53 @@ function apiServer(state) {
         return;
       }
 
+      if (action === 'listCanvasesForUser') {
+        send({
+          ok: true,
+          data: {
+            canvases: [{
+              canvasName: 'Fixture canvas',
+              canvasKey: 'TEST-1',
+              urlCount: 1,
+              urls: [],
+            }],
+          },
+        });
+        return;
+      }
+
+      if (action === 'qaGetDecisions') {
+        const payload = body.payload || {};
+        const key = `${payload.canvasId}:${payload.pageUrl}:${payload.tool}`;
+        state.qaKeysSeen.push(key);
+        send({
+          ok: true,
+          data: {
+            decisions: (state.qaDecisions && state.qaDecisions[key]) || {},
+            suppressedRules: {},
+            updatedAt: null,
+          },
+        });
+        return;
+      }
+
+      if (action === 'qaSaveDecisions') {
+        const payload = body.payload || {};
+        const key = `${payload.canvasId}:${payload.pageUrl}:${payload.tool}`;
+        state.qaDecisions = state.qaDecisions || {};
+        state.qaDecisions[key] = payload.decisions || {};
+        state.lastQaSave = { key, decisions: payload.decisions || {} };
+        send({
+          ok: true,
+          data: {
+            saved: Object.keys(payload.decisions || {}).length,
+            suppressed: 0,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+        return;
+      }
+
       if (action === 'createIssue') {
         const payload = body.payload || {};
         state.lastCreateAttempt = payload;
@@ -312,6 +359,11 @@ export async function startServers({ sdkVersion, sdkUrl }) {
     // Simulate a slow or failing Jira so the optimistic save can be observed.
     createDelayMs: 0,
     createFailuresLeft: 0,
+    // Q7 decisions: the store is per reviewer, but the harness serves one
+    // reviewer, so a flat map keyed by canvas:page:tool is enough.
+    qaDecisions: {},
+    qaKeysSeen: [],
+    lastQaSave: null,
   };
 
   const api = apiServer(state);

@@ -11,6 +11,8 @@
  * the fix.
  */
 
+import { isOwnNode } from './qaDom.js';
+
 const MAX_ASSETS = 60;
 const MIN_HEAVY_BYTES = 100 * 1024;
 
@@ -79,6 +81,7 @@ export async function collectLargeAssetIssues() {
   const images = [];
 
   document.querySelectorAll('img').forEach((img) => {
+    if (isOwnNode(img)) return;
     const url = (img.currentSrc || img.src || '').split('#')[0];
     if (!url || !/^https?:/i.test(url)) return;
     if (seen.has(url)) return;

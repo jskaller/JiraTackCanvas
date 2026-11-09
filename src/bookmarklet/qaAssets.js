@@ -9,6 +9,8 @@
  * long page.
  */
 
+import { isOwnNode } from './qaDom.js';
+
 const MEDIA_NO_SOURCE = 3;
 
 export function collectMissingAssets() {
@@ -35,6 +37,7 @@ export function collectMissingAssets() {
   };
 
   document.querySelectorAll('img').forEach((img) => {
+    if (isOwnNode(img)) return;
     scanned += 1;
     // Not loaded yet (lazy, or still in flight) is not missing.
     if (!img.complete) return;

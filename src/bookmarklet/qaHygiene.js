@@ -10,6 +10,8 @@
  * target is not actionable.
  */
 
+import { isOwnNode } from './qaDom.js';
+
 const DEPRECATED_TAGS = ['center', 'font', 'marquee', 'blink', 'big', 'strike', 'tt'];
 
 const HANDLER_ATTRIBUTES = [
@@ -55,6 +57,7 @@ export function collectHygieneIssues() {
   // 2. Duplicate ids.
   const idCounts = new Map();
   document.querySelectorAll('[id]').forEach((element) => {
+    if (isOwnNode(element)) return;
     scanned += 1;
     const id = element.id;
     if (!id) return;
@@ -67,6 +70,7 @@ export function collectHygieneIssues() {
   // 3. Heading order: a skipped level makes the outline unusable.
   let previousLevel = 0;
   document.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((heading) => {
+    if (isOwnNode(heading)) return;
     scanned += 1;
     const level = Number(heading.tagName.slice(1));
     if (previousLevel > 0 && level > previousLevel + 1) {
@@ -81,6 +85,7 @@ export function collectHygieneIssues() {
 
   // 4. Deprecated elements.
   document.querySelectorAll(DEPRECATED_TAGS.join(',')).forEach((element) => {
+    if (isOwnNode(element)) return;
     scanned += 1;
     add(
       'deprecated-tag',
@@ -93,6 +98,7 @@ export function collectHygieneIssues() {
   // 5. Inline event handlers.
   HANDLER_ATTRIBUTES.forEach((attribute) => {
     document.querySelectorAll(`[${attribute}]`).forEach((element) => {
+      if (isOwnNode(element)) return;
       scanned += 1;
       add('inline-handler', `${attribute} attribute on ${describe(element)}`, describe(element));
     });
@@ -100,6 +106,7 @@ export function collectHygieneIssues() {
 
   // 6. javascript: links.
   document.querySelectorAll('a[href]').forEach((anchor) => {
+    if (isOwnNode(anchor)) return;
     scanned += 1;
     const href = (anchor.getAttribute('href') || '').trim();
     if (/^javascript:/i.test(href)) {
@@ -109,6 +116,7 @@ export function collectHygieneIssues() {
 
   // 7. Form fields with no accessible name.
   document.querySelectorAll('input, select, textarea').forEach((field) => {
+    if (isOwnNode(field)) return;
     scanned += 1;
     const type = (field.getAttribute('type') || '').toLowerCase();
     if (field.tagName.toLowerCase() === 'input' && SKIP_INPUT_TYPES.has(type)) return;
@@ -120,6 +128,7 @@ export function collectHygieneIssues() {
 
   // 8. In-page anchors that point at nothing.
   document.querySelectorAll('a[href^="#"]').forEach((anchor) => {
+    if (isOwnNode(anchor)) return;
     scanned += 1;
     const href = anchor.getAttribute('href') || '';
     const target = href.slice(1);

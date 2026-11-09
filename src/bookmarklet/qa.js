@@ -9,10 +9,10 @@
  * clean result — an empty list and a missing scan are different facts, and
  * conflating them is how a QA team stops trusting the panel.
  *
- * Rendering is table-driven (tranche 2a). Each tool supplies a view that turns
- * its result into `{ summary, rows }`; the renderer owns the filters, row
- * actions, timestamps and collapse behaviour. Adding a tool must never mean
- * editing the renderer.
+ * Rendering is table-driven (tranche 2a) and triage is shared (2b): each tool
+ * supplies a view that turns its result into `{ summary, rows }`, and the shell
+ * owns filters, Keep/Stet, the review queue, timestamps and collapse. Adding a
+ * tool must never mean editing the renderer.
  */
 
 import { summariseNetwork } from './qaNetwork.js';
@@ -27,6 +27,14 @@ import { summariseLargeAssets } from './qaLargeAssets.js';
 import { summariseDiff } from './qaDiff.js';
 import { summariseSpelling } from './qaSpelling.js';
 import { summariseCopyDoc } from './qaCopyDoc.js';
+import { withKey } from './qaFindings.js';
+import {
+  DECISION,
+  decisionFor,
+  emptyDecisions,
+  setDecision,
+  tally,
+} from './qaDecisions.js';
 import { normalizeUrl } from '../shared/urlNormalize.js';
 
 export const QA_TOOLS = [
@@ -58,7 +66,13 @@ const STATUS_COLOURS = {
   info: '#0052cc',
 };
 
+const DECISION_COLOURS = {
+  kept: '#0052cc',
+  stet: '#6b778c',
+};
+
 const MAX_ROWS = 50;
+const SAVE_DELAY = 600;
 
 function severityOf(finding) {
   const severity = finding && finding.severity;
@@ -118,7 +132,8 @@ const VIEWS = {
         id: `l${index}`,
         text: `${row.classification}${row.status ? ` ${row.status}` : ''}  ${row.url}`,
         status: LINK_STATUS[row.classification] || 'warning',
-        finding: { message: row.classification, url: row.url, status: row.status },
+        // The URL is the target: two broken links are two different findings.
+        finding: { message: row.classification, target: row.url, url: row.url, status: row.status },
       })),
     };
   },
@@ -178,8 +193,11 @@ function clockTime(date) {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function createQaLauncher({ host, runTool, onRaise }) {
+export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide } = {}) {
   if (!host) return null;
+
+  const decisionStore = decisions && typeof decisions === 'object' ? decisions : null;
+  const canKeep = () => (typeof canDecide === 'function' ? canDecide() !== false : true);
 
   const button = document.createElement('button');
   button.type = 'button';
@@ -311,11 +329,43 @@ export function createQaLauncher({ host, runTool, onRaise }) {
     foot.textContent = `${done.length} of ${QA_TOOLS.length} run \u00b7 ${withFindings} with findings`;
   }
 
+  function kindOf(entry, row) {
+    return decisionFor(entry.decisions, row.key);
+  }
+
+  function renderDecisionLine(entry) {
+    if (entry.rows.length > 0 && !canKeep()) {
+      entry.decisionText.textContent = 'Select a canvas to keep decisions';
+      entry.decisionLine.style.color = '#974f0c';
+      if (entry.reviewButton) entry.reviewButton.hidden = true;
+      return;
+    }
+    const counts = tally((entry.rows || []).map((row) => ({ key: row.key, rule: row.rule })), entry.decisions);
+    const parts = [`${counts.open} open`];
+    if (counts.kept > 0) parts.push(`${counts.kept} kept`);
+    if (counts.stet > 0) parts.push(`${counts.stet} stet`);
+    if (entry.saveError) parts.push('not saved');
+    entry.decisionText.textContent = entry.rows.length > 0 ? parts.join(' \u00b7 ') : '';
+    entry.decisionLine.style.color = entry.saveError ? '#bf2600' : '#6b778c';
+    if (entry.reviewButton) {
+      entry.reviewButton.textContent = entry.reviewing ? 'Stop' : `Review ${counts.open}`;
+      entry.reviewButton.hidden = entry.rows.length === 0 || (!entry.reviewing && counts.open === 0);
+    }
+  }
+
   // --- rows and filters ----------------------------------------------------
   function statusCounts(entry) {
     const counts = { error: 0, warning: 0, suggestion: 0, info: 0 };
     (entry.rows || []).forEach((row) => {
       counts[row.status] = (counts[row.status] || 0) + 1;
+    });
+    return counts;
+  }
+
+  function decisionCounts(entry) {
+    const counts = { open: 0, kept: 0, stet: 0 };
+    (entry.rows || []).forEach((row) => {
+      counts[kindOf(entry, row)] += 1;
     });
     return counts;
   }
@@ -327,39 +377,133 @@ export function createQaLauncher({ host, runTool, onRaise }) {
       entry.filters.hidden = true;
       return;
     }
-    const counts = statusCounts(entry);
-    const chips = [{ id: 'all', label: `All ${rowsTotal}`, count: rowsTotal }]
+
+    const statuses = statusCounts(entry);
+    const decisions = decisionCounts(entry);
+    const chips = [{ id: 'all', label: `All ${rowsTotal}` }]
       .concat(['error', 'warning', 'suggestion', 'info']
-        .filter((status) => counts[status] > 0)
+        .filter((status) => statuses[status] > 0)
         .map((status) => ({
           id: status,
-          label: `${status === 'info' ? 'unverified' : `${status}s`} ${counts[status]}`,
-          count: counts[status],
-        })));
+          label: `${status === 'info' ? 'unverified' : `${status}s`} ${statuses[status]}`,
+        })))
+      .concat(decisions.kept > 0 ? [{ id: 'kept', label: `kept ${decisions.kept}` }] : [])
+      .concat(decisions.stet > 0 ? [{ id: 'stet', label: `stet ${decisions.stet}` }] : [])
+      .concat(decisions.open > 0 && decisions.open < rowsTotal ? [{ id: 'open', label: `open ${decisions.open}` }] : []);
 
     chips.forEach((chip) => {
-      const buttonEl = document.createElement('button');
-      buttonEl.type = 'button';
-      buttonEl.dataset.qaFilter = `${entry.tool.id}:${chip.id}`;
-      buttonEl.textContent = chip.label;
+      const chipEl = document.createElement('button');
+      chipEl.type = 'button';
+      chipEl.dataset.qaFilter = `${entry.tool.id}:${chip.id}`;
+      chipEl.textContent = chip.label;
       const active = (entry.filter || 'all') === chip.id;
-      buttonEl.style.cssText = `margin:0 4px 4px 0;padding:1px 7px;border:1px solid ${active ? '#0052cc' : '#dfe1e6'};border-radius:10px;background:${active ? '#deebff' : '#fff'};color:${active ? '#0747a6' : '#42526e'};font:inherit;font-size:10px;cursor:pointer;`;
-      buttonEl.addEventListener('click', (event) => {
+      chipEl.style.cssText = `margin:0 4px 4px 0;padding:1px 7px;border:1px solid ${active ? '#0052cc' : '#dfe1e6'};border-radius:10px;background:${active ? '#deebff' : '#fff'};color:${active ? '#0747a6' : '#42526e'};font:inherit;font-size:10px;cursor:pointer;`;
+      chipEl.addEventListener('click', (event) => {
         event.stopPropagation();
         entry.filter = chip.id;
         renderChips(entry);
         renderRows(entry);
       });
-      entry.filters.appendChild(buttonEl);
+      entry.filters.appendChild(chipEl);
     });
     entry.filters.hidden = false;
   }
 
-  function renderRows(entry) {
-    entry.rowsEl.textContent = '';
+  function visibleRows(entry) {
     const filter = entry.filter || 'all';
     const all = entry.rows || [];
-    const visible = filter === 'all' ? all : all.filter((row) => row.status === filter);
+    if (filter === 'all') return all;
+    if (filter === 'kept' || filter === 'stet' || filter === 'open') {
+      return all.filter((row) => kindOf(entry, row) === filter);
+    }
+    return all.filter((row) => row.status === filter);
+  }
+
+  function decide(entry, row, value) {
+    const current = kindOf(entry, row);
+    const next = current === value ? DECISION.OPEN : value;
+    entry.decisions = setDecision(entry.decisions, row.key, next, {
+      by: entry.accountId || null,
+    });
+    scheduleSave(entry);
+    renderChips(entry);
+    renderRows(entry);
+    renderDecisionLine(entry);
+    if (entry.reviewing) advanceQueue(entry);
+  }
+
+  function rowElement(entry, row) {
+    const decision = kindOf(entry, row);
+    const rowEl = document.createElement('div');
+    rowEl.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:6px;padding:3px 0 3px 6px;border-left:2px solid transparent;';
+    rowEl.style.borderLeftColor = decision === 'kept'
+      ? DECISION_COLOURS.kept
+      : decision === 'stet' ? DECISION_COLOURS.stet : (STATUS_COLOURS[row.status] || '#dfe1e6');
+    rowEl.dataset.qaStatus = row.status;
+    rowEl.dataset.qaDecision = decision;
+    rowEl.dataset.qaKey = row.key;
+    if (entry.queue.currentKey === row.key) {
+      rowEl.dataset.qaCurrent = 'true';
+      rowEl.style.background = '#deebff';
+    }
+
+    const text = document.createElement('span');
+    text.textContent = row.text;
+    text.style.cssText = 'word-break:break-all;min-width:0;';
+    rowEl.appendChild(text);
+
+    const tools = document.createElement('span');
+    tools.style.cssText = 'display:flex;gap:3px;flex:0 0 auto;';
+
+    if (canKeep()) {
+      const keep = document.createElement('button');
+      keep.type = 'button';
+      keep.dataset.qaKeep = row.key;
+      keep.textContent = 'Keep';
+      keep.title = 'Raise this finding';
+      keep.setAttribute('aria-pressed', decision === 'kept' ? 'true' : 'false');
+      keep.style.cssText = `padding:1px 6px;border:1px solid ${decision === 'kept' ? '#0052cc' : '#dfe1e6'};border-radius:3px;background:${decision === 'kept' ? '#deebff' : '#fff'};color:${decision === 'kept' ? '#0747a6' : '#42526e'};font:inherit;font-size:10px;cursor:pointer;`;
+      keep.addEventListener('click', (event) => {
+        event.stopPropagation();
+        decide(entry, row, DECISION.KEPT);
+      });
+      tools.appendChild(keep);
+
+      const stet = document.createElement('button');
+      stet.type = 'button';
+      stet.dataset.qaStet = row.key;
+      stet.textContent = 'Stet';
+      stet.title = 'Accept as-is; do not raise';
+      stet.setAttribute('aria-pressed', decision === 'stet' ? 'true' : 'false');
+      stet.style.cssText = `padding:1px 6px;border:1px solid ${decision === 'stet' ? '#6b778c' : '#dfe1e6'};border-radius:3px;background:${decision === 'stet' ? '#f4f5f7' : '#fff'};color:#42526e;font:inherit;font-size:10px;cursor:pointer;`;
+      stet.addEventListener('click', (event) => {
+        event.stopPropagation();
+        decide(entry, row, DECISION.STET);
+      });
+      tools.appendChild(stet);
+    }
+
+    if (row.finding && typeof onRaise === 'function') {
+      const raise = document.createElement('button');
+      raise.type = 'button';
+      raise.dataset.qaRaise = entry.tool.id;
+      raise.textContent = 'Raise';
+      raise.style.cssText = 'padding:1px 6px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#0052cc;font:inherit;font-size:10px;cursor:pointer;';
+      raise.addEventListener('click', (event) => {
+        event.stopPropagation();
+        onRaise({ tool: entry.tool, finding: row.finding });
+      });
+      tools.appendChild(raise);
+    }
+
+    rowEl.appendChild(tools);
+    return rowEl;
+  }
+
+  function renderRows(entry) {
+    entry.rowsEl.textContent = '';
+    const all = entry.rows || [];
+    const visible = visibleRows(entry);
 
     if (all.length === 0) {
       entry.rowsEl.hidden = true;
@@ -369,30 +513,9 @@ export function createQaLauncher({ host, runTool, onRaise }) {
 
     const shown = visible.slice(0, MAX_ROWS);
     shown.forEach((row) => {
-      const rowEl = document.createElement('div');
-      rowEl.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:6px;padding:2px 0 2px 6px;border-left:2px solid transparent;';
-      rowEl.style.borderLeftColor = STATUS_COLOURS[row.status] || '#dfe1e6';
-      rowEl.dataset.qaStatus = row.status;
-
-      const text = document.createElement('span');
-      text.textContent = row.text;
-      text.style.cssText = 'word-break:break-all;min-width:0;';
-      rowEl.appendChild(text);
-
-      if (row.finding && typeof onRaise === 'function') {
-        const raise = document.createElement('button');
-        raise.type = 'button';
-        raise.dataset.qaRaise = entry.tool.id;
-        raise.textContent = 'Raise';
-        raise.style.cssText = 'flex:0 0 auto;padding:1px 6px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#0052cc;font:inherit;font-size:10px;cursor:pointer;';
-        raise.addEventListener('click', (event) => {
-          event.stopPropagation();
-          onRaise({ tool: entry.tool, finding: row.finding });
-        });
-        rowEl.appendChild(raise);
-      }
-
+      const rowEl = rowElement(entry, row);
       entry.rowsEl.appendChild(rowEl);
+      if (entry.queue.currentKey === row.key) entry.queue.currentEl = rowEl;
     });
 
     if (visible.length > shown.length) {
@@ -404,6 +527,122 @@ export function createQaLauncher({ host, runTool, onRaise }) {
 
     entry.rowsEl.hidden = false;
     entry.details.hidden = false;
+  }
+
+  // --- review queue --------------------------------------------------------
+  function openRows(entry) {
+    return (entry.rows || []).filter((row) => kindOf(entry, row) === DECISION.OPEN);
+  }
+
+  function focusCurrent(entry) {
+    if (entry.queue.currentEl && entry.queue.currentEl.scrollIntoView) {
+      entry.queue.currentEl.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function startReview(entry) {
+    const pending = openRows(entry);
+    if (pending.length === 0) return;
+    entry.reviewing = true;
+    entry.queue.currentKey = pending[0].key;
+    entry.filter = 'all';
+    renderChips(entry);
+    renderRows(entry);
+    renderDecisionLine(entry);
+    focusCurrent(entry);
+  }
+
+  function stopReview(entry) {
+    entry.reviewing = false;
+    entry.queue.currentKey = null;
+    entry.queue.currentEl = null;
+    renderRows(entry);
+    renderDecisionLine(entry);
+  }
+
+  function advanceQueue(entry) {
+    const pending = openRows(entry);
+    if (pending.length === 0) {
+      stopReview(entry);
+      return;
+    }
+    entry.queue.currentKey = pending[0].key;
+    renderRows(entry);
+    renderDecisionLine(entry);
+    focusCurrent(entry);
+  }
+
+  function moveQueue(entry, delta) {
+    const pending = openRows(entry);
+    if (pending.length === 0) return;
+    const index = Math.max(0, pending.findIndex((row) => row.key === entry.queue.currentKey));
+    const next = Math.min(pending.length - 1, Math.max(0, index + delta));
+    entry.queue.currentKey = pending[next].key;
+    renderRows(entry);
+    focusCurrent(entry);
+  }
+
+  panel.addEventListener('keydown', (event) => {
+    const target = event.target;
+    if (target && target.closest && target.closest('input, textarea, select')) return;
+    const entry = Array.from(rows.values()).find((candidate) => candidate.reviewing);
+    if (!entry) return;
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      stopReview(entry);
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      moveQueue(entry, event.key === 'ArrowDown' ? 1 : -1);
+      return;
+    }
+    const key = String(event.key || '').toLowerCase();
+    if (key !== 'k' && key !== 's') return;
+    const row = (entry.rows || []).find((candidate) => candidate.key === entry.queue.currentKey);
+    if (!row) return;
+    event.preventDefault();
+    decide(entry, row, key === 'k' ? DECISION.KEPT : DECISION.STET);
+  });
+
+  // --- persistence ---------------------------------------------------------
+  function scheduleSave(entry) {
+    if (!decisionStore || typeof decisionStore.save !== 'function') return;
+    if (entry.saveTimer) window.clearTimeout(entry.saveTimer);
+    entry.saveTimer = window.setTimeout(async () => {
+      entry.saveTimer = null;
+      try {
+        await decisionStore.save(entry.tool.id, {
+          decisions: entry.decisions.decisions,
+          suppressedRules: entry.decisions.suppressedRules,
+        });
+        entry.saveError = false;
+      } catch (e) {
+        entry.saveError = true;
+      }
+      renderDecisionLine(entry);
+    }, SAVE_DELAY);
+  }
+
+  async function loadDecisions(entry) {
+    if (!decisionStore || typeof decisionStore.load !== 'function') return;
+    try {
+      const stored = await decisionStore.load(entry.tool.id);
+      if (!stored) return;
+      entry.decisions = {
+        decisions: stored.decisions && typeof stored.decisions === 'object' ? stored.decisions : {},
+        suppressedRules: stored.suppressedRules && typeof stored.suppressedRules === 'object'
+          ? stored.suppressedRules
+          : {},
+      };
+      entry.saveError = false;
+    } catch (e) {
+      entry.saveError = true;
+    }
+    renderChips(entry);
+    renderRows(entry);
+    renderDecisionLine(entry);
   }
 
   function applyResult(entry, result) {
@@ -422,13 +661,22 @@ export function createQaLauncher({ host, runTool, onRaise }) {
       renderChips(entry);
       renderRows(entry);
       renderMeta(entry);
+      renderDecisionLine(entry);
       updateFoot();
       return;
     }
 
     const view = VIEWS[entry.tool.id] || defaultView;
     const viewResult = view(result) || { summary: 'Done', rows: [] };
-    entry.rows = Array.isArray(viewResult.rows) ? viewResult.rows : [];
+    const rowsIn = Array.isArray(viewResult.rows) ? viewResult.rows : [];
+
+    // Identity is attached here, once, so every tool's decisions survive a
+    // re-run. Tools that supply their own key parts (tranche 3) win.
+    entry.rows = rowsIn.map((row) => {
+      if (!row.finding) return { ...row, key: `${entry.tool.id}:${row.id}`, rule: entry.tool.id };
+      const finding = withKey(entry.tool.id, row.finding);
+      return { ...row, finding, key: finding.key, rule: finding.rule };
+    });
     entry.filter = 'all';
     entry.note = viewResult.note || '';
     entry.resultAt = new Date();
@@ -440,7 +688,9 @@ export function createQaLauncher({ host, runTool, onRaise }) {
     entry.noteEl.hidden = !entry.note;
     renderChips(entry);
     renderRows(entry);
+    renderDecisionLine(entry);
     updateFoot();
+    void loadDecisions(entry);
   }
 
   async function start(entry, input) {
@@ -452,12 +702,16 @@ export function createQaLauncher({ host, runTool, onRaise }) {
     entry.filter = 'all';
     entry.rows = [];
     entry.note = '';
+    entry.reviewing = false;
+    entry.queue = { currentKey: null, currentEl: null };
     entry.noteEl.textContent = '';
     entry.noteEl.hidden = true;
+    entry.decisionText.textContent = '';
     renderChips(entry);
     entry.rowsEl.textContent = '';
     entry.rowsEl.hidden = true;
     entry.meta.textContent = '';
+    if (entry.reviewButton) entry.reviewButton.hidden = true;
 
     setState(entry, 'running', 'Running\u2026 0s');
     entry.timer = window.setInterval(() => {
@@ -485,6 +739,7 @@ export function createQaLauncher({ host, runTool, onRaise }) {
       entry.details.hidden = true;
       entry.noteEl.hidden = true;
       entry.state.title = String((e && e.message) || e);
+      renderDecisionLine(entry);
       updateFoot();
     }
   }
@@ -564,6 +819,24 @@ export function createQaLauncher({ host, runTool, onRaise }) {
       noteEl.style.cssText = 'padding:2px 0;color:#974f0c;';
       noteEl.hidden = true;
 
+      const decisionLine = document.createElement('div');
+      decisionLine.dataset.qaDecisions = tool.id;
+      decisionLine.style.cssText = 'display:flex;align-items:center;gap:6px;padding:2px 0 4px;color:#6b778c;';
+
+      const decisionText = document.createElement('span');
+      decisionText.style.cssText = 'font-size:10px;';
+
+      const reviewButton = document.createElement('button');
+      reviewButton.type = 'button';
+      reviewButton.dataset.qaReview = tool.id;
+      reviewButton.hidden = true;
+      reviewButton.style.cssText = 'padding:1px 7px;border:1px solid #0052cc;border-radius:10px;background:#fff;color:#0052cc;font:inherit;font-size:10px;font-weight:600;cursor:pointer;';
+      reviewButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (entry.reviewing) stopReview(entry);
+        else startReview(entry);
+      });
+
       const filters = document.createElement('div');
       filters.dataset.qaFilters = tool.id;
       filters.style.cssText = 'display:flex;flex-wrap:wrap;padding:2px 0 4px;';
@@ -574,6 +847,7 @@ export function createQaLauncher({ host, runTool, onRaise }) {
       rowsEl.style.cssText = 'max-height:220px;overflow:auto;';
 
       details.appendChild(noteEl);
+      details.appendChild(decisionLine);
       details.appendChild(filters);
       details.appendChild(rowsEl);
 
@@ -587,6 +861,9 @@ export function createQaLauncher({ host, runTool, onRaise }) {
         meta,
         details,
         noteEl,
+        decisionLine,
+        decisionText,
+        reviewButton,
         filters,
         rowsEl,
         running: false,
@@ -600,7 +877,16 @@ export function createQaLauncher({ host, runTool, onRaise }) {
         resultUrl: null,
         runButton,
         cancelButton,
+        decisions: emptyDecisions(),
+        saveTimer: null,
+        saveError: false,
+        reviewing: false,
+        queue: { currentKey: null, currentEl: null },
+        accountId: null,
       };
+
+      decisionLine.appendChild(decisionText);
+      decisionLine.appendChild(reviewButton);
 
       // A tool that needs input gets its own control rather than a bare Run.
       if (tool.needsText) {
@@ -679,9 +965,16 @@ export function createQaLauncher({ host, runTool, onRaise }) {
     setOpen,
     isOpen: () => open,
     width: () => Number(panel.dataset.qaWidth),
+    // The session identifies the reviewer; decisions are stamped with it.
+    setAccount(accountId) {
+      Array.from(rows.values()).forEach((entry) => {
+        entry.accountId = accountId || null;
+      });
+    },
     destroy() {
       Array.from(rows.values()).forEach((entry) => {
         if (entry.timer) window.clearInterval(entry.timer);
+        if (entry.saveTimer) window.clearTimeout(entry.saveTimer);
       });
       button.remove();
       panel.remove();
