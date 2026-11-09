@@ -25,6 +25,15 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
   },
   "textChange": { "original": "Original headline", "suggested": "Updated headline" },
   "screenshotVersion": 2,
+  "qa": {
+    "role": "master",
+    "canvasKey": "KAN-123",
+    "pageUrl": "https://example.com/pricing",
+    "cycleId": "qa-m3k2-8f1a2c",
+    "reviewer": "5b10ac8d82e05b22cc7d4ef5",
+    "raised": 7,
+    "accepted": 3
+  },
   "version": 1
 }
 ```
@@ -38,6 +47,12 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
 | `pin.selector` | string \| null | `null` when no stable selector was found. Empty strings normalise to `null`. |
 | `bindingId` | string | Optional. 64-char lowercase hex HMAC of the normalised guest email (D27/D24). Guest tickets only; absent means legacy. |
 | `guest.name`, `guest.email` | string | Optional; present only on guest tickets. |
+| `qa.role` | `"master"` \| `"tool"` | Optional. Present on QA group issues only. Without it a QA issue is indistinguishable from an ordinary pin. |
+| `qa.tool` | string | QA tool id when `role` is `"tool"` (`spelling`, `links`, `copy-doc`…). Must match `^[a-z0-9][a-z0-9-]{0,31}$` or it is dropped. |
+| `qa.canvasKey`, `qa.pageUrl`, `qa.cycleId` | string | The scope the group belongs to: canvas key, normalised page URL, and the cycle that created it. |
+| `qa.reviewer` | string | Account id that raised the group. The ticket is the shared record; the reviewer's own decisions stay private (Q7). |
+| `qa.raised`, `qa.accepted` | integer | Counts at raise time, so the ticket states how much was considered as well as how much is being asked for. |
+| `qa.degraded` | boolean | Master only. The project has no subtask type, so the tool issues are flat tasks. |
 | `textChange.original`, `textChange.suggested` | string | Optional pair; both non-empty, trimmed, max 2,000 chars each. Written on create when the composer captured a text change (D35, D36). Absent on legacy tickets. |
 | `textChange.anchor` | object | Optional. The precise selection anchor captured with the suggestion: `{ start: { path: int[], offset }, end: { path, offset }, ancestorSelector }`. Lets the on-page preview resolve by node path instead of a uniqueness search. Dropped when malformed. |
 | `screenshotVersion` | number | Optional positive integer. Counts superseding screenshots attached by pin moves (D33). Absent on tickets created before D33 or never moved, which reads as zero. |
@@ -647,6 +662,38 @@ Success:       { ok: true, data: { terms: [{ term, by, at }], changed? } }
   keeps the existing entry (and its provenance) and reports `changed: false`. The list is
   capped at 300 entries → `CAPACITY_EXCEEDED`.
 - A missing canvas → `NOT_FOUND`; a missing `canvasId` or blank `term` → `BAD_REQUEST`.
+
+### 3.14 `qaRaiseGroup` (Q1, Q2)
+
+```text
+Request:  { action: "qaRaiseGroup", payload: {
+              canvasId, canvasName?, pageUrl, projectKey,
+              cycleAt, reviewerName, pinPosition, accepted,
+              tools: [{ id, name, status, raised, accepted, findings: [finding] }] } }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success:  { ok: true, data: {
+              master: { key, url },
+              subtasks: [{ tool, key, url, metadata: boolean }],
+              failed: [{ tool, status, detail }],
+              degraded: boolean,
+              cycleId } }
+```
+
+- One **master Task** per canvas+page, one **Sub-task** per tool with kept findings. A tool with
+  zero kept findings gets no subtask; the master lists it as clean. A tool that did not run
+  stays "not run" on the master — never "0 issues".
+- Issue types are resolved from `createmeta`: the master is the project's `Task` (else the first
+  non-subtask type); the subtask is the project's first subtask type. **No subtask type** →
+  flat tasks, `qa.degraded` on the master, and no `parent`.
+- Bodies are built server-side by `src/lib/qaBodies.js`; the client never sends ADF.
+- The master is created first. A rejected master → `VALIDATION_ERROR` and nothing else is
+  created. A failed subtask is reported in `failed[]` and does not lose the master or its
+  siblings.
+- `projectKey` must be in `permittedProjects` when that claim is an array.
+- Findings are capped at 100 per tool; extra tools beyond 15 are rejected.
+- Each issue gets `com.jiratack.metadata` with `pin` and the `qa` block (§1.1). Subtask pins are
+  offset by 1.5% vertically per tool so a group does not stack into one dot.
 
 ---
 

@@ -1,5 +1,5 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQaGroup } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
@@ -914,6 +914,11 @@ function renderPinsAndSidebar() {
   if (current.qaLauncher) {
     current.qaLauncher.setEnabled(qaGate);
     current.qaLauncher.setAccount(session ? session.accountId || null : null);
+    if (session) {
+      const permitted = Array.isArray(session.permittedProjects) ? session.permittedProjects : [];
+      const fallbackProject = computeDefaults().projectKey;
+      current.qaLauncher.setProjects(permitted, fallbackProject);
+    }
   }
 
   // Q17: the ignore list is shared per canvas, so load it once when the gate
@@ -2112,6 +2117,24 @@ async function init(config) {
         current ? current.qaIgnore : [],
       ),
       onRaise: (payload) => raiseQaFinding(payload),
+      // Q1/Q2: the panel decides which findings are kept; the host adds the
+      // canvas, page and reviewer identity the server validates.
+      onRaiseGroup: async (payload) => {
+        if (!current || !current.session || !current.canvasName) {
+          throw new Error('Open a canvas first.');
+        }
+        return raiseQaGroup(current.config, current.session, {
+          canvasId: current.canvasName,
+          canvasName: current.canvasName,
+          pageUrl: window.location.href,
+          projectKey: payload.projectKey,
+          cycleAt: new Date().toISOString(),
+          reviewerName: current.session.displayName || '',
+          pinPosition: payload.pinPosition,
+          accepted: payload.accepted,
+          tools: payload.tools,
+        });
+      },
       // Decisions are keyed by canvas+page, so triage needs an open canvas.
       canDecide: () => Boolean(current && current.canvasName),
       // Q7: decisions follow the reviewer, so the store is per account and the

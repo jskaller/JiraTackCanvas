@@ -599,6 +599,8 @@ Jira 400/422 is mapped to `VALIDATION_ERROR` with Jira's `errorMessages` and `er
 
 - `getStyleGuide` — the canvas's configured style tokens, if any.
 
+- `qaRaiseGroup` — creates the master QA task and its per-tool subtasks from the kept findings.
+
 - `qaGetDecisions` / `qaSaveDecisions` — the reviewer's own Keep/Stet triage for one canvas+page+tool. **Per reviewer, never shared:** the store is keyed by the calling account, so decisions follow a person between browsers and a second reviewer sees nothing of the first. The ticket is the shared audit trail. Gated on `qaAvailable`; guests refused. See CONTRACTS §3.12 for the shape and the key.
 
 ---
@@ -861,7 +863,8 @@ A floating panel, separate from the sidebar, available only when `qaAvailable` i
 - **Shared ignore list (Q17).** Stetting the same term twice offers to add it to the canvas ignore list — a shared write, so it asks first and says who it affects. Ignored terms are filtered out of later scans, and the tool reports how many were ignored rather than silently returning fewer findings.
 - **Each result records when and where it ran** (`14:32 · /pricing`), and says "another page" when the page has changed since, rather than passing stale findings off as current.
 - **Width** opens at 480 px, drags between 320 and 720, adjusts by 20 px with the arrow keys on the grip, and is remembered per browser. The panel floats; it does not reflow the host page.
-- Each finding offers **Raise**, which still opens the normal ticket form; the group raise arrives with the QA ticket hierarchy.
+- Each finding offers **Raise**, which still opens the normal ticket form for one-off cases.
+- **Raise as QA group** turns the kept set into one master Task per canvas+page and one Sub-task per tool with findings, after choosing a project. The master lists every tool, including the ones that were clean or did not run; a project without a subtask type degrades to flat tasks and says so.
 
 ---
 

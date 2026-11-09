@@ -246,6 +246,23 @@ function apiServer(state) {
         return;
       }
 
+      if (action === 'qaRaiseGroup') {
+        const payload = body.payload || {};
+        state.lastQaRaise = payload;
+        const raised = (payload.tools || []).filter((tool) => (tool.raised || 0) > 0);
+        send({
+          ok: true,
+          data: {
+            master: { key: 'TEST-QA', url: 'https://example.atlassian.net/browse/TEST-QA' },
+            subtasks: raised.map((tool) => ({ tool: tool.id, key: `TEST-QA-${tool.id}`, url: null, metadata: true })),
+            failed: [],
+            degraded: false,
+            cycleId: 'qa-test',
+          },
+        });
+        return;
+      }
+
       if (action === 'createIssue') {
         const payload = body.payload || {};
         state.lastCreateAttempt = payload;
@@ -364,6 +381,7 @@ export async function startServers({ sdkVersion, sdkUrl }) {
     qaDecisions: {},
     qaKeysSeen: [],
     lastQaSave: null,
+    lastQaRaise: null,
   };
 
   const api = apiServer(state);

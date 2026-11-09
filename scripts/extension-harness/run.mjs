@@ -717,6 +717,56 @@ async function main() {
           String(qaRerun),
         );
 
+        // 2c: the kept set becomes a master task plus a subtask per tool.
+        const qaRaiseGroup = JSON.parse(await page.evaluate(`(async () => {
+          const keep = document.querySelector('[data-qa-rows="spelling"] [data-qa-keep]');
+          if (!keep) return JSON.stringify({ ok: false, reason: 'no-keep-button' });
+          keep.click();
+          await new Promise((r) => window.setTimeout(r, 120));
+          const button = document.querySelector('[data-qa-raise-group]');
+          if (!button) return JSON.stringify({ ok: false, reason: 'no-raise-button' });
+          button.click();
+          await new Promise((r) => window.setTimeout(r, 80));
+          const project = document.querySelector('[data-qa-project]');
+          const submit = document.querySelector('[data-qa-raise-submit]');
+          if (!project || !submit) return JSON.stringify({ ok: false, reason: 'no-dialog' });
+          submit.click();
+          const started = Date.now();
+          while (Date.now() - started < 10000) {
+            const status = document.querySelector('[data-qa-raise-status]');
+            if (status && status.dataset.qaRaiseStatus === 'done') {
+              return JSON.stringify({ ok: true, text: status.textContent, project: project.value });
+            }
+            if (status && status.dataset.qaRaiseStatus === 'failed') {
+              return JSON.stringify({ ok: false, reason: status.textContent });
+            }
+            await new Promise((r) => window.setTimeout(r, 100));
+          }
+          return JSON.stringify({ ok: false, reason: 'timeout' });
+        })()`));
+        record(
+          'qa: the kept set raises as a master task with subtasks',
+          qaRaiseGroup.ok === true && /TEST-QA/.test(String(qaRaiseGroup.text)),
+          JSON.stringify(qaRaiseGroup),
+        );
+
+        const raisePayload = servers.state.lastQaRaise;
+        const raisedTool = raisePayload
+          ? (raisePayload.tools || []).find((tool) => tool.id === 'spelling')
+          : null;
+        record(
+          'qa: the raise payload carries the project and the kept findings',
+          Boolean(raisePayload)
+            && raisePayload.projectKey === 'TEST'
+            && Boolean(raisedTool)
+            && raisedTool.raised === 1
+            && raisedTool.findings.length === 1,
+          JSON.stringify(raisePayload && {
+            projectKey: raisePayload.projectKey,
+            tool: raisedTool && { id: raisedTool.id, raised: raisedTool.raised, findings: raisedTool.findings.length },
+          }),
+        );
+
         const qaCopy = await page.evaluate(`(async () => {
           const button = document.querySelector('[data-qa-run="copy-doc"]');
           if (!button) return 'no-button';

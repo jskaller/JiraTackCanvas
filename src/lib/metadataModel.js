@@ -10,6 +10,17 @@ export const METADATA_VERSION = 1;
  *   capture?: object,              // element/viewport/environment at capture time
  *   textChange?: { original: string, suggested: string }, // D35, machine-readable copy
  *   screenshotVersion?: number,    // increments per superseding screenshot (D33)
+ *   qa?: {                         // QA pack issues (tranche 2c)
+ *     role: 'master' | 'tool',
+ *     tool?: string,               // tool id when role is 'tool'
+ *     canvasKey?: string,
+ *     pageUrl?: string,
+ *     cycleId?: string,
+ *     reviewer?: string,           // accountId that raised the group
+ *     raised?: number,
+ *     accepted?: number,
+ *     degraded?: boolean,          // no subtask type in the project
+ *   },
  *   version: number
  * }
  *
@@ -75,10 +86,54 @@ export function normalizeMetadata(input) {
     metadata.screenshotVersion = input.screenshotVersion;
   }
 
+  const qa = normaliseQa(input.qa);
+  if (qa) metadata.qa = qa;
+
   return metadata;
 }
 
 const MAX_TEXT_CHANGE = 2000;
+const QA_TOOL_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+function qaString(value, max) {
+  return typeof value === 'string' && value.trim().length > 0
+    ? value.trim().slice(0, max)
+    : null;
+}
+
+function qaCount(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 100000 ? value : null;
+}
+
+/**
+ * QA group identity (tranche 2c). Without this block a QA issue is an ordinary
+ * pin, so the canvas cannot tell the master from a subtask and tranche 4 cannot
+ * find the previous cycle. Applied on read and write like every other field.
+ */
+function normaliseQa(input) {
+  if (!input || typeof input !== 'object') return null;
+  const role = input.role === 'master' || input.role === 'tool' ? input.role : null;
+  if (!role) return null;
+
+  const qa = { role };
+  const tool = qaString(input.tool, 32);
+  if (role === 'tool' && tool && QA_TOOL_RE.test(tool)) qa.tool = tool;
+  const canvasKey = qaString(input.canvasKey, 120);
+  if (canvasKey) qa.canvasKey = canvasKey;
+  const pageUrl = qaString(input.pageUrl, 2000);
+  if (pageUrl) qa.pageUrl = pageUrl;
+  const cycleId = qaString(input.cycleId, 64);
+  if (cycleId) qa.cycleId = cycleId;
+  const reviewer = qaString(input.reviewer, 200);
+  if (reviewer) qa.reviewer = reviewer;
+  const raised = qaCount(input.raised);
+  if (raised !== null) qa.raised = raised;
+  const accepted = qaCount(input.accepted);
+  if (accepted !== null) qa.accepted = accepted;
+  if (input.degraded === true) qa.degraded = true;
+
+  return qa;
+}
 
 /**
  * The text-change suggestion is stored twice: as human-readable description

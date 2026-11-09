@@ -13,6 +13,7 @@ import { getIssueTypes } from './actions/getIssueTypes.js';
 import { getStyleGuide } from './actions/getStyleGuide.js';
 import { qaGetDecisions, qaSaveDecisions } from './actions/qaDecisions.js';
 import { qaGetIgnore, qaSetIgnore } from './actions/qaIgnore.js';
+import { qaRaiseGroup } from './actions/qaRaise.js';
 import { listCanvasesForUser } from './actions/listCanvasesForUser.js';
 import { createCanvas } from './actions/createCanvas.js';
 import { beginScreenshotUpload, uploadScreenshotChunk } from './actions/screenshotUpload.js';
@@ -180,6 +181,13 @@ export const handler = async (req, context) => {
       const auth = await authenticate(req, context, ['create', 'view', 'universal']);
       if (!auth.ok) return envelope(auth);
       return envelope(await qaSetIgnore(payload, auth.claims), { okStatus: true });
+    }
+
+    // Q1/Q2: one master task per canvas+page, one subtask per tool.
+    if (action === 'qaRaiseGroup') {
+      const auth = await authenticate(req, context, ['create', 'view', 'universal']);
+      if (!auth.ok) return envelope(auth);
+      return envelope(await qaRaiseGroup(payload, auth.claims), { okStatus: true });
     }
 
     if (action === 'listCanvasesForUser') {

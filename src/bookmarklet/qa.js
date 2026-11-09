@@ -196,7 +196,7 @@ function clockTime(date) {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide } = {}) {
+export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisions, canDecide } = {}) {
   if (!host) return null;
 
   const decisionStore = decisions && typeof decisions === 'object' ? decisions : null;
@@ -238,16 +238,44 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
   const list = document.createElement('div');
   list.style.cssText = 'overflow:auto;padding:0;';
 
+  const raiseBar = document.createElement('div');
+  raiseBar.dataset.qaRaiseBar = 'true';
+  raiseBar.style.cssText = 'display:none;flex-direction:column;gap:6px;padding:8px 10px;border-top:1px solid #f4f5f7;background:#fafbfc;';
+  raiseBar.hidden = true;
+
   const foot = document.createElement('div');
   foot.dataset.qaFoot = 'true';
-  foot.style.cssText = 'padding:8px 10px;border-top:1px solid #f4f5f7;color:#6b778c;font-size:11px;';
-  foot.textContent = 'Nothing runs until you start it.';
+  foot.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid #f4f5f7;color:#6b778c;font-size:11px;';
+
+  const footText = document.createElement('span');
+  footText.textContent = 'Nothing runs until you start it.';
+
+  const entryFootButton = document.createElement('button');
+  entryFootButton.type = 'button';
+  entryFootButton.dataset.qaRaiseGroup = 'true';
+  entryFootButton.hidden = true;
+  entryFootButton.style.cssText = 'margin-left:auto;padding:2px 10px;border:1px solid #0052cc;border-radius:3px;background:#0052cc;color:#fff;font:inherit;font-size:11px;font-weight:600;cursor:pointer;';
+  entryFootButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (raiseBar.hidden) openRaiseBar();
+    else {
+      raiseBar.hidden = true;
+      raiseBar.style.display = 'none';
+      updateFoot();
+    }
+  });
+
+  foot.appendChild(footText);
+  foot.appendChild(entryFootButton);
 
   const rows = new Map();
 
   // Q17: the canvas ignore list is shared config, loaded by the host.
   let ignoredItems = [];
   let ignoredSet = new Set();
+  let projects = [];
+  let defaultProject = null;
+  let raising = false;
 
   function setIgnored(list) {
     ignoredItems = Array.isArray(list) ? list : [];
@@ -341,14 +369,206 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
     entry.meta.style.color = stale ? '#974f0c' : '#6b778c';
   }
 
+  function openRowsFor(entry) {
+    return (entry.rows || [])
+      .filter((row) => kindOf(entry, row) === DECISION.OPEN)
+      .filter((row) => !isRuleSuppressed(entry.decisions, row.rule))
+      .filter((row) => !ignoredSet.has(ignoredTermOf(row.finding)));
+  }
+
+  function keptRowsOf(entry) {
+    return (entry.rows || [])
+      .filter((row) => kindOf(entry, row) === DECISION.KEPT)
+      .filter((row) => !isRuleSuppressed(entry.decisions, row.rule))
+      .filter((row) => !ignoredSet.has(ignoredTermOf(row.finding)));
+  }
+
+  function raiseTotals() {
+    const entries = Array.from(rows.values());
+    const kept = entries.reduce((sum, entry) => sum + keptRowsOf(entry).length, 0);
+    const accepted = entries.reduce((sum, entry) => sum + (entry.rows || [])
+      .filter((row) => kindOf(entry, row) === DECISION.STET).length, 0);
+    const tools = entries.filter((entry) => (entry.rows || []).length > 0 || entry.kind !== 'not-run');
+    return { kept, accepted, tools: tools.length };
+  }
+
   function updateFoot() {
     const done = Array.from(rows.values()).filter((entry) => entry.kind === 'done' || entry.kind === 'failed');
+    const totals = raiseTotals();
     if (done.length === 0) {
-      foot.textContent = 'Nothing runs until you start it.';
-      return;
+      footText.textContent = 'Nothing runs until you start it.';
+    } else {
+      const withFindings = done.filter((entry) => (entry.rows || []).length > 0).length;
+      const parts = [`${done.length} of ${QA_TOOLS.length} run`, `${withFindings} with findings`];
+      if (totals.kept > 0) parts.push(`${totals.kept} kept`);
+      footText.textContent = parts.join(' \u00b7 ');
     }
-    const withFindings = done.filter((entry) => (entry.rows || []).length > 0).length;
-    foot.textContent = `${done.length} of ${QA_TOOLS.length} run \u00b7 ${withFindings} with findings`;
+
+    if (entryFootButton) {
+      entryFootButton.hidden = totals.kept === 0 || !canKeep();
+      entryFootButton.textContent = `Raise ${totals.kept} as QA group`;
+    }
+  }
+
+  // --- raise as QA group (2c) ---------------------------------------------
+  function viewportCentrePosition() {
+    const width = Math.max(1, document.documentElement.scrollWidth || window.innerWidth);
+    const height = Math.max(1, document.documentElement.scrollHeight || window.innerHeight);
+    const x = window.scrollX + window.innerWidth / 2;
+    const y = window.scrollY + window.innerHeight / 2;
+    return `${((x / width) * 100).toFixed(1)},${((y / height) * 100).toFixed(1)}`;
+  }
+
+  function raisePayload(projectKey) {
+    const entries = Array.from(rows.values());
+    const tools = entries.map((entry) => {
+      const kept = keptRowsOf(entry);
+      const accepted = (entry.rows || []).filter((row) => kindOf(entry, row) === DECISION.STET).length;
+      const ran = entry.kind === 'done' || entry.kind === 'failed';
+      const status = ran
+        ? (entry.kind === 'failed' ? 'failed' : (kept.length > 0 ? 'raised' : 'clean'))
+        : 'not-run';
+      return {
+        id: entry.tool.id,
+        name: entry.tool.name,
+        status,
+        raised: kept.length,
+        accepted,
+        findings: kept.map((row) => row.finding).filter(Boolean),
+      };
+    });
+
+    return {
+      projectKey,
+      pinPosition: viewportCentrePosition(),
+      accepted: tools.reduce((sum, tool) => sum + tool.accepted, 0),
+      tools,
+    };
+  }
+
+  async function submitRaise(projectKey) {
+    if (raising || typeof onRaiseGroup !== 'function') return;
+    raising = true;
+    raiseBar.textContent = '';
+
+    const status = document.createElement('div');
+    status.dataset.qaRaiseStatus = 'true';
+    status.textContent = 'Creating the QA group\u2026';
+    status.style.cssText = 'font-size:11px;color:#42526e;';
+    raiseBar.appendChild(status);
+
+    try {
+      const result = await onRaiseGroup(raisePayload(projectKey));
+      const master = result && result.master;
+      const subtasks = (result && result.subtasks) || [];
+      const failed = (result && result.failed) || [];
+      status.textContent = master
+        ? `Created ${master.key} with ${subtasks.length} subtask${subtasks.length === 1 ? '' : 's'}`
+        : 'Created';
+      status.dataset.qaRaiseStatus = 'done';
+      status.style.color = '#064';
+      if (master && master.url) {
+        const link = document.createElement('a');
+        link.href = master.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = master.key;
+        link.style.cssText = 'font-size:11px;color:#0052cc;';
+        status.textContent = 'Created ';
+        status.appendChild(link);
+        status.appendChild(document.createTextNode(
+          ` with ${subtasks.length} subtask${subtasks.length === 1 ? '' : 's'}`,
+        ));
+      }
+      if (failed.length > 0) {
+        const warning = document.createElement('div');
+        warning.dataset.qaRaiseFailed = 'true';
+        warning.textContent = `${failed.length} subtask${failed.length === 1 ? '' : 's'} failed: `
+          + failed.map((item) => item.tool).join(', ');
+        warning.style.cssText = 'font-size:10px;color:#bf2600;';
+        raiseBar.appendChild(warning);
+      }
+    } catch (e) {
+      status.textContent = (e && e.message) || 'Could not raise the QA group.';
+      status.dataset.qaRaiseStatus = 'failed';
+      status.style.color = '#bf2600';
+    } finally {
+      raising = false;
+    }
+  }
+
+  function openRaiseBar() {
+    raiseBar.textContent = '';
+    raiseBar.hidden = false;
+    raiseBar.style.display = 'flex';
+    if (entryFootButton) entryFootButton.hidden = true;
+
+    const title = document.createElement('div');
+    title.textContent = 'Raise kept findings as a QA group';
+    title.style.cssText = 'font-size:11px;font-weight:700;color:#172b4d;';
+
+    const field = document.createElement('div');
+    field.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:11px;';
+
+    const label = document.createElement('span');
+    label.textContent = 'Project';
+    label.style.cssText = 'color:#5e6c84;';
+
+    let input;
+    if (projects.length > 0) {
+      input = document.createElement('select');
+      input.dataset.qaProject = 'true';
+      input.style.cssText = 'flex:1 1 auto;padding:2px 4px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:11px;';
+      projects.forEach((key) => {
+        const option = document.createElement('option');
+        option.value = key;
+        option.textContent = key;
+        if (key === defaultProject) option.selected = true;
+        input.appendChild(option);
+      });
+    } else {
+      input = document.createElement('input');
+      input.dataset.qaProject = 'true';
+      input.placeholder = 'PROJECT';
+      input.value = defaultProject || '';
+      input.style.cssText = 'flex:1 1 auto;padding:2px 4px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:11px;';
+    }
+
+    field.appendChild(label);
+    field.appendChild(input);
+
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:6px;';
+
+    const submit = document.createElement('button');
+    submit.type = 'button';
+    submit.dataset.qaRaiseSubmit = 'true';
+    submit.textContent = 'Raise group';
+    submit.style.cssText = 'padding:2px 10px;border:1px solid #0052cc;border-radius:3px;background:#0052cc;color:#fff;font:inherit;font-size:11px;font-weight:600;cursor:pointer;';
+    submit.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const projectKey = String(input.value || '').trim().toUpperCase();
+      if (!projectKey) return;
+      submitRaise(projectKey);
+    });
+
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.dataset.qaRaiseCancel = 'true';
+    cancel.textContent = 'Cancel';
+    cancel.style.cssText = 'padding:2px 10px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:11px;cursor:pointer;';
+    cancel.addEventListener('click', (event) => {
+      event.stopPropagation();
+      raiseBar.hidden = true;
+      raiseBar.style.display = 'none';
+      updateFoot();
+    });
+
+    actions.appendChild(submit);
+    actions.appendChild(cancel);
+    raiseBar.appendChild(title);
+    raiseBar.appendChild(field);
+    raiseBar.appendChild(actions);
   }
 
   function kindOf(entry, row) {
@@ -362,6 +582,7 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
       if (entry.reviewButton) entry.reviewButton.hidden = true;
       renderMuted(entry);
       renderPrompt(entry);
+      updateFoot();
       return;
     }
     const counts = tally((entry.rows || []).map((row) => ({ key: row.key, rule: row.rule })), entry.decisions);
@@ -378,6 +599,7 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
     }
     renderMuted(entry);
     renderPrompt(entry);
+    updateFoot();
   }
 
   function renderMuted(entry) {
@@ -1103,6 +1325,7 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
 
   panel.appendChild(head);
   panel.appendChild(list);
+  panel.appendChild(raiseBar);
   panel.appendChild(foot);
   panel.appendChild(grip);
   host.appendChild(button);
@@ -1130,6 +1353,10 @@ export function createQaLauncher({ host, runTool, onRaise, decisions, canDecide 
     isOpen: () => open,
     width: () => Number(panel.dataset.qaWidth),
     setIgnored,
+    setProjects(list, selected) {
+      projects = Array.isArray(list) ? list.filter((key) => typeof key === 'string' && key) : [];
+      defaultProject = selected || projects[0] || null;
+    },
     // The session identifies the reviewer; decisions are stamped with it.
     setAccount(accountId) {
       Array.from(rows.values()).forEach((entry) => {
