@@ -318,6 +318,21 @@ async function main() {
           JSON.stringify(qa),
         );
 
+        // Regression pin (tranche 1): adding identity and decisions must not
+        // change what an untouched tool shows before it has run.
+        const qaRows = JSON.parse(await page.evaluate(`(() => {
+          const states = Array.from(document.querySelectorAll('[data-qa-state]'));
+          return JSON.stringify({
+            count: states.length,
+            notRun: states.filter((node) => node.textContent === 'Not run').length,
+          });
+        })()`));
+        record(
+          'qa: every tool row starts at Not run',
+          qaRows.count >= 13 && qaRows.notRun === qaRows.count,
+          JSON.stringify(qaRows),
+        );
+
         // The first real tool: running it must move the row out of "Not run".
         const qaRun = await page.evaluate(`(async () => {
           const button = document.querySelector('[data-qa-run="network"]');
@@ -534,6 +549,23 @@ async function main() {
           'qa: the copy-doc tool asks for a reference document',
           /reference/i.test(String(qaCopy)),
           String(qaCopy),
+        );
+
+        // Regression pin (tranche 1): a finding still offers the per-finding
+        // Raise affordance. This fixture is the universal launcher, so there is
+        // no selected canvas to drive the composer against; tranche 2c pins the
+        // click-through together with the group raise.
+        const qaRaise = JSON.parse(await page.evaluate(`(() => {
+          const buttons = Array.from(document.querySelectorAll('[data-qa-raise]'));
+          return JSON.stringify({
+            raiseButtons: buttons.length,
+            tools: Array.from(new Set(buttons.map((b) => b.dataset.qaRaise))),
+          });
+        })()`));
+        record(
+          'qa: findings still offer the per-finding Raise affordance',
+          qaRaise.raiseButtons > 0 && qaRaise.tools.includes('spelling'),
+          JSON.stringify(qaRaise),
         );
       }
 
