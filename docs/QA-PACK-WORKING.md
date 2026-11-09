@@ -509,6 +509,15 @@ from tranche 1 stay green, and the new surfaces sit behind the QA gate plus a pe
   written for the sidebar; whether widening the panel should reflow the page is still open.
 - Instrument before fixing: a regression gets an observable field or assertion before logic.
 
+## 9a. UI observations — capture, do not fix yet
+
+Items noticed while building, deliberately parked until the outlined work is done. Add to the
+bottom; do not reorder or act on them mid-tranche.
+
+| # | Observation | Noticed | Affects |
+| --- | --- | --- | --- |
+| U1 | _empty — add as they are seen_ | | |
+
 ## 10. Parked / explicitly out of scope
 
 - DOCX import (`mammoth`), PDF import.
