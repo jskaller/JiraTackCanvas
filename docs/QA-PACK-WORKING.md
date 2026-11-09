@@ -77,7 +77,8 @@ ticket hierarchy. No tool reads a setting today; every threshold is a constant.
 
 Known gaps found while reviewing the code:
 
-- [ ] Panel order does not match the numbered tool list — decided alphabetical (Q9), not yet implemented.
+- [x] Panel order does not match the numbered tool list — decided alphabetical (Q9), and the
+      panel now renders alphabetically.
 - [ ] Findings have index ids (`diff:0`, `spelling:3`) — no stable identity, so decisions
       cannot survive a re-run.
 - [ ] Diff check uses `window.prompt` for the expected text.
@@ -454,7 +455,7 @@ Ordered so the risky global edits happen once, early, and behind a kill switch.
 - [ ] **Tranche 1 — contracts (invisible).** Finding model + fingerprints, decision model,
       payload builders. Pure functions, unit-tested. Plus regression pins that lock today's
       behaviour before any shared code moves.
-- [ ] **Tranche 2a — panel shell.** Table-driven renderer replacing the 13 branches, width,
+- [x] **Tranche 2a — panel shell.** Table-driven renderer replacing the 13 branches, width,
       run states, filters, progress/cancel.
 - [ ] **Tranche 2b — decisions.** Keep/Stet, rule suppression, ignore list, promotion prompt,
       review queue.
@@ -500,6 +501,8 @@ from tranche 1 stay green, and the new surfaces sit behind the QA gate plus a pe
 - Screenshots go on **subtasks, never the master**; a QA issue must never become the canvas
   card preview.
 - The panel is alphabetical; the docs' tool numbers are a reference, not a UI order.
+- **The QA panel floats** and does not shift the page. D51's push-margin/fit-scale clause was
+  written for the sidebar; whether widening the panel should reflow the page is still open.
 - Instrument before fixing: a regression gets an observable field or assertion before logic.
 
 ## 10. Parked / explicitly out of scope

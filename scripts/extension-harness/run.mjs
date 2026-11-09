@@ -333,6 +333,50 @@ async function main() {
           JSON.stringify(qaRows),
         );
 
+        // Panel shell (tranche 2a): width, order and the resize grip.
+        const qaShell = JSON.parse(await page.evaluate(`(() => {
+          const panel = document.getElementById('jiratack-qa-panel');
+          const grip = document.querySelector('[data-qa-grip]');
+          const names = Array.from(document.querySelectorAll('[data-qa-name]'))
+            .map((node) => node.textContent);
+          return JSON.stringify({
+            width: panel ? Number(panel.dataset.qaWidth) : 0,
+            grip: Boolean(grip),
+            names,
+          });
+        })()`));
+        const sortedNames = qaShell.names.slice().sort((a, b) => a.localeCompare(b));
+        record(
+          'qa: the panel opens at 480 px with a resize grip',
+          qaShell.width === 480 && qaShell.grip === true,
+          JSON.stringify({ width: qaShell.width, grip: qaShell.grip }),
+        );
+        record(
+          'qa: tools are listed alphabetically',
+          qaShell.names.length >= 13 && JSON.stringify(qaShell.names) === JSON.stringify(sortedNames),
+          qaShell.names.slice(0, 3).join(', '),
+        );
+
+        const qaResize = JSON.parse(await page.evaluate(`(() => {
+          const panel = document.getElementById('jiratack-qa-panel');
+          const grip = document.querySelector('[data-qa-grip]');
+          if (!grip) return JSON.stringify({ ok: false });
+          const press = (key) => grip.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+          grip.focus();
+          press('ArrowRight');
+          press('ArrowRight');
+          const grown = Number(panel.dataset.qaWidth);
+          const stored = window.localStorage.getItem('jiratack:qaWidth');
+          press('ArrowLeft');
+          press('ArrowLeft');
+          return JSON.stringify({ ok: true, grown, stored, reset: Number(panel.dataset.qaWidth) });
+        })()`));
+        record(
+          'qa: the panel width is adjustable and remembered',
+          qaResize.ok === true && qaResize.grown === 520 && qaResize.stored === '520' && qaResize.reset === 480,
+          JSON.stringify(qaResize),
+        );
+
         // The first real tool: running it must move the row out of "Not run".
         const qaRun = await page.evaluate(`(async () => {
           const button = document.querySelector('[data-qa-run="network"]');
@@ -397,6 +441,28 @@ async function main() {
           'qa: the link check crawls same-site pages and parses their links',
           /2 broken/.test(String(qaLinks)) && /[2-9] pages/.test(String(qaLinks)),
           String(qaLinks),
+        );
+
+        // Filters belong to the shell, not the tool: clicking a chip must
+        // narrow the visible rows and nothing else.
+        const qaFilter = JSON.parse(await page.evaluate(`(() => {
+          const chips = Array.from(document.querySelectorAll('[data-qa-filter^="links:"]'));
+          if (chips.length === 0) return JSON.stringify({ ok: false, chips: 0 });
+          const errorChip = chips.find((chip) => chip.dataset.qaFilter === 'links:error');
+          if (errorChip) errorChip.click();
+          const rows = Array.from(document.querySelectorAll('[data-qa-rows="links"] [data-qa-status]'));
+          return JSON.stringify({
+            ok: true,
+            chips: chips.map((chip) => chip.textContent),
+            statuses: Array.from(new Set(rows.map((row) => row.dataset.qaStatus))),
+          });
+        })()`));
+        record(
+          'qa: result filters narrow the rows to their status',
+          qaFilter.ok === true
+            && qaFilter.statuses.length > 0
+            && qaFilter.statuses.every((status) => status === 'error'),
+          JSON.stringify(qaFilter),
         );
 
         const qaHygiene = await page.evaluate(`(async () => {

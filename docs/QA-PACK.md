@@ -73,6 +73,12 @@ page layout (push margin, fixed-element shift, fit scale) is applied on release,
 reflowing the host page on every pixel janks on heavy sites. The page content area is never
 allowed below ~480 px.
 
+**Built (tranche 2a):** the QA panel implements the width half — 480 default, pointer drag
+320–720, arrow keys on the grip, persisted in `localStorage` (`jiratack:qaWidth`). It
+**floats**: unlike the sidebar it does not reflow the host page, so the push-margin/fit-scale
+half of the sentence does not apply to it. If the page must shift when the panel widens, that
+is a separate decision.
+
 ---
 
 ## Approved dependencies

@@ -790,7 +790,6 @@ Move mode (write scopes): hold ~400 ms, **or move while held**, then drag to rep
 ### 10.5 New ticket form
 
 Compact vertical layout with a sticky top bar (`New ticket` / **Cancel**), a sticky footer (**Create ticket** / **Cancel**), and the Jira details first. The content was captured in the popover; the form carries it in and lets the reviewer complete the ticket.
-
 **Saving (D44).** Creating closes the form immediately: the pin becomes a **pending card** labelled *Saving…*, and the screenshot, attachments and recording upload concurrently while the Jira create runs. On success the pending card is replaced by the real ticket (key, status, links) and the reviewer carries on. On failure the overlay first checks whether the ticket actually landed (a create whose reply was lost), and otherwise reopens the form with the draft intact — summary, description, text change, captured screenshot, attached files and recording. Switching canvases waits while a save is in flight; closing the overlay does not cancel it.
 
 1. **Assignee** — typeahead, full width, first key field, focused when the form opens. Fallback: previous ticket's assignee → current licensed user → sponsor for guests. If no project is resolved, the project control is focused instead.
@@ -846,6 +845,19 @@ The **Description** field is its own card; there is no separate CONTENT wrapper.
 - If the ticket was created without metadata, the toast says the pin could not be saved.
 
 - While the form is open the sidebar is in compose mode (§10.2): Pin mode, pin dragging, Switch Canvas and canvas switching are disabled, so a draft cannot be replaced without an explicit Cancel.
+
+---
+
+### 10.6 QA panel (D51)
+
+A floating panel, separate from the sidebar, available only when `qaAvailable` is true and the person turned the pack on for this browser. Guests never see it.
+
+- **Tools are listed alphabetically** (Q9), all thirteen including the unbuilt one, each with its own state: *Not run*, *Running… n s*, *Done*, *Cancelled* or *Failed*. A tool that has not run is never shown as clean.
+- **Run per tool**, with a **Cancel** that stops waiting immediately: the scan may finish in the background, but its result is ignored and never rendered.
+- **Results are rows, not a blob.** Each row carries its severity, and the panel offers filters derived from what actually came back (All, errors, warnings, suggestions, unverified). Rows are capped at 50 per filter with an explicit "…and N more".
+- **Each result records when and where it ran** (`14:32 · /pricing`), and says "another page" when the page has changed since, rather than passing stale findings off as current.
+- **Width** opens at 480 px, drags between 320 and 720, adjusts by 20 px with the arrow keys on the grip, and is remembered per browser. The panel floats; it does not reflow the host page.
+- Each finding offers **Raise**, which still opens the normal ticket form; the group raise arrives with the QA ticket hierarchy.
 
 ---
 

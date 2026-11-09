@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.118.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-09T17:44Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.119.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-09T19:15Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `a35e8490c95f` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `4aa76bc567ff` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-09.** Development runs the current tree as app **5.118.0**, SDK `a35e8490c95f`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-09.** Development runs the current tree as app **5.119.0**, SDK `4aa76bc567ff`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -109,6 +109,7 @@
 | QA tool 1 (D51): spelling from its own injected bundle (nspell + vendored dictionary-en, 551 KB), parsed once per tab; the SDK only extracts text and the bridge carries the result. | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.116.0 |
 | QA tool 5 (D51): copy doc review — pasted reference document aligned to page paragraphs by word overlap, unmatched blocks reported instead of diffed against unrelated copy; the panel gains a text input for tools that need one. | working tree (uncommitted) | **Deployed** 2026-11-06 as 5.117.0 |
 | QA tranche 1: reviewer decisions (Q7) stored per account, synced across that reviewer's browsers and never shared; new qaGetDecisions/qaSaveDecisions actions with the pack gate and guest refusal; UPGRADE_REQUIRED registered. Fixes getStyleGuide importing canAccessCanvas from the wrong module. | working tree (uncommitted) | **Deployed** 2026-11-09 as 5.118.0 |
+| QA tranche 2a: panel shell — one table-driven renderer in place of thirteen branches, alphabetical tools, resizable width (480 default, 320-720, remembered), run states with elapsed time and cancel, severity filters, and a timestamp/page line on every result. | working tree (uncommitted) | **Deployed** 2026-11-09 as 5.119.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
