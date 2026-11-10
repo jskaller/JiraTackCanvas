@@ -195,6 +195,61 @@ function styleItem(finding) {
 }
 
 /**
+ * Diff check: the sentence as it reads now and the sentence it should become,
+ * with the changed words marked. Strike for what leaves the page, bold for what
+ * replaces it — plain ADF marks with no attributes, so no renderer surprises.
+ */
+function segmentNodes(segments, include, mark) {
+  const nodes = [];
+  (Array.isArray(segments) ? segments : []).forEach((segment) => {
+    if (segment.type !== 'same' && segment.type !== include) return;
+    if (nodes.length > 0) nodes.push(textNode(' '));
+    const node = textNode(clean(segment.text, MAX_TEXT), segment.type === include ? mark : null);
+    if (node) nodes.push(node);
+  });
+  return nodes;
+}
+
+function diffItem(finding) {
+  const evidence = (finding && finding.evidence) || null;
+  if (!evidence || (!evidence.actual && !evidence.expected)) return defaultItem(finding);
+
+  const segments = Array.isArray(evidence.segments) ? evidence.segments : [];
+  const parts = [];
+  // The current sentence is its own locator, so the comparison label only
+  // earns its place when there is no current sentence to quote.
+  if (!evidence.actual && finding && finding.target) {
+    parts.push(textNode(`near \u201c${clean(finding.target, 80)}\u201d \u00b7 `));
+  }
+
+  if (segments.length === 0) {
+    if (evidence.actual) parts.push(textNode(`current \u201c${clean(evidence.actual)}\u201d`));
+    if (evidence.expected) {
+      parts.push(textNode(` \u2192 should read \u201c${clean(evidence.expected)}\u201d`));
+    }
+    return para(parts);
+  }
+
+  const current = segmentNodes(segments, 'removed', [{ type: 'strike' }]);
+  const proposed = segmentNodes(segments, 'added', [{ type: 'strong' }]);
+
+  if (current.length > 0) {
+    parts.push(textNode('current \u201c'));
+    parts.push(...current);
+    parts.push(textNode('\u201d'));
+  }
+  if (proposed.length > 0) {
+    parts.push(textNode(current.length > 0 ? ' \u2192 should read \u201c' : 'missing \u201c'));
+    parts.push(...proposed);
+    parts.push(textNode('\u201d'));
+  } else if (current.length > 0) {
+    parts.push(textNode(' \u2192 not in the reference'));
+  }
+
+  return para(parts);
+}
+
+/**
  * Accessibility is grouped by rule (Q15): one rule can hit forty elements, and
  * forty identical lines is not a ticket a developer can act on.
  */
@@ -227,7 +282,9 @@ function findingBlocks(toolId, findings) {
       ? assetItem
       : toolId === 'style-guide'
         ? styleItem
-        : defaultItem;
+        : toolId === 'diff'
+          ? diffItem
+          : defaultItem;
 
   const shown = findings.slice(0, MAX_FINDINGS).map(item);
   const blocks = [];
@@ -265,6 +322,20 @@ export function qaSubtaskBody({
   if (context) content.push(para([textNode(context)]));
 
   if (toolName) content.push(para([strong(clean(toolName, 80))]));
+
+  // A diff is only as good as the reference the reviewer supplied. Without this
+  // line the ticket reads as JiraTack asserting the page is wrong, which it has
+  // not established.
+  if (toolId === 'diff') {
+    content.push(para([
+      textNode('Expected copy was supplied by the reviewer. JiraTack did not verify it.'),
+    ]));
+    if (list.some((finding) => finding && finding.evidence && finding.evidence.lowConfidence)) {
+      content.push(para([
+        textNode('The reference did not closely match the page passage; treat these as possible mismatches.'),
+      ]));
+    }
+  }
 
   if (Number(accepted) > 0) {
     content.push(para([

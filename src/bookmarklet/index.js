@@ -2104,7 +2104,7 @@ async function init(config) {
       if (id === 'accessibility') return collectAccessibilityIssues();
       if (id === 'grammar') return collectGrammarIssues();
       if (id === 'assets') return collectLargeAssetIssues();
-      if (id === 'diff') return collectDiffIssues();
+      if (id === 'diff') return collectDiffIssues(input);
       if (id === 'spelling') return collectSpellingIssues();
       if (id === 'copy-doc') return collectCopyDocIssues(input);
       return { ok: false, error: 'Not built yet' };
@@ -2188,6 +2188,10 @@ async function init(config) {
         && !current.capturePopover
         && !current.pendingMove
         && !current.loading
+        // The diff target chip owns the page selection while it is staging one.
+        && !(current.qaLauncher
+          && typeof current.qaLauncher.isCapturingSelection === 'function'
+          && current.qaLauncher.isCapturingSelection())
         && ['create', 'universal', 'guest_create'].includes(current.session.scope)
       ),
       onSuggest: handleTextSuggest,

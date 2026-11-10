@@ -38,6 +38,8 @@ import {
   tally,
   unsuppressRule,
 } from './qaDecisions.js';
+import { createTextPreview } from './textPreview.js';
+import { createSelectionTracker } from './selectionTracker.js';
 import { normalizeUrl } from '../shared/urlNormalize.js';
 
 export const QA_TOOLS = [
@@ -50,7 +52,7 @@ export const QA_TOOLS = [
   { id: 'grammar', name: 'Common grammar', implemented: true },
   { id: 'readability', name: 'Readability', implemented: true },
   { id: 'diff', name: 'Diff check', implemented: true },
-  { id: 'copy-doc', name: 'Copy doc review', implemented: true, needsText: true },
+  { id: 'copy-doc', name: 'Copy doc review', implemented: true },
   { id: 'hygiene', name: 'Page hygiene', implemented: true },
   { id: 'missing-assets', name: 'Missing assets', implemented: true },
   { id: 'status', name: 'Status automation' },
@@ -99,6 +101,331 @@ function plainView(summarise, format) {
     summary: summarise(result),
     rows: findingRows(result, format),
   });
+}
+
+/** Word-diff segments, spaced, keeping one side of the change. */
+function segmentsWithSpaces(segments, include) {
+  const out = [];
+  (segments || []).forEach((segment) => {
+    if (segment.type !== 'same' && segment.type !== include) return;
+    if (out.length > 0) out.push({ text: ' ', kind: 'same' });
+    out.push({ text: segment.text, kind: segment.type });
+  });
+  return out;
+}
+
+/** Current sentence and proposed sentence, each with its changed words marked. */
+function diffLines(finding) {
+  const segments = (finding && finding.evidence && finding.evidence.segments) || [];
+  if (!Array.isArray(segments) || segments.length === 0) return null;
+  const current = segmentsWithSpaces(segments, 'removed');
+  const proposed = segmentsWithSpaces(segments, 'added');
+  const lines = [];
+  if (current.length > 0) lines.push({ kind: 'current', segments: current });
+  if (proposed.length > 0) lines.push({ kind: 'proposed', segments: proposed });
+  return lines.length > 0 ? lines : null;
+}
+
+/** Plain text for filters, titles and accessibility. */
+function diffRowText(finding) {
+  const evidence = (finding && finding.evidence) || {};
+  const actual = String(evidence.actual || '');
+  const expected = String(evidence.expected || '');
+  if (actual && expected) return `${actual} \u2192 ${expected}`;
+  return actual || expected || String((finding && finding.message) || '');
+}
+
+/**
+ * A tool may offer an on-page view of a row. The registry mirrors VIEWS: a new
+ * previewable tool is one entry, never an edit to the renderer.
+ */
+const PREVIEWS = {
+  diff: (row) => {
+    if (!row || !row.anchor || !row.rawActual) return null;
+    const expected = row.finding && row.finding.evidence && row.finding.evidence.expected;
+    if (!expected) return null;
+    return { text: row.rawActual, anchor: row.anchor, replacement: expected };
+  },
+};
+
+/**
+ * The reference-text control, shared by diff check and copy doc review.
+ *
+ * A textarea, because a paste is multi-line and a single-line prompt destroys
+ * the selection on the way back. A file picker covers "the copy deck is a .txt".
+ */
+function createReferenceField({ placeholder } = {}) {
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'display:flex;flex-direction:column;gap:4px;';
+
+  const area = document.createElement('textarea');
+  area.placeholder = placeholder || 'Paste the reference text';
+  area.style.cssText = 'width:100%;box-sizing:border-box;padding:5px 6px;border:1px solid #dfe1e6;border-radius:4px;background:#fff;color:#172b4d;font:inherit;font-size:11px;min-height:54px;resize:vertical;';
+  area.addEventListener('click', (event) => event.stopPropagation());
+  area.addEventListener('keydown', (event) => event.stopPropagation());
+
+  const actions = document.createElement('div');
+  actions.style.cssText = 'display:flex;align-items:center;gap:6px;';
+
+  const file = document.createElement('input');
+  file.type = 'file';
+  file.accept = '.txt,.md,text/plain,text/markdown';
+  file.hidden = true;
+
+  const pick = document.createElement('button');
+  pick.type = 'button';
+  pick.textContent = 'Load .txt / .md';
+  pick.style.cssText = 'padding:1px 6px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+
+  const count = document.createElement('span');
+  count.style.cssText = 'font-size:10px;color:#6b778c;';
+
+  function words() {
+    return area.value.trim() ? area.value.trim().split(/\s+/).length : 0;
+  }
+
+  function updateCount() {
+    const total = words();
+    count.textContent = total === 1 ? '1 word' : `${total} words`;
+  }
+
+  pick.addEventListener('click', (event) => {
+    event.stopPropagation();
+    file.click();
+  });
+
+  file.addEventListener('change', () => {
+    const picked = file.files && file.files[0];
+    if (!picked) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      area.value = String(reader.result || '');
+      updateCount();
+    };
+    reader.readAsText(picked);
+    file.value = '';
+  });
+
+  area.addEventListener('input', updateCount);
+
+  actions.appendChild(pick);
+  actions.appendChild(file);
+  actions.appendChild(count);
+  wrap.appendChild(area);
+  wrap.appendChild(actions);
+  updateCount();
+
+  return {
+    element: wrap,
+    area,
+    value: () => area.value,
+    clear() {
+      area.value = '';
+      updateCount();
+    },
+  };
+}
+
+function shortLabel(value) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim();
+  if (text.length <= 42) return text;
+  return `${text.slice(0, 41).trimEnd()}\u2026`;
+}
+
+/**
+ * Diff check's input: a target chip, a reference field, and a comparison list.
+ *
+ * A comparison is an input, not a run. "+" commits one; Run commits whatever is
+ * open and diffs the whole list, so several comparisons on one page land in the
+ * same result set and therefore the same ticket.
+ */
+function createDiffComposer({ entry, getTracker }) {
+  const root = document.createElement('div');
+  root.dataset.qaDiff = entry.tool.id;
+  root.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:6px;';
+
+  const comparisons = [];
+  const counts = new Map();
+  let counter = 0;
+
+  const list = document.createElement('div');
+  list.dataset.qaDiffList = 'true';
+  list.style.cssText = 'display:flex;flex-direction:column;gap:3px;';
+
+  const chipRow = document.createElement('div');
+  chipRow.style.cssText = 'display:flex;align-items:center;gap:6px;';
+
+  const chip = document.createElement('span');
+  chip.dataset.qaDiffTarget = 'true';
+  chip.setAttribute('role', 'status');
+  chip.setAttribute('aria-live', 'polite');
+  chip.style.cssText = 'flex:1 1 auto;min-width:0;padding:3px 6px;border:1px dashed #dfe1e6;border-radius:3px;background:#fafbfc;color:#42526e;font:inherit;font-size:10px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+
+  const clearChip = document.createElement('button');
+  clearChip.type = 'button';
+  clearChip.dataset.qaDiffClear = 'true';
+  clearChip.textContent = '\u00d7';
+  clearChip.title = 'Clear the target';
+  clearChip.hidden = true;
+  clearChip.style.cssText = 'padding:1px 6px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+
+  chipRow.appendChild(chip);
+  chipRow.appendChild(clearChip);
+
+  const field = createReferenceField({ placeholder: 'Paste the expected copy for this passage' });
+
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.dataset.qaDiffAdd = 'true';
+  add.textContent = '+ Add comparison';
+  add.style.cssText = 'align-self:flex-start;padding:2px 8px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:11px;cursor:pointer;';
+
+  const hint = document.createElement('div');
+  hint.style.cssText = 'font-size:10px;color:#6b778c;';
+
+  let unsubscribe = () => {};
+
+  function currentTarget() {
+    const tracker = typeof getTracker === 'function' ? getTracker() : null;
+    return tracker ? tracker.current() : null;
+  }
+
+  function renderChip() {
+    const target = currentTarget();
+    if (!target) {
+      chip.textContent = 'Select the text to compare on the page';
+      chip.style.color = '#6b778c';
+      clearChip.hidden = true;
+      return;
+    }
+    const words = target.text.split(/\s+/).filter(Boolean).length;
+    chip.textContent = `\u201c${shortLabel(target.text)}\u201d \u00b7 ${words} words`;
+    chip.title = target.text;
+    chip.style.color = '#172b4d';
+    clearChip.hidden = false;
+  }
+
+  function renderList() {
+    list.textContent = '';
+    comparisons.forEach((comparison) => {
+      const row = document.createElement('div');
+      row.dataset.qaDiffComparison = comparison.id;
+      row.style.cssText = 'display:flex;align-items:center;gap:6px;';
+
+      const label = document.createElement('span');
+      label.textContent = `\u201c${comparison.label}\u201d`;
+      label.title = comparison.target.text;
+      label.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#42526e;';
+
+      const count = document.createElement('span');
+      const result = counts.get(comparison.id);
+      count.textContent = result
+        ? (result.status === 'failed'
+          ? 'failed'
+          : `${result.count} ${result.count === 1 ? 'difference' : 'differences'}`)
+        : 'not run';
+      count.style.cssText = `flex:0 0 auto;font-size:10px;color:${result && result.status === 'failed' ? '#bf2600' : '#6b778c'};`;
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.dataset.qaDiffRemove = comparison.id;
+      remove.textContent = '\u00d7';
+      remove.title = 'Remove this comparison';
+      remove.style.cssText = 'padding:0 5px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+      remove.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const at = comparisons.findIndex((candidate) => candidate.id === comparison.id);
+        if (at !== -1) comparisons.splice(at, 1);
+        counts.delete(comparison.id);
+        renderList();
+      });
+
+      row.appendChild(label);
+      row.appendChild(count);
+      row.appendChild(remove);
+      list.appendChild(row);
+    });
+    list.hidden = comparisons.length === 0;
+  }
+
+  function commit() {
+    const target = currentTarget();
+    const reference = field.value().trim();
+    if (!target || !reference) return false;
+    counter += 1;
+    comparisons.push({
+      id: `c${counter}`,
+      label: shortLabel(target.text),
+      target: { text: target.text, range: target.range, anchor: target.anchor },
+      reference,
+    });
+    field.clear();
+    const tracker = typeof getTracker === 'function' ? getTracker() : null;
+    if (tracker) tracker.clear();
+    renderChip();
+    renderList();
+    return true;
+  }
+
+  add.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (!commit()) {
+      hint.textContent = currentTarget()
+        ? 'Paste the expected copy first.'
+        : 'Select the text to compare on the page first.';
+      return;
+    }
+    hint.textContent = '';
+  });
+
+  clearChip.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const tracker = typeof getTracker === 'function' ? getTracker() : null;
+    if (tracker) tracker.clear();
+    renderChip();
+  });
+
+  // The composer is content, not a header: clicking inside it must not collapse
+  // the tool row.
+  root.addEventListener('click', (event) => event.stopPropagation());
+
+  root.appendChild(list);
+  root.appendChild(chipRow);
+  root.appendChild(field.element);
+  root.appendChild(add);
+  root.appendChild(hint);
+  renderList();
+  renderChip();
+
+  return {
+    element: root,
+    isStaging: () => Boolean(currentTarget()),
+    collect() {
+      commit();
+      return {
+        comparisons: comparisons.map((comparison) => ({
+          id: comparison.id,
+          label: comparison.label,
+          target: comparison.target,
+          reference: comparison.reference,
+        })),
+      };
+    },
+    onResult(result) {
+      counts.clear();
+      (result && Array.isArray(result.comparisons) ? result.comparisons : []).forEach((entryResult) => {
+        counts.set(entryResult.id, entryResult);
+      });
+      renderList();
+    },
+    subscribe() {
+      const tracker = typeof getTracker === 'function' ? getTracker() : null;
+      if (tracker) unsubscribe = tracker.subscribe(renderChip);
+    },
+    destroy() {
+      unsubscribe();
+    },
+  };
 }
 
 /** Link classifications map to a severity and a display label. */
@@ -152,7 +479,25 @@ const VIEWS = {
   assets: plainView(summariseLargeAssets, (finding) => (
     `${finding.message}${finding.fix ? ` \u2192 ${finding.fix}` : ''}`
   )),
-  diff: plainView(summariseDiff, (finding) => `${finding.message}  (${finding.target})`),
+  diff: (result) => {
+    const previews = (result && result.previews) || {};
+    return {
+      summary: summariseDiff(result),
+      note: (result && result.note) || '',
+      rows: ((result && result.findings) || []).map((finding, index) => {
+        const preview = previews[finding.key] || null;
+        return {
+          id: `d${index}`,
+          text: diffRowText(finding),
+          status: severityOf(finding),
+          finding,
+          lines: diffLines(finding),
+          anchor: preview ? preview.anchor : null,
+          rawActual: preview ? preview.rawActual : '',
+        };
+      }),
+    };
+  },
   spelling: plainView(summariseSpelling, (finding) => `${finding.message} \u2014 ${finding.target}`),
   'copy-doc': plainView(summariseCopyDoc, (finding) => `${finding.message}  (${finding.target})`),
 };
@@ -201,6 +546,16 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
 
   const decisionStore = decisions && typeof decisions === 'object' ? decisions : null;
   const canKeep = () => (typeof canDecide === 'function' ? canDecide() !== false : true);
+
+  // Its own preview instance: the compose form owns the other one, and a shared
+  // show()/hide() pair would let the two previews cancel each other.
+  const preview = createTextPreview();
+
+  let selectionTracker = null;
+  function getTracker() {
+    if (!selectionTracker) selectionTracker = createSelectionTracker();
+    return selectionTracker;
+  }
 
   const button = document.createElement('button');
   button.type = 'button';
@@ -269,6 +624,26 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
   foot.appendChild(entryFootButton);
 
   const rows = new Map();
+
+  /**
+   * Per-tool input controls, parallel to VIEWS (and to PREVIEWS).
+   *
+   * `collect()` returns whatever shape the tool's run expects. A tool without an
+   * entry runs with no input, which is every scan.
+   */
+  const INPUTS = {
+    'copy-doc': (entry) => {
+      const field = createReferenceField({ placeholder: 'Paste the reference document' });
+      field.element.dataset.qaInput = entry.tool.id;
+      return { element: field.element, collect: () => field.value() };
+    },
+    diff: (entry) => {
+      const composer = createDiffComposer({ entry, getTracker });
+      composer.element.dataset.qaInput = entry.tool.id;
+      composer.subscribe();
+      return composer;
+    },
+  };
 
   // Q17: the canvas ignore list is shared config, loaded by the host.
   let ignoredItems = [];
@@ -448,6 +823,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
 
   async function submitRaise(projectKey) {
     if (raising || typeof onRaiseGroup !== 'function') return;
+    Array.from(rows.values()).forEach(hidePreview);
     raising = true;
     raiseBar.textContent = '';
 
@@ -740,6 +1116,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
         entry.filter = chip.id;
         renderChips(entry);
         renderRows(entry);
+        if (entry.previewOn) showPreview(entry);
       });
       entry.filters.appendChild(chipEl);
     });
@@ -780,6 +1157,83 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
 
     renderDecisionLine(entry);
     if (entry.reviewing) advanceQueue(entry);
+    else if (entry.previewOn) showPreview(entry);
+  }
+
+  // --- on-page preview -----------------------------------------------------
+  function previewableRows(entry) {
+    return visibleRows(entry)
+      .filter((row) => !isRuleSuppressed(entry.decisions, row.rule))
+      .filter((row) => !ignoredSet.has(ignoredTermOf(row.finding)));
+  }
+
+  function setPreviewNote(entry, message) {
+    entry.previewMessage = message || '';
+    if (!entry.previewNote) return;
+    entry.previewNote.textContent = entry.previewMessage;
+    entry.previewNote.hidden = !entry.previewMessage;
+  }
+
+  function hidePreview(entry) {
+    entry.previewOn = false;
+    entry.previewKey = null;
+    if (entry.previewToggle) {
+      entry.previewToggle.setAttribute('aria-pressed', 'false');
+      entry.previewToggle.textContent = 'View on page';
+      entry.previewToggle.style.borderColor = '#dfe1e6';
+      entry.previewToggle.style.background = '#fff';
+      entry.previewToggle.style.color = '#42526e';
+    }
+    setPreviewNote(entry, '');
+    preview.hide();
+  }
+
+  function showPreview(entry) {
+    if (!entry.previewOn) return;
+    const list = previewableRows(entry);
+    let row = (entry.rows || []).find((candidate) => candidate.key === entry.previewKey);
+    if (!row || !list.some((candidate) => candidate.key === row.key)) row = list[0] || null;
+    entry.previewKey = row ? row.key : null;
+    if (!row) {
+      preview.hide();
+      setPreviewNote(entry, 'Nothing to show on the page.');
+      return;
+    }
+    const spec = PREVIEWS[entry.tool.id](row);
+    if (!spec) {
+      preview.hide();
+      setPreviewNote(entry, 'This difference cannot be shown on the page.');
+      return;
+    }
+    const mode = preview.show(spec);
+    if (!mode) {
+      setPreviewNote(entry, 'This sentence is no longer on the page.');
+      return;
+    }
+    setPreviewNote(
+      entry,
+      mode === 'inline' ? '' : 'Previewing with a marker \u2014 this sentence spans elements.',
+    );
+  }
+
+  function setPreview(entry, on) {
+    if (!on) {
+      hidePreview(entry);
+      return;
+    }
+    // One preview at a time: two overlays would fight over the same layer.
+    Array.from(rows.values()).forEach((other) => {
+      if (other !== entry && other.previewOn) hidePreview(other);
+    });
+    entry.previewOn = true;
+    if (entry.previewToggle) {
+      entry.previewToggle.setAttribute('aria-pressed', 'true');
+      entry.previewToggle.textContent = 'Hide on page';
+      entry.previewToggle.style.borderColor = '#0052cc';
+      entry.previewToggle.style.background = '#deebff';
+      entry.previewToggle.style.color = '#0747a6';
+    }
+    showPreview(entry);
   }
 
   function rowElement(entry, row) {
@@ -798,8 +1252,39 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     }
 
     const text = document.createElement('span');
-    text.textContent = row.text;
     text.style.cssText = 'word-break:break-all;min-width:0;';
+    if (Array.isArray(row.lines) && row.lines.length > 0) {
+      // A row may carry structured lines instead of a string. Diff check uses
+      // it for "current sentence / proposed sentence" with the changed words
+      // marked, because "- brown + red" is undecidable without its sentence.
+      row.lines.forEach((line) => {
+        const lineEl = document.createElement('div');
+        lineEl.dataset.qaLine = line.kind;
+        lineEl.style.cssText = 'display:flex;gap:4px;';
+        const marker = document.createElement('span');
+        marker.textContent = line.kind === 'proposed' ? '+' : '\u2212';
+        marker.style.cssText = `flex:0 0 auto;color:${line.kind === 'proposed' ? '#006644' : '#bf2600'};`;
+        const body = document.createElement('span');
+        (line.segments || []).forEach((segment) => {
+          if (segment.kind === 'removed' || segment.kind === 'added') {
+            const span = document.createElement('span');
+            span.textContent = segment.text;
+            span.dataset.qaSeg = segment.kind;
+            span.style.cssText = segment.kind === 'removed'
+              ? 'color:#bf2600;text-decoration:line-through;background:rgba(191,38,0,.08);'
+              : 'color:#006644;background:#e3fcef;';
+            body.appendChild(span);
+          } else {
+            body.appendChild(document.createTextNode(segment.text));
+          }
+        });
+        lineEl.appendChild(marker);
+        lineEl.appendChild(body);
+        text.appendChild(lineEl);
+      });
+    } else {
+      text.textContent = row.text;
+    }
     rowEl.appendChild(text);
 
     const tools = document.createElement('span');
@@ -847,6 +1332,16 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     }
 
     rowEl.appendChild(tools);
+
+    // Clicking a row moves the on-page preview to it, so kept and stetted
+    // differences stay inspectable after they leave the review queue.
+    rowEl.addEventListener('click', (event) => {
+      if (!entry.previewOn) return;
+      if (event.target && event.target.closest && event.target.closest('button')) return;
+      entry.previewKey = row.key;
+      showPreview(entry);
+    });
+
     return rowEl;
   }
 
@@ -910,6 +1405,10 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     renderRows(entry);
     renderDecisionLine(entry);
     focusCurrent(entry);
+    if (entry.previewOn) {
+      entry.previewKey = entry.queue.currentKey;
+      showPreview(entry);
+    }
   }
 
   function stopReview(entry) {
@@ -930,6 +1429,10 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     renderRows(entry);
     renderDecisionLine(entry);
     focusCurrent(entry);
+    if (entry.previewOn) {
+      entry.previewKey = entry.queue.currentKey;
+      showPreview(entry);
+    }
   }
 
   function moveQueue(entry, delta) {
@@ -940,6 +1443,10 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     entry.queue.currentKey = pending[next].key;
     renderRows(entry);
     focusCurrent(entry);
+    if (entry.previewOn) {
+      entry.previewKey = entry.queue.currentKey;
+      showPreview(entry);
+    }
   }
 
   panel.addEventListener('keydown', (event) => {
@@ -1057,13 +1564,41 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     entry.noteEl.hidden = !entry.note;
     renderChips(entry);
     renderRows(entry);
+    if (entry.input && typeof entry.input.onResult === 'function') entry.input.onResult(result);
     renderDecisionLine(entry);
     updateFoot();
     void loadDecisions(entry);
   }
 
+  /** Run, taking the tool's own input control into account. */
+  function runFromInput(entry) {
+    if (!entry.input || typeof entry.input.collect !== 'function') {
+      start(entry);
+      return;
+    }
+    let collected;
+    try {
+      collected = entry.input.collect();
+    } catch (e) {
+      collected = { error: String((e && e.message) || e) };
+    }
+    if (collected && collected.error) {
+      entry.rows = [];
+      entry.note = '';
+      renderChips(entry);
+      renderRows(entry);
+      setState(entry, 'failed', collected.error);
+      entry.state.title = collected.error;
+      renderDecisionLine(entry);
+      updateFoot();
+      return;
+    }
+    start(entry, collected);
+  }
+
   async function start(entry, input) {
     if (entry.running || typeof runTool !== 'function') return;
+    hidePreview(entry);
     entry.running = true;
     entry.cancelToken += 1;
     const token = entry.cancelToken;
@@ -1151,7 +1686,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       right.appendChild(state);
 
       let runButton = null;
-      if (tool.implemented && !tool.needsText) {
+      if (tool.implemented) {
         runButton = document.createElement('button');
         runButton.type = 'button';
         runButton.dataset.qaRun = tool.id;
@@ -1216,6 +1751,29 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
         else startReview(entry);
       });
 
+      // Only tools with a PREVIEWS entry offer an on-page view. It follows the
+      // review cursor rather than showing everything at once: one difference
+      // in context is the check, a page full of markers is a second list.
+      let previewToggle = null;
+      if (PREVIEWS[tool.id]) {
+        previewToggle = document.createElement('button');
+        previewToggle.type = 'button';
+        previewToggle.dataset.qaPreview = tool.id;
+        previewToggle.textContent = 'View on page';
+        previewToggle.setAttribute('aria-pressed', 'false');
+        previewToggle.title = 'Preview the current difference on the page';
+        previewToggle.style.cssText = 'padding:1px 7px;border:1px solid #dfe1e6;border-radius:10px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+        previewToggle.addEventListener('click', (event) => {
+          event.stopPropagation();
+          setPreview(entry, !entry.previewOn);
+        });
+      }
+
+      const previewNote = document.createElement('span');
+      previewNote.dataset.qaPreviewNote = tool.id;
+      previewNote.style.cssText = 'font-size:10px;color:#6b778c;';
+      previewNote.hidden = true;
+
       const filters = document.createElement('div');
       filters.dataset.qaFilters = tool.id;
       filters.style.cssText = 'display:flex;flex-wrap:wrap;padding:2px 0 4px;';
@@ -1245,8 +1803,13 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
         unmute,
         prompt,
         reviewButton,
+        previewToggle,
+        previewNote,
         filters,
         rowsEl,
+        input: null,
+        previewOn: false,
+        previewKey: null,
         running: false,
         cancelToken: 0,
         timer: null,
@@ -1270,31 +1833,16 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       };
 
       decisionLine.appendChild(decisionText);
+      if (previewToggle) decisionLine.appendChild(previewToggle);
+      decisionLine.appendChild(previewNote);
       decisionLine.appendChild(reviewButton);
       decisionLine.appendChild(unmute);
       decisionLine.appendChild(prompt);
 
-      // A tool that needs input gets its own control rather than a bare Run.
-      if (tool.needsText) {
-        const input = document.createElement('textarea');
-        input.dataset.qaInput = tool.id;
-        input.placeholder = 'Paste the reference document';
-        input.style.cssText = 'width:100%;box-sizing:border-box;margin-top:6px;padding:5px 6px;border:1px solid #dfe1e6;border-radius:4px;background:#fff;color:#172b4d;font:inherit;font-size:11px;min-height:54px;resize:vertical;';
-        input.addEventListener('click', (event) => event.stopPropagation());
-
-        const compare = document.createElement('button');
-        compare.type = 'button';
-        compare.dataset.qaRun = tool.id;
-        compare.textContent = 'Compare';
-        compare.style.cssText = 'margin-top:4px;padding:2px 8px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:11px;cursor:pointer;';
-        compare.addEventListener('click', (event) => {
-          event.stopPropagation();
-          start(entry, input.value);
-        });
-
-        row.appendChild(input);
-        row.appendChild(compare);
-        entry.input = input;
+      // A tool with an input control supplies its own element and collect().
+      if (INPUTS[tool.id]) {
+        entry.input = INPUTS[tool.id](entry);
+        row.appendChild(entry.input.element);
       }
 
       row.appendChild(details);
@@ -1302,7 +1850,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       if (runButton) {
         runButton.addEventListener('click', (event) => {
           event.stopPropagation();
-          start(entry);
+          runFromInput(entry);
         });
       }
       if (cancelButton) {
@@ -1337,6 +1885,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     panel.style.display = open ? 'flex' : 'none';
     button.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open) panel.style.width = `${Number(panel.dataset.qaWidth)}px`;
+    else Array.from(rows.values()).forEach(hidePreview);
   }
 
   button.addEventListener('click', () => setOpen(!open));
@@ -1344,6 +1893,17 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
   setOpen(false);
 
   return {
+    // The page-world SDK asks this so the "Suggest edit" pill does not compete
+    // with the diff target chip for the same selection.
+    isCapturingSelection() {
+      if (!open) return false;
+      return Array.from(rows.values()).some((entry) => (
+        entry.input
+        && typeof entry.input.isStaging === 'function'
+        && entry.input.isStaging()
+        && !entry.details.hidden
+      ));
+    },
     // The host is hidden rather than removed so reopening is free.
     setEnabled(enabled) {
       host.style.display = enabled ? '' : 'none';
@@ -1367,7 +1927,11 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       Array.from(rows.values()).forEach((entry) => {
         if (entry.timer) window.clearInterval(entry.timer);
         if (entry.saveTimer) window.clearTimeout(entry.saveTimer);
+        hidePreview(entry);
+        if (entry.input && typeof entry.input.destroy === 'function') entry.input.destroy();
       });
+      preview.hide();
+      if (selectionTracker) selectionTracker.destroy();
       button.remove();
       panel.remove();
     },

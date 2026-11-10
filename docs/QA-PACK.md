@@ -211,10 +211,21 @@ WASM included — but they are instantiated lazily.
 
 - Take the selected element's text as one side, a pasted string as the other.
 - Normalise whitespace and line breaks before comparing, or every diff is noise.
-- Word-level diff (a ~100-line Myers implementation, no dependency); character diff only
-  inside changed words.
-- Render both sides with insertions/deletions marked; offer "raise as pin" with the expected
-  and actual text in the ticket.
+- Compare **sentence by sentence**: split both sides with the shared sentence splitter, align
+  them with a fuzzy LCS (token overlap ≥ 0.4), then word-diff each aligned pair. A per-sentence
+  row is what the reviewer triages and what a developer can act on; a flat word list is neither.
+- **Case-sensitive**, with a casing-only difference given its own muteable rule; whitespace
+  always normalised. Warn when the reference is much longer than the target or shares little
+  wording with it — a diff of the wrong passage is worse than no diff.
+- **Built (tranche 3):** target is a live selection held as a cloned Range + anchor (a
+  `selectionchange` tracker, because clicking into the panel clears the selection); reference is
+  the shared in-panel textarea; **"+" accumulates comparisons and Run diffs all of them**, which
+  is what puts several diffs in one Diff subtask. Identity is (sentence, expected sentence), so
+  Keep/Stet survive a re-run and two references that disagree produce two rows. Rows show current
+  and proposed sentences with the changed words marked; "View on page" previews the row under the
+  review cursor. Ticket body: kept differences only, with the reviewer-supplied caveat.
+  Comparisons are page-session state; nothing is written to the host site's storage.
+- **Effort:** ~2–3 days, shared with #3.
 
 ### 5. Copy doc review
 

@@ -233,6 +233,123 @@ test('separators keep their spacing between nodes', () => {
   assert.equal(item, '"teh" \u2192 the \u2014 p#intro');
 });
 
+function markedText(doc, type) {
+  const out = [];
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'text' && Array.isArray(node.marks)
+      && node.marks.some((mark) => mark.type === type)) {
+      out.push(node.text);
+    }
+    if (Array.isArray(node.content)) node.content.forEach(walk);
+  };
+  walk(doc);
+  return out.join('');
+}
+
+function diffFinding(extra = {}) {
+  return finding({
+    rule: 'wording',
+    target: 'p#hero',
+    message: 'Differs from the reference',
+    evidence: {
+      actual: 'The quick brown fox',
+      expected: 'The quick red fox',
+      segments: [
+        { type: 'same', text: 'The quick' },
+        { type: 'removed', text: 'brown' },
+        { type: 'added', text: 'red' },
+        { type: 'same', text: 'fox' },
+      ],
+    },
+    ...extra,
+  });
+}
+
+test('a diff item shows the current sentence and what it should read', () => {
+  const doc = qaSubtaskBody({
+    toolId: 'diff',
+    toolName: 'Diff check',
+    findings: [diffFinding()],
+  });
+  assertValidAdf(doc);
+
+  const item = textOf(nodesOfType(doc, 'listItem')[0]).join('');
+  assert.ok(item.includes('current'));
+  assert.ok(item.includes('should read'));
+  // The current sentence is its own locator.
+  assert.ok(item.includes('The quick'));
+  // The removed word leaves the page and the added word replaces it.
+  assert.ok(markedText(doc, 'strike').includes('brown'));
+  assert.ok(markedText(doc, 'strong').includes('red'));
+});
+
+test('a sentence that exists only in the reference names the comparison', () => {
+  const doc = qaSubtaskBody({
+    toolId: 'diff',
+    toolName: 'Diff check',
+    findings: [diffFinding({
+      target: 'p#hero',
+      evidence: {
+        actual: '',
+        expected: 'Add this line.',
+        segments: [{ type: 'added', text: 'Add this line.' }],
+      },
+    })],
+  });
+  const item = textOf(nodesOfType(doc, 'listItem')[0]).join('');
+  assert.ok(item.includes('p#hero'));
+  assert.ok(item.includes('Add this line.'));
+});
+
+test('a diff subtask says the reference was reviewer-supplied', () => {
+  const doc = qaSubtaskBody({
+    toolId: 'diff',
+    toolName: 'Diff check',
+    findings: [diffFinding()],
+  });
+  assert.ok(textOf(doc).join(' ').includes('Expected copy was supplied by the reviewer'));
+  assert.ok(textOf(doc).join(' ').includes('JiraTack did not verify it'));
+});
+
+test('a low-confidence comparison is labelled in the ticket', () => {
+  const doc = qaSubtaskBody({
+    toolId: 'diff',
+    toolName: 'Diff check',
+    findings: [diffFinding({ evidence: { ...diffFinding().evidence, lowConfidence: true } })],
+  });
+  assert.ok(textOf(doc).join(' ').includes('did not closely match'));
+});
+
+test('a sentence that is not in the reference says so', () => {
+  const doc = qaSubtaskBody({
+    toolId: 'diff',
+    toolName: 'Diff check',
+    findings: [diffFinding({
+      evidence: {
+        actual: 'Drop this one.',
+        expected: '',
+        segments: [{ type: 'removed', text: 'Drop this one.' }],
+      },
+    })],
+  });
+  const item = textOf(nodesOfType(doc, 'listItem')[0]).join('');
+  assert.ok(item.includes('not in the reference'));
+  assert.ok(markedText(doc, 'strike').includes('Drop this one.'));
+});
+
+test('a diff finding with no segments still reads', () => {
+  const doc = qaSubtaskBody({
+    toolId: 'diff',
+    findings: [diffFinding({ evidence: { actual: 'Old wording', expected: 'New wording' } })],
+  });
+  assertValidAdf(doc);
+  const item = textOf(nodesOfType(doc, 'listItem')[0]).join('');
+  assert.ok(item.includes('Old wording'));
+  assert.ok(item.includes('New wording'));
+});
+
+
 test('a finding with no evidence still produces a readable line', () => {  const doc = qaSubtaskBody({
     toolId: 'links',
     findings: [finding({ rule: 'unknown', message: 'Could not check', target: 'a#cta' })],

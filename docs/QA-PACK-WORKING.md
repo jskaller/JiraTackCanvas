@@ -59,7 +59,7 @@ update, keeps one QA ticket pair per scope instead of a growing pile.
 | Spelling | 1 | yes | own injected bundle (`spelling.js`, 551 KB), parsed once per tab |
 | Common grammar | 2 | yes | 9 rules, no `compromise` |
 | Readability | 3 | yes | Flesch / Fog |
-| Diff check | 4 | yes | selection vs `window.prompt` — the prompt must go |
+| Diff check | 4 | yes (tranche 3) | sentence-level, `window.prompt` gone, "+" accumulates comparisons |
 | Copy doc review | 5 | yes | greedy word-overlap alignment; needs a real UI |
 | Link checker | 6 | yes | depth 2, page cap 20, SW probes |
 | Missing assets | 7 | yes | lazy images excluded |
@@ -79,9 +79,9 @@ Known gaps found while reviewing the code:
 
 - [x] Panel order does not match the numbered tool list — decided alphabetical (Q9), and the
       panel now renders alphabetically.
-- [ ] Findings have index ids (`diff:0`, `spelling:3`) — no stable identity, so decisions
-      cannot survive a re-run.
-- [ ] Diff check uses `window.prompt` for the expected text.
+- [x] Findings have index ids (`diff:0`, `spelling:3`) — tools now supply content-derived key
+      parts (tranche 3).
+- [x] Diff check uses `window.prompt` for the expected text.
 - [ ] Style guide has no uploaded/entered guide, only the page's own `:root`.
 - [ ] No per-tool ticket body: every finding raises its own ticket today.
 - [ ] `docs/QA-PACK.md` status line is stale (says tool 5 is unbuilt).
@@ -110,10 +110,10 @@ No tool is finished. Roughly half of what remains is **shared UI**, not scanning
 
 | Tool | Still needed |
 | --- | --- |
-| 1 Spelling | selection mode, ignore list, per-instance decisions, keys, payload |
-| 2 Grammar | per-rule toggles (9 hardcoded), `write-good` style set unbuilt, `compromise` POS unused, selection mode |
-| 3 Readability | configurable thresholds, block vs page, selection mode |
-| 4 Diff | replace `window.prompt`, target chip + pick element, paste/clipboard/file, side-by-side |
+| 1 Spelling | ignore list editor, payload |
+| 2 Grammar | per-rule toggles (9 hardcoded), `write-good` style set unbuilt, `compromise` POS unused |
+| 3 Readability | configurable thresholds, block vs page |
+| 4 Diff | pick-element target, clipboard file drop, side-by-side, persisted comparisons |
 | 5 Copy doc | heading/section parsing (flat today), two-pane mapping queue, persisted mapping, confidence labelling |
 | 6 Links | progress + cancel, filters, surrounding-text extraction, URL ignore list, depth/cap config |
 | 7 Missing assets | CSS-background toggle, payload |
@@ -250,10 +250,10 @@ not one scan.
 
 | # | Tool | Input needed | Config needed |
 | --- | --- | --- | --- |
-| 1 | Spelling | page or selection (**selection mode not built**) | ignore list, skip-acronyms, locale |
-| 2 | Grammar | page or selection | per-rule toggles; passive voice off by default |
-| 3 | Readability | page, block or selection | grade / ease thresholds |
-| 4 | Diff | **target**: selection or pick element; **expected**: paste / clipboard / file | case sensitivity, ignore whitespace |
+| 1 | Spelling | page or selection (**built**) | ignore list, skip-acronyms, locale |
+| 2 | Grammar | page or selection (**built**) | per-rule toggles; passive voice off by default |
+| 3 | Readability | page, block or selection (**built**) | grade / ease thresholds |
+| 4 | Diff | **target**: selection (built) or pick element; **expected**: paste / file (built) | case sensitivity, ignore whitespace |
 | 5 | Copy doc | doc import + **block mapping** (see §3.1) | stored doc + confirmed mapping per page |
 | 6 | Links | none | depth 1–2, page cap, timeout, external-link handling, URL ignore list |
 | 7 | Missing assets | none | CSS background images toggle |
@@ -314,7 +314,7 @@ set as one group. "Raise as pin" per finding is replaced by "Raise as QA group" 
 | 1 | Spelling | per instance | sentence with the word emphasised, suggestion, block | text block | none — the quoted sentence is the evidence |
 | 2 | Grammar | per instance | sentence, rule name, suggestion | text block | none |
 | 3 | Readability | per block | scores + worst sentences | first block | none |
-| 4 | Diff | none (whole comparison) | expected vs actual, ± blocks | selection | none |
+| 4 | Diff | per changed sentence | current sentence → proposed sentence, changed words marked; reviewer-supplied caveat; accepted count | selection | none |
 | 5 | Copy doc | per block/section | section, confirmed pairs, missing blocks | first mismatch | none |
 | 6 | Links | per link | **anchor text, surrounding sentence**, status, redirect target | the `<a>` | none — surrounding text is the context (Q16) |
 | 7 | Missing assets | per asset | src, type, selector | the element | element crop |
@@ -511,6 +511,18 @@ from tranche 1 stay green, and the new surfaces sit behind the QA gate plus a pe
 - **The QA panel floats** and does not shift the page. D51's push-margin/fit-scale clause was
   written for the sidebar; whether widening the panel should reflow the page is still open.
 - Instrument before fixing: a regression gets an observable field or assertion before logic.
+- **Clicking into the QA panel clears the page selection on `mousedown`**, before any click
+  handler runs. Anything that needs "the text the reviewer selected" must capture it on
+  `selectionchange` (cloned Range + anchor) — reading `getSelection()` at run time always loses.
+- `Range.toString()` concatenates text nodes with **no separator**, so a selection spanning two
+  paragraphs reads as `"First.Second."` and never splits. `textAnchor.textMap()` inserts a
+  newline per block and keeps the offsets; `subRange()` turns a sentence back into a Range.
+- A preview needs the **raw page text**, not the whitespace-normalised text: `textPreview.show()`
+  refuses unless `range.toString().trim()` matches exactly, and a normalised sentence with a
+  newline in it silently previews nothing.
+- Comparisons are **page-session state**. Do not persist them to `localStorage`: the SDK runs in
+  the page's world, so that is the host site's storage and its own scripts can read the reviewer's
+  pasted client copy.
 
 ## 9a. UI observations — capture, do not fix yet
 

@@ -819,6 +819,153 @@ async function main() {
           String(qaCopy),
         );
 
+        // Tool 4 (tranche 3): a comparison is an input, not a run. Two of them
+        // merge into one result set, which is what puts them in one subtask.
+        const qaDiff = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          function selectText(id) {
+            const node = document.getElementById(id);
+            if (!node) return false;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            document.dispatchEvent(new Event('selectionchange'));
+            return true;
+          }
+          const area = document.querySelector('[data-qa-input="diff"] textarea');
+          const add = document.querySelector('[data-qa-diff-add]');
+          if (!area || !add) return JSON.stringify({ ok: false, reason: 'no-composer' });
+
+          if (!selectText('copy')) return JSON.stringify({ ok: false, reason: 'no-copy' });
+          await wait(350);
+          const chip = document.querySelector('[data-qa-diff-target]');
+          const chipText = chip ? chip.textContent : '';
+          area.value = 'Original headline text for the text-edit check.';
+          area.dispatchEvent(new Event('input', { bubbles: true }));
+          add.click();
+          await wait(100);
+
+          if (!selectText('copy2')) return JSON.stringify({ ok: false, reason: 'no-copy2' });
+          await wait(350);
+          area.value = 'Secondary line for the diff check.';
+          area.dispatchEvent(new Event('input', { bubbles: true }));
+          add.click();
+          await wait(100);
+
+          const comparisons = document.querySelectorAll('[data-qa-diff-comparison]').length;
+          const run = document.querySelector('[data-qa-run="diff"]');
+          if (!run) return JSON.stringify({ ok: false, reason: 'no-run' });
+          run.click();
+          const started = Date.now();
+          let stateText = '';
+          while (Date.now() - started < 15000) {
+            const state = document.querySelector('[data-qa-state="diff"]');
+            stateText = state ? state.textContent : '';
+            if (stateText && stateText !== 'Not run' && stateText.indexOf('Running') !== 0) break;
+            await wait(100);
+          }
+          const rows = document.querySelectorAll('[data-qa-rows="diff"] [data-qa-status]').length;
+          const removed = document.querySelectorAll('[data-qa-rows="diff"] [data-qa-seg="removed"]').length;
+          const added = document.querySelectorAll('[data-qa-rows="diff"] [data-qa-seg="added"]').length;
+          window.getSelection().removeAllRanges();
+          return JSON.stringify({
+            ok: true,
+            chip: chipText,
+            comparisons,
+            state: stateText,
+            rows,
+            removed,
+            added,
+          });
+        })()`));
+        record(
+          'qa: diff check takes its target from the page selection',
+          /Original headline/.test(String(qaDiff.chip)),
+          JSON.stringify(qaDiff),
+        );
+        record(
+          'qa: two diff comparisons merge into one result set',
+          qaDiff.ok === true
+            && qaDiff.comparisons === 2
+            && qaDiff.rows >= 2
+            && qaDiff.removed > 0
+            && qaDiff.added > 0,
+          JSON.stringify(qaDiff),
+        );
+        record(
+          'qa: the diff summary counts differences across comparisons',
+          /across 2 comparisons/.test(String(qaDiff.state)),
+          String(qaDiff.state),
+        );
+
+        // The on-page view follows the review cursor: one difference at a time.
+        const qaDiffPreview = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const toggle = document.querySelector('[data-qa-preview="diff"]');
+          if (!toggle) return JSON.stringify({ ok: false, reason: 'no-toggle' });
+          toggle.click();
+          await wait(300);
+          const holder = document.querySelector('.jiratack-text-preview, .jiratack-text-preview-layer');
+          const note = document.querySelector('[data-qa-preview-note="diff"]');
+          return JSON.stringify({
+            ok: true,
+            visible: Boolean(holder),
+            note: note ? note.textContent : '',
+          });
+        })()`));
+        record(
+          'qa: the diff toggle previews the current difference on the page',
+          qaDiffPreview.ok === true && qaDiffPreview.visible === true,
+          JSON.stringify(qaDiffPreview),
+        );
+
+        // The ticket gets the two sentences it needs, not just the changed words.
+        const qaDiffRaise = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const keep = document.querySelector('[data-qa-rows="diff"] [data-qa-keep]');
+          if (!keep) return JSON.stringify({ ok: false, reason: 'no-keep' });
+          keep.click();
+          await wait(150);
+          const dialog = () => document.querySelector('[data-qa-raise-submit]');
+          let submit = dialog();
+          // The raise bar toggles: after the first group it stays open with its
+          // status, so one click closes it and the next opens a fresh one.
+          for (let attempt = 0; attempt < 2 && !submit; attempt += 1) {
+            const button = document.querySelector('[data-qa-raise-group]');
+            if (!button) return JSON.stringify({ ok: false, reason: 'no-raise' });
+            button.click();
+            await wait(80);
+            submit = dialog();
+          }
+          if (!submit) return JSON.stringify({ ok: false, reason: 'no-dialog' });
+          submit.click();
+          const started = Date.now();
+          while (Date.now() - started < 10000) {
+            const status = document.querySelector('[data-qa-raise-status]');
+            if (status && status.dataset.qaRaiseStatus === 'done') return JSON.stringify({ ok: true });
+            if (status && status.dataset.qaRaiseStatus === 'failed') {
+              return JSON.stringify({ ok: false, reason: status.textContent });
+            }
+            await wait(100);
+          }
+          return JSON.stringify({ ok: false, reason: 'timeout' });
+        })()`));
+        const diffTool = servers.state.lastQaRaise
+          ? (servers.state.lastQaRaise.tools || []).find((tool) => tool.id === 'diff')
+          : null;
+        record(
+          'qa: a kept diff finding carries the actual and expected sentences',
+          qaDiffRaise.ok === true
+            && Boolean(diffTool)
+            && diffTool.findings.some((finding) => finding.evidence
+              && finding.evidence.actual
+              && finding.evidence.expected
+              && Array.isArray(finding.evidence.segments)),
+          JSON.stringify({ raise: qaDiffRaise, tool: diffTool && diffTool.id }),
+        );
+
         // Regression pin (tranche 1): a finding still offers the per-finding
         // Raise affordance. This fixture is the universal launcher, so there is
         // no selected canvas to drive the composer against; tranche 2c pins the

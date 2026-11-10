@@ -692,6 +692,14 @@ Success:  { ok: true, data: {
   siblings.
 - `projectKey` must be in `permittedProjects` when that claim is an array.
 - Findings are capped at 100 per tool; extra tools beyond 15 are rejected.
+- **`diff` findings** carry
+  `evidence: { actual, expected, segments, lowConfidence }`. `actual` and `expected` are whole
+  sentences with whitespace normalised; either may be empty when the sentence exists on one
+  side only. `segments` is the ordered word diff
+  (`{ type: "same" | "removed" | "added", text }`) that both the panel and the ticket render
+  from, so the two cannot disagree about which words changed. `lowConfidence` is `true` when the
+  reviewer's reference did not closely match the target sentence. None of these keys is read by
+  `ignoredTermOf()`, so a canvas ignore term never filters a diff row.
 - Each issue gets `com.jiratack.metadata` with `pin` and the `qa` block (§1.1). Subtask pins are
   offset by 1.5% vertically per tool so a group does not stack into one dot.
 
