@@ -9,11 +9,12 @@
  * marketing lines should come back clean, or the tool teaches people to ignore it.
  */
 
-import { isOwnNode } from './qaDom.js';
+import { makeFinding } from './qaFindings.js';
+import { collectTextBlocks } from './qaText.js';
+
 const HARD_GRADE = 14;
 const HARD_EASE = 40;
 const MAX_FINDINGS = 40;
-const BLOCK_SELECTOR = 'p, li, blockquote, dd, figcaption, h1, h2, h3, h4, h5, h6';
 
 function countSyllables(word) {
   const clean = String(word || '').toLowerCase().replace(/[^a-z]/g, '');
@@ -54,11 +55,60 @@ export function measureReadability(text) {
   };
 }
 
-function label(element) {
-  const tag = element.tagName.toLowerCase();
-  if (element.id) return `${tag}#${element.id}`;
-  const cls = String(element.className || '').trim().split(/\s+/)[0];
-  return cls ? `${tag}.${cls}` : tag;
+/**
+ * The worst sentence in a block, so the ticket quotes prose rather than a score.
+ * Sentences under five words are skipped: one long word cannot make a sentence
+ * unreadable on its own, and short lines otherwise dominate.
+ */
+export function worstSentence(text) {
+  const sentences = splitSentences(text)
+    .map((sentence) => ({ sentence, metrics: measureReadability(sentence) }))
+    .filter((entry) => entry.metrics && entry.metrics.words >= 5);
+  if (sentences.length === 0) {
+    const trimmed = String(text || '').trim();
+    return trimmed ? { sentence: trimmed.slice(0, 240), grade: null, ease: null } : null;
+  }
+  const worst = sentences.reduce((best, entry) => (entry.metrics.grade > best.metrics.grade ? entry : best));
+  return {
+    sentence: worst.sentence,
+    grade: worst.metrics.grade,
+    ease: worst.metrics.readingEase,
+  };
+}
+
+/**
+ * Identity is (block, opening sentence). Readability is a property of the block,
+ * so the reviewer is stetting "this block reads acceptably despite the score",
+ * not a number: the stet survives edits further down the paragraph, and a block
+ * whose opening is rewritten is a different block.
+ */
+export function buildFindings(blocks) {
+  const findings = [];
+
+  (blocks || []).forEach((block) => {
+    const metrics = measureReadability(block.text);
+    if (!metrics) return;
+    if (metrics.grade < HARD_GRADE && metrics.readingEase >= HARD_EASE) return;
+
+    const worst = worstSentence(block.text);
+    const opening = splitSentences(block.text)[0] || String(block.text).slice(0, 160);
+    findings.push(makeFinding('readability', {
+      rule: 'hard-block',
+      severity: 'warning',
+      target: block.label,
+      message: `Hard to read: grade ${metrics.grade.toFixed(1)}, ease ${Math.round(metrics.readingEase)}`,
+      keyParts: [block.label, opening],
+      evidence: {
+        grade: Number(metrics.grade.toFixed(1)),
+        ease: Math.round(metrics.readingEase),
+        words: metrics.words,
+        sentence: worst ? worst.sentence : '',
+        sentenceGrade: worst && worst.grade !== null ? Number(worst.grade.toFixed(1)) : null,
+      },
+    }));
+  });
+
+  return findings;
 }
 
 export function collectReadabilityIssues() {
@@ -66,50 +116,42 @@ export function collectReadabilityIssues() {
     return { ok: false, error: 'No document to scan' };
   }
 
-  const blocks = [];
-  const findings = [];
-
-  (document.body ? document.body.querySelectorAll(BLOCK_SELECTOR) : []).forEach((element) => {
-    if (isOwnNode(element)) return;
-    const text = (element.textContent || '').replace(/\s+/g, ' ').trim();
-    if (text.length < 80) return; // too short to be meaningful
-    const metrics = measureReadability(text);
-    if (!metrics) return;
-    blocks.push(metrics);
-
-    if (metrics.grade >= HARD_GRADE || metrics.readingEase < HARD_EASE) {
-      findings.push({
-        id: `${label(element)}:${findings.length}`,
-        message: `Hard to read: grade ${metrics.grade.toFixed(1)}, ease ${Math.round(metrics.readingEase)}`,
-        target: label(element),
-        severity: 'warning',
-        words: metrics.words,
-      });
-    }
-  });
-
+  const blocks = collectTextBlocks({ minLength: 80 });
   if (blocks.length === 0) {
     return { ok: true, note: 'No prose blocks long enough to measure.', findings: [] };
   }
 
-  const totalWords = blocks.reduce((sum, block) => sum + block.words, 0);
-  const weighted = (key) => blocks.reduce((sum, block) => sum + (block[key] * block.words), 0) / totalWords;
+  const measured = blocks
+    .map((block) => ({ block, metrics: measureReadability(block.text) }))
+    .filter((entry) => entry.metrics);
+  if (measured.length === 0) {
+    return { ok: true, note: 'No prose blocks long enough to measure.', findings: [] };
+  }
+
+  const totalWords = measured.reduce((sum, entry) => sum + entry.metrics.words, 0);
+  const weighted = (key) => measured.reduce(
+    (sum, entry) => sum + (entry.metrics[key] * entry.metrics.words),
+    0,
+  ) / totalWords;
 
   return {
     ok: true,
-    blocks: blocks.length,
+    blocks: measured.length,
+    selection: blocks.length === 1 && blocks[0].selection === true,
     words: totalWords,
     readingEase: weighted('readingEase'),
     grade: weighted('grade'),
-    findings: findings.slice(0, MAX_FINDINGS),
+    findings: buildFindings(blocks).slice(0, MAX_FINDINGS),
   };
 }
 
 export function summariseReadability(result) {
   if (!result || result.ok !== true) return 'Could not measure';
   if (result.note) return 'Nothing to measure';
+  if (typeof result.grade !== 'number') return 'Measured';
+  const prefix = result.selection ? 'Selection: ' : '';
   if (!result.findings || result.findings.length === 0) {
-    return `Grade ${result.grade.toFixed(1)} \u00b7 no hard blocks`;
+    return `${prefix}Grade ${result.grade.toFixed(1)} \u00b7 no hard blocks`;
   }
-  return `Grade ${result.grade.toFixed(1)} \u00b7 ${result.findings.length} hard`;
+  return `${prefix}Grade ${result.grade.toFixed(1)} \u00b7 ${result.findings.length} hard`;
 }

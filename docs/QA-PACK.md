@@ -203,6 +203,9 @@ WASM included — but they are instantiated lazily.
 - Per block and page average; selection mode for a single paragraph.
 - Findings are advisory, not errors — severity is always "suggestion".
 - Sentence splitting is the only fiddly part (abbreviations, decimals).
+- **Built (tranche 3):** selection mode via `qaText`; identity is (block, opening sentence),
+  because the reviewer is stetting the block, not a score; evidence carries the grade, the ease
+  and **the worst sentence**, so the ticket quotes prose instead of a number.
 
 ### 4. Diff check — selection vs pasted text
 

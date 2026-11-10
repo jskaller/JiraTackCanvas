@@ -464,7 +464,7 @@ Ordered so the risky global edits happen once, early, and behind a kill switch.
 - [x] **Tranche 2c — raise.** Raise as QA group, master + subtasks, `qa` metadata, labels,
       project picker, partial-failure reporting, degrade when the project has no subtask type.
 - [ ] **Tranche 3 — tools 1–15.** Keys, decisions, payload, config, inputs and own UI, one
-      tool at a time. **Tools 1–2 done:** selection mode, sentence-based identity, evidence; text extraction
+      tool at a time. **Tools 1–3 done:** selection mode, sentence-based identity, evidence; text extraction
       shared through `qaText.js`.
 - [ ] **Tranche 4 — suite + cycles.** Run-all, ordering, consent, archive comments, reopen,
       fixed-detection.
