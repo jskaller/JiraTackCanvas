@@ -837,6 +837,10 @@ async function main() {
           const area = document.querySelector('[data-qa-input="diff"] textarea');
           const add = document.querySelector('[data-qa-diff-add]');
           if (!area || !add) return JSON.stringify({ ok: false, reason: 'no-composer' });
+          // The composer lives in the expanded area; a reviewer opens the row.
+          const diffRow = document.querySelector('[data-qa-row="diff"]');
+          const diffDetails = document.querySelector('[data-qa-details="diff"]');
+          if (diffRow && diffDetails && diffDetails.hidden) diffRow.click();
 
           if (!selectText('copy')) return JSON.stringify({ ok: false, reason: 'no-copy' });
           await wait(350);
@@ -898,6 +902,34 @@ async function main() {
           'qa: the diff summary counts differences across comparisons',
           /across 2 comparisons/.test(String(qaDiff.state)),
           String(qaDiff.state),
+        );
+
+        // A finished run must actually be visible. The harness used to assert
+        // DOM presence only, which let an inline display:none keep the whole
+        // results area — rows, filters, decision line and on-page toggle —
+        // permanently hidden.
+        const qaDiffVisible = JSON.parse(await page.evaluate(`(() => {
+          const box = (node) => {
+            if (!node) return null;
+            const rect = node.getBoundingClientRect();
+            return { w: Math.round(rect.width), h: Math.round(rect.height) };
+          };
+          const details = document.querySelector('[data-qa-details="diff"]');
+          return JSON.stringify({
+            detailsDisplay: details ? getComputedStyle(details).display : null,
+            toggle: box(document.querySelector('[data-qa-preview="diff"]')),
+            textarea: box(document.querySelector('[data-qa-input="diff"] textarea')),
+          });
+        })()`));
+        record(
+          'qa: a finished run shows its results and the on-page toggle',
+          qaDiffVisible.detailsDisplay !== 'none'
+            && Boolean(qaDiffVisible.toggle)
+            && qaDiffVisible.toggle.w > 0
+            && qaDiffVisible.toggle.h > 0
+            && Boolean(qaDiffVisible.textarea)
+            && qaDiffVisible.textarea.h >= 100,
+          JSON.stringify(qaDiffVisible),
         );
 
         // The on-page view follows the review cursor: one difference at a time.

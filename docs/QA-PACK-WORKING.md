@@ -523,6 +523,11 @@ from tranche 1 stay green, and the new surfaces sit behind the QA gate plus a pe
 - Comparisons are **page-session state**. Do not persist them to `localStorage`: the SDK runs in
   the page's world, so that is the host site's storage and its own scripts can read the reviewer's
   pasted client copy.
+- **An inline `display` outranks the `hidden` attribute.** The QA results area carried
+  `display:none` in its `cssText` and toggled `hidden`, so rows, filters, the decision line and
+  the on-page toggle were present in the DOM and invisible on screen for a whole tranche. Toggle
+  `hidden` only, and assert **computed visibility and a non-zero box** in the harness — a
+  `querySelectorAll` count proves nothing about what the reviewer can see.
 
 ## 9a. UI observations — capture, do not fix yet
 

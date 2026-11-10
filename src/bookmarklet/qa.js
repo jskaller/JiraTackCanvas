@@ -160,7 +160,8 @@ function createReferenceField({ placeholder } = {}) {
 
   const area = document.createElement('textarea');
   area.placeholder = placeholder || 'Paste the reference text';
-  area.style.cssText = 'width:100%;box-sizing:border-box;padding:5px 6px;border:1px solid #dfe1e6;border-radius:4px;background:#fff;color:#172b4d;font:inherit;font-size:11px;min-height:54px;resize:vertical;';
+  area.rows = 6;
+  area.style.cssText = 'width:100%;box-sizing:border-box;padding:5px 6px;border:1px solid #dfe1e6;border-radius:4px;background:#fff;color:#172b4d;font:inherit;font-size:11px;line-height:1.45;min-height:132px;resize:vertical;';
   area.addEventListener('click', (event) => event.stopPropagation());
   area.addEventListener('keydown', (event) => event.stopPropagation());
 
@@ -283,6 +284,10 @@ function createDiffComposer({ entry, getTracker }) {
   const hint = document.createElement('div');
   hint.style.cssText = 'font-size:10px;color:#6b778c;';
 
+  const caption = document.createElement('div');
+  caption.textContent = 'Run diffs every comparison into one result set.';
+  caption.style.cssText = 'font-size:10px;color:#6b778c;';
+
   let unsubscribe = () => {};
 
   function currentTarget() {
@@ -361,6 +366,13 @@ function createDiffComposer({ entry, getTracker }) {
     });
     field.clear();
     const tracker = typeof getTracker === 'function' ? getTracker() : null;
+    // Drop the native selection too, or a pending `selectionchange` can put the
+    // just-committed passage straight back into the chip.
+    try {
+      if (window.getSelection) window.getSelection().removeAllRanges();
+    } catch (e) {
+      // Nothing to clear.
+    }
     if (tracker) tracker.clear();
     renderChip();
     renderList();
@@ -393,6 +405,7 @@ function createDiffComposer({ entry, getTracker }) {
   root.appendChild(chipRow);
   root.appendChild(field.element);
   root.appendChild(add);
+  root.appendChild(caption);
   root.appendChild(hint);
   renderList();
   renderChip();
@@ -570,7 +583,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'QA tools');
   panel.dataset.qaWidth = String(readWidth());
-  panel.style.cssText = `position:fixed;left:8px;bottom:80px;z-index:2147483647;width:${readWidth()}px;max-width:calc(100vw - 16px);max-height:60vh;display:none;flex-direction:column;border:1px solid #dfe1e6;border-radius:8px;background:#fff;color:#172b4d;color-scheme:light;${FONT}${SHADOW}pointer-events:auto;`;
+  panel.style.cssText = `position:fixed;left:8px;bottom:80px;z-index:2147483647;width:${readWidth()}px;max-width:calc(100vw - 16px);max-height:calc(100vh - 100px);display:none;flex-direction:column;border:1px solid #dfe1e6;border-radius:8px;background:#fff;color:#172b4d;color-scheme:light;${FONT}${SHADOW}pointer-events:auto;`;
 
   const head = document.createElement('div');
   head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid #f4f5f7;font-weight:700;';
@@ -1334,8 +1347,10 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     rowEl.appendChild(tools);
 
     // Clicking a row moves the on-page preview to it, so kept and stetted
-    // differences stay inspectable after they leave the review queue.
+    // differences stay inspectable after they leave the review queue. It is
+    // content, not a header, so it must not also collapse the tool row.
     rowEl.addEventListener('click', (event) => {
+      event.stopPropagation();
       if (!entry.previewOn) return;
       if (event.target && event.target.closest && event.target.closest('button')) return;
       entry.previewKey = row.key;
@@ -1587,6 +1602,8 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       entry.note = '';
       renderChips(entry);
       renderRows(entry);
+      // Open the row so the reviewer can see the control the message is about.
+      entry.details.hidden = false;
       setState(entry, 'failed', collected.error);
       entry.state.title = collected.error;
       renderDecisionLine(entry);
@@ -1715,7 +1732,10 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
 
       const details = document.createElement('div');
       details.dataset.qaDetails = tool.id;
-      details.style.cssText = 'display:none;margin-top:4px;font-size:11px;color:#42526e;';
+      // No inline `display` here: `hidden` is what opens and closes this, and an
+      // inline `display:none` would outrank the attribute, leaving results,
+      // filters and the decision line permanently invisible.
+      details.style.cssText = 'margin-top:4px;font-size:11px;color:#42526e;';
       details.hidden = true;
 
       const noteEl = document.createElement('div');
@@ -1840,9 +1860,11 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       decisionLine.appendChild(prompt);
 
       // A tool with an input control supplies its own element and collect().
+      // It lives inside the expanded area: a 130 px textarea on every collapsed
+      // tool would bury the list.
       if (INPUTS[tool.id]) {
         entry.input = INPUTS[tool.id](entry);
-        row.appendChild(entry.input.element);
+        details.insertBefore(entry.input.element, details.firstChild);
       }
 
       row.appendChild(details);
@@ -1860,11 +1882,21 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
         });
       }
 
-      // Results are collapsed by default; clicking the row reveals them.
+      // Results are collapsed by default; clicking the row reveals them. A tool
+      // with an input control can be opened before it has ever run, so the
+      // reviewer can reach the composer.
       row.addEventListener('click', (event) => {
-        if (event.target && event.target.closest && event.target.closest('button, textarea')) return;
-        if (details.hidden && entry.rows.length === 0 && !entry.note) return;
+        if (event.target && event.target.closest
+          && event.target.closest('button, textarea, input, select')) return;
+        if (details.hidden && entry.rows.length === 0 && !entry.note && !entry.input) return;
         details.hidden = !details.hidden;
+        if (!details.hidden) {
+          try {
+            row.scrollIntoView({ block: 'nearest' });
+          } catch (e) {
+            // Scrolling is an improvement, not a requirement.
+          }
+        }
       });
 
       list.appendChild(row);
