@@ -162,8 +162,12 @@ WASM included — but they are instantiated lazily.
 - **Engine:** `nspell` + `dictionary-en` (~600 KB), with suggestions. English (en-US) only; a
   GB dictionary exists if it is ever needed.
 - **Ignore list per canvas** for brands and product names, or the false-positive rate makes it
-  untrustworthy.
-- **Selection mode** lints only the selected text.
+  untrustworthy. **Built:** shared `qaIgnore` on the canvas, applied to results and counted.
+- **Selection mode** lints only the selected text. **Built:** the panel reports "Selection: N".
+- **Identity (built):** each finding keys on the **sentence** plus the word, so an edit in the
+  same sentence re-flags while an edit elsewhere in the block leaves a stet intact. Findings
+  carry `evidence { word, suggestions, sentence }`, which is what makes the subtask body read
+  as a sentence rather than a word list.
 
 ### 2. Common grammar mistakes and style
 

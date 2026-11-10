@@ -754,6 +754,39 @@ async function main() {
         const raisedTool = raisePayload
           ? (raisePayload.tools || []).find((tool) => tool.id === 'spelling')
           : null;
+        // Tool 1 (tranche 3): a selection narrows the scan to that text.
+        const qaSelection = JSON.parse(await page.evaluate(`(async () => {
+          const copy = document.getElementById('copy');
+          if (!copy || !window.getSelection) return JSON.stringify({ ok: false, reason: 'no-copy' });
+          const range = document.createRange();
+          range.selectNodeContents(copy);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          const run = document.querySelector('[data-qa-run="spelling"]');
+          if (!run) return JSON.stringify({ ok: false, reason: 'no-run-button' });
+          run.click();
+          const started = Date.now();
+          let stateText = '';
+          while (Date.now() - started < 15000) {
+            const state = document.querySelector('[data-qa-state="spelling"]');
+            const rows = document.querySelector('[data-qa-rows="spelling"]');
+            stateText = state ? state.textContent : '';
+            if (stateText.indexOf('Selection:') === 0 && rows && /selection/.test(rows.textContent)) {
+              selection.removeAllRanges();
+              return JSON.stringify({ ok: true, state: stateText });
+            }
+            await new Promise((r) => window.setTimeout(r, 100));
+          }
+          selection.removeAllRanges();
+          return JSON.stringify({ ok: false, state: stateText });
+        })()`));
+        record(
+          'qa: spelling scans only the selection when text is selected',
+          qaSelection.ok === true,
+          JSON.stringify(qaSelection),
+        );
+
         record(
           'qa: the raise payload carries the project and the kept findings',
           Boolean(raisePayload)
