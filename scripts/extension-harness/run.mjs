@@ -357,7 +357,7 @@ async function main() {
         })()`));
         record(
           'qa: every tool row starts at Not run',
-          qaRows.count >= 13 && qaRows.notRun === qaRows.count,
+          qaRows.count >= 12 && qaRows.notRun === qaRows.count,
           JSON.stringify(qaRows),
         );
 
@@ -381,7 +381,7 @@ async function main() {
         );
         record(
           'qa: tools are listed alphabetically',
-          qaShell.names.length >= 13 && JSON.stringify(qaShell.names) === JSON.stringify(sortedNames),
+          qaShell.names.length >= 12 && JSON.stringify(qaShell.names) === JSON.stringify(sortedNames),
           qaShell.names.slice(0, 3).join(', '),
         );
 
@@ -800,13 +800,15 @@ async function main() {
           }),
         );
 
+        // Tool 4 (merged): running with no reference asks for one rather than
+        // reporting an empty, clean result.
         const qaCopy = await page.evaluate(`(async () => {
-          const button = document.querySelector('[data-qa-run="copy-doc"]');
+          const button = document.querySelector('[data-qa-run="copy-diff"]');
           if (!button) return 'no-button';
           button.click();
           const started = Date.now();
           while (Date.now() - started < 3000) {
-            const state = document.querySelector('[data-qa-state="copy-doc"]');
+            const state = document.querySelector('[data-qa-state="copy-diff"]');
             const text = state ? state.textContent : '';
             if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
             await new Promise((r) => window.setTimeout(r, 50));
@@ -814,7 +816,7 @@ async function main() {
           return 'timeout';
         })()`);
         record(
-          'qa: the copy-doc tool asks for a reference document',
+          'qa: copy diff asks for a reference document',
           /reference/i.test(String(qaCopy)),
           String(qaCopy),
         );
@@ -834,12 +836,12 @@ async function main() {
             document.dispatchEvent(new Event('selectionchange'));
             return true;
           }
-          const area = document.querySelector('[data-qa-input="diff"] textarea');
+          const area = document.querySelector('[data-qa-input="copy-diff"] textarea');
           const add = document.querySelector('[data-qa-diff-add]');
           if (!area || !add) return JSON.stringify({ ok: false, reason: 'no-composer' });
           // The composer lives in the expanded area; a reviewer opens the row.
-          const diffRow = document.querySelector('[data-qa-row="diff"]');
-          const diffDetails = document.querySelector('[data-qa-details="diff"]');
+          const diffRow = document.querySelector('[data-qa-row="copy-diff"]');
+          const diffDetails = document.querySelector('[data-qa-details="copy-diff"]');
           if (diffRow && diffDetails && diffDetails.hidden) diffRow.click();
 
           if (!selectText('copy')) return JSON.stringify({ ok: false, reason: 'no-copy' });
@@ -859,20 +861,20 @@ async function main() {
           await wait(100);
 
           const comparisons = document.querySelectorAll('[data-qa-diff-comparison]').length;
-          const run = document.querySelector('[data-qa-run="diff"]');
+          const run = document.querySelector('[data-qa-run="copy-diff"]');
           if (!run) return JSON.stringify({ ok: false, reason: 'no-run' });
           run.click();
           const started = Date.now();
           let stateText = '';
           while (Date.now() - started < 15000) {
-            const state = document.querySelector('[data-qa-state="diff"]');
+            const state = document.querySelector('[data-qa-state="copy-diff"]');
             stateText = state ? state.textContent : '';
             if (stateText && stateText !== 'Not run' && stateText.indexOf('Running') !== 0) break;
             await wait(100);
           }
-          const rows = document.querySelectorAll('[data-qa-rows="diff"] [data-qa-status]').length;
-          const removed = document.querySelectorAll('[data-qa-rows="diff"] [data-qa-seg="removed"]').length;
-          const added = document.querySelectorAll('[data-qa-rows="diff"] [data-qa-seg="added"]').length;
+          const rows = document.querySelectorAll('[data-qa-rows="copy-diff"] [data-qa-status]').length;
+          const removed = document.querySelectorAll('[data-qa-rows="copy-diff"] [data-qa-seg="removed"]').length;
+          const added = document.querySelectorAll('[data-qa-rows="copy-diff"] [data-qa-seg="added"]').length;
           window.getSelection().removeAllRanges();
           return JSON.stringify({
             ok: true,
@@ -904,6 +906,43 @@ async function main() {
           String(qaDiff.state),
         );
 
+        // A comparison with no selection runs against the whole page. This is
+        // the merged tool's main mode, and it used to throw inside applyResult
+        // (the comparison list assumed a target), which left the decision line
+        // and the footer unrendered.
+        const qaWholePage = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          window.getSelection().removeAllRanges();
+          const area = document.querySelector('[data-qa-input="copy-diff"] textarea');
+          area.value = 'Original headline text for the text-edit check.';
+          area.dispatchEvent(new Event('input', { bubbles: true }));
+          document.querySelector('[data-qa-diff-add]').click();
+          await wait(100);
+          const chip = document.querySelector('[data-qa-diff-target]');
+          const chipText = chip ? chip.textContent : '';
+          document.querySelector('[data-qa-run="copy-diff"]').click();
+          const started = Date.now();
+          while (Date.now() - started < 15000) {
+            const state = document.querySelector('[data-qa-state="copy-diff"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) break;
+            await wait(100);
+          }
+          const decisions = document.querySelector('[data-qa-decisions="copy-diff"]');
+          return JSON.stringify({
+            chip: chipText,
+            decisions: decisions ? decisions.textContent : '',
+            rows: document.querySelectorAll('[data-qa-rows="copy-diff"] [data-qa-status]').length,
+          });
+        })()`));
+        record(
+          'qa: a comparison with no selection runs against the whole page',
+          /Whole page/.test(String(qaWholePage.chip))
+            && qaWholePage.rows >= 1
+            && String(qaWholePage.decisions).length > 0,
+          JSON.stringify(qaWholePage),
+        );
+
         // A finished run must actually be visible. The harness used to assert
         // DOM presence only, which let an inline display:none keep the whole
         // results area — rows, filters, decision line and on-page toggle —
@@ -914,11 +953,11 @@ async function main() {
             const rect = node.getBoundingClientRect();
             return { w: Math.round(rect.width), h: Math.round(rect.height) };
           };
-          const details = document.querySelector('[data-qa-details="diff"]');
+          const details = document.querySelector('[data-qa-details="copy-diff"]');
           return JSON.stringify({
             detailsDisplay: details ? getComputedStyle(details).display : null,
-            toggle: box(document.querySelector('[data-qa-preview="diff"]')),
-            textarea: box(document.querySelector('[data-qa-input="diff"] textarea')),
+            toggle: box(document.querySelector('[data-qa-preview="copy-diff"]')),
+            textarea: box(document.querySelector('[data-qa-input="copy-diff"] textarea')),
           });
         })()`));
         record(
@@ -935,7 +974,7 @@ async function main() {
         // The on-page view follows the review cursor: one difference at a time.
         const qaDiffPreview = JSON.parse(await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
-          const toggle = document.querySelector('[data-qa-preview="diff"]');
+          const toggle = document.querySelector('[data-qa-preview="copy-diff"]');
           if (!toggle) return JSON.stringify({ ok: false, reason: 'no-toggle' });
           toggle.click();
           await wait(300);
@@ -961,7 +1000,7 @@ async function main() {
         // The ticket gets the two sentences it needs, not just the changed words.
         const qaDiffRaise = JSON.parse(await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
-          const keep = document.querySelector('[data-qa-rows="diff"] [data-qa-keep]');
+          const keep = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-keep]');
           if (!keep) return JSON.stringify({ ok: false, reason: 'no-keep' });
           keep.click();
           await wait(150);
@@ -990,7 +1029,7 @@ async function main() {
           return JSON.stringify({ ok: false, reason: 'timeout' });
         })()`));
         const diffTool = servers.state.lastQaRaise
-          ? (servers.state.lastQaRaise.tools || []).find((tool) => tool.id === 'diff')
+          ? (servers.state.lastQaRaise.tools || []).find((tool) => tool.id === 'copy-diff')
           : null;
         record(
           'qa: a kept diff finding carries the actual and expected sentences',
@@ -1005,8 +1044,8 @@ async function main() {
 
         // Labels: the reviewer should not need a glossary for Raise / Keep / Stet.
         const qaLabels = JSON.parse(await page.evaluate(`(() => {
-          const keep = document.querySelector('[data-qa-rows="diff"] [data-qa-keep]');
-          const stet = document.querySelector('[data-qa-rows="diff"] [data-qa-stet]');
+          const keep = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-keep]');
+          const stet = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-stet]');
           const foot = document.querySelector('[data-qa-raise-group]');
           const launcher = document.getElementById('jiratack-qa-launcher');
           const sidebar = document.getElementById('jiratack-sidebar');

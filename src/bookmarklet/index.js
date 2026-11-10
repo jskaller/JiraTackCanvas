@@ -14,9 +14,8 @@ import { collectReadabilityIssues } from './qaReadability.js';
 import { collectAccessibilityIssues } from './qaAccessibility.js';
 import { collectGrammarIssues } from './qaGrammar.js';
 import { collectLargeAssetIssues } from './qaLargeAssets.js';
-import { collectDiffIssues } from './qaDiff.js';
+import { collectCopyDiff } from './qaDiff.js';
 import { collectSpellingIssues } from './qaSpelling.js';
-import { collectCopyDocIssues } from './qaCopyDoc.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
 import { installTextSuggest } from './textSuggest.js';
@@ -2104,9 +2103,8 @@ async function init(config) {
       if (id === 'accessibility') return collectAccessibilityIssues();
       if (id === 'grammar') return collectGrammarIssues();
       if (id === 'assets') return collectLargeAssetIssues();
-      if (id === 'diff') return collectDiffIssues(input);
+      if (id === 'copy-diff') return collectCopyDiff(input);
       if (id === 'spelling') return collectSpellingIssues();
-      if (id === 'copy-doc') return collectCopyDocIssues(input);
       return { ok: false, error: 'Not built yet' };
     }
 

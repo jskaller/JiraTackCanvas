@@ -26,7 +26,6 @@ import { summariseGrammar } from './qaGrammar.js';
 import { summariseLargeAssets } from './qaLargeAssets.js';
 import { summariseDiff } from './qaDiff.js';
 import { summariseSpelling } from './qaSpelling.js';
-import { summariseCopyDoc } from './qaCopyDoc.js';
 import { ignoredTermOf, withKey } from './qaFindings.js';
 import {
   DECISION,
@@ -51,8 +50,7 @@ export const QA_TOOLS = [
   { id: 'spelling', name: 'Spelling', implemented: true },
   { id: 'grammar', name: 'Common grammar', implemented: true },
   { id: 'readability', name: 'Readability', implemented: true },
-  { id: 'diff', name: 'Diff check', implemented: true },
-  { id: 'copy-doc', name: 'Copy doc review', implemented: true },
+  { id: 'copy-diff', name: 'Copy diff', implemented: true },
   { id: 'hygiene', name: 'Page hygiene', implemented: true },
   { id: 'missing-assets', name: 'Missing assets', implemented: true },
   { id: 'status', name: 'Status automation' },
@@ -145,7 +143,7 @@ function diffRowText(finding) {
  * previewable tool is one entry, never an edit to the renderer.
  */
 const PREVIEWS = {
-  diff: (row) => {
+  'copy-diff': (row) => {
     if (!row || !row.anchor || !row.rawActual) return null;
     const expected = row.finding && row.finding.evidence && row.finding.evidence.expected;
     if (!expected) return null;
@@ -278,7 +276,7 @@ function createDiffComposer({ entry, getTracker }) {
   chipRow.appendChild(chip);
   chipRow.appendChild(clearChip);
 
-  const field = createReferenceField({ placeholder: 'Paste the expected copy for this passage' });
+  const field = createReferenceField({ placeholder: 'Paste the reference document, or the expected copy for this passage' });
 
   const add = document.createElement('button');
   add.type = 'button';
@@ -303,7 +301,7 @@ function createDiffComposer({ entry, getTracker }) {
   function renderChip() {
     const target = currentTarget();
     if (!target) {
-      chip.textContent = 'Select the text to compare on the page';
+      chip.textContent = 'Whole page \u2014 or select text to narrow it';
       chip.style.color = '#6b778c';
       clearChip.hidden = true;
       return;
@@ -324,7 +322,7 @@ function createDiffComposer({ entry, getTracker }) {
 
       const label = document.createElement('span');
       label.textContent = `\u201c${comparison.label}\u201d`;
-      label.title = comparison.target.text;
+      label.title = comparison.target ? comparison.target.text : 'Whole page';
       label.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#42526e;';
 
       const count = document.createElement('span');
@@ -361,12 +359,14 @@ function createDiffComposer({ entry, getTracker }) {
   function commit() {
     const target = currentTarget();
     const reference = field.value().trim();
-    if (!target || !reference) return false;
+    if (!reference) return false;
     counter += 1;
     comparisons.push({
       id: `c${counter}`,
-      label: shortLabel(target.text),
-      target: { text: target.text, range: target.range, anchor: target.anchor },
+      label: target ? shortLabel(target.text) : 'Whole page',
+      target: target
+        ? { text: target.text, range: target.range, anchor: target.anchor }
+        : null,
       reference,
     });
     field.clear();
@@ -387,9 +387,7 @@ function createDiffComposer({ entry, getTracker }) {
   add.addEventListener('click', (event) => {
     event.stopPropagation();
     if (!commit()) {
-      hint.textContent = currentTarget()
-        ? 'Paste the expected copy first.'
-        : 'Select the text to compare on the page first.';
+      hint.textContent = 'Paste the expected copy first.';
       return;
     }
     hint.textContent = '';
@@ -497,18 +495,20 @@ const VIEWS = {
   assets: plainView(summariseLargeAssets, (finding) => (
     `${finding.message}${finding.fix ? ` \u2192 ${finding.fix}` : ''}`
   )),
-  diff: (result) => {
+  'copy-diff': (result) => {
     const previews = (result && result.previews) || {};
     return {
       summary: summariseDiff(result),
       note: (result && result.note) || '',
       rows: ((result && result.findings) || []).map((finding, index) => {
         const preview = previews[finding.key] || null;
+        const section = (finding && finding.evidence && finding.evidence.section) || '';
         return {
           id: `d${index}`,
           text: diffRowText(finding),
           status: severityOf(finding),
           finding,
+          group: section,
           lines: diffLines(finding),
           anchor: preview ? preview.anchor : null,
           rawActual: preview ? preview.rawActual : '',
@@ -517,7 +517,6 @@ const VIEWS = {
     };
   },
   spelling: plainView(summariseSpelling, (finding) => `${finding.message} \u2014 ${finding.target}`),
-  'copy-doc': plainView(summariseCopyDoc, (finding) => `${finding.message}  (${finding.target})`),
 };
 
 const defaultView = (result) => {
@@ -673,12 +672,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
    * entry runs with no input, which is every scan.
    */
   const INPUTS = {
-    'copy-doc': (entry) => {
-      const field = createReferenceField({ placeholder: 'Paste the reference document' });
-      field.element.dataset.qaInput = entry.tool.id;
-      return { element: field.element, collect: () => field.value() };
-    },
-    diff: (entry) => {
+    'copy-diff': (entry) => {
       const composer = createDiffComposer({ entry, getTracker });
       composer.element.dataset.qaInput = entry.tool.id;
       composer.subscribe();
@@ -1325,19 +1319,22 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     }
 
     const text = document.createElement('span');
-    text.style.cssText = 'word-break:break-all;min-width:0;';
+    text.style.cssText = 'flex:1 1 auto;word-break:break-word;min-width:0;';
     if (Array.isArray(row.lines) && row.lines.length > 0) {
-      // A row may carry structured lines instead of a string. Diff check uses
-      // it for "current sentence / proposed sentence" with the changed words
-      // marked, because "- brown + red" is undecidable without its sentence.
+      // A row may carry structured lines instead of a string: the current and
+      // proposed copy, changed words marked. They sit side by side when the
+      // panel is wide and stack when it is not, which is why the container
+      // wraps rather than using a fixed grid.
+      const columns = document.createElement('div');
+      columns.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;';
       row.lines.forEach((line) => {
         const lineEl = document.createElement('div');
         lineEl.dataset.qaLine = line.kind;
-        lineEl.style.cssText = 'display:flex;gap:4px;';
-        const marker = document.createElement('span');
-        marker.textContent = line.kind === 'proposed' ? '+' : '\u2212';
-        marker.style.cssText = `flex:0 0 auto;color:${line.kind === 'proposed' ? '#006644' : '#bf2600'};`;
-        const body = document.createElement('span');
+        lineEl.style.cssText = `flex:1 1 220px;min-width:0;padding-left:6px;border-left:2px solid ${line.kind === 'proposed' ? '#79f2c0' : '#ffbdad'};`;
+        const caption = document.createElement('div');
+        caption.textContent = line.kind === 'proposed' ? 'Proposed' : 'Current';
+        caption.style.cssText = 'font-size:9px;text-transform:uppercase;letter-spacing:.04em;color:#6b778c;';
+        const body = document.createElement('div');
         (line.segments || []).forEach((segment) => {
           if (segment.kind === 'removed' || segment.kind === 'added') {
             const span = document.createElement('span');
@@ -1351,10 +1348,11 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
             body.appendChild(document.createTextNode(segment.text));
           }
         });
-        lineEl.appendChild(marker);
+        lineEl.appendChild(caption);
         lineEl.appendChild(body);
-        text.appendChild(lineEl);
+        columns.appendChild(lineEl);
       });
+      text.appendChild(columns);
     } else {
       text.textContent = row.text;
     }
@@ -1435,7 +1433,19 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     }
 
     const shown = visible.slice(0, MAX_ROWS);
+    let lastGroup = null;
     shown.forEach((row) => {
+      // A tool may group its rows (copy diff groups by document section). The
+      // heading is generic so a second grouped tool needs no renderer change.
+      if (row.group && row.group !== lastGroup) {
+        const heading = document.createElement('div');
+        heading.dataset.qaGroup = row.group;
+        heading.textContent = row.group;
+        heading.title = row.group;
+        heading.style.cssText = 'margin:6px 0 2px;font-size:10px;font-weight:700;color:#42526e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        entry.rowsEl.appendChild(heading);
+        lastGroup = row.group;
+      }
       const rowEl = rowElement(entry, row);
       entry.rowsEl.appendChild(rowEl);
       if (entry.queue.currentKey === row.key) entry.queue.currentEl = rowEl;

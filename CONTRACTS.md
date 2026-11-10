@@ -48,7 +48,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
 | `bindingId` | string | Optional. 64-char lowercase hex HMAC of the normalised guest email (D27/D24). Guest tickets only; absent means legacy. |
 | `guest.name`, `guest.email` | string | Optional; present only on guest tickets. |
 | `qa.role` | `"master"` \| `"tool"` | Optional. Present on QA group issues only. Without it a QA issue is indistinguishable from an ordinary pin. |
-| `qa.tool` | string | QA tool id when `role` is `"tool"` (`spelling`, `links`, `copy-doc`…). Must match `^[a-z0-9][a-z0-9-]{0,31}$` or it is dropped. |
+| `qa.tool` | string | QA tool id when `role` is `"tool"` (`spelling`, `links`, `copy-diff`…). Must match `^[a-z0-9][a-z0-9-]{0,31}$` or it is dropped. |
 | `qa.canvasKey`, `qa.pageUrl`, `qa.cycleId` | string | The scope the group belongs to: canvas key, normalised page URL, and the cycle that created it. |
 | `qa.reviewer` | string | Account id that raised the group. The ticket is the shared record; the reviewer's own decisions stay private (Q7). |
 | `qa.raised`, `qa.accepted` | integer | Counts at raise time, so the ticket states how much was considered as well as how much is being asked for. |
@@ -692,14 +692,15 @@ Success:  { ok: true, data: {
   siblings.
 - `projectKey` must be in `permittedProjects` when that claim is an array.
 - Findings are capped at 100 per tool; extra tools beyond 15 are rejected.
-- **`diff` findings** carry
-  `evidence: { actual, expected, segments, lowConfidence }`. `actual` and `expected` are whole
-  sentences with whitespace normalised; either may be empty when the sentence exists on one
+- **`copy-diff` findings** carry
+  `evidence: { actual, expected, segments, section, lowConfidence }`. `actual` and `expected` are
+  whole sentences with whitespace normalised; either may be empty when the sentence exists on one
   side only. `segments` is the ordered word diff
   (`{ type: "same" | "removed" | "added", text }`) that both the panel and the ticket render
-  from, so the two cannot disagree about which words changed. `lowConfidence` is `true` when the
-  reviewer's reference did not closely match the target sentence. None of these keys is read by
-  `ignoredTermOf()`, so a canvas ignore term never filters a diff row.
+  from, so the two cannot disagree about which words changed. `section` names the reference
+  section the row came from, and is what the subtask groups and headings use. `lowConfidence` is
+  `true` when the reviewer's reference did not closely match the page section. None of these keys
+  is read by `ignoredTermOf()`, so a canvas ignore term never filters a copy-diff row.
 - Each issue gets `com.jiratack.metadata` with `pin` and the `qa` block (§1.1). Subtask pins are
   offset by 1.5% vertically per tool so a group does not stack into one dot.
 

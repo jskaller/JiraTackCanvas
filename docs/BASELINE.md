@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.131.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-10T13:10Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.132.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-10T13:45Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `2e4586b2b09f` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `4f03132d95f8` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-10.** Development runs the current tree as app **5.131.0**, SDK `2e4586b2b09f`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-10.** Development runs the current tree as app **5.132.0**, SDK `4f03132d95f8`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -119,6 +119,7 @@
 | QA tool 4 (diff check): the window.prompt is gone. A comparison is an input, not a run — a live-selection target chip (selectionchange + cloned Range + anchor), a shared in-panel reference textarea, and a '+' that accumulates comparisons so Run diffs all of them into one result set and one Diff subtask. Sentence-level comparison with fuzzy alignment, case-sensitive with a separate casing rule, identity on (sentence, expected sentence), and rows showing current vs proposed with the changed words marked. 'View on page' previews the difference under the review cursor. The subtask lists kept differences only and states the reference was reviewer-supplied. | working tree (uncommitted) | **Deployed** 2026-11-10 as 5.129.0 |
 | Fix: a tool's expanded area (results rows, filters, decision line, on-page toggle) was never visible — an inline display:none outranked the hidden attribute, so only DOM-presence assertions passed. Remove it, assert visibility in the harness, move the tool input control inside the expanded area, raise the panel to calc(100vh-100px), and enlarge the reference textarea. Clicking a finding row no longer collapses the tool. | working tree (uncommitted) | **Deployed** 2026-11-10 as 5.130.0 |
 | QA panel chrome and labels: the panel widens to 90vw with a Wide/Restore button, collapses to a corner launcher carrying the count of findings to add, and keeps an on-page preview running when it closes (turning a preview on collapses it). Triage reads Add to ticket / Leave as is and the group action reads Add N findings to Jira; stored states stay kept/stet. A decision that fails to save now shows the reason instead of a bare 'not saved'. | working tree (uncommitted) | **Deployed** 2026-11-10 as 5.131.0 |
+| QA tool 4 merged with tool 5 into Copy diff: one reference document aligned to the page (or to a selection) by section overlap, then sentence by sentence, rendered side by side and grouped by document section. A comparison may target the whole page, several comparisons still accumulate into one subtask, and the ticket groups kept differences by section. Removes the separate copy doc review tool (tool list 13 -> 12 in the panel). Fixes the whole-page comparison throwing inside applyResult and leaving the decision line unrendered. | working tree (uncommitted) | **Deployed** 2026-11-10 as 5.132.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

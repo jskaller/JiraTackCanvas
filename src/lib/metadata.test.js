@@ -105,8 +105,8 @@ check('qa master counts', `${qaMaster.qa.raised}/${qaMaster.qa.accepted}`, '7/3'
 check('qa master canvas key', qaMaster.qa.canvasKey, 'TEST-1');
 check(
   'qa tool keeps its id',
-  normalizeMetadata({ ...base, qa: { role: 'tool', tool: 'copy-doc' } }).qa.tool,
-  'copy-doc',
+  normalizeMetadata({ ...base, qa: { role: 'tool', tool: 'copy-diff' } }).qa.tool,
+  'copy-diff',
 );
 check(
   'qa tool drops a bad tool id',

@@ -268,7 +268,7 @@ function diffFinding(extra = {}) {
 
 test('a diff item shows the current sentence and what it should read', () => {
   const doc = qaSubtaskBody({
-    toolId: 'diff',
+    toolId: 'copy-diff',
     toolName: 'Diff check',
     findings: [diffFinding()],
   });
@@ -286,7 +286,7 @@ test('a diff item shows the current sentence and what it should read', () => {
 
 test('a sentence that exists only in the reference names the comparison', () => {
   const doc = qaSubtaskBody({
-    toolId: 'diff',
+    toolId: 'copy-diff',
     toolName: 'Diff check',
     findings: [diffFinding({
       target: 'p#hero',
@@ -304,7 +304,7 @@ test('a sentence that exists only in the reference names the comparison', () => 
 
 test('a diff subtask says the reference was reviewer-supplied', () => {
   const doc = qaSubtaskBody({
-    toolId: 'diff',
+    toolId: 'copy-diff',
     toolName: 'Diff check',
     findings: [diffFinding()],
   });
@@ -312,9 +312,24 @@ test('a diff subtask says the reference was reviewer-supplied', () => {
   assert.ok(textOf(doc).join(' ').includes('JiraTack did not verify it'));
 });
 
+test('a copy diff ticket groups its differences by document section', () => {
+  const base = diffFinding();
+  const doc = qaSubtaskBody({
+    toolId: 'copy-diff',
+    toolName: 'Copy diff',
+    findings: [
+      diffFinding({ key: 'a', evidence: { ...base.evidence, section: 'Hero paragraph' } }),
+      diffFinding({ key: 'b', evidence: { ...base.evidence, section: 'Pricing paragraph' } }),
+    ],
+  });
+  assertValidAdf(doc);
+  const headings = nodesOfType(doc, 'heading').map((node) => textOf(node).join(''));
+  assert.deepEqual(headings, ['Hero paragraph', 'Pricing paragraph']);
+});
+
 test('a low-confidence comparison is labelled in the ticket', () => {
   const doc = qaSubtaskBody({
-    toolId: 'diff',
+    toolId: 'copy-diff',
     toolName: 'Diff check',
     findings: [diffFinding({ evidence: { ...diffFinding().evidence, lowConfidence: true } })],
   });
@@ -323,7 +338,7 @@ test('a low-confidence comparison is labelled in the ticket', () => {
 
 test('a sentence that is not in the reference says so', () => {
   const doc = qaSubtaskBody({
-    toolId: 'diff',
+    toolId: 'copy-diff',
     toolName: 'Diff check',
     findings: [diffFinding({
       evidence: {
@@ -340,7 +355,7 @@ test('a sentence that is not in the reference says so', () => {
 
 test('a diff finding with no segments still reads', () => {
   const doc = qaSubtaskBody({
-    toolId: 'diff',
+    toolId: 'copy-diff',
     findings: [diffFinding({ evidence: { actual: 'Old wording', expected: 'New wording' } })],
   });
   assertValidAdf(doc);

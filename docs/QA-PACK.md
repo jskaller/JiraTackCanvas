@@ -133,15 +133,15 @@ WASM included — but they are instantiated lazily.
 
 ---
 
-## The 15 tools
+## The tool list
 
 | # | Tool | Verdict | Runs in | Effort |
 | --- | --- | --- | --- | --- |
 | 1 | Spelling — selection + full page | Yes — nspell + dictionary | content script | 1.5–2 d |
 | 2 | Common grammar mistakes + style — selection + full page | Yes — own rules + `compromise`; no agreement/tense | content script | 1.5–2 d |
 | 3 | Readability — selection + full page | Yes | page | 0.5–1 d |
-| 4 | Diff check — selection vs pasted text | Yes | page | 1–2 d |
-| 5 | Copy doc review | Partial | page | 3–5 d |
+| 4 | Copy diff — reference document vs page | Yes (merged from diff check + copy doc review) | page | 2–4 d |
+| 5 | ~~Copy doc review~~ | merged into #4 | — | — |
 | 6 | Active recursive link checker | Yes, depth-capped | SW + offscreen | 1.5–2 d |
 | 7 | Missing assets | Yes | page (+SW) | 0.5–1 d |
 | 8 | Accessibility (WCAG 2.2) | Yes, dependency | content script | 1–2 d |
@@ -207,33 +207,37 @@ WASM included — but they are instantiated lazily.
   because the reviewer is stetting the block, not a score; evidence carries the grade, the ease
   and **the worst sentence**, so the ticket quotes prose instead of a number.
 
-### 4. Diff check — selection vs pasted text
+### 4. Copy diff — reference document vs page
 
-- Take the selected element's text as one side, a pasted string as the other.
+- One input: a reference document (paste or `.txt`/`.md`), optionally narrowed by a page
+  selection. The surgical case — select one paragraph, paste one paragraph — is the small case
+  of the same tool.
 - Normalise whitespace and line breaks before comparing, or every diff is noise.
-- Compare **sentence by sentence**: split both sides with the shared sentence splitter, align
-  them with a fuzzy LCS (token overlap ≥ 0.4), then word-diff each aligned pair. A per-sentence
-  row is what the reviewer triages and what a developer can act on; a flat word list is neither.
+- **Sections align by word overlap, unordered**: a briefing document's section order is not the
+  rendered order, so an order-preserving alignment would mispair everything after the first
+  reorder. Sentences inside a pair align with a fuzzy LCS (token overlap ≥ 0.4), then each pair
+  is word-diffed. A per-sentence row is what the reviewer triages and what a developer can act
+  on; a flat word list is neither.
 - **Case-sensitive**, with a casing-only difference given its own muteable rule; whitespace
-  always normalised. Warn when the reference is much longer than the target or shares little
-  wording with it — a diff of the wrong passage is worse than no diff.
-- **Built (tranche 3):** target is a live selection held as a cloned Range + anchor (a
-  `selectionchange` tracker, because clicking into the panel clears the selection); reference is
-  the shared in-panel textarea; **"+" accumulates comparisons and Run diffs all of them**, which
-  is what puts several diffs in one Diff subtask. Identity is (sentence, expected sentence), so
-  Keep/Stet survive a re-run and two references that disagree produce two rows. Rows show current
-  and proposed sentences with the changed words marked; "View on page" previews the row under the
-  review cursor. Ticket body: kept differences only, with the reviewer-supplied caveat.
-  Comparisons are page-session state; nothing is written to the host site's storage.
-- **Effort:** ~2–3 days, shared with #3.
+  always normalised. Warn when a section does not match the page closely or is much longer —
+  a diff of the wrong passage is worse than no diff.
+- A reference section with no page counterpart becomes a **not on this page** row. Extra page
+  blocks are counted in a note, never raised: navigation and footer copy legitimately omit
+  themselves from a briefing document.
+- **Built (tranche 3):** the panel is the workspace — the diff runs side by side at up to 90% of
+  the viewport, grouped by document section. **"+" accumulates comparisons and Run diffs all of
+  them**, which is what puts several documents in one subtask. Identity is (sentence, expected
+  sentence), so decisions survive a re-run and two references that disagree produce two rows.
+  "View on page" previews the row under the review cursor and collapses the panel; comparisons
+  are page-session state, nothing is written to the host site's storage.
+- **Not built:** manual section mapping for reordered documents (unmatched sections are reported
+  rather than guessed), DOCX import (`mammoth`), PDF import.
+- **Effort:** ~2–4 days.
 
-### 5. Copy doc review
+### 5. Copy doc review — merged into #4
 
-- Same diff engine, plus **block alignment**: deciding which paragraph corresponds to which
-  before comparing. This is the hard part, not the diff.
-- **v1 accepts paste, `.txt` and `.md`.** DOCX needs `mammoth`; PDFs are out of scope.
-- Reordered or restructured copy produces false discrepancies. Label results as
-  "possible mismatch" rather than "wrong" where alignment confidence is low.
+Its block alignment is the section alignment in #4, and its diff view is the same one. Keeping
+them apart would have meant two front ends over one engine.
 
 ### 6. Active recursive link checker
 

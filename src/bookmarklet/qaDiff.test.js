@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  alignSections,
   alignSentences,
   compareText,
   diffWords,
+  splitSections,
   splitSentences,
 } from './qaDiff.js';
 import { findingKey } from './qaFindings.js';
@@ -78,6 +80,37 @@ test('a block separator from a multi-paragraph selection splits sentences', () =
 });
 
 // --- alignment -------------------------------------------------------------
+
+test('a reference document splits into blank-line sections', () => {
+  assert.deepEqual(
+    splitSections('First section.\n\nSecond section.\n\nThird.'),
+    ['First section.', 'Second section.', 'Third.'],
+  );
+});
+
+test('sections align by overlap, not by document order', () => {
+  const reference = ['Pricing table paragraph.', 'Hero paragraph about care.'];
+  const pages = [
+    'Hero paragraph about care and community.',
+    'Pricing table paragraph with figures.',
+  ];
+  const { pairs, unmatched } = alignSections(reference, pages);
+  assert.equal(unmatched.length, 0);
+  assert.equal(pairs.length, 2);
+  const hero = pairs.find((pair) => pair.reference.startsWith('Hero'));
+  const pricing = pairs.find((pair) => pair.reference.startsWith('Pricing'));
+  assert.equal(hero.pageIndex, 0);
+  assert.equal(pricing.pageIndex, 1);
+});
+
+test('a section with no counterpart is reported, not force-paired', () => {
+  const { pairs, unmatched } = alignSections(
+    ['Totally unrelated legal notice.'],
+    ['Hero paragraph about care and community.'],
+  );
+  assert.equal(pairs.length, 0);
+  assert.equal(unmatched.length, 1);
+});
 
 test('an edited sentence pairs with its counterpart', () => {
   const actual = splitSentences('The quick brown fox. A second line.');
@@ -154,8 +187,8 @@ test('the same change has the same identity on a re-run', () => {
   const second = rowsOf('The quick brown fox.', 'The quick red fox.');
   assert.deepEqual(first[0].keyParts, second[0].keyParts);
   assert.equal(
-    findingKey('diff', first[0].rule, first[0].keyParts),
-    findingKey('diff', second[0].rule, second[0].keyParts),
+    findingKey('copy-diff', first[0].rule, first[0].keyParts),
+    findingKey('copy-diff', second[0].rule, second[0].keyParts),
   );
 });
 

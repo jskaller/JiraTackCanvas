@@ -60,7 +60,7 @@ update, keeps one QA ticket pair per scope instead of a growing pile.
 | Common grammar | 2 | yes | 9 rules, no `compromise` |
 | Readability | 3 | yes | Flesch / Fog |
 | Diff check | 4 | yes (tranche 3) | sentence-level, `window.prompt` gone, "+" accumulates comparisons |
-| Copy doc review | 5 | yes | greedy word-overlap alignment; needs a real UI |
+| Copy doc review | 5 | merged into 4 | block alignment is the section alignment in copy diff |
 | Link checker | 6 | yes | depth 2, page cap 20, SW probes |
 | Missing assets | 7 | yes | lazy images excluded |
 | Accessibility | 8 | yes | axe-core in the isolated world |
@@ -257,8 +257,8 @@ not one scan.
 | 1 | Spelling | page or selection (**built**) | ignore list, skip-acronyms, locale |
 | 2 | Grammar | page or selection (**built**) | per-rule toggles; passive voice off by default |
 | 3 | Readability | page, block or selection (**built**) | grade / ease thresholds |
-| 4 | Diff | **target**: selection (built) or pick element; **expected**: paste / file (built) | case sensitivity, ignore whitespace |
-| 5 | Copy doc | doc import + **block mapping** (see §3.1) | stored doc + confirmed mapping per page |
+| 4 | Diff | **target**: whole page, or a selection to narrow it; **expected**: the reference document, paste or file (**built**) | case sensitivity, ignore whitespace |
+| 5 | Copy doc | merged into 4 — one engine, one diff view | — |
 | 6 | Links | none | depth 1–2, page cap, timeout, external-link handling, URL ignore list |
 | 7 | Missing assets | none | CSS background images toggle |
 | 8 | Accessibility | none | WCAG level, rule disable list, impact threshold |
@@ -318,8 +318,8 @@ set as one group. "Raise as pin" per finding is replaced by "Raise as QA group" 
 | 1 | Spelling | per instance | sentence with the word emphasised, suggestion, block | text block | none — the quoted sentence is the evidence |
 | 2 | Grammar | per instance | sentence, rule name, suggestion | text block | none |
 | 3 | Readability | per block | scores + worst sentences | first block | none |
-| 4 | Diff | per changed sentence | current sentence → proposed sentence, changed words marked; reviewer-supplied caveat; accepted count | selection | none |
-| 5 | Copy doc | per block/section | section, confirmed pairs, missing blocks | first mismatch | none |
+| 4 | Diff | per changed sentence | current → proposed, side by side, grouped by document section; reviewer-supplied caveat; accepted count | selection or block | none |
+| 5 | Copy doc | merged into 4 | — | — | — |
 | 6 | Links | per link | **anchor text, surrounding sentence**, status, redirect target | the `<a>` | none — surrounding text is the context (Q16) |
 | 7 | Missing assets | per asset | src, type, selector | the element | element crop |
 | 8 | Accessibility | per rule, node list shown (Q15) | rule, plain-language fix, **selector table** | first node | page shot with the region highlighted |
@@ -532,6 +532,9 @@ from tranche 1 stay green, and the new surfaces sit behind the QA gate plus a pe
   the on-page toggle were present in the DOM and invisible on screen for a whole tranche. Toggle
   `hidden` only, and assert **computed visibility and a non-zero box** in the harness — a
   `querySelectorAll` count proves nothing about what the reviewer can see.
+- **A copy diff comparison may have no target** (whole page). Anything reading `comparison.target`
+  must handle null; a throw inside `applyResult` silently leaves the decision line and footer
+  unrendered while the rows still appear, which reads as a styling bug.
 
 ## 9a. UI observations — capture, do not fix yet
 

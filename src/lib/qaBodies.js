@@ -273,8 +273,36 @@ function accessibilityBlocks(findings) {
   return blocks.filter(Boolean);
 }
 
+/**
+ * Copy diff groups by document section: a reader needs to know which part of
+ * the reference a change came from, and a flat list of forty differences is not
+ * a ticket.
+ */
+function copyDiffBlocks(findings) {
+  const shown = findings.slice(0, MAX_FINDINGS);
+  const groups = new Map();
+  shown.forEach((finding) => {
+    const evidence = (finding && finding.evidence) || {};
+    const section = clean(evidence.section, 120) || 'Elsewhere';
+    if (!groups.has(section)) groups.set(section, []);
+    groups.get(section).push(finding);
+  });
+
+  const blocks = [];
+  groups.forEach((rows, section) => {
+    blocks.push(heading(3, section));
+    const list = bullet(rows.map(diffItem));
+    if (list) blocks.push(list);
+  });
+  if (findings.length > shown.length) {
+    blocks.push(para([textNode(`\u2026and ${findings.length - shown.length} more not listed.`)]));
+  }
+  return blocks.filter(Boolean);
+}
+
 function findingBlocks(toolId, findings) {
   if (toolId === 'accessibility') return accessibilityBlocks(findings);
+  if (toolId === 'copy-diff') return copyDiffBlocks(findings);
 
   const item = toolId === 'links'
     ? linkItem
@@ -282,9 +310,7 @@ function findingBlocks(toolId, findings) {
       ? assetItem
       : toolId === 'style-guide'
         ? styleItem
-        : toolId === 'diff'
-          ? diffItem
-          : defaultItem;
+        : defaultItem;
 
   const shown = findings.slice(0, MAX_FINDINGS).map(item);
   const blocks = [];
@@ -326,7 +352,7 @@ export function qaSubtaskBody({
   // A diff is only as good as the reference the reviewer supplied. Without this
   // line the ticket reads as JiraTack asserting the page is wrong, which it has
   // not established.
-  if (toolId === 'diff') {
+  if (toolId === 'copy-diff') {
     content.push(para([
       textNode('Expected copy was supplied by the reviewer. JiraTack did not verify it.'),
     ]));
