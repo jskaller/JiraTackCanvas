@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { lintText } from './qaGrammar.js';
+import { buildFindings, lintText } from './qaGrammar.js';
 
 function rules(text) {
   return lintText(text).map((issue) => issue.rule).sort();
@@ -35,4 +35,23 @@ test('their + is suggests there', () => {
 
 test('clean prose produces nothing', () => {
   assert.deepEqual(rules('The release is ready and the team is happy.'), []);
+});
+
+test('a finding carries the sentence and the matched phrase', () => {
+  const findings = buildFindings([
+    { label: 'p#intro', text: 'We could of shipped it. Then we went home.' },
+  ]);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].rule, 'could-of');
+  assert.equal(findings[0].evidence.matched, 'could of');
+  assert.equal(findings[0].evidence.sentence, 'We could of shipped it.');
+});
+
+test('identity follows the sentence, not the block', () => {
+  const before = buildFindings([{ label: 'p', text: 'We could of shipped it. Then we went home.' }])[0];
+  const otherSentence = buildFindings([{ label: 'p', text: 'We could of shipped it. A different ending.' }])[0];
+  assert.equal(before.key, otherSentence.key);
+
+  const reworded = buildFindings([{ label: 'p', text: 'We could of shipped the release. Then we went home.' }])[0];
+  assert.notEqual(before.key, reworded.key);
 });

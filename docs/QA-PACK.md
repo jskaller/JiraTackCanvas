@@ -189,6 +189,9 @@ WASM included — but they are instantiated lazily.
   "Their going home" flags, "they're booking process" flags `their`.
 - **Runs in the extension's analysis content script**, not the page world: it needs the live
   DOM, and the isolated world is not governed by the page's CSP.
+- **Built (tranche 3):** selection mode through the shared `qaText` extractor; identity on
+  (sentence, matched phrase); evidence `{ matched, sentence }`. Rule muting is per reviewer
+  (`M`) until per-rule config exists.
 - **Text extraction** covers visible text blocks, excluding editable fields, code blocks and
   the overlay. Findings highlight in place using the same path+offset approach as
   `textChange.anchor`.

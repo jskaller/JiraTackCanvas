@@ -9,8 +9,8 @@
  * Spelling is a separate tool: it needs a dictionary and is not bundled here.
  */
 
-import { isOwnNode } from './qaDom.js';
-const BLOCK_SELECTOR = 'p, li, blockquote, dd, figcaption, td, h1, h2, h3, h4, h5, h6';
+import { makeFinding, sentenceAround, textFindingParts } from './qaFindings.js';
+import { collectTextBlocks } from './qaText.js';
 
 const RULES = [
   {
@@ -67,13 +67,6 @@ function snippet(text, index, length) {
   return `${start > 0 ? '\u2026' : ''}${text.slice(start, end).replace(/\s+/g, ' ').trim()}${end < text.length ? '\u2026' : ''}`;
 }
 
-function label(element) {
-  const tag = element.tagName.toLowerCase();
-  if (element.id) return `${tag}#${element.id}`;
-  const cls = String(element.className || '').trim().split(/\s+/)[0];
-  return cls ? `${tag}.${cls}` : tag;
-}
-
 export function lintText(text) {
   const issues = [];
   const source = String(text || '');
@@ -90,6 +83,9 @@ export function lintText(text) {
         rule: rule.id,
         message: rule.message(match[0], match.slice(1)),
         snippet: snippet(source, match.index, match[0].length),
+        matched: match[0],
+        index: match.index,
+        length: match[0].length,
       });
       match = pattern.exec(source);
     }
@@ -98,40 +94,57 @@ export function lintText(text) {
   return issues;
 }
 
+/**
+ * Identity is (sentence, matched phrase), like spelling's (sentence, word), so
+ * a stet survives an edit elsewhere in the block and a reworded sentence
+ * re-flags. Evidence carries the same sentence the ticket body will quote.
+ */
+export function buildFindings(blocks) {
+  const findings = [];
+
+  (blocks || []).forEach((block) => {
+    const text = String(block.text || '');
+    lintText(text).forEach((issue) => {
+      const parts = textFindingParts(text, issue.index, issue.length, issue.matched);
+      findings.push(makeFinding('grammar', {
+        rule: issue.rule,
+        severity: 'warning',
+        target: block.label,
+        message: issue.message,
+        keyParts: parts,
+        evidence: {
+          matched: issue.matched,
+          sentence: sentenceAround(text, issue.index, issue.length),
+        },
+      }));
+    });
+  });
+
+  return findings;
+}
+
 export function collectGrammarIssues() {
   if (typeof document === 'undefined') {
     return { ok: false, error: 'No document to scan' };
   }
 
-  const findings = [];
-  let scanned = 0;
-
-  const blocks = document.body ? document.body.querySelectorAll(BLOCK_SELECTOR) : [];
-  blocks.forEach((element) => {
-    if (isOwnNode(element)) return;
-    const text = (element.textContent || '').replace(/\s+/g, ' ').trim();
-    if (text.length < 12) return;
-    scanned += 1;
-    lintText(text).forEach((issue) => {
-      findings.push({
-        id: issue.id,
-        message: issue.message,
-        target: label(element),
-        snippet: issue.snippet,
-        severity: 'warning',
-      });
-    });
-  });
+  const blocks = collectTextBlocks();
+  if (blocks.length === 0) {
+    return { ok: true, blocks: 0, findings: [], note: 'No text to check.' };
+  }
 
   return {
     ok: true,
-    blocks: scanned,
-    findings: findings.slice(0, 150),
+    blocks: blocks.length,
+    selection: blocks.length === 1 && blocks[0].selection === true,
+    findings: buildFindings(blocks).slice(0, 150),
   };
 }
 
 export function summariseGrammar(result) {
   if (!result || result.ok !== true) return 'Could not scan';
+  if (result.note) return 'No text to check';
   if (!result.findings || result.findings.length === 0) return 'No issues';
-  return `${result.findings.length} ${result.findings.length === 1 ? 'issue' : 'issues'}`;
+  const prefix = result.selection ? 'Selection: ' : '';
+  return `${prefix}${result.findings.length} ${result.findings.length === 1 ? 'issue' : 'issues'}`;
 }
