@@ -61,8 +61,13 @@ export const QA_TOOLS = [
 const FONT = 'font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
 const SHADOW = 'box-shadow:0 8px 24px rgba(9,30,66,.28);';
 
-/** D51: open at 480, clamp 320–720, remembered per browser. */
-const WIDTH = { min: 320, max: 720, start: 480, step: 20, key: 'jiratack:qaWidth' };
+/** D51: open at 480, clamp 320–90vw, remembered per browser. */
+const WIDTH = { min: 320, max: 1200, start: 480, step: 20, key: 'jiratack:qaWidth' };
+
+/** Wide enough for a two-column diff without swallowing the page. */
+function maxWidth() {
+  return Math.max(WIDTH.min, Math.min(WIDTH.max, Math.round(window.innerWidth * 0.9)));
+}
 
 const STATUS_COLOURS = {
   error: '#bf2600',
@@ -526,7 +531,7 @@ const defaultView = (result) => {
 function readWidth() {
   try {
     const raw = Number(window.localStorage.getItem(WIDTH.key));
-    if (Number.isFinite(raw) && raw >= WIDTH.min && raw <= WIDTH.max) return Math.round(raw);
+    if (Number.isFinite(raw) && raw >= WIDTH.min && raw <= maxWidth()) return Math.round(raw);
   } catch (e) {
     // storage can be blocked; the default is still correct
   }
@@ -576,7 +581,22 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
   button.textContent = 'QA';
   button.title = 'QA tools';
   button.setAttribute('aria-expanded', 'false');
-  button.style.cssText = `position:fixed;left:8px;bottom:44px;z-index:2147483647;padding:5px 10px;border:1px solid #dfe1e6;border-radius:6px;background:#fff;color:#172b4d;color-scheme:light;${FONT}font-weight:700;cursor:pointer;pointer-events:auto;box-shadow:0 2px 8px rgba(9,30,66,.2);`;
+  // Lower right, clear of the body column: a reviewer reading the page should
+  // not have to look past JiraTack's own chrome.
+  button.style.cssText = `position:fixed;right:16px;bottom:44px;z-index:2147483647;padding:5px 10px;border:1px solid #dfe1e6;border-radius:6px;background:#fff;color:#172b4d;color-scheme:light;${FONT}font-weight:700;cursor:pointer;pointer-events:auto;box-shadow:0 2px 8px rgba(9,30,66,.2);`;
+
+  function placeLauncher() {
+    let offset = 16;
+    const sidebar = document.getElementById('jiratack-sidebar');
+    if (sidebar) {
+      const rect = sidebar.getBoundingClientRect();
+      if (rect.width > 0 && rect.left > 0) {
+        offset = Math.max(16, Math.round(window.innerWidth - rect.left + 16));
+      }
+    }
+    button.style.right = `${offset}px`;
+    button.style.left = 'auto';
+  }
 
   const panel = document.createElement('div');
   panel.id = 'jiratack-qa-panel';
@@ -594,6 +614,13 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
   widthLabel.textContent = `${readWidth()} px`;
   widthLabel.style.cssText = 'margin-left:auto;margin-right:8px;color:#6b778c;font-size:10px;font-weight:400;';
 
+  const wide = document.createElement('button');
+  wide.type = 'button';
+  wide.dataset.qaWide = 'true';
+  wide.textContent = 'Wide';
+  wide.title = 'Widen for a side-by-side diff';
+  wide.style.cssText = 'margin-right:8px;padding:1px 6px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;font-weight:400;cursor:pointer;';
+
   const close = document.createElement('button');
   close.type = 'button';
   close.textContent = '\u00d7';
@@ -601,6 +628,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
   close.style.cssText = 'border:none;background:transparent;color:#42526e;font:inherit;font-size:16px;line-height:1;cursor:pointer;';
 
   head.appendChild(widthLabel);
+  head.appendChild(wide);
   head.appendChild(close);
 
   const list = document.createElement('div');
@@ -680,14 +708,31 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     });
   }
 
+  let restoreWidth = readWidth();
+
   function setWidth(next, persist) {
-    const clamped = Math.max(WIDTH.min, Math.min(WIDTH.max, Math.round(next)));
+    const clamped = Math.max(WIDTH.min, Math.min(maxWidth(), Math.round(next)));
     panel.style.width = `${clamped}px`;
     panel.dataset.qaWidth = String(clamped);
     widthLabel.textContent = `${clamped} px`;
+    grip.setAttribute('aria-valuemax', String(maxWidth()));
+    grip.setAttribute('aria-valuenow', String(clamped));
+    wide.textContent = clamped >= maxWidth() - 1 ? 'Restore' : 'Wide';
     if (persist) storeWidth(clamped);
     return clamped;
   }
+
+  wide.addEventListener('click', () => {
+    const current = Number(panel.dataset.qaWidth);
+    if (current >= maxWidth() - 1) {
+      setWidth(restoreWidth, true);
+      return;
+    }
+    restoreWidth = current;
+    // The maximised width is not persisted: reopening at 90vw would leave no
+    // page to review on the next visit.
+    setWidth(maxWidth(), false);
+  });
 
   // --- resize grip (D51) ---------------------------------------------------
   const grip = document.createElement('div');
@@ -697,7 +742,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
   grip.setAttribute('aria-orientation', 'vertical');
   grip.setAttribute('aria-label', 'Resize QA tools');
   grip.setAttribute('aria-valuemin', String(WIDTH.min));
-  grip.setAttribute('aria-valuemax', String(WIDTH.max));
+  grip.setAttribute('aria-valuemax', String(maxWidth()));
   grip.setAttribute('aria-valuenow', panel.dataset.qaWidth);
   grip.style.cssText = 'position:absolute;top:0;right:-4px;width:8px;height:100%;cursor:col-resize;background:transparent;';
 
@@ -724,7 +769,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     if (event.key === 'ArrowRight') next = Number(panel.dataset.qaWidth) + WIDTH.step;
     else if (event.key === 'ArrowLeft') next = Number(panel.dataset.qaWidth) - WIDTH.step;
     else if (event.key === 'Home') next = WIDTH.min;
-    else if (event.key === 'End') next = WIDTH.max;
+    else if (event.key === 'End') next = maxWidth();
     if (next === null) return;
     event.preventDefault();
     const applied = setWidth(next, true);
@@ -792,9 +837,13 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       footText.textContent = parts.join(' \u00b7 ');
     }
 
+    button.textContent = totals.kept > 0 ? `QA \u00b7 ${totals.kept}` : 'QA';
+    button.title = totals.kept > 0 ? `QA tools \u00b7 ${totals.kept} to add` : 'QA tools';
+
     if (entryFootButton) {
       entryFootButton.hidden = totals.kept === 0 || !canKeep();
-      entryFootButton.textContent = `Raise ${totals.kept} as QA group`;
+      const noun = totals.kept === 1 ? 'finding' : 'findings';
+      entryFootButton.textContent = `Add ${totals.kept} ${noun} to Jira`;
     }
   }
 
@@ -842,7 +891,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
 
     const status = document.createElement('div');
     status.dataset.qaRaiseStatus = 'true';
-    status.textContent = 'Creating the QA group\u2026';
+    status.textContent = 'Creating the ticket\u2026';
     status.style.cssText = 'font-size:11px;color:#42526e;';
     raiseBar.appendChild(status);
 
@@ -893,7 +942,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     if (entryFootButton) entryFootButton.hidden = true;
 
     const title = document.createElement('div');
-    title.textContent = 'Raise kept findings as a QA group';
+    title.textContent = 'Add the kept findings to Jira';
     title.style.cssText = 'font-size:11px;font-weight:700;color:#172b4d;';
 
     const field = document.createElement('div');
@@ -932,7 +981,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     const submit = document.createElement('button');
     submit.type = 'button';
     submit.dataset.qaRaiseSubmit = 'true';
-    submit.textContent = 'Raise group';
+    submit.textContent = 'Add to Jira';
     submit.style.cssText = 'padding:2px 10px;border:1px solid #0052cc;border-radius:3px;background:#0052cc;color:#fff;font:inherit;font-size:11px;font-weight:600;cursor:pointer;';
     submit.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -966,8 +1015,9 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
 
   function renderDecisionLine(entry) {
     if (entry.rows.length > 0 && !canKeep()) {
-      entry.decisionText.textContent = 'Select a canvas to keep decisions';
+      entry.decisionText.textContent = 'Select a canvas to record decisions';
       entry.decisionLine.style.color = '#974f0c';
+      if (entry.saveNote) entry.saveNote.textContent = '';
       if (entry.reviewButton) entry.reviewButton.hidden = true;
       renderMuted(entry);
       renderPrompt(entry);
@@ -976,12 +1026,18 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     }
     const counts = tally((entry.rows || []).map((row) => ({ key: row.key, rule: row.rule })), entry.decisions);
     const parts = [`${counts.open} open`];
-    if (counts.kept > 0) parts.push(`${counts.kept} kept`);
-    if (counts.stet > 0) parts.push(`${counts.stet} stet`);
+    if (counts.kept > 0) parts.push(`${counts.kept} to add`);
+    if (counts.stet > 0) parts.push(`${counts.stet} left as is`);
     if (counts.suppressed > 0) parts.push(`${counts.suppressed} hidden by rule`);
     if (entry.saveError) parts.push('not saved');
     entry.decisionText.textContent = entry.rows.length > 0 ? parts.join(' \u00b7 ') : '';
     entry.decisionLine.style.color = entry.saveError ? '#bf2600' : '#6b778c';
+    if (entry.saveNote) {
+      entry.saveNote.textContent = entry.saveError
+        ? `\u2014 ${entry.saveErrorMessage || 'the decision store refused it'}`
+        : '';
+    }
+    entry.decisionText.title = entry.saveError ? entry.saveErrorMessage : '';
     if (entry.reviewButton) {
       entry.reviewButton.textContent = entry.reviewing ? 'Stop' : `Review ${counts.open}`;
       entry.reviewButton.hidden = entry.rows.length === 0 || (!entry.reviewing && counts.open === 0);
@@ -1113,8 +1169,8 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
           id: status,
           label: `${status === 'info' ? 'unverified' : `${status}s`} ${statuses[status]}`,
         })))
-      .concat(decisions.kept > 0 ? [{ id: 'kept', label: `kept ${decisions.kept}` }] : [])
-      .concat(decisions.stet > 0 ? [{ id: 'stet', label: `stet ${decisions.stet}` }] : [])
+      .concat(decisions.kept > 0 ? [{ id: 'kept', label: `to add ${decisions.kept}` }] : [])
+      .concat(decisions.stet > 0 ? [{ id: 'stet', label: `left as is ${decisions.stet}` }] : [])
       .concat(decisions.open > 0 && decisions.open < rowsTotal ? [{ id: 'open', label: `open ${decisions.open}` }] : []);
 
     chips.forEach((chip) => {
@@ -1202,7 +1258,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
   }
 
   function showPreview(entry) {
-    if (!entry.previewOn) return;
+    if (!entry.previewOn) return false;
     const list = previewableRows(entry);
     let row = (entry.rows || []).find((candidate) => candidate.key === entry.previewKey);
     if (!row || !list.some((candidate) => candidate.key === row.key)) row = list[0] || null;
@@ -1210,23 +1266,24 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     if (!row) {
       preview.hide();
       setPreviewNote(entry, 'Nothing to show on the page.');
-      return;
+      return false;
     }
     const spec = PREVIEWS[entry.tool.id](row);
     if (!spec) {
       preview.hide();
       setPreviewNote(entry, 'This difference cannot be shown on the page.');
-      return;
+      return false;
     }
     const mode = preview.show(spec);
     if (!mode) {
       setPreviewNote(entry, 'This sentence is no longer on the page.');
-      return;
+      return false;
     }
     setPreviewNote(
       entry,
       mode === 'inline' ? '' : 'Previewing with a marker \u2014 this sentence spans elements.',
     );
+    return true;
   }
 
   function setPreview(entry, on) {
@@ -1246,7 +1303,10 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       entry.previewToggle.style.background = '#deebff';
       entry.previewToggle.style.color = '#0747a6';
     }
-    showPreview(entry);
+    const shown = showPreview(entry);
+    // The panel now runs to 90vw. Collapse to the corner icon so the preview is
+    // actually visible; reopening keeps the preview running.
+    if (shown) setOpen(false);
   }
 
   function rowElement(entry, row) {
@@ -1307,8 +1367,8 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       const keep = document.createElement('button');
       keep.type = 'button';
       keep.dataset.qaKeep = row.key;
-      keep.textContent = 'Keep';
-      keep.title = 'Raise this finding';
+      keep.textContent = 'Add to ticket';
+      keep.title = 'Add this finding to the ticket';
       keep.setAttribute('aria-pressed', decision === 'kept' ? 'true' : 'false');
       keep.style.cssText = `padding:1px 6px;border:1px solid ${decision === 'kept' ? '#0052cc' : '#dfe1e6'};border-radius:3px;background:${decision === 'kept' ? '#deebff' : '#fff'};color:${decision === 'kept' ? '#0747a6' : '#42526e'};font:inherit;font-size:10px;cursor:pointer;`;
       keep.addEventListener('click', (event) => {
@@ -1320,8 +1380,8 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       const stet = document.createElement('button');
       stet.type = 'button';
       stet.dataset.qaStet = row.key;
-      stet.textContent = 'Stet';
-      stet.title = 'Accept as-is; do not raise';
+      stet.textContent = 'Leave as is';
+      stet.title = 'Leave the page as it is; do not add this to the ticket';
       stet.setAttribute('aria-pressed', decision === 'stet' ? 'true' : 'false');
       stet.style.cssText = `padding:1px 6px;border:1px solid ${decision === 'stet' ? '#6b778c' : '#dfe1e6'};border-radius:3px;background:${decision === 'stet' ? '#f4f5f7' : '#fff'};color:#42526e;font:inherit;font-size:10px;cursor:pointer;`;
       stet.addEventListener('click', (event) => {
@@ -1335,7 +1395,8 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       const raise = document.createElement('button');
       raise.type = 'button';
       raise.dataset.qaRaise = entry.tool.id;
-      raise.textContent = 'Raise';
+      raise.textContent = 'Add to ticket';
+      raise.title = 'Open the ticket form for this finding';
       raise.style.cssText = 'padding:1px 6px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#0052cc;font:inherit;font-size:10px;cursor:pointer;';
       raise.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -1504,8 +1565,12 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
           suppressedRules: entry.decisions.suppressedRules,
         });
         entry.saveError = false;
+        entry.saveErrorMessage = '';
       } catch (e) {
+        const message = e && (e.message || e.code) ? String(e.message || e.code) : 'Could not save';
+        console.warn('[JiraTack] QA decision save failed:', message, e);
         entry.saveError = true;
+        entry.saveErrorMessage = message;
       }
       renderDecisionLine(entry);
     }, SAVE_DELAY);
@@ -1523,8 +1588,12 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
           : {},
       };
       entry.saveError = false;
+      entry.saveErrorMessage = '';
     } catch (e) {
+      const message = e && (e.message || e.code) ? String(e.message || e.code) : 'Could not read decisions';
+      console.warn('[JiraTack] QA decisions load failed:', message, e);
       entry.saveError = true;
+      entry.saveErrorMessage = message;
     }
     renderChips(entry);
     renderRows(entry);
@@ -1750,6 +1819,12 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       const decisionText = document.createElement('span');
       decisionText.style.cssText = 'font-size:10px;';
 
+      // Why a decision did not persist: a two-word badge with no reason is
+      // undiagnosable, and the decision is reviewer work.
+      const saveNote = document.createElement('span');
+      saveNote.dataset.qaSaveError = tool.id;
+      saveNote.style.cssText = 'font-size:10px;color:#bf2600;';
+
       const unmute = document.createElement('span');
       unmute.dataset.qaUnmutes = tool.id;
       unmute.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;';
@@ -1820,6 +1895,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
         noteEl,
         decisionLine,
         decisionText,
+        saveNote,
         unmute,
         prompt,
         reviewButton,
@@ -1844,6 +1920,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
         decisions: emptyDecisions(),
         saveTimer: null,
         saveError: false,
+        saveErrorMessage: '',
         reviewing: false,
         queue: { currentKey: null, currentEl: null },
         accountId: null,
@@ -1853,6 +1930,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       };
 
       decisionLine.appendChild(decisionText);
+      decisionLine.appendChild(saveNote);
       if (previewToggle) decisionLine.appendChild(previewToggle);
       decisionLine.appendChild(previewNote);
       decisionLine.appendChild(reviewButton);
@@ -1916,13 +1994,25 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     open = Boolean(value);
     panel.style.display = open ? 'flex' : 'none';
     button.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) panel.style.width = `${Number(panel.dataset.qaWidth)}px`;
-    else Array.from(rows.values()).forEach(hidePreview);
+    if (open) {
+      if (Number(panel.dataset.qaWidth) > maxWidth()) setWidth(maxWidth(), false);
+      panel.style.width = `${Number(panel.dataset.qaWidth)}px`;
+    }
+    // Closing deliberately leaves an on-page preview running: the reviewer
+    // closes the panel precisely so they can see the page.
+    placeLauncher();
   }
 
   button.addEventListener('click', () => setOpen(!open));
   close.addEventListener('click', () => setOpen(false));
   setOpen(false);
+  placeLauncher();
+
+  function onResize() {
+    placeLauncher();
+    if (open && Number(panel.dataset.qaWidth) > maxWidth()) setWidth(maxWidth(), false);
+  }
+  window.addEventListener('resize', onResize);
 
   return {
     // The page-world SDK asks this so the "Suggest edit" pill does not compete
@@ -1939,7 +2029,12 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     // The host is hidden rather than removed so reopening is free.
     setEnabled(enabled) {
       host.style.display = enabled ? '' : 'none';
-      if (!enabled) setOpen(false);
+      if (!enabled) {
+        // A preview left running by a disabled pack would be an orphan overlay.
+        Array.from(rows.values()).forEach(hidePreview);
+        setOpen(false);
+      }
+      placeLauncher();
     },
     setOpen,
     isOpen: () => open,
@@ -1964,6 +2059,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       });
       preview.hide();
       if (selectionTracker) selectionTracker.destroy();
+      window.removeEventListener('resize', onResize);
       button.remove();
       panel.remove();
     },

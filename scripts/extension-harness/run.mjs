@@ -679,7 +679,7 @@ async function main() {
         })()`));
         record(
           'qa: the review queue starts on the first open finding and answers to S',
-          qaQueue.ok === true && qaQueue.current === true && /1 stet/.test(String(qaQueue.line)),
+          qaQueue.ok === true && qaQueue.current === true && /1 left as is/.test(String(qaQueue.line)),
           JSON.stringify(qaQueue),
         );
 
@@ -705,7 +705,7 @@ async function main() {
             const line = document.querySelector('[data-qa-decisions="spelling"]');
             const stateText = state ? state.textContent : '';
             if (stateText && stateText !== 'Not run' && stateText.indexOf('Running') !== 0
-              && line && /1 stet/.test(line.textContent)) return line.textContent;
+              && line && /1 left as is/.test(line.textContent)) return line.textContent;
             await new Promise((r) => window.setTimeout(r, 100));
           }
           const line = document.querySelector('[data-qa-decisions="spelling"]');
@@ -713,7 +713,7 @@ async function main() {
         })()`);
         record(
           'qa: a stet survives a re-run',
-          /1 stet/.test(String(qaRerun)),
+          /1 left as is/.test(String(qaRerun)),
           String(qaRerun),
         );
 
@@ -940,16 +940,21 @@ async function main() {
           toggle.click();
           await wait(300);
           const holder = document.querySelector('.jiratack-text-preview, .jiratack-text-preview-layer');
-          const note = document.querySelector('[data-qa-preview-note="diff"]');
+          const panel = document.getElementById('jiratack-qa-panel');
           return JSON.stringify({
             ok: true,
             visible: Boolean(holder),
-            note: note ? note.textContent : '',
+            panelDisplay: panel ? getComputedStyle(panel).display : null,
           });
         })()`));
         record(
           'qa: the diff toggle previews the current difference on the page',
           qaDiffPreview.ok === true && qaDiffPreview.visible === true,
+          JSON.stringify(qaDiffPreview),
+        );
+        record(
+          'qa: turning a preview on collapses the panel and leaves it running',
+          qaDiffPreview.panelDisplay === 'none' && qaDiffPreview.visible === true,
           JSON.stringify(qaDiffPreview),
         );
 
@@ -996,6 +1001,47 @@ async function main() {
               && finding.evidence.expected
               && Array.isArray(finding.evidence.segments)),
           JSON.stringify({ raise: qaDiffRaise, tool: diffTool && diffTool.id }),
+        );
+
+        // Labels: the reviewer should not need a glossary for Raise / Keep / Stet.
+        const qaLabels = JSON.parse(await page.evaluate(`(() => {
+          const keep = document.querySelector('[data-qa-rows="diff"] [data-qa-keep]');
+          const stet = document.querySelector('[data-qa-rows="diff"] [data-qa-stet]');
+          const foot = document.querySelector('[data-qa-raise-group]');
+          const launcher = document.getElementById('jiratack-qa-launcher');
+          const sidebar = document.getElementById('jiratack-sidebar');
+          const rect = launcher ? launcher.getBoundingClientRect() : null;
+          const sidebarRect = sidebar ? sidebar.getBoundingClientRect() : null;
+          return JSON.stringify({
+            keep: keep ? keep.textContent : null,
+            stet: stet ? stet.textContent : null,
+            foot: foot ? foot.textContent : null,
+            launcher: launcher ? launcher.textContent : null,
+            launcherRight: rect ? Math.round(rect.right) : null,
+            sidebarLeft: sidebarRect ? Math.round(sidebarRect.left) : null,
+            sidebarWidth: sidebarRect ? Math.round(sidebarRect.width) : 0,
+            viewport: window.innerWidth,
+          });
+        })()`));
+        record(
+          'qa: decisions read as Add to ticket and Leave as is',
+          qaLabels.keep === 'Add to ticket' && qaLabels.stet === 'Leave as is',
+          JSON.stringify(qaLabels),
+        );
+        record(
+          'qa: the group action names the count and the destination',
+          /^Add \d+ findings? to Jira$/.test(String(qaLabels.foot)),
+          String(qaLabels.foot),
+        );
+        const launcherClear = qaLabels.launcherRight !== null
+          && (qaLabels.sidebarWidth > 0
+            ? qaLabels.launcherRight <= qaLabels.sidebarLeft + 1
+            : qaLabels.launcherRight >= qaLabels.viewport - 40)
+          && qaLabels.launcherRight > qaLabels.viewport / 2;
+        record(
+          'qa: the collapsed launcher sits clear of the sidebar and the body column',
+          launcherClear,
+          JSON.stringify(qaLabels),
         );
 
         // Regression pin (tranche 1): a finding still offers the per-finding

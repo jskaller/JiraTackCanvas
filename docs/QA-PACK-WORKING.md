@@ -157,6 +157,10 @@ Three decision levels, because instance-only triage is exhausting:
 | Rule suppression | this rule is noise on this page | passive voice on legal copy |
 | Ignore list | this value is legitimate | brand name, brand hex |
 
+**Screen labels are not the state names.** The two decisions read **Add to ticket** and **Leave as
+is**; the stored states stay `kept` / `stet` because they are the wire and storage contract
+(CONTRACTS §3.13). Renaming the label is a wording change, not a migration.
+
 Storage (Q7): **per reviewer account, synced across their browsers, never shared with another
 reviewer.** The key is `(accountId, canvasKey, canonicalPageUrl, toolId)`.
 
