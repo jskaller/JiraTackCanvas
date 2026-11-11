@@ -254,6 +254,12 @@ Guest:    … + { issuer, guestId, permittedCanvases, pairingId,
 - Guest token → `scope: "guest_create"`, `isAdmin: false`, plus `issuer` and `permittedCanvases`.
 - Canvas token → its recorded `scope`, `canvasId`/`canvasName`.
 
+The **session JWT** carries `qaAvailable`, minted from the installation's `qaPackEnabled` at
+issuance, and always `false` for a guest. It is the claim every QA write re-checks (§3.13–3.15);
+the `qaAvailable` field in the response only decides whether the client renders the panel. The
+two are minted together — a body flag without the claim leaves the panel visible while every
+save is refused with `UPGRADE_REQUIRED`.
+
 `expiresAt` is returned in milliseconds. `displayName` is the issuing user's display name, resolved with `asApp()` and cached in-process. `accountId` is the authenticated or sponsoring user's account id; the client uses it to default the assignee to the current user when the previous ticket had none (D36). For a guest session it is the sponsor (`issuer`).
 
 - **Side effect (D47):** a successful exchange writes `meterActive:<user|guest>:<id>` (`{ kind, id, lastSeenAt }`, one-hour TTL) and a failure writes nothing. It is the usage meter's only input — see §4.2.

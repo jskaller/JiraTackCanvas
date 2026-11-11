@@ -535,6 +535,12 @@ from tranche 1 stay green, and the new surfaces sit behind the QA gate plus a pe
 - **A copy diff comparison may have no target** (whole page). Anything reading `comparison.target`
   must handle null; a throw inside `applyResult` silently leaves the decision line and footer
   unrendered while the rows still appear, which reads as a styling bug.
+- **The QA gate is the JWT claim, not the exchange response.** `exchangeToken` returns
+  `qaAvailable` in the body (which only decides whether the panel renders) *and* mints it into the
+  session JWT (which every QA write re-checks). For a while only the body carried it, so the panel
+  appeared and every decision save, ignore-list write and group raise returned
+  `UPGRADE_REQUIRED`. Unit tests now decode the session JWT; the harness cannot, because its stub
+  API does not verify claims.
 
 ## 9a. UI observations — capture, do not fix yet
 

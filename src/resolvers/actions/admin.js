@@ -744,6 +744,9 @@ export async function generateCanvasToken(context, payload) {
     scope,
     permittedProjects,
     isAdmin: record.isAdmin === true,
+    // D51: QA writes re-check this claim, so it must be minted, not just
+    // reported in the exchange response.
+    qaAvailable: config.qaPackEnabled === true,
     iat,
     exp: iat + SESSION_TTL_SECONDS,
   };

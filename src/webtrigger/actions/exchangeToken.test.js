@@ -88,6 +88,28 @@ test('a user token mints a session with no canvas and its permitted canvases', a
   assert.deepEqual(claims.permittedCanvases, ['One', 'Two']);
   assert.equal(claims.isAdmin, true);
   assert.equal(claims.canvasName, undefined);
+  assert.equal(claims.qaAvailable, false);
+});
+
+test('a user token carries the QA claim when the pack is enabled', async () => {
+  seedKvs({
+    [`userTokens:${TOKEN}`]: {
+      userId: 'acc-2',
+      installationId: 'inst-1',
+      scope: 'universal',
+      isAdmin: false,
+      issuedAt: NOW,
+      expiresAt: NOW + 24 * 60 * 60 * 1000,
+      revoked: false,
+      permittedProjectsJson: '*',
+      permittedCanvasesJson: '["One"]',
+    },
+    installationConfig: { qaPackEnabled: true },
+  });
+
+  const result = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+  assert.equal(result.ok, true);
+  assert.equal((await claimsOf(result.data.sessionJwt)).qaAvailable, true);
 });
 
 test('a revoked token is refused', async () => {
@@ -240,6 +262,7 @@ test('a guest session never carries QA availability, even when the site has the 
 
   assert.equal(result.ok, true);
   assert.equal(result.data.qaAvailable, false);
+  assert.equal((await claimsOf(result.data.sessionJwt)).qaAvailable, false);
 });
 
 test('qaAvailable follows the installation flag and defaults off', async () => {
@@ -248,6 +271,9 @@ test('qaAvailable follows the installation flag and defaults off', async () => {
   const off = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
   assert.equal(off.ok, true);
   assert.equal(off.data.qaAvailable, false);
+  // The response body only controls rendering. Every QA write re-checks the
+  // claim, so a body-only flag refuses every save with UPGRADE_REQUIRED.
+  assert.equal((await claimsOf(off.data.sessionJwt)).qaAvailable, false);
 
   resetKvs();
   seedKvs({
@@ -258,4 +284,5 @@ test('qaAvailable follows the installation flag and defaults off', async () => {
   const on = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
   assert.equal(on.ok, true);
   assert.equal(on.data.qaAvailable, true);
+  assert.equal((await claimsOf(on.data.sessionJwt)).qaAvailable, true);
 });

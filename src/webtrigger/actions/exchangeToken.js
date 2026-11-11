@@ -143,6 +143,10 @@ export async function exchangeToken(payload, request) {
       }
     }
 
+    // D51: the claim is what every QA write re-checks. It must be minted here;
+    // the response body only controls rendering, and a body-only flag is why
+    // every decision save was refused with UPGRADE_REQUIRED.
+    const config = await getInstallationConfig();
     const sessionJwt = await generateSessionJwt({
       iss: 'jiratack',
       sub: userRecord.userId,
@@ -151,11 +155,11 @@ export async function exchangeToken(payload, request) {
       permittedCanvases,
       permittedProjects,
       isAdmin: userRecord.isAdmin === true,
+      qaAvailable: config.qaPackEnabled === true,
       iat,
       exp,
     });
 
-    const config = await getInstallationConfig();
     const displayName = await getDisplayName(userRecord.userId);
     await heartbeat({ kind: 'user', id: userRecord.userId });
     return commonResponse(config, {
@@ -267,6 +271,9 @@ export async function exchangeToken(payload, request) {
         permittedProjects,
         pairingId,
         isAdmin: false,
+        // Guests never receive the QA pack, whatever the sponsor's installation
+        // has. Stated in the claim so the QA write checks agree with the body.
+        qaAvailable: false,
         iat,
         exp,
       });
@@ -329,6 +336,7 @@ export async function exchangeToken(payload, request) {
     permittedProjects = record.permittedProjects === undefined ? [] : record.permittedProjects;
   }
 
+  const config = await getInstallationConfig();
   const sessionJwt = await generateSessionJwt({
     iss: 'jiratack',
     sub: record.userId,
@@ -338,11 +346,11 @@ export async function exchangeToken(payload, request) {
     scope: record.scope,
     permittedProjects,
     isAdmin: record.isAdmin === true,
+    qaAvailable: config.qaPackEnabled === true,
     iat,
     exp,
   });
 
-  const config = await getInstallationConfig();
   const displayName = await getDisplayName(record.userId);
   await heartbeat({ kind: 'user', id: record.userId });
   return commonResponse(config, {

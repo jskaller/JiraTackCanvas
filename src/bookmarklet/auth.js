@@ -2,7 +2,7 @@ import { postJson } from './transport.js';
 const SESSION_KEY_PREFIX = 'jiratack_jwt_';
 // Bump whenever the session shape changes. Cached sessions from an older shape
 // are re-exchanged instead of being reused with missing fields.
-const SESSION_SCHEMA = 5;
+const SESSION_SCHEMA = 6;
 
 /**
  * Sync storage adapter used by the bookmarklet. A Chrome extension can pass
