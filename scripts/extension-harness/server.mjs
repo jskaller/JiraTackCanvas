@@ -16,6 +16,7 @@ const PAGE = (title, body) => `<!doctype html>
   <div id="target" class="card" style="padding:24px;border:1px solid #ccc">
     <p id="copy">Original headline text for the text-edit fixture.</p>
     <p id="copy2">Secondary line for the diff fixture.</p>
+    <p id="copy3">First line alpha. Second line beta. Third line gamma.</p>
   </div>
   <button id="action">Do the thing</button>
   <p id="links"><a href="/plain">ok link</a> <a href="/broken-link">broken link</a></p>

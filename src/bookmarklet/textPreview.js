@@ -1,19 +1,23 @@
 /**
- * "View on page" for a suggested text change.
+ * "View on page" for a suggested text change, or for a set of them.
  *
- * Inline where it is safe: the selection lives inside one text node, so the
- * original can be split out, struck through and the replacement inserted next
- * to it. The original Text node is kept detached and re-inserted on hide, so
- * the page is restored exactly.
+ * Inline where it is safe: a changed sentence lives inside one text node, so
+ * that node is rebuilt once with each change struck through and its replacement
+ * inserted next to it. The original nodes are kept detached and re-inserted on
+ * hide, so the page is restored exactly.
  *
- * Anything else (a range spanning elements, an input's selection, or a page
- * that re-rendered under us) falls back to a non-destructive overlay: red
- * rectangles over the range plus a bubble showing old → new.
+ * Several changes can share one text node, which is why a node is rebuilt in a
+ * single pass rather than split per change: splitting it twice would invalidate
+ * the second range.
  *
- * The Range is re-resolved from the captured anchor on every show, because a
- * framework can replace the text node between previews. Preview only. Nothing
- * here persists, and the ticket description is written independently.
+ * Anything else (a range spanning elements, an input's selection, a page that
+ * re-rendered under us) falls back to a non-destructive overlay: boxes over the
+ * range plus a bubble showing old → new.
+ *
+ * Ranges are re-resolved from the captured anchor on every show, because a
+ * framework can replace the text node between previews. Preview only.
  */
+
 import { resolveAnchor, resolveAnchorText } from './textAnchor.js';
 
 const ARROW = '→';
@@ -59,8 +63,34 @@ function scrollRangeIntoView(range) {
   }
 }
 
+/**
+ * A changed sentence rendered as a word diff would be: unchanged words plain,
+ * removed words struck, added words highlighted. Striking the whole sentence
+ * and repeating the replacement doubles the text the reviewer has to read.
+ */
+function segmentNodes(segments) {
+  const nodes = [];
+  (segments || []).forEach((segment, index) => {
+    if (index > 0) nodes.push(document.createTextNode(' '));
+    if (segment.type === 'removed' || segment.type === 'added') {
+      const span = document.createElement('span');
+      span.className = segment.type === 'removed'
+        ? 'jiratack-text-preview-original'
+        : 'jiratack-text-preview-replacement';
+      span.textContent = segment.text;
+      nodes.push(span);
+    } else {
+      nodes.push(document.createTextNode(segment.text));
+    }
+  });
+  return nodes;
+}
+
 export function createTextPreview() {
-  let active = null;
+  /** One entry per rebuilt text node. */
+  let groups = [];
+  /** One entry per box-and-bubble fallback. */
+  let bubbles = [];
   let frame = null;
 
   function host() {
@@ -78,47 +108,31 @@ export function createTextPreview() {
     }
   }
 
-  function showInline(range, replacement) {
-    const node = range.startContainer;
-    const parent = node.parentNode;
-    if (!parent) return null;
+  function restoreGroups() {
+    groups.forEach((entry) => {
+      try {
+        if (!entry.wrapper.isConnected) return;
+        entry.parent.insertBefore(entry.node, entry.wrapper);
+        entry.wrapper.remove();
+      } catch (e) {
+        // The page may have replaced the nodes; there is nothing to restore.
+      }
+    });
+    groups = [];
+  }
 
-    const full = node.nodeValue || '';
-    const start = range.startOffset;
-    const end = range.endOffset;
-    const originalText = full.slice(start, end);
-    if (!originalText) return null;
-
-    const before = document.createTextNode(full.slice(0, start));
-    const after = document.createTextNode(full.slice(end));
-
-    const holder = document.createElement('span');
-    holder.className = 'jiratack-text-preview';
-    const original = document.createElement('span');
-    original.className = 'jiratack-text-preview-original';
-    original.textContent = originalText;
-    const inserted = document.createElement('span');
-    inserted.className = 'jiratack-text-preview-replacement';
-    inserted.textContent = replacement;
-    holder.appendChild(original);
-    holder.appendChild(inserted);
-
-    parent.insertBefore(before, node);
-    parent.insertBefore(holder, node);
-    parent.insertBefore(after, node);
-    parent.removeChild(node);
-
-    function restore() {
-      if (!before.isConnected || !holder.isConnected || !after.isConnected) return;
-      parent.insertBefore(node, before);
-      before.remove();
-      holder.remove();
-      after.remove();
-      // Do not normalize(): merging text nodes would detach the Range's text
-      // node and make a second preview impossible.
-    }
-
-    return { mode: 'inline', restore, holder };
+  function hide() {
+    cancelFrame();
+    restoreGroups();
+    bubbles.forEach((entry) => {
+      if (entry.removeListeners) entry.removeListeners();
+      try {
+        entry.layer.remove();
+      } catch (e) {
+        // Already gone.
+      }
+    });
+    bubbles = [];
   }
 
   function drawBubble(entry) {
@@ -167,7 +181,7 @@ export function createTextPreview() {
     if (frame !== null) return;
     frame = window.requestAnimationFrame(() => {
       frame = null;
-      if (active === entry) drawBubble(entry);
+      drawBubble(entry);
     });
   }
 
@@ -206,73 +220,148 @@ export function createTextPreview() {
     return entry;
   }
 
-  function show({ text, range, anchor, replacement }) {
-    hide();
-    const value = typeof replacement === 'string' ? replacement.trim() : '';
-    if (!value) return null;
-
-    // Re-resolve every time: the stored Range may have been detached by a page
-    // re-render between previews. The anchor is the durable representation.
+  function resolveItem(item) {
     let resolved = null;
-    if (anchor) resolved = resolveAnchor(anchor);
-    if (!resolved && rangeIsUsable(range)) resolved = range;
+    if (item.anchor) resolved = resolveAnchor(item.anchor);
+    if (!resolved && rangeIsUsable(item.range)) resolved = item.range;
 
     // A stored node path can survive a re-render as a range that spans nodes
-    // (or starts on an element). That preview can only be drawn as a box, but
-    // the reviewer expects the replacement inline. Prefer a single text-node
-    // match for the same phrase before giving up on inline mode.
-    if (resolved && anchor && !canInline(resolved)) {
-      const inlineMatch = resolveAnchorText(anchor);
+    // (or starts on an element). Prefer a single text-node match for the same
+    // phrase before giving up on inline mode.
+    if (resolved && item.anchor && !canInline(resolved)) {
+      const inlineMatch = resolveAnchorText(item.anchor);
       if (inlineMatch && canInline(inlineMatch)
-        && inlineMatch.toString().trim() === trimmed(text)) {
+        && inlineMatch.toString().trim() === trimmed(item.text)) {
         resolved = inlineMatch;
       }
     }
 
     if (!rangeIsUsable(resolved)) return null;
-    if (resolved.toString().trim() !== trimmed(text)) return null;
-
-    scrollRangeIntoView(resolved);
-
-    if (canInline(resolved)) {
-      const inline = showInline(resolved, value);
-      if (inline) {
-        active = inline;
-        return 'inline';
-      }
-    }
-
-    const bubble = showBubble(resolved, value);
-    if (!bubble) return null;
-    active = bubble;
-    return 'bubble';
+    if (resolved.toString().trim() !== trimmed(item.text)) return null;
+    return resolved;
   }
 
-  function hide() {
-    cancelFrame();
-    if (!active) return;
-    if (active.mode === 'inline') {
-      try {
-        active.restore();
-      } catch (e) {
-        // The page may have replaced the nodes; there is nothing to restore.
+  /**
+   * Show every item at once. Returns how many actually rendered.
+   *
+   * Items in the same text node are applied together, so a paragraph with three
+   * changed sentences shows all three rather than whichever was rendered first.
+   */
+  function showMany(items) {
+    hide();
+    const list = (Array.isArray(items) ? items : []).filter(Boolean);
+    if (list.length === 0) return 0;
+
+    const byNode = new Map();
+    const fallbacks = [];
+    let firstRange = null;
+
+    list.forEach((item) => {
+      const replacement = typeof item.replacement === 'string' ? item.replacement.trim() : '';
+      if (!replacement) return;
+      const range = resolveItem(item);
+      if (!range) return;
+      if (!firstRange) firstRange = range;
+
+      if (canInline(range)) {
+        const node = range.startContainer;
+        if (!byNode.has(node)) byNode.set(node, []);
+        byNode.get(node).push({
+          start: range.startOffset,
+          end: range.endOffset,
+          replacement,
+          segments: Array.isArray(item.segments) ? item.segments : null,
+        });
+      } else {
+        fallbacks.push({ range, replacement });
       }
-    } else if (active.mode === 'bubble') {
-      if (active.removeListeners) active.removeListeners();
-      active.layer.remove();
-    }
-    active = null;
+    });
+
+    if (firstRange) scrollRangeIntoView(firstRange);
+
+    byNode.forEach((changes, node) => {
+      const parent = node.parentNode;
+      if (!parent) return;
+
+      changes.sort((left, right) => left.start - right.start);
+      const full = node.nodeValue || '';
+      const wrapper = document.createElement('span');
+      wrapper.className = 'jiratack-text-preview-group';
+
+      let cursor = 0;
+      changes.forEach((change) => {
+        if (change.start < cursor) return; // overlapping change; skip rather than nest
+        if (change.start > cursor) {
+          wrapper.appendChild(document.createTextNode(full.slice(cursor, change.start)));
+        }
+        const holder = document.createElement('span');
+        holder.className = 'jiratack-text-preview';
+        if (change.segments && change.segments.length > 0) {
+          segmentNodes(change.segments).forEach((node) => holder.appendChild(node));
+        } else {
+          const original = document.createElement('span');
+          original.className = 'jiratack-text-preview-original';
+          original.textContent = full.slice(change.start, change.end);
+          const inserted = document.createElement('span');
+          inserted.className = 'jiratack-text-preview-replacement';
+          inserted.textContent = change.replacement;
+          holder.appendChild(original);
+          holder.appendChild(inserted);
+        }
+        wrapper.appendChild(holder);
+        cursor = change.end;
+      });
+
+      if (cursor < full.length) {
+        wrapper.appendChild(document.createTextNode(full.slice(cursor)));
+      }
+
+      try {
+        parent.insertBefore(wrapper, node);
+        node.remove();
+        groups.push({ node, parent, wrapper });
+      } catch (e) {
+        // The page moved under us; skip this one.
+      }
+    });
+
+    fallbacks.forEach((item) => {
+      const bubble = showBubble(item.range, item.replacement);
+      if (bubble) bubbles.push(bubble);
+    });
+
+    return groups.length + bubbles.length;
+  }
+
+  function show(item) {
+    const count = showMany([item]);
+    if (count === 0) return null;
+    if (groups.length > 0) return 'inline';
+    return bubbles.length > 0 ? 'bubble' : null;
+  }
+
+  /** Scroll to one item's range without changing what is shown. */
+  function reveal(item) {
+    const range = resolveItem(item || {});
+    if (!range) return false;
+    scrollRangeIntoView(range);
+    return true;
   }
 
   return {
     show,
+    showMany,
+    reveal,
     hide,
-    isVisible: () => Boolean(active),
+    isVisible: () => groups.length > 0 || bubbles.length > 0,
     isAttached: () => {
-      if (!active) return false;
-      if (active.mode === 'inline') return active.holder.isConnected;
-      return active.layer.isConnected;
+      if (groups.length > 0) return groups.every((entry) => entry.wrapper.isConnected);
+      if (bubbles.length > 0) return bubbles.every((entry) => entry.layer.isConnected);
+      return false;
     },
-    mode: () => (active ? active.mode : null),
+    mode: () => {
+      if (groups.length > 0) return 'inline';
+      return bubbles.length > 0 ? 'bubble' : null;
+    },
   };
 }

@@ -145,9 +145,16 @@ function diffRowText(finding) {
 const PREVIEWS = {
   'copy-diff': (row) => {
     if (!row || !row.anchor || !row.rawActual) return null;
-    const expected = row.finding && row.finding.evidence && row.finding.evidence.expected;
-    if (!expected) return null;
-    return { text: row.rawActual, anchor: row.anchor, replacement: expected };
+    const evidence = (row.finding && row.finding.evidence) || {};
+    if (!evidence.expected) return null;
+    return {
+      text: row.rawActual,
+      anchor: row.anchor,
+      replacement: evidence.expected,
+      // Word-level marks when the row has them; the whole sentence is only the
+      // fallback for a row with no segments.
+      segments: Array.isArray(evidence.segments) ? evidence.segments : null,
+    };
   },
 };
 
@@ -1156,22 +1163,32 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
 
     const statuses = statusCounts(entry);
     const decisions = decisionCounts(entry);
-    const chips = [{ id: 'all', label: `All ${rowsTotal}` }]
+    const chips = [{ id: 'all', label: `All (${rowsTotal})` }]
       .concat(['error', 'warning', 'suggestion', 'info']
         .filter((status) => statuses[status] > 0)
         .map((status) => ({
           id: status,
-          label: `${status === 'info' ? 'unverified' : `${status}s`} ${statuses[status]}`,
+          label: `${status === 'info' ? 'Unverified' : `${status[0].toUpperCase()}${status.slice(1)}s`} (${statuses[status]})`,
         })))
-      .concat(decisions.kept > 0 ? [{ id: 'kept', label: `to add ${decisions.kept}` }] : [])
-      .concat(decisions.stet > 0 ? [{ id: 'stet', label: `left as is ${decisions.stet}` }] : [])
-      .concat(decisions.open > 0 && decisions.open < rowsTotal ? [{ id: 'open', label: `open ${decisions.open}` }] : []);
+      .concat(decisions.kept > 0 ? [{ id: 'kept', label: `To add (${decisions.kept})` }] : [])
+      .concat(decisions.stet > 0 ? [{ id: 'stet', label: `Left as is (${decisions.stet})` }] : [])
+      .concat(decisions.open > 0 && decisions.open < rowsTotal
+        ? [{ id: 'open', label: `Open (${decisions.open})` }]
+        : []);
+
+    // A bare row of counts reads as status text, not as controls.
+    const prefix = document.createElement('span');
+    prefix.textContent = 'Filter';
+    prefix.title = 'Narrow the rows below';
+    prefix.style.cssText = 'align-self:center;margin-right:6px;font-size:10px;color:#6b778c;';
+    entry.filters.appendChild(prefix);
 
     chips.forEach((chip) => {
       const chipEl = document.createElement('button');
       chipEl.type = 'button';
       chipEl.dataset.qaFilter = `${entry.tool.id}:${chip.id}`;
       chipEl.textContent = chip.label;
+      chipEl.title = chip.id === 'all' ? 'Show every finding' : `Show only: ${chip.label}`;
       const active = (entry.filter || 'all') === chip.id;
       chipEl.style.cssText = `margin:0 4px 4px 0;padding:1px 7px;border:1px solid ${active ? '#0052cc' : '#dfe1e6'};border-radius:10px;background:${active ? '#deebff' : '#fff'};color:${active ? '#0747a6' : '#42526e'};font:inherit;font-size:10px;cursor:pointer;`;
       chipEl.addEventListener('click', (event) => {
@@ -1245,7 +1262,6 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
 
   function hidePreview(entry) {
     entry.previewOn = false;
-    entry.previewKey = null;
     if (entry.previewToggle) {
       entry.previewToggle.setAttribute('aria-pressed', 'false');
       entry.previewToggle.textContent = 'View on page';
@@ -1259,45 +1275,32 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
 
   function showPreview(entry) {
     if (!entry.previewOn) return false;
-    const list = previewableRows(entry);
-    let row = entry.previewKey
-      ? (entry.rows || []).find((candidate) => candidate.key === entry.previewKey)
-      : null;
 
-    // The current row stopped being previewable: it was left as is, or the
-    // filter hid it. Hide rather than jump, so the page matches the decision.
-    if (row && !list.some((candidate) => candidate.key === row.key)) {
-      preview.hide();
-      setPreviewNote(
-        entry,
-        kindOf(entry, row) === DECISION.STET
-          ? 'Left as is \u2014 not shown on the page.'
-          : 'Nothing to show on the page.',
-      );
-      return false;
-    }
+    // Every row the page may show, not just the one under the cursor: a
+    // paragraph with three changed sentences should show all three, otherwise
+    // the page reads as if only the first change exists.
+    const specs = previewableRows(entry)
+      .map((row) => PREVIEWS[entry.tool.id](row))
+      .filter(Boolean);
 
-    if (!row) row = list[0] || null;
-    entry.previewKey = row ? row.key : null;
-    if (!row) {
+    if (specs.length === 0) {
       preview.hide();
       setPreviewNote(entry, 'Nothing to show on the page.');
       return false;
     }
-    const spec = PREVIEWS[entry.tool.id](row);
-    if (!spec) {
-      preview.hide();
-      setPreviewNote(entry, 'This difference cannot be shown on the page.');
+
+    const shown = preview.showMany(specs);
+    if (shown === 0) {
+      setPreviewNote(entry, 'These sentences are no longer on the page.');
       return false;
     }
-    const mode = preview.show(spec);
-    if (!mode) {
-      setPreviewNote(entry, 'This sentence is no longer on the page.');
-      return false;
-    }
+
+    const missing = specs.length - shown;
     setPreviewNote(
       entry,
-      mode === 'inline' ? '' : 'Previewing with a marker \u2014 this sentence spans elements.',
+      missing > 0
+        ? `${missing} of ${specs.length} could not be shown on the page.`
+        : '',
     );
     return true;
   }
@@ -1312,10 +1315,6 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       if (other !== entry && other.previewOn) hidePreview(other);
     });
     entry.previewOn = true;
-    // Re-enabling picks a difference worth showing: the last one may have been
-    // left as is, which must not be drawn on the page.
-    const current = (entry.rows || []).find((row) => row.key === entry.previewKey);
-    if (!current || kindOf(entry, current) === DECISION.STET) entry.previewKey = null;
     if (entry.previewToggle) {
       entry.previewToggle.setAttribute('aria-pressed', 'true');
       entry.previewToggle.textContent = 'Hide on page';
@@ -1438,8 +1437,9 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       event.stopPropagation();
       if (!entry.previewOn) return;
       if (event.target && event.target.closest && event.target.closest('button')) return;
-      entry.previewKey = row.key;
-      showPreview(entry);
+      // Every difference is already drawn; a click locates this one.
+      const spec = PREVIEWS[entry.tool.id](row);
+      if (spec) preview.reveal(spec);
     });
 
     return rowEl;
@@ -1459,11 +1459,14 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     }
 
     const shown = visible.slice(0, MAX_ROWS);
+    // A single-section document would only repeat its own opening line above
+    // every row, so headings appear only when there is more than one section.
+    const groupCount = new Set(shown.map((row) => row.group).filter(Boolean)).size;
     let lastGroup = null;
     shown.forEach((row) => {
       // A tool may group its rows (copy diff groups by document section). The
       // heading is generic so a second grouped tool needs no renderer change.
-      if (row.group && row.group !== lastGroup) {
+      if (groupCount > 1 && row.group && row.group !== lastGroup) {
         const heading = document.createElement('div');
         heading.dataset.qaGroup = row.group;
         heading.textContent = row.group;
@@ -1517,10 +1520,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     renderRows(entry);
     renderDecisionLine(entry);
     focusCurrent(entry);
-    if (entry.previewOn) {
-      entry.previewKey = entry.queue.currentKey;
-      showPreview(entry);
-    }
+    if (entry.previewOn) showPreview(entry);
   }
 
   function stopReview(entry) {
@@ -1541,10 +1541,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     renderRows(entry);
     renderDecisionLine(entry);
     focusCurrent(entry);
-    if (entry.previewOn) {
-      entry.previewKey = entry.queue.currentKey;
-      showPreview(entry);
-    }
+    if (entry.previewOn) showPreview(entry);
   }
 
   function moveQueue(entry, delta) {
@@ -1555,10 +1552,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     entry.queue.currentKey = pending[next].key;
     renderRows(entry);
     focusCurrent(entry);
-    if (entry.previewOn) {
-      entry.previewKey = entry.queue.currentKey;
-      showPreview(entry);
-    }
+    if (entry.previewOn) showPreview(entry);
   }
 
   panel.addEventListener('keydown', (event) => {
@@ -1892,7 +1886,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
         previewToggle.dataset.qaPreview = tool.id;
         previewToggle.textContent = 'View on page';
         previewToggle.setAttribute('aria-pressed', 'false');
-        previewToggle.title = 'Preview the current difference on the page';
+        previewToggle.title = 'Show these differences on the page';
         previewToggle.style.cssText = 'padding:1px 7px;border:1px solid #dfe1e6;border-radius:10px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
         previewToggle.addEventListener('click', (event) => {
           event.stopPropagation();
@@ -1941,7 +1935,6 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
         rowsEl,
         input: null,
         previewOn: false,
-        previewKey: null,
         running: false,
         cancelToken: 0,
         timer: null,

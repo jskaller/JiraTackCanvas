@@ -998,26 +998,22 @@ async function main() {
         );
 
         // Leaving a difference as is must clear it from the page: the reviewer
-        // has just said the page is correct.
+        // has just said the page is correct. Other previews stay.
         const qaStetPreview = JSON.parse(await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const before = document.querySelectorAll('.jiratack-text-preview').length;
           const stet = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-stet]');
           if (!stet) return JSON.stringify({ ok: false, reason: 'no-stet' });
           stet.click();
           await wait(350);
-          const holder = document.querySelector('.jiratack-text-preview, .jiratack-text-preview-layer');
-          const note = document.querySelector('[data-qa-preview-note="copy-diff"]');
-          return JSON.stringify({
-            ok: true,
-            preview: Boolean(holder),
-            note: note ? note.textContent : '',
-          });
+          const after = document.querySelectorAll('.jiratack-text-preview').length;
+          return JSON.stringify({ ok: true, before, after });
         })()`));
         record(
-          'qa: leaving a difference as is removes it from the page',
+          'qa: leaving a difference as is removes its preview from the page',
           qaStetPreview.ok === true
-            && qaStetPreview.preview === false
-            && /left as is/i.test(String(qaStetPreview.note)),
+            && qaStetPreview.before > 0
+            && qaStetPreview.after === qaStetPreview.before - 1,
           JSON.stringify(qaStetPreview),
         );
 
@@ -1110,6 +1106,53 @@ async function main() {
           'qa: the collapsed launcher sits clear of the sidebar and the body column',
           launcherClear,
           JSON.stringify(qaLabels),
+        );
+
+        // Several changes in one paragraph must all render. A one-at-a-time
+        // preview showed only the first, which reads as if the rest were fine.
+        const qaMultiPreview = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          function selectText(id) {
+            const node = document.getElementById(id);
+            if (!node) return false;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            document.dispatchEvent(new Event('selectionchange'));
+            return true;
+          }
+          if (!selectText('copy3')) return JSON.stringify({ ok: false, reason: 'no-copy3' });
+          await wait(350);
+          const area = document.querySelector('[data-qa-input="copy-diff"] textarea');
+          area.value = 'First line omega. Second line delta. Third line sigma.';
+          area.dispatchEvent(new Event('input', { bubbles: true }));
+          document.querySelector('[data-qa-diff-add]').click();
+          await wait(100);
+          document.querySelector('[data-qa-run="copy-diff"]').click();
+          const started = Date.now();
+          while (Date.now() - started < 15000) {
+            const state = document.querySelector('[data-qa-state="copy-diff"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) break;
+            await wait(100);
+          }
+          const toggle = document.querySelector('[data-qa-preview="copy-diff"]');
+          if (toggle && toggle.getAttribute('aria-pressed') !== 'true') toggle.click();
+          await wait(400);
+          const paragraph = document.getElementById('copy3');
+          return JSON.stringify({
+            ok: true,
+            holders: paragraph ? paragraph.querySelectorAll('.jiratack-text-preview').length : 0,
+            rows: document.querySelectorAll('[data-qa-rows="copy-diff"] [data-qa-status]').length,
+          });
+        })()`));
+        record(
+          'qa: a paragraph with several changes shows all of them on the page',
+          qaMultiPreview.ok === true
+            && qaMultiPreview.holders === 3,
+          JSON.stringify(qaMultiPreview),
         );
 
         // Regression pin (tranche 1): a finding still offers the per-finding
