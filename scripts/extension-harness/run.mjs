@@ -1160,6 +1160,41 @@ async function main() {
           JSON.stringify(qaMultiPreview),
         );
 
+        // The matching paragraph sits past the first sixty blocks. A block cap
+        // made the tool compare the reference against whatever was near the top
+        // of the page instead.
+        const qaDeep = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          window.getSelection().removeAllRanges();
+          const area = document.querySelector('[data-qa-input="copy-diff"] textarea');
+          area.value = 'Deep paragraph about transdisciplinary accelerator mechanisms and shared resources programmes.';
+          area.dispatchEvent(new Event('input', { bubbles: true }));
+          document.querySelector('[data-qa-diff-add]').click();
+          await wait(100);
+          document.querySelector('[data-qa-run="copy-diff"]').click();
+          const started = Date.now();
+          while (Date.now() - started < 15000) {
+            const state = document.querySelector('[data-qa-state="copy-diff"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) break;
+            await wait(100);
+          }
+          const toggle = document.querySelector('[data-qa-preview="copy-diff"]');
+          if (toggle && toggle.getAttribute('aria-pressed') !== 'true') toggle.click();
+          await wait(400);
+          const target = document.getElementById('deep-target');
+          return JSON.stringify({
+            ok: true,
+            holders: target ? target.querySelectorAll('.jiratack-text-preview').length : 0,
+            state: (document.querySelector('[data-qa-state="copy-diff"]') || {}).textContent,
+          });
+        })()`));
+        record(
+          'qa: a paragraph near the bottom of a long page is found',
+          qaDeep.ok === true && qaDeep.holders >= 1,
+          JSON.stringify(qaDeep),
+        );
+
         // Regression pin (tranche 1): a finding still offers the per-finding
         // Raise affordance. This fixture is the universal launcher, so there is
         // no selected canvas to drive the composer against; tranche 2c pins the

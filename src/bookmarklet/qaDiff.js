@@ -35,8 +35,8 @@ import {
 
 const MAX_TOKENS = 1500;
 const MAX_SENTENCES = 200;
-const MAX_SECTIONS = 60;
-const MAX_BLOCKS = 60;
+const MAX_SECTIONS = 200;
+const MAX_BLOCKS = 800;
 const MAX_FINDINGS = 100;
 const MAX_LABEL = 80;
 
@@ -75,6 +75,22 @@ function similarity(a, b) {
     if (b.has(word)) shared += 1;
   });
   return shared / Math.max(a.size, b.size);
+}
+
+/**
+ * How much of the reference section appears in the candidate block.
+ *
+ * Deliberately not `similarity`: a long page paragraph that contains the whole
+ * section would score badly against a short reference under a max()-denominator
+ * score, and lose to a shorter paragraph that shares a few words.
+ */
+function coverage(referenceSet, candidateSet) {
+  if (referenceSet.size === 0) return 0;
+  let shared = 0;
+  referenceSet.forEach((word) => {
+    if (candidateSet.has(word)) shared += 1;
+  });
+  return shared / referenceSet.size;
 }
 
 /**
@@ -259,7 +275,7 @@ export function alignSections(reference, pages) {
     let score = 0;
     pageTokens.forEach((candidate, index) => {
       if (used.has(index)) return;
-      const value = similarity(tokens, candidate);
+      const value = coverage(tokens, candidate);
       if (value > score) {
         score = value;
         best = index;
@@ -400,13 +416,20 @@ function targetBlocks(targetRange) {
   const selector = DEFAULT_BLOCK_SELECTOR;
   const nodes = document.body ? Array.from(document.body.querySelectorAll(selector)) : [];
   const out = [];
+  let matched = 0;
 
   for (const element of nodes) {
-    if (out.length >= MAX_BLOCKS) break;
     if (isOwnNode(element)) continue;
     // A <p> inside a <td> would otherwise be compared twice.
     if (element.parentElement && element.parentElement.closest(selector)) continue;
     if (targetRange && !targetRange.intersectsNode(element)) continue;
+
+    // Count every eligible block even past the cap, so a truncated scan can
+    // say so instead of silently comparing the first N paragraphs of a long
+    // page. A page of 200+ paragraphs is ordinary, and the paragraph that
+    // matches the reference is often near the bottom.
+    matched += 1;
+    if (out.length >= MAX_BLOCKS) continue;
 
     let range;
     try {
@@ -421,7 +444,7 @@ function targetBlocks(targetRange) {
     out.push({ label: labelOf(element), text, map });
   }
 
-  return out;
+  return { blocks: out, truncated: matched > out.length };
 }
 
 /**
@@ -469,7 +492,8 @@ export function collectCopyDiff(input) {
       }
     }
 
-    const blocks = targetBlocks(range);
+    const scanned = targetBlocks(range);
+    const blocks = scanned.blocks;
     if (blocks.length === 0) {
       results.push({
         id,
@@ -479,6 +503,9 @@ export function collectCopyDiff(input) {
         error: 'No page text was found to compare.',
       });
       return;
+    }
+    if (scanned.truncated) {
+      warnings.push(`Only the first ${MAX_BLOCKS} paragraphs of this page were compared.`);
     }
 
     const sections = splitSections(comparison.reference);
@@ -497,7 +524,7 @@ export function collectCopyDiff(input) {
       const referenceWords = tokenSet(pair.reference).size;
       const overlap = targetWords === 0 || referenceWords === 0
         ? 0
-        : similarity(tokenSet(block.text), tokenSet(pair.reference));
+        : coverage(tokenSet(pair.reference), tokenSet(block.text));
       const lowConfidence = targetWords > 0
         && (overlap < LOW_OVERLAP || referenceWords > targetWords * LONG_REFERENCE);
       if (lowConfidence) {

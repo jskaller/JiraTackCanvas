@@ -541,6 +541,11 @@ from tranche 1 stay green, and the new surfaces sit behind the QA gate plus a pe
   appeared and every decision save, ignore-list write and group raise returned
   `UPGRADE_REQUIRED`. Unit tests now decode the session JWT; the harness cannot, because its stub
   API does not verify claims.
+- **A block cap picks the wrong paragraph on a long page.** Copy diff scans page paragraphs for
+  the one a reference section matches. Capping that scan at sixty made a long marketing page
+  compare the reference against the paragraphs at the top and report the real match as "not in
+  the reference". Scan the whole page (800 is generous), and say so when it is truncated. The
+  harness fixture now puts the matching paragraph at block 76 for exactly this reason.
 
 ## 9a. UI observations — capture, do not fix yet
 

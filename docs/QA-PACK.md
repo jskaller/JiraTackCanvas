@@ -215,9 +215,12 @@ WASM included — but they are instantiated lazily.
 - Normalise whitespace and line breaks before comparing, or every diff is noise.
 - **Sections align by word overlap, unordered**: a briefing document's section order is not the
   rendered order, so an order-preserving alignment would mispair everything after the first
-  reorder. Sentences inside a pair align with a fuzzy LCS (token overlap ≥ 0.4), then each pair
-  is word-diffed. A per-sentence row is what the reviewer triages and what a developer can act
-  on; a flat word list is neither.
+  reorder. The score is how much of the section appears in the candidate block (not a
+  max()-denominator similarity, which penalises a long paragraph that contains the whole
+  section). **Every paragraph on the page is a candidate**, up to 800; past that the result says
+  it was truncated rather than silently comparing the top of the page. Sentences inside a pair
+  align with a fuzzy LCS (token overlap ≥ 0.4), then each pair is word-diffed. A per-sentence row
+  is what the reviewer triages and what a developer can act on; a flat word list is neither.
 - **Case-sensitive**, with a casing-only difference given its own muteable rule; whitespace
   always normalised. Warn when a section does not match the page closely or is much longer —
   a diff of the wrong passage is worse than no diff.

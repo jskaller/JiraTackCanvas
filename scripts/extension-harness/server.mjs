@@ -50,7 +50,13 @@ function pageServer() {
         'Content-Type': 'text/html; charset=utf-8',
         'Content-Security-Policy': "script-src 'self' 'nonce-abc'; object-src 'none'",
       });
-      res.end(PAGE('Strict CSP fixture', ''));
+      // A long page: the paragraph that matches a reference document can sit
+      // well past the first sixty blocks, which is exactly what a block cap
+      // silently hides.
+      const filler = Array.from({ length: 70 }, (_, index) => (
+        `<p>Filler paragraph ${index} about unrelated matters and nothing in particular.</p>`
+      )).join('');
+      res.end(PAGE('Strict CSP fixture', `<div id="deep">${filler}<p id="deep-target">Deep paragraph about transdisciplinary accelerator mechanisms and shared resources programming.</p></div>`));
       return;
     }
 
