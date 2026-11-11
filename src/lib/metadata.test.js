@@ -95,34 +95,34 @@ check(
   2000,
 );
 
-// QA group identity (tranche 2c)
+// QA ticket identity (Q1)
 const qaMaster = normalizeMetadata({
   ...base,
-  qa: { role: 'master', canvasKey: 'TEST-1', pageUrl: 'https://e.test/p', cycleId: 'c1', reviewer: 'acc-1', raised: 7, accepted: 3 },
+  qa: { role: 'epic', canvasKey: 'TEST-1', pageUrl: 'https://e.test/p', cycleId: 'c1', reviewer: 'acc-1', raised: 7, accepted: 3 },
 });
-check('qa master role', qaMaster.qa.role, 'master');
-check('qa master counts', `${qaMaster.qa.raised}/${qaMaster.qa.accepted}`, '7/3');
-check('qa master canvas key', qaMaster.qa.canvasKey, 'TEST-1');
+check('qa epic role', qaMaster.qa.role, 'epic');
+check('qa epic counts', `${qaMaster.qa.raised}/${qaMaster.qa.accepted}`, '7/3');
+check('qa epic canvas key', qaMaster.qa.canvasKey, 'TEST-1');
 check(
-  'qa tool keeps its id',
-  normalizeMetadata({ ...base, qa: { role: 'tool', tool: 'copy-diff' } }).qa.tool,
+  'qa work keeps its tool id',
+  normalizeMetadata({ ...base, qa: { role: 'work', tool: 'copy-diff' } }).qa.tool,
   'copy-diff',
 );
 check(
-  'qa tool drops a bad tool id',
-  'tool' in normalizeMetadata({ ...base, qa: { role: 'tool', tool: 'Copy Doc!' } }).qa,
+  'qa work drops a bad tool id',
+  'tool' in normalizeMetadata({ ...base, qa: { role: 'work', tool: 'Copy Doc!' } }).qa,
   false,
 );
 check('qa without a role is dropped', 'qa' in normalizeMetadata({ ...base, qa: { tool: 'spelling' } }), false);
 check(
   'qa degraded flag survives',
-  normalizeMetadata({ ...base, qa: { role: 'master', degraded: true } }).qa.degraded,
+  normalizeMetadata({ ...base, qa: { role: 'epic', degraded: true } }).qa.degraded,
   true,
 );
 check(
   'qa survives the read path',
   metadataFromIssue({
-    properties: { 'com.jiratack.metadata': { ...base, qa: { role: 'tool', tool: 'spelling' } } },
+    properties: { 'com.jiratack.metadata': { ...base, qa: { role: 'work', tool: 'spelling' } } },
   }).qa.tool,
   'spelling',
 );

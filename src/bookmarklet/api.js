@@ -108,9 +108,14 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'qaSetIgnore', payload, true);
   }
 
-  /** Q1/Q2: raise the kept findings as a master task plus per-tool subtasks. */
-  async function raiseQaGroup(config, session, payload) {
-    return postAction(config, session, 'qaRaiseGroup', payload, true);
+  /** Q1: create or update one ticket per work item under the canvas epic. */
+  async function raiseQa(config, session, payload) {
+    return postAction(config, session, 'qaRaise', payload, true);
+  }
+
+  /** What this page has already been raised to, for links and the selector. */
+  async function getQaTickets(config, session, payload) {
+    return postAction(config, session, 'qaGetTickets', payload, true);
   }
 
   async function listCanvasesForUser(config, session) {
@@ -214,7 +219,8 @@ export function createApiClient(options = {}) {
     saveQaDecisions,
     getQaIgnore,
     setQaIgnore,
-    raiseQaGroup,
+    raiseQa,
+    getQaTickets,
     listCanvasesForUser,
     createCanvas,
     searchUsers,
@@ -239,7 +245,8 @@ export const getQaDecisions = browserClient.getQaDecisions;
 export const saveQaDecisions = browserClient.saveQaDecisions;
 export const getQaIgnore = browserClient.getQaIgnore;
 export const setQaIgnore = browserClient.setQaIgnore;
-export const raiseQaGroup = browserClient.raiseQaGroup;
+export const raiseQa = browserClient.raiseQa;
+export const getQaTickets = browserClient.getQaTickets;
 export const listCanvasesForUser = browserClient.listCanvasesForUser;
 export const createCanvas = browserClient.createCanvas;
 export const searchUsers = browserClient.searchUsers;

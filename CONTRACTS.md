@@ -669,46 +669,56 @@ Success:       { ok: true, data: { terms: [{ term, by, at }], changed? } }
   capped at 300 entries → `CAPACITY_EXCEEDED`.
 - A missing canvas → `NOT_FOUND`; a missing `canvasId` or blank `term` → `BAD_REQUEST`.
 
-### 3.14 `qaRaiseGroup` (Q1, Q2)
+### 3.14 `qaRaise` (Q1)
 
 ```text
-Request:  { action: "qaRaiseGroup", payload: {
+Request:  { action: "qaRaise", payload: {
               canvasId, canvasName?, pageUrl, projectKey,
-              cycleAt, reviewerName, pinPosition, accepted,
-              tools: [{ id, name, status, raised, accepted, findings: [finding] }] } }
+              cycleAt, reviewerName, pinPosition,
+              work: [{ workRef, tool, toolName, label, status, raised, accepted,
+                       findings: [finding], updateKey? }] } }
 Auth:     Bearer, scope create | view | universal (guests excluded)
 Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
 Success:  { ok: true, data: {
-              master: { key, url },
-              subtasks: [{ tool, key, url, metadata: boolean }],
-              failed: [{ tool, status, detail }],
+              epic: { key, url, created },
+              tasks: [{ workRef, tool, label, key, url, created, updated, emptied, skipped }],
+              failed: [{ tool, label, status, detail }],
               degraded: boolean,
               cycleId } }
 ```
 
-- One **master Task** per canvas+page, one **Sub-task** per tool with kept findings. A tool with
-  zero kept findings gets no subtask; the master lists it as clean. A tool that did not run
-  stays "not run" on the master — never "0 issues".
-- Issue types are resolved from `createmeta`: the master is the project's `Task` (else the first
-  non-subtask type); the subtask is the project's first subtask type. **No subtask type** →
-  flat tasks, `qa.degraded` on the master, and no `parent`.
+- One **epic per canvas**, created on the first raise and reused; its description is an index of
+  pages and their work items. One **task per work item** — a comparison for copy diff, a tool run
+  otherwise. **No sub-tasks.**
+- Issue types come from `createmeta`: the epic is the type with `hierarchyLevel: 1` (else one
+  named `Epic`); the task is the project's `Task` (else its first non-subtask type). **No epic
+  type** → the container is a Task, work items become its sub-tasks, and `degraded` is `true`.
+  Tasks link to the epic through the `Epic Link` field when createmeta offers one, otherwise
+  through `parent`.
+- `updateKey` updates an existing ticket **only when it is registered to this canvas and page**;
+  anything else → `BAD_REQUEST`. Without it, a task is created.
+- A work item whose contents hash the same as its recorded ticket writes **nothing** and reports
+  `skipped: true`. Otherwise the previous description is archived as a comment and the
+  description replaced.
+- A work item with `raised: 0` and a ticket gets a comment saying it no longer requires work or
+  action; its **status is untouched**. With no ticket, nothing is created.
+- Summaries carry **no counts** — `[/page] [Tool]: label`. A count is only meaningful inside the
+  QA session that produced it, so it lives in the body.
 - Bodies are built server-side by `src/lib/qaBodies.js`; the client never sends ADF.
-- The master is created first. A rejected master → `VALIDATION_ERROR` and nothing else is
-  created. A failed subtask is reported in `failed[]` and does not lose the master or its
-  siblings.
 - `projectKey` must be in `permittedProjects` when that claim is an array.
-- Findings are capped at 100 per tool; extra tools beyond 15 are rejected.
+- Findings are capped at 100 per work item; more than 30 work items in one raise is rejected.
 - **`copy-diff` findings** carry
-  `evidence: { actual, expected, segments, section, lowConfidence }`. `actual` and `expected` are
-  whole sentences with whitespace normalised; either may be empty when the sentence exists on one
-  side only. `segments` is the ordered word diff
-  (`{ type: "same" | "removed" | "added", text }`) that both the panel and the ticket render
-  from, so the two cannot disagree about which words changed. `section` names the reference
-  section the row came from, and is what the subtask groups and headings use. `lowConfidence` is
-  `true` when the reviewer's reference did not closely match the page section. None of these keys
-  is read by `ignoredTermOf()`, so a canvas ignore term never filters a copy-diff row.
-- Each issue gets `com.jiratack.metadata` with `pin` and the `qa` block (§1.1). Subtask pins are
-  offset by 1.5% vertically per tool so a group does not stack into one dot.
+  `evidence: { actual, expected, segments, section, comparison, lowConfidence }`. `actual` and
+  `expected` are whole sentences with whitespace normalised; either may be empty. `segments` is
+  the ordered word diff (`{ type: "same" | "removed" | "added", text }`) that both the panel and
+  the ticket render from. `section` names the reference section, `comparison` names the
+  comparison that produced the row (one work item, one ticket), and `lowConfidence` marks a
+  reference that did not closely match the page. None of these keys is read by
+  `ignoredTermOf()`, so a canvas ignore term never filters a copy-diff row.
+- Each issue gets `com.jiratack.metadata` with `pin` and the `qa` block (§1.1): `role` is `epic`
+  or `work`; `tool`, `canvasKey`, `pageUrl`, `cycleId`, `raised`, `accepted` are filled where
+  they apply. Work-item pins are offset by 1.5% vertically so a group does not stack into one
+  dot.
 
 ### 3.15 `qaGetTickets` (Q1)
 

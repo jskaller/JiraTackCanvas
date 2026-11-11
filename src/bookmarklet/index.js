@@ -1,5 +1,5 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQaGroup } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
@@ -937,6 +937,28 @@ function renderPinsAndSidebar() {
       .catch(() => {
         // The tools still run; only the ignore list is missing.
       });
+  }
+
+  // The tickets this page has already been raised to, so the panel can link to
+  // them and attach a re-added comparison after a reload. Loaded once per
+  // canvas+page, not on every render.
+  if (!qaGate) {
+    current.qaTicketsKey = null;
+    if (current.qaLauncher) current.qaLauncher.setTickets({ epic: null, tickets: [] });
+  } else if (current.canvasName) {
+    const ticketsKey = `${current.canvasName}|${window.location.href}`;
+    if (current.qaTicketsKey !== ticketsKey) {
+      current.qaTicketsKey = ticketsKey;
+      const canvasForTickets = current.canvasName;
+      getQaTickets(config, session, { canvasId: canvasForTickets, pageUrl: window.location.href })
+        .then((data) => {
+          if (!current || current.canvasName !== canvasForTickets) return;
+          if (current.qaLauncher) current.qaLauncher.setTickets(data || { epic: null, tickets: [] });
+        })
+        .catch(() => {
+          // Links are a convenience; the panel still works without them.
+        });
+    }
   }
 
   if (current.pinModeController) {
@@ -2115,13 +2137,14 @@ async function init(config) {
         current ? current.qaIgnore : [],
       ),
       onRaise: (payload) => raiseQaFinding(payload),
-      // Q1/Q2: the panel decides which findings are kept; the host adds the
-      // canvas, page and reviewer identity the server validates.
+      // Q1: the panel decides which findings are kept; the host adds the
+      // canvas, page and reviewer identity the server validates. One work item
+      // per comparison, or per tool, becomes one ticket.
       onRaiseGroup: async (payload) => {
         if (!current || !current.session || !current.canvasName) {
           throw new Error('Open a canvas first.');
         }
-        return raiseQaGroup(current.config, current.session, {
+        return raiseQa(current.config, current.session, {
           canvasId: current.canvasName,
           canvasName: current.canvasName,
           pageUrl: window.location.href,
@@ -2129,9 +2152,15 @@ async function init(config) {
           cycleAt: new Date().toISOString(),
           reviewerName: current.session.displayName || '',
           pinPosition: payload.pinPosition,
-          accepted: payload.accepted,
-          tools: payload.tools,
+          work: payload.work,
         });
+      },
+      // Ticket keys are only useful as links; the Jira base comes from the
+      // session, never from the page.
+      ticketUrl: (key) => {
+        const base = current && current.session && current.session.jiraBaseUrl;
+        const trimmed = base ? String(base).replace(/\/+$/, '') : '';
+        return trimmed ? `${trimmed}/browse/${encodeURIComponent(key)}` : '#';
       },
       // Decisions are keyed by canvas+page, so triage needs an open canvas.
       canDecide: () => Boolean(current && current.canvasName),

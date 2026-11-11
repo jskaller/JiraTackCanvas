@@ -13,7 +13,7 @@ import { getIssueTypes } from './actions/getIssueTypes.js';
 import { getStyleGuide } from './actions/getStyleGuide.js';
 import { qaGetDecisions, qaSaveDecisions } from './actions/qaDecisions.js';
 import { qaGetIgnore, qaSetIgnore } from './actions/qaIgnore.js';
-import { qaRaiseGroup } from './actions/qaRaise.js';
+import { qaRaise } from './actions/qaRaise.js';
 import { qaGetTickets } from './actions/qaGetTickets.js';
 import { listCanvasesForUser } from './actions/listCanvasesForUser.js';
 import { createCanvas } from './actions/createCanvas.js';
@@ -184,11 +184,11 @@ export const handler = async (req, context) => {
       return envelope(await qaSetIgnore(payload, auth.claims), { okStatus: true });
     }
 
-    // Q1/Q2: one master task per canvas+page, one subtask per tool.
-    if (action === 'qaRaiseGroup') {
+    // Q1: one epic per canvas, one task per work item, updated in place.
+    if (action === 'qaRaise') {
       const auth = await authenticate(req, context, ['create', 'view', 'universal']);
       if (!auth.ok) return envelope(auth);
-      return envelope(await qaRaiseGroup(payload, auth.claims), { okStatus: true });
+      return envelope(await qaRaise(payload, auth.claims), { okStatus: true });
     }
 
     // The tickets this page has already been raised to, so the panel can link

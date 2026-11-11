@@ -106,18 +106,18 @@ function qaCount(value) {
 }
 
 /**
- * QA group identity (tranche 2c). Without this block a QA issue is an ordinary
- * pin, so the canvas cannot tell the master from a subtask and tranche 4 cannot
- * find the previous cycle. Applied on read and write like every other field.
+ * QA ticket identity (Q1). Without this block a QA issue is an ordinary pin, so
+ * the canvas cannot tell the epic from a work item that carries the request.
+ * Applied on read and write like every other field.
  */
 function normaliseQa(input) {
   if (!input || typeof input !== 'object') return null;
-  const role = input.role === 'master' || input.role === 'tool' ? input.role : null;
+  const role = input.role === 'epic' || input.role === 'work' ? input.role : null;
   if (!role) return null;
 
   const qa = { role };
   const tool = qaString(input.tool, 32);
-  if (role === 'tool' && tool && QA_TOOL_RE.test(tool)) qa.tool = tool;
+  if (role === 'work' && tool && QA_TOOL_RE.test(tool)) qa.tool = tool;
   const canvasKey = qaString(input.canvasKey, 120);
   if (canvasKey) qa.canvasKey = canvasKey;
   const pageUrl = qaString(input.pageUrl, 2000);

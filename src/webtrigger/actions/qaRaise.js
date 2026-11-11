@@ -1,27 +1,79 @@
+import crypto from 'node:crypto';
 import api, { route } from '@forge/api';
 import { errorResult } from '../../lib/errors.js';
 import { canAccessCanvas } from '../middleware/scope.js';
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { writeMetadata } from '../../lib/metadata.js';
-import { qaMasterBody, qaMasterSummary, qaSubtaskBody, qaSubtaskSummary } from '../../lib/qaBodies.js';
+import {
+  qaEmptyBody,
+  qaEpicBody,
+  qaEpicSummary,
+  qaTaskBody,
+  qaTaskSummary,
+} from '../../lib/qaBodies.js';
+import {
+  isTicketKey,
+  listCanvasTickets,
+  readEpic,
+  readTicket,
+  writeEpic,
+  writeTicket,
+} from '../../lib/qaTickets.js';
 
 /**
- * Raise a QA group (tranche 2c): one master Task per canvas+page, one Sub-task
- * per tool with kept findings.
+ * Raise or update the QA tickets for one page.
  *
- * The hierarchy is deliberate. One ticket per finding buries a Jira board in
- * noise, and one ticket for everything is a document rather than work. A page's
- * QA becomes a master plus a small, countable set of tool-shaped subtasks.
+ * One **Epic** per canvas is the container; one **Task** per work item is the
+ * deliverable — a document compared against the page, or a tool run. Raising
+ * again *updates* those tasks instead of creating new ones, which is what makes
+ * changing your mind cheap: the panel sends back the ticket key it was given
+ * last time and the body is replaced, with the previous body archived as a
+ * comment.
  *
- * The bodies are built server-side so the client cannot invent a shape and so
- * the same builders are unit-tested in one place.
+ * The server never invents a target. An `updateKey` is honoured only when it is
+ * registered to this canvas and page, so a browser cannot point an update at an
+ * arbitrary issue.
  */
 
-const MAX_TOOLS = 15;
+const MAX_WORK = 30;
 const MAX_FINDINGS = 100;
 const MAX_FIELD = 2000;
 const TOOL_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const STATUSES = new Set(['raised', 'clean', 'not-run', 'failed']);
+
+function validateItem(item) {
+  if (!item || typeof item !== 'object') return null;
+  const tool = String(item.tool || '');
+  if (!TOOL_RE.test(tool)) return null;
+
+  const updateKey = item.updateKey == null ? null : String(item.updateKey).trim();
+  if (updateKey !== null && !isTicketKey(updateKey)) return { error: `updateKey ${updateKey} is not a Jira key.` };
+
+  const findings = (Array.isArray(item.findings) ? item.findings : [])
+    .filter((finding) => finding && typeof finding === 'object')
+    .slice(0, MAX_FINDINGS)
+    .map((finding) => ({
+      key: String(finding.key || ''),
+      rule: String(finding.rule || ''),
+      severity: String(finding.severity || 'warning').slice(0, 20),
+      target: String(finding.target || '').slice(0, MAX_FIELD),
+      message: String(finding.message || '').slice(0, MAX_FIELD),
+      fix: String(finding.fix || '').slice(0, MAX_FIELD),
+      evidence: finding.evidence && typeof finding.evidence === 'object' ? finding.evidence : null,
+    }));
+
+  return {
+    tool,
+    toolName: String(item.toolName || item.name || tool).slice(0, 80),
+    label: String(item.label || '').slice(0, 120),
+    status: STATUSES.has(item.status) ? item.status : 'raised',
+    raised: Math.max(0, Number(item.raised) || findings.length),
+    accepted: Math.max(0, Number(item.accepted) || 0),
+    updateKey,
+    findings,
+  };
+}
 
 function validate(payload, claims) {
   if (!claims || typeof claims.sub !== 'string' || claims.sub.length === 0) {
@@ -55,36 +107,20 @@ function validate(payload, claims) {
     return { error: errorResult('INSUFFICIENT_SCOPE', 'You cannot create tickets in that project.') };
   }
 
-  const toolsIn = Array.isArray(payload && payload.tools) ? payload.tools : [];
-  if (toolsIn.length > MAX_TOOLS) {
-    return { error: errorResult('BAD_REQUEST', 'Too many tools in one QA group.') };
+  const listIn = Array.isArray(payload && payload.work) ? payload.work : [];
+  if (listIn.length > MAX_WORK) {
+    return { error: errorResult('BAD_REQUEST', 'Too many work items in one raise.') };
   }
-  const tools = [];
-  for (const tool of toolsIn) {
-    if (!tool || typeof tool !== 'object') continue;
-    if (!TOOL_RE.test(String(tool.id || ''))) {
-      return { error: errorResult('BAD_REQUEST', 'Every tool needs a valid id.') };
-    }
-    const findings = (Array.isArray(tool.findings) ? tool.findings : [])
-      .filter((finding) => finding && typeof finding === 'object')
-      .slice(0, MAX_FINDINGS)
-      .map((finding) => ({
-        key: String(finding.key || ''),
-        rule: String(finding.rule || ''),
-        severity: String(finding.severity || 'warning').slice(0, 20),
-        target: String(finding.target || '').slice(0, MAX_FIELD),
-        message: String(finding.message || '').slice(0, MAX_FIELD),
-        fix: String(finding.fix || '').slice(0, MAX_FIELD),
-        evidence: finding.evidence && typeof finding.evidence === 'object' ? finding.evidence : null,
-      }));
-    tools.push({
-      id: String(tool.id),
-      name: String(tool.name || tool.id).slice(0, 80),
-      status: ['raised', 'clean', 'not-run', 'failed'].includes(tool.status) ? tool.status : 'raised',
-      raised: Math.max(0, Number(tool.raised) || findings.length),
-      accepted: Math.max(0, Number(tool.accepted) || 0),
-      findings,
-    });
+
+  const work = [];
+  for (const item of listIn) {
+    const parsed = validateItem(item);
+    if (parsed && parsed.error) return { error: errorResult('BAD_REQUEST', parsed.error) };
+    if (!parsed) return { error: errorResult('BAD_REQUEST', 'Every work item needs a valid tool id.') };
+    work.push(parsed);
+  }
+  if (work.length === 0) {
+    return { error: errorResult('BAD_REQUEST', 'There is nothing to raise.') };
   }
 
   const pinPosition = typeof (payload && payload.pinPosition) === 'string'
@@ -102,9 +138,8 @@ function validate(payload, claims) {
       ? payload.cycleAt
       : new Date().toISOString(),
     reviewerName: String((payload && payload.reviewerName) || '').slice(0, 80),
-    accepted: Math.max(0, Number(payload && payload.accepted) || 0),
     canvasName: String((payload && payload.canvasName) || canvasId).slice(0, 120),
-    tools,
+    work,
   };
 }
 
@@ -113,14 +148,40 @@ async function loadIssueTypes(projectKey) {
   if (!res.ok) return { ok: false, status: res.status };
   const data = await res.json();
   const list = (data && (data.issueTypes || data.values)) || [];
-  const master = list.find((type) => !type.subtask && /^task$/i.test(String(type.name || '')))
-    || list.find((type) => !type.subtask);
-  const subtask = list.find((type) => type.subtask);
-  return { ok: true, master, subtask };
+  const epic = list.find((type) => type.hierarchyLevel === 1)
+    || list.find((type) => /^epic$/i.test(String(type.name || '')));
+  const subtask = list.find((type) => type.subtask === true);
+  const task = list.find((type) => !type.subtask && type !== epic && /^task$/i.test(String(type.name || '')))
+    || list.find((type) => !type.subtask && type !== epic);
+  return { ok: true, epic, task, subtask };
 }
 
-async function createQaIssue(fields) {
-  const post = (body) => api.asApp().requestJira(
+/**
+ * The field that links a Task to its Epic.
+ *
+ * Company-managed projects still use an "Epic Link" custom field, team-managed
+ * ones use `parent`. Ask createmeta for this issue type rather than guessing:
+ * picking the wrong one rejects every create.
+ */
+async function epicLinkField(projectKey, typeId) {
+  const res = await api.asApp().requestJira(
+    route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes/${typeId}`,
+  );
+  if (!res.ok) return null;
+  try {
+    const data = await res.json();
+    const fields = (data && data.fields) || {};
+    const hit = Object.values(fields).find((field) => (
+      /epic link/i.test(String((field && field.name) || ''))
+      || /gh-epic-link/.test(String(field && field.schema && field.schema.custom))
+    ));
+    return hit && hit.fieldId ? hit.fieldId : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function createQaIssue(fields) {  const post = (body) => api.asApp().requestJira(
     route`/rest/api/3/issue?overrideScreenSecurity=true&overrideEditableFlag=true`,
     {
       method: 'POST',
@@ -130,7 +191,7 @@ async function createQaIssue(fields) {
   );
 
   let res = await post(fields);
-  // A reporter who cannot be set must not lose the whole group.
+  // A reporter who cannot be set must not lose the whole raise.
   if (!res.ok && res.status === 400 && fields.reporter) {
     const retryFields = { ...fields };
     delete retryFields.reporter;
@@ -149,6 +210,90 @@ async function createQaIssue(fields) {
   const created = await res.json();
   if (!created || !created.key) return { ok: false, status: 500, detail: 'no key' };
   return { ok: true, key: created.key, url: created.self || null };
+}
+
+async function updateQaIssue(key, fields) {
+  const res = await api.asApp().requestJira(
+    route`/rest/api/3/issue/${key}?overrideScreenSecurity=true&overrideEditableFlag=true`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields }),
+    },
+  );
+  if (res.ok) return { ok: true };
+  let detail = '';
+  try {
+    detail = await res.text();
+  } catch (e) {
+    detail = '';
+  }
+  return { ok: false, status: res.status, detail: detail.slice(0, 600) };
+}
+
+async function issueExists(key) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${key}?fields=summary`);
+  return res.ok;
+}
+
+async function readDescription(key) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${key}?fields=description`);
+  if (!res.ok) return null;
+  try {
+    const data = await res.json();
+    return (data && data.fields && data.fields.description) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function addComment(key, adf) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${key}/comment`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body: adf }),
+  });
+  return res.ok;
+}
+
+/** The previous request, kept as a comment so the change is auditable. */
+function supersededAdf(previous) {
+  const content = [{
+    type: 'paragraph',
+    content: [{
+      type: 'text',
+      text: 'Superseded by a later QA update. Previous request:',
+      marks: [{ type: 'strong' }],
+    }],
+  }];
+  if (previous && previous.type === 'doc' && Array.isArray(previous.content)) {
+    content.push(...previous.content);
+  } else if (typeof previous === 'string' && previous.trim()) {
+    content.push({
+      type: 'paragraph',
+      content: [{ type: 'text', text: previous.slice(0, 5000) }],
+    });
+  }
+  return { type: 'doc', version: 1, content };
+}
+
+/**
+ * What the ticket is asking for, as a value rather than as rendered ADF: the
+ * rendered body carries a cycle timestamp, so hashing it would make every raise
+ * look like a change.
+ */
+function workHash(item) {
+  return crypto.createHash('sha256')
+    .update(JSON.stringify({
+      tool: item.tool,
+      label: item.label,
+      status: item.status,
+      raised: item.raised,
+      accepted: item.accepted,
+      keys: item.findings.map((finding) => finding.key).sort(),
+    }))
+    .digest('hex')
+    .slice(0, 32);
 }
 
 function offsetPosition(position, index) {
@@ -174,7 +319,19 @@ function metadataFor({ canvasName, canvasKey, pageUrl, position, qa }) {
   };
 }
 
-export async function qaRaiseGroup(payload, claims) {
+function groupByPage(tickets) {
+  const groups = new Map();
+  tickets.forEach((ticket) => {
+    const page = ticket.pageUrl || '';
+    if (!groups.has(page)) groups.set(page, []);
+    groups.get(page).push(ticket);
+  });
+  return [...groups.entries()]
+    .map(([pageUrl, rows]) => ({ pageUrl, tickets: rows }))
+    .sort((left, right) => left.pageUrl.localeCompare(right.pageUrl));
+}
+
+export async function qaRaise(payload, claims) {
   const request = validate(payload, claims);
   if (request.error) return request.error;
 
@@ -185,7 +342,7 @@ export async function qaRaiseGroup(payload, claims) {
       'The project could not be read for issue types.',
     );
   }
-  if (!types.master) {
+  if (!types.task && !types.subtask) {
     return errorResult('VALIDATION_ERROR', 'That project has no ticket type a QA task can be created with.');
   }
 
@@ -193,125 +350,229 @@ export async function qaRaiseGroup(payload, claims) {
   const canvasKey = (canvas && canvas.key) || request.canvasId;
   const canvasName = (canvas && canvas.name) || request.canvasName;
   const cycleId = `qa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const degraded = !types.subtask;
+  // No Epic type: the container becomes a Task and the work items its sub-tasks,
+  // so the shape stays two levels and the caller is told.
+  const degraded = !types.epic;
+  const containerType = types.epic || types.task;
+  const workType = degraded ? (types.subtask || types.task) : (types.task || types.subtask);
 
-  const masterSummary = qaMasterSummary({ canvasName, pageUrl: request.pageUrl });
-  const masterDescription = qaMasterBody({
-    canvasName,
-    pageUrl: request.pageUrl,
-    cycleAt: request.cycleAt,
-    reviewerName: request.reviewerName,
-    tools: request.tools.map((tool) => ({
-      id: tool.id,
-      name: tool.name,
-      status: tool.raised > 0 ? 'raised' : (tool.status === 'raised' ? 'clean' : tool.status),
-      raised: tool.raised,
-      accepted: tool.accepted,
-    })),
-  });
-
-  const masterFields = {
-    summary: masterSummary,
-    description: masterDescription,
-    issuetype: { id: types.master.id },
-    project: { key: request.projectKey },
-    labels: ['jiratack', 'jiratack-qa', 'jiratack-qa-master'],
-    reporter: { accountId: request.accountId },
-  };
-
-  const master = await createQaIssue(masterFields);
-  if (!master.ok) {
-    return errorResult(
-      master.status === 400 ? 'VALIDATION_ERROR' : 'INTERNAL',
-      'Jira rejected the QA master task.',
-      { raw: master.detail },
-    );
+  // --- the container (epic, or a task when the project has no epic type) -----
+  let epic = await readEpic(canvasKey);
+  let epicCreated = false;
+  if (epic && !(await issueExists(epic.key))) {
+    // Deleted in Jira: recreate rather than failing every raise from now on.
+    epic = null;
   }
+  if (!epic) {
+    const created = await createQaIssue({
+      summary: qaEpicSummary({ canvasName }),
+      description: qaEpicBody({ canvasName, pageUrl: request.pageUrl }),
+      issuetype: { id: containerType.id },
+      project: { key: request.projectKey },
+      labels: ['jiratack', 'jiratack-qa', 'jiratack-qa-epic'],
+      reporter: { accountId: request.accountId },
+    });
+    if (!created.ok) {
+      return errorResult(
+        created.status === 400 ? 'VALIDATION_ERROR' : 'INTERNAL',
+        'Jira rejected the QA epic.',
+        { raw: created.detail },
+      );
+    }
+    epic = { key: created.key, url: created.url };
+    epicCreated = true;
+    await writeEpic(canvasKey, epic);
 
-  const masterMetadata = await writeMetadata(master.key, metadataFor({
-    canvasName,
-    canvasKey,
-    pageUrl: request.pageUrl,
-    position: request.pinPosition,
-    qa: {
-      role: 'master',
+    const written = await writeMetadata(epic.key, metadataFor({
+      canvasName,
       canvasKey,
       pageUrl: request.pageUrl,
-      cycleId,
-      reviewer: request.accountId,
-      raised: request.tools.reduce((sum, tool) => sum + (tool.raised || 0), 0),
-      accepted: request.accepted,
-      degraded,
-    },
-  }));
-  if (!masterMetadata.ok) {
-    return errorResult('INTERNAL', 'The QA master task was created but its pin could not be stored.', {
-      key: master.key,
-    });
+      position: request.pinPosition,
+      qa: {
+        role: 'epic',
+        canvasKey,
+        pageUrl: request.pageUrl,
+        cycleId,
+        reviewer: request.accountId,
+      },
+    }));
+    if (!written.ok) {
+      return errorResult('INTERNAL', 'The QA epic was created but its pin could not be stored.', {
+        key: epic.key,
+      });
+    }
   }
 
-  const subtasks = [];
+  // --- one task per work item -------------------------------------------------
+  const tasks = [];
   const failed = [];
   let index = 0;
 
-  for (const tool of request.tools) {
-    if (tool.raised <= 0) continue;
-    index += 1;
+  // Resolve the epic link once per raise; the create metadata is per issue type.
+  const epicLink = degraded || !types.task
+    ? null
+    : await epicLinkField(request.projectKey, types.task.id);
 
-    const fields = {
-      summary: qaSubtaskSummary({ toolName: tool.name, count: tool.findings.length || tool.raised }),
-      description: qaSubtaskBody({
-        toolId: tool.id,
-        toolName: tool.name,
-        findings: tool.findings,
-        pageUrl: request.pageUrl,
-        cycleAt: request.cycleAt,
-        reviewerName: request.reviewerName,
-        accepted: tool.accepted,
-      }),
-      issuetype: { id: degraded ? types.master.id : types.subtask.id },
-      project: { key: request.projectKey },
-      labels: ['jiratack', 'jiratack-qa', `jiratack-qa-${tool.id}`],
-      reporter: { accountId: request.accountId },
-    };
-    if (!degraded) fields.parent = { key: master.key };
+  for (const item of request.work) {
+    const bodyHash = workHash(item);
+    const existing = item.updateKey
+      ? await readTicket(canvasKey, request.pageUrl, item.updateKey)
+      : null;
 
-    const created = await createQaIssue(fields);
-    if (!created.ok) {
-      failed.push({ tool: tool.id, status: created.status, detail: created.detail });
+    if (existing && existing.bodyHash === bodyHash) {
+      tasks.push({
+        tool: item.tool,
+        label: item.label,
+        key: existing.key,
+        url: '',
+        created: false,
+        updated: false,
+        emptied: item.raised === 0,
+        skipped: true,
+      });
       continue;
     }
 
-    const written = await writeMetadata(created.key, metadataFor({
+    // Nothing kept for a work item that has never had a ticket: nothing to file.
+    if (item.raised === 0 && !existing) {
+      tasks.push({
+        tool: item.tool,
+        label: item.label,
+        key: null,
+        url: '',
+        created: false,
+        updated: false,
+        emptied: true,
+        skipped: true,
+      });
+      continue;
+    }
+
+    const description = item.raised === 0
+      ? qaEmptyBody({
+        toolName: item.toolName,
+        label: item.label,
+        pageUrl: request.pageUrl,
+        cycleAt: request.cycleAt,
+        reviewerName: request.reviewerName,
+      })
+      : qaTaskBody({
+        toolId: item.tool,
+        toolName: item.toolName,
+        label: item.label,
+        findings: item.findings,
+        pageUrl: request.pageUrl,
+        cycleAt: request.cycleAt,
+        reviewerName: request.reviewerName,
+        accepted: item.accepted,
+      });
+
+    if (existing) {
+      const previous = await readDescription(existing.key);
+      if (previous) await addComment(existing.key, supersededAdf(previous));
+
+      const updated = await updateQaIssue(existing.key, {
+        summary: qaTaskSummary({ pageUrl: request.pageUrl, toolName: item.toolName, label: item.label }),
+        description,
+      });
+      if (!updated.ok) {
+        failed.push({ tool: item.tool, label: item.label, status: updated.status, detail: updated.detail });
+        continue;
+      }
+      await writeTicket(canvasKey, request.pageUrl, {
+        key: existing.key,
+        tool: item.tool,
+        label: item.label,
+        bodyHash,
+      });
+      tasks.push({
+        tool: item.tool,
+        label: item.label,
+        key: existing.key,
+        url: '',
+        created: false,
+        updated: true,
+        emptied: item.raised === 0,
+        skipped: false,
+      });
+      continue;
+    }
+
+    index += 1;
+    const fields = {
+      summary: qaTaskSummary({ pageUrl: request.pageUrl, toolName: item.toolName, label: item.label }),
+      description,
+      issuetype: { id: workType.id },
+      project: { key: request.projectKey },
+      labels: ['jiratack', 'jiratack-qa', `jiratack-qa-${item.tool}`],
+      reporter: { accountId: request.accountId },
+    };
+    if (degraded) {
+      if (workType.subtask) fields.parent = { key: epic.key };
+    } else if (epicLink) {
+      fields[epicLink] = epic.key;
+    } else {
+      // Team-managed projects link a Task to its Epic with `parent`.
+      fields.parent = { key: epic.key };
+    }
+
+    const created = await createQaIssue(fields);
+    if (!created.ok) {
+      failed.push({ tool: item.tool, label: item.label, status: created.status, detail: created.detail });
+      continue;
+    }
+
+    await writeTicket(canvasKey, request.pageUrl, {
+      key: created.key,
+      tool: item.tool,
+      label: item.label,
+      bodyHash,
+    });
+    await writeMetadata(created.key, metadataFor({
       canvasName,
       canvasKey,
       pageUrl: request.pageUrl,
       position: offsetPosition(request.pinPosition, index),
       qa: {
-        role: 'tool',
-        tool: tool.id,
+        role: 'work',
+        tool: item.tool,
         canvasKey,
         pageUrl: request.pageUrl,
         cycleId,
         reviewer: request.accountId,
-        raised: tool.raised,
-        accepted: tool.accepted,
+        raised: item.raised,
+        accepted: item.accepted,
       },
     }));
 
-    subtasks.push({
-      tool: tool.id,
+    tasks.push({
+      tool: item.tool,
+      label: item.label,
       key: created.key,
       url: created.url,
-      metadata: written.ok,
+      created: true,
+      updated: false,
+      emptied: false,
+      skipped: false,
     });
   }
+
+  // --- rewrite the epic index -------------------------------------------------
+  const all = await listCanvasTickets(canvasKey);
+  const epicBody = qaEpicBody({
+    canvasName,
+    pageUrl: request.pageUrl,
+    cycleAt: request.cycleAt,
+    reviewerName: request.reviewerName,
+    groups: groupByPage(all),
+  });
+  await updateQaIssue(epic.key, { description: epicBody });
 
   return {
     ok: true,
     data: {
-      master: { key: master.key, url: master.url },
-      subtasks,
+      epic: { key: epic.key, url: epic.url || '', created: epicCreated },
+      tasks,
       failed,
       degraded,
       cycleId,

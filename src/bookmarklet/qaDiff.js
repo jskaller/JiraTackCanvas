@@ -587,6 +587,8 @@ export function collectCopyDiff(input) {
           expected: row.expected,
           segments: row.segments,
           section: row.section,
+          // Which comparison produced this row: one work item, one ticket.
+          comparison: id,
           lowConfidence: row.lowConfidence === true,
         },
       });

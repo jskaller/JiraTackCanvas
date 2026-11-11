@@ -252,7 +252,8 @@ function shortLabel(value) {
  * open and diffs the whole list, so several comparisons on one page land in the
  * same result set and therefore the same ticket.
  */
-function createDiffComposer({ entry, getTracker }) {
+function createDiffComposer({ entry, getTracker, ticketUrl }) {
+  const ticketHref = typeof ticketUrl === 'function' ? ticketUrl : () => '#';
   const root = document.createElement('div');
   root.dataset.qaDiff = entry.tool.id;
   root.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:6px;';
@@ -260,6 +261,9 @@ function createDiffComposer({ entry, getTracker }) {
   const comparisons = [];
   const counts = new Map();
   let counter = 0;
+  // Tickets this page has already been raised to, for the "attach an existing
+  // ticket" control after a reload.
+  let pageTickets = [];
 
   const list = document.createElement('div');
   list.dataset.qaDiffList = 'true';
@@ -343,6 +347,46 @@ function createDiffComposer({ entry, getTracker }) {
         : 'not run';
       count.style.cssText = `flex:0 0 auto;font-size:10px;color:${result && result.status === 'failed' ? '#bf2600' : '#6b778c'};`;
 
+      // The ticket this comparison updates, or a way to attach one after a
+      // reload (comparisons are page-session state, so the link is not).
+      const ticket = document.createElement('span');
+      ticket.dataset.qaDiffTicket = comparison.id;
+      ticket.style.cssText = 'flex:0 0 auto;font-size:10px;';
+      if (comparison.ticketKey) {
+        const link = document.createElement('a');
+        link.href = ticketHref(comparison.ticketKey);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = comparison.ticketKey;
+        link.title = 'Open this ticket in Jira';
+        link.style.cssText = 'color:#0052cc;text-decoration:none;font-weight:600;';
+        ticket.appendChild(link);
+      } else {
+        const attachable = pageTickets.filter((item) => item.tool === entry.tool.id);
+        if (attachable.length > 0) {
+          const select = document.createElement('select');
+          select.dataset.qaDiffLink = comparison.id;
+          select.title = 'Update an existing ticket instead of creating one';
+          select.style.cssText = 'padding:0 2px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;';
+          const fresh = document.createElement('option');
+          fresh.value = '';
+          fresh.textContent = 'New ticket';
+          select.appendChild(fresh);
+          attachable.forEach((item) => {
+            const option = document.createElement('option');
+            option.value = item.key;
+            option.textContent = item.key;
+            select.appendChild(option);
+          });
+          select.addEventListener('change', (event) => {
+            event.stopPropagation();
+            comparison.ticketKey = select.value || null;
+            renderList();
+          });
+          ticket.appendChild(select);
+        }
+      }
+
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.dataset.qaDiffRemove = comparison.id;
@@ -359,6 +403,7 @@ function createDiffComposer({ entry, getTracker }) {
 
       row.appendChild(label);
       row.appendChild(count);
+      row.appendChild(ticket);
       row.appendChild(remove);
       list.appendChild(row);
     });
@@ -425,6 +470,29 @@ function createDiffComposer({ entry, getTracker }) {
   return {
     element: root,
     isStaging: () => Boolean(currentTarget()),
+    comparisons: () => comparisons.map((comparison) => ({
+      id: comparison.id,
+      label: comparison.label,
+      ticketKey: comparison.ticketKey || null,
+    })),
+    setTicket(workRef, key) {
+      const comparison = comparisons.find((item) => item.id === workRef);
+      if (comparison) comparison.ticketKey = key || null;
+      renderList();
+    },
+    setTickets(tickets) {
+      pageTickets = Array.isArray(tickets) ? tickets : [];
+      // Attach by label: re-adding the same document after a reload finds the
+      // ticket it was raised to before.
+      comparisons.forEach((comparison) => {
+        if (comparison.ticketKey) return;
+        const match = pageTickets.find((item) => (
+          item.tool === entry.tool.id && item.label === comparison.label
+        ));
+        if (match) comparison.ticketKey = match.key;
+      });
+      renderList();
+    },
     collect() {
       commit();
       return {
@@ -567,8 +635,19 @@ function clockTime(date) {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisions, canDecide } = {}) {
+export function createQaLauncher({
+  host,
+  runTool,
+  onRaise,
+  onRaiseGroup,
+  decisions,
+  canDecide,
+  ticketUrl,
+} = {}) {
   if (!host) return null;
+
+  // A ticket key is only useful as a link; the host supplies the Jira base.
+  const ticketHref = typeof ticketUrl === 'function' ? ticketUrl : () => '#';
 
   const decisionStore = decisions && typeof decisions === 'object' ? decisions : null;
   const canKeep = () => (typeof canDecide === 'function' ? canDecide() !== false : true);
@@ -670,6 +749,13 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
   });
 
   foot.appendChild(footText);
+
+  const epicLine = document.createElement('span');
+  epicLine.dataset.qaEpic = 'true';
+  epicLine.style.cssText = 'margin-left:8px;font-size:10px;';
+  epicLine.hidden = true;
+  foot.appendChild(epicLine);
+
   foot.appendChild(entryFootButton);
 
   const rows = new Map();
@@ -682,7 +768,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
    */
   const INPUTS = {
     'copy-diff': (entry) => {
-      const composer = createDiffComposer({ entry, getTracker });
+      const composer = createDiffComposer({ entry, getTracker, ticketUrl: ticketHref });
       composer.element.dataset.qaInput = entry.tool.id;
       composer.subscribe();
       return composer;
@@ -695,6 +781,8 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
   let projects = [];
   let defaultProject = null;
   let raising = false;
+  let epicKey = null;
+  let updateExistingEl = null;
 
   function setIgnored(list) {
     ignoredItems = Array.isArray(list) ? list : [];
@@ -850,6 +938,33 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     }
   }
 
+  function renderTicketLinks() {
+    Array.from(rows.values()).forEach((entry) => {
+      if (!entry.ticketLink) return;
+      const show = Boolean(entry.ticketKey) && entry.tool.id !== 'copy-diff';
+      entry.ticketLink.hidden = !show;
+      entry.ticketLink.textContent = show ? entry.ticketKey : '';
+      if (show) {
+        entry.ticketLink.href = ticketHref(entry.ticketKey);
+        entry.ticketLink.title = 'Open this ticket in Jira';
+      }
+    });
+  }
+
+  function renderEpicLine() {
+    epicLine.textContent = '';
+    epicLine.hidden = !epicKey;
+    if (!epicKey) return;
+    const link = document.createElement('a');
+    link.href = ticketHref(epicKey);
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = `Epic ${epicKey}`;
+    link.title = 'Open the QA epic in Jira';
+    link.style.cssText = 'color:#0052cc;text-decoration:none;';
+    epicLine.appendChild(link);
+  }
+
   // --- raise as QA group (2c) ---------------------------------------------
   function viewportCentrePosition() {
     const width = Math.max(1, document.documentElement.scrollWidth || window.innerWidth);
@@ -859,31 +974,63 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     return `${((x / width) * 100).toFixed(1)},${((y / height) * 100).toFixed(1)}`;
   }
 
+  /**
+   * One work item per comparison for copy diff, one per tool otherwise. Each
+   * carries the ticket it updates, when the panel knows one and the reviewer
+   * left "update existing" ticked.
+   */
   function raisePayload(projectKey) {
-    const entries = Array.from(rows.values());
-    const tools = entries.map((entry) => {
+    const updateExisting = updateExistingEl ? updateExistingEl.checked : true;
+    const work = [];
+
+    Array.from(rows.values()).forEach((entry) => {
       const kept = keptRowsOf(entry);
       const accepted = (entry.rows || []).filter((row) => kindOf(entry, row) === DECISION.STET).length;
+
+      if (entry.tool.id === 'copy-diff'
+        && entry.input
+        && typeof entry.input.comparisons === 'function') {
+        entry.input.comparisons().forEach((comparison) => {
+          const rowsFor = kept.filter((row) => (
+            row.finding
+            && row.finding.evidence
+            && row.finding.evidence.comparison === comparison.id
+          ));
+          if (rowsFor.length === 0 && !comparison.ticketKey) return;
+          work.push({
+            workRef: comparison.id,
+            tool: entry.tool.id,
+            toolName: entry.tool.name,
+            label: comparison.label,
+            status: rowsFor.length > 0 ? 'raised' : 'clean',
+            raised: rowsFor.length,
+            accepted: 0,
+            updateKey: updateExisting ? (comparison.ticketKey || null) : null,
+            findings: rowsFor.map((row) => row.finding).filter(Boolean),
+          });
+        });
+        return;
+      }
+
       const ran = entry.kind === 'done' || entry.kind === 'failed';
       const status = ran
         ? (entry.kind === 'failed' ? 'failed' : (kept.length > 0 ? 'raised' : 'clean'))
         : 'not-run';
-      return {
-        id: entry.tool.id,
-        name: entry.tool.name,
+      if (kept.length === 0 && !entry.ticketKey) return;
+      work.push({
+        workRef: entry.tool.id,
+        tool: entry.tool.id,
+        toolName: entry.tool.name,
+        label: '',
         status,
         raised: kept.length,
         accepted,
+        updateKey: updateExisting ? (entry.ticketKey || null) : null,
         findings: kept.map((row) => row.finding).filter(Boolean),
-      };
+      });
     });
 
-    return {
-      projectKey,
-      pinPosition: viewportCentrePosition(),
-      accepted: tools.reduce((sum, tool) => sum + tool.accepted, 0),
-      tools,
-    };
+    return { projectKey, pinPosition: viewportCentrePosition(), work };
   }
 
   async function submitRaise(projectKey) {
@@ -900,32 +1047,49 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
 
     try {
       const result = await onRaiseGroup(raisePayload(projectKey));
-      const master = result && result.master;
-      const subtasks = (result && result.subtasks) || [];
+      const epic = result && result.epic;
+      const tasks = (result && result.tasks) || [];
       const failed = (result && result.failed) || [];
-      status.textContent = master
-        ? `Created ${master.key} with ${subtasks.length} subtask${subtasks.length === 1 ? '' : 's'}`
-        : 'Created';
+
+      // The response is the only place the panel learns the ticket keys.
+      tasks.forEach((task) => {
+        if (!task.key) return;
+        if (task.tool === 'copy-diff' && task.workRef) {
+          const entry = rows.get('copy-diff');
+          if (entry && entry.input && typeof entry.input.setTicket === 'function') {
+            entry.input.setTicket(task.workRef, task.key);
+          }
+          return;
+        }
+        const entry = rows.get(task.tool);
+        if (entry) entry.ticketKey = task.key;
+      });
+      if (epic && epic.key) {
+        epicKey = epic.key;
+        renderEpicLine();
+      }
+      renderTicketLinks();
+
+      const created = tasks.filter((task) => task.created).length;
+      const updated = tasks.filter((task) => task.updated).length;
       status.dataset.qaRaiseStatus = 'done';
       status.style.color = '#064';
-      if (master && master.url) {
+      status.textContent = `${created} created · ${updated} updated`;
+      if (epic && epic.key) {
+        status.appendChild(document.createTextNode(' · '));
         const link = document.createElement('a');
-        link.href = master.url;
+        link.href = ticketHref(epic.key);
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = master.key;
+        link.textContent = epic.key;
         link.style.cssText = 'font-size:11px;color:#0052cc;';
-        status.textContent = 'Created ';
         status.appendChild(link);
-        status.appendChild(document.createTextNode(
-          ` with ${subtasks.length} subtask${subtasks.length === 1 ? '' : 's'}`,
-        ));
       }
       if (failed.length > 0) {
         const warning = document.createElement('div');
         warning.dataset.qaRaiseFailed = 'true';
-        warning.textContent = `${failed.length} subtask${failed.length === 1 ? '' : 's'} failed: `
-          + failed.map((item) => item.tool).join(', ');
+        warning.textContent = `${failed.length} task${failed.length === 1 ? '' : 's'} failed: `
+          + failed.map((item) => item.label || item.tool).join(', ');
         warning.style.cssText = 'font-size:10px;color:#bf2600;';
         raiseBar.appendChild(warning);
       }
@@ -947,6 +1111,25 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     const title = document.createElement('div');
     title.textContent = 'Add the kept findings to Jira';
     title.style.cssText = 'font-size:11px;font-weight:700;color:#172b4d;';
+
+    // Update is the default when a work item already has a ticket; unticking
+    // creates a fresh one. Items without a ticket always create.
+    const hasAnyTicket = Array.from(rows.values()).some((entry) => {
+      if (entry.tool.id === 'copy-diff'
+        && entry.input
+        && typeof entry.input.comparisons === 'function') {
+        return entry.input.comparisons().some((comparison) => comparison.ticketKey);
+      }
+      return Boolean(entry.ticketKey);
+    });
+    const updateWrap = document.createElement('label');
+    updateWrap.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:11px;color:#42526e;';
+    updateExistingEl = document.createElement('input');
+    updateExistingEl.type = 'checkbox';
+    updateExistingEl.dataset.qaUpdate = 'true';
+    updateExistingEl.checked = hasAnyTicket;
+    updateWrap.appendChild(updateExistingEl);
+    updateWrap.appendChild(document.createTextNode('Update existing tickets where they exist'));
 
     const field = document.createElement('div');
     field.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:11px;';
@@ -1008,6 +1191,7 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     actions.appendChild(submit);
     actions.appendChild(cancel);
     raiseBar.appendChild(title);
+    raiseBar.appendChild(updateWrap);
     raiseBar.appendChild(field);
     raiseBar.appendChild(actions);
   }
@@ -1796,6 +1980,15 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       const right = document.createElement('span');
       right.style.cssText = 'display:flex;align-items:center;gap:6px;flex:0 0 auto;';
 
+      // The ticket this tool updates, once it has one.
+      const ticketLink = document.createElement('a');
+      ticketLink.dataset.qaTicket = tool.id;
+      ticketLink.target = '_blank';
+      ticketLink.rel = 'noopener noreferrer';
+      ticketLink.hidden = true;
+      ticketLink.style.cssText = 'font-size:10px;color:#0052cc;text-decoration:none;font-weight:600;';
+      right.appendChild(ticketLink);
+
       const state = document.createElement('span');
       state.dataset.qaState = tool.id;
       state.textContent = 'Not run';
@@ -1933,6 +2126,8 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
         reviewButton,
         previewToggle,
         previewNote,
+        ticketLink,
+        ticketKey: null,
         filters,
         rowsEl,
         input: null,
@@ -2071,6 +2266,27 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
     isOpen: () => open,
     width: () => Number(panel.dataset.qaWidth),
     setIgnored,
+    // Links and the per-comparison ticket selector, from qaGetTickets.
+    setTickets(data) {
+      const epic = data && data.epic;
+      const tickets = Array.isArray(data && data.tickets) ? data.tickets : [];
+      epicKey = epic && epic.key ? epic.key : null;
+      renderEpicLine();
+
+      const byTool = new Map();
+      tickets.forEach((ticket) => {
+        if (!ticket.label) byTool.set(ticket.tool, ticket.key);
+      });
+      Array.from(rows.values()).forEach((entry) => {
+        if (entry.tool.id === 'copy-diff') return;
+        entry.ticketKey = byTool.get(entry.tool.id) || null;
+      });
+      const diff = rows.get('copy-diff');
+      if (diff && diff.input && typeof diff.input.setTickets === 'function') {
+        diff.input.setTickets(tickets.filter((ticket) => ticket.tool === 'copy-diff'));
+      }
+      renderTicketLinks();
+    },
     setProjects(list, selected) {
       projects = Array.isArray(list) ? list.filter((key) => typeof key === 'string' && key) : [];
       defaultProject = selected || projects[0] || null;

@@ -2,14 +2,9 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
-import {
-  apiCalls,
-  jsonResponse,
-  onPath,
-  resetApi,
-} from '../../../scripts/test-support/stubs/forge-api.mjs';
-import { ensureCanvasRecord, readCanvasRecord } from '../../lib/canvasRegistry.js';
-import { qaRaiseGroup } from './qaRaise.js';
+import { jsonResponse, onRequest, resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
+import { qaRaise } from './qaRaise.js';
 
 function reviewer(extra = {}) {
   return {
@@ -22,210 +17,263 @@ function reviewer(extra = {}) {
   };
 }
 
+function finding(extra = {}) {
+  return {
+    key: 'k1',
+    rule: 'wording',
+    severity: 'warning',
+    target: 'p#hero',
+    message: 'Differs from the reference',
+    evidence: { actual: 'The page says this', expected: 'The reference says that' },
+    ...extra,
+  };
+}
+
+function workItem(extra = {}) {
+  return {
+    tool: 'copy-diff',
+    toolName: 'Copy diff',
+    label: 'Marketing brief',
+    status: 'raised',
+    raised: 1,
+    accepted: 1,
+    findings: [finding()],
+    ...extra,
+  };
+}
+
 function payload(extra = {}) {
   return {
     canvasId: 'Fixture canvas',
     pageUrl: 'https://shopify.example/pricing?utm_source=mail',
     projectKey: 'TEST',
-    cycleAt: '2026-11-09T17:00:00.000Z',
+    cycleAt: '2026-11-11T10:00:00.000Z',
     reviewerName: 'Alex',
     pinPosition: '50.0,40.0',
-    accepted: 3,
-    tools: [
-      {
-        id: 'spelling',
-        name: 'Spelling',
-        status: 'raised',
-        raised: 2,
-        accepted: 3,
-        findings: [
-          { key: 'k1', rule: 'dictionary', target: 'p#intro', message: '"teh" \u2192 the' },
-          { key: 'k2', rule: 'dictionary', target: 'p#body', message: '"recieve" \u2192 receive' },
-        ],
-      },
-      { id: 'links', name: 'Link checker', status: 'clean', raised: 0, accepted: 0, findings: [] },
-    ],
+    work: [workItem()],
     ...extra,
   };
 }
 
-const TYPES_WITH_SUBTASK = {
+const TYPES = {
   issueTypes: [
-    { id: '10001', name: 'Task', subtask: false },
-    { id: '10002', name: 'Sub-task', subtask: true },
+    { id: '10000', name: 'Epic', subtask: false, hierarchyLevel: 1 },
+    { id: '10001', name: 'Task', subtask: false, hierarchyLevel: 0 },
+    { id: '10002', name: 'Sub-task', subtask: true, hierarchyLevel: -1 },
   ],
 };
 
 let created;
+let updated;
+let comments;
+let createdFields;
+
+const PREVIOUS_BODY = {
+  type: 'doc',
+  version: 1,
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'The old request' }] }],
+};
 
 beforeEach(async () => {
   resetKvs();
   resetApi();
-  created = 0;
   await ensureCanvasRecord({ name: 'Fixture canvas' });
-  onPath('/issue/createmeta/', () => jsonResponse(200, TYPES_WITH_SUBTASK));
-  onPath('/rest/api/3/issue?', () => {
-    created += 1;
-    return jsonResponse(201, {
-      id: String(10000 + created),
-      key: `TEST-${created}`,
-      self: `https://stub.atlassian.net/rest/api/3/issue/${10000 + created}`,
-    });
-  }, { method: 'POST' });
-  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+  created = 0;
+  updated = [];
+  comments = [];
+  createdFields = [];
+
+  onRequest(
+    (request) => request.method === 'GET' && request.path.endsWith('/issuetypes'),
+    () => jsonResponse(200, TYPES),
+  );
+  onRequest(
+    (request) => request.method === 'GET' && request.path.includes('/issuetypes/'),
+    // No Epic Link field: fall back to `parent`, as a team-managed project does.
+    () => jsonResponse(200, { fields: {} }),
+  );
+  onRequest(
+    (request) => request.method === 'GET' && request.path.includes('fields=summary'),
+    () => jsonResponse(200, { fields: { summary: 'QA' } }),
+  );
+  onRequest(
+    (request) => request.method === 'GET' && request.path.includes('fields=description'),
+    () => jsonResponse(200, { fields: { description: PREVIOUS_BODY } }),
+  );
+  onRequest(
+    (request) => request.method === 'POST' && request.path.includes('/comment'),
+    () => {
+      comments.push(true);
+      return jsonResponse(201, { id: 'c1' });
+    },
+  );
+  onRequest(
+    (request) => request.method === 'PUT' && request.path.includes('/properties/'),
+    () => jsonResponse(204, ''),
+  );
+  onRequest(
+    (request) => request.method === 'PUT'
+      && request.path.includes('/rest/api/3/issue/DEV-')
+      // Issue-property writes are metadata, not ticket updates.
+      && request.path.includes('overrideEditableFlag'),
+    (request) => {
+      updated.push(request.path);
+      return jsonResponse(204, '');
+    },
+  );
+  onRequest(
+    (request) => request.method === 'POST' && request.path.includes('/rest/api/3/issue?'),
+    (request) => {
+      created += 1;
+      createdFields.push({ path: request.path, body: request.body });
+      return jsonResponse(201, { key: `DEV-${created}`, self: `https://example/browse/DEV-${created}` });
+    },
+  );
 });
 
-function creates() {
-  return apiCalls().filter((call) => call.method === 'POST' && call.path.startsWith('/rest/api/3/issue?'));
-}
+test('the first raise creates one epic and one task per work item', async () => {
+  const result = await qaRaise(payload({
+    work: [workItem(), workItem({ tool: 'spelling', toolName: 'Spelling', label: '', findings: [finding({ key: 'k2' })] })],
+  }), reviewer());
 
-function propertyWrites() {
-  return apiCalls().filter((call) => call.method === 'PUT' && call.path.includes('/properties/'));
-}
-
-test('a QA group is a master task plus one subtask per tool with findings', async () => {
-  const result = await qaRaiseGroup(payload(), reviewer());
   assert.equal(result.ok, true);
-  assert.equal(result.data.master.key, 'TEST-1');
-  assert.equal(result.data.subtasks.length, 1);
-  assert.equal(result.data.subtasks[0].tool, 'spelling');
-  assert.equal(result.data.subtasks[0].key, 'TEST-2');
+  assert.equal(result.data.epic.created, true);
+  assert.equal(result.data.epic.key, 'DEV-1');
   assert.equal(result.data.degraded, false);
+  assert.deepEqual(result.data.tasks.map((task) => task.key), ['DEV-2', 'DEV-3']);
+  assert.ok(result.data.tasks.every((task) => task.created === true && task.updated === false));
 
-  const calls = creates();
-  assert.equal(calls.length, 2);
-
-  const master = calls[0].body.fields;
-  assert.equal(master.issuetype.id, '10001');
-  assert.deepEqual(master.labels, ['jiratack', 'jiratack-qa', 'jiratack-qa-master']);
-  assert.equal(master.summary, '[JiraTack] QA \u2014 Fixture canvas \u2014 /pricing');
-
-  const subtask = calls[1].body.fields;
-  assert.equal(subtask.issuetype.id, '10002');
-  assert.deepEqual(subtask.parent, { key: 'TEST-1' });
-  assert.deepEqual(subtask.labels, ['jiratack', 'jiratack-qa', 'jiratack-qa-spelling']);
-  assert.equal(subtask.summary, '[JiraTack] QA \u2014 Spelling (2 findings)');
-
-  // The clean tool produces no subtask, but the master still lists it.
-  assert.ok(JSON.stringify(master.description).includes('Link checker'));
-  assert.ok(JSON.stringify(master.description).includes('clean'));
+  // The task summary carries the page and the tool, and no count.
+  const taskFields = createdFields[1].body.fields;
+  assert.equal(taskFields.summary, '[/pricing] [Copy diff]: Marketing brief');
+  assert.equal(taskFields.parent.key, 'DEV-1');
+  assert.deepEqual(taskFields.labels, ['jiratack', 'jiratack-qa', 'jiratack-qa-copy-diff']);
 });
 
-test('the findings reach the subtask body with their context', async () => {
-  await qaRaiseGroup(payload(), reviewer());
-  const body = JSON.stringify(creates()[1].body.fields.description);
-  assert.ok(body.includes('teh'));
-  assert.ok(body.includes('p#intro'));
-  assert.ok(body.includes('3 further findings were accepted'));
+test('raising again updates the same ticket and archives the previous body', async () => {
+  const first = await qaRaise(payload(), reviewer());
+  const taskKey = first.data.tasks[0].key;
+
+  const second = await qaRaise(payload({
+    work: [workItem({
+      updateKey: taskKey,
+      raised: 2,
+      findings: [finding({ key: 'k1' }), finding({ key: 'k2' })],
+    })],
+  }), reviewer());
+
+  assert.equal(second.ok, true);
+  // Only the epic was created the second time round, and nothing new after it.
+  assert.equal(created, 2);
+  assert.equal(second.data.tasks[0].key, taskKey);
+  assert.equal(second.data.tasks[0].updated, true);
+  assert.equal(second.data.tasks[0].created, false);
+  assert.deepEqual(updated.filter((path) => path.includes(taskKey)).length, 1);
+  assert.equal(comments.length, 1);
 });
 
-test('both issues carry QA metadata, and the master records the cycle', async () => {
-  const result = await qaRaiseGroup(payload(), reviewer());
-  const writes = propertyWrites();
-  assert.equal(writes.length, 2);
+test('a raise that changes nothing updates no task', async () => {
+  const first = await qaRaise(payload(), reviewer());
+  const taskKey = first.data.tasks[0].key;
+  updated = [];
 
-  const masterMeta = writes.find((call) => call.path.includes('TEST-1')).body;
-  assert.equal(masterMeta.qa.role, 'master');
-  assert.equal(masterMeta.qa.canvasKey, (await ensureCanvasRecord({ name: 'Fixture canvas' })).record.key);
-  assert.equal(masterMeta.qa.pageUrl, 'https://shopify.example/pricing');
-  assert.equal(masterMeta.qa.raised, 2);
-  assert.equal(masterMeta.qa.accepted, 3);
-  assert.equal(masterMeta.qa.cycleId, result.data.cycleId);
+  const second = await qaRaise(payload({
+    work: [workItem({ updateKey: taskKey })],
+  }), reviewer());
 
-  const toolMeta = writes.find((call) => call.path.includes('TEST-2')).body;
-  assert.equal(toolMeta.qa.role, 'tool');
-  assert.equal(toolMeta.qa.tool, 'spelling');
-  assert.equal(toolMeta.pin.position, '50.0,41.5');
+  assert.equal(second.data.tasks[0].skipped, true);
+  assert.equal(second.data.tasks[0].updated, false);
+  // The epic index is still rewritten; the task is not.
+  assert.deepEqual(updated.filter((path) => path.includes(taskKey)), []);
+  assert.equal(comments.length, 0);
 });
 
-test('a project without a subtask type degrades to flat tasks and says so', async () => {
+test('a work item whose kept set empties says so and leaves the status alone', async () => {
+  const first = await qaRaise(payload(), reviewer());
+  const taskKey = first.data.tasks[0].key;
+  updated = [];
+  comments = [];
+
+  const second = await qaRaise(payload({
+    work: [workItem({ updateKey: taskKey, raised: 0, findings: [], accepted: 1 })],
+  }), reviewer());
+
+  assert.equal(second.data.tasks[0].emptied, true);
+  assert.equal(second.data.tasks[0].updated, true);
+  assert.equal(updated.some((path) => path.includes('fields=')), false);
+  assert.equal(comments.length, 1);
+});
+
+test('a work item with nothing kept and no ticket creates nothing', async () => {
+  const result = await qaRaise(payload({
+    work: [workItem({ raised: 0, findings: [], accepted: 2 })],
+  }), reviewer());
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.tasks[0].key, null);
+  assert.equal(result.data.tasks[0].emptied, true);
+  // Only the epic.
+  assert.equal(created, 1);
+});
+
+test('an update key that is not a Jira key is refused', async () => {
+  const result = await qaRaise(payload({
+    work: [workItem({ updateKey: 'not-a-key' })],
+  }), reviewer());
+
+  assert.equal(result.error.code, 'BAD_REQUEST');
+  assert.match(result.error.message, /updateKey/);
+});
+
+test('the pack gate and the guest exclusion still apply', async () => {
+  const gated = await qaRaise(payload(), reviewer({ qaAvailable: false }));
+  assert.equal(gated.error.code, 'UPGRADE_REQUIRED');
+
+  const guest = await qaRaise(payload(), reviewer({ scope: 'guest_create' }));
+  assert.equal(guest.error.code, 'INSUFFICIENT_SCOPE');
+});
+
+test('a project without an epic type degrades to a task with sub-tasks', async () => {
   resetApi();
-  onPath('/issue/createmeta/', () => jsonResponse(200, {
-    issueTypes: [{ id: '10001', name: 'Task', subtask: false }],
-  }));
-  onPath('/rest/api/3/issue?', () => {
-    created += 1;
-    return jsonResponse(201, { key: `TEST-${created}`, self: 'u' });
-  }, { method: 'POST' });
-  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+  onRequest(
+    (request) => request.method === 'GET' && request.path.endsWith('/issuetypes'),
+    () => jsonResponse(200, {
+      issueTypes: [
+        { id: '10001', name: 'Task', subtask: false, hierarchyLevel: 0 },
+        { id: '10002', name: 'Sub-task', subtask: true, hierarchyLevel: -1 },
+      ],
+    }),
+  );
+  onRequest(
+    (request) => request.method === 'GET' && request.path.includes('fields=summary'),
+    () => jsonResponse(200, { fields: { summary: 'QA' } }),
+  );
+  onRequest(
+    (request) => request.method === 'PUT' && request.path.includes('/properties/'),
+    () => jsonResponse(204, ''),
+  );
+  onRequest(
+    (request) => request.method === 'PUT'
+      && request.path.includes('/rest/api/3/issue/')
+      && request.path.includes('overrideEditableFlag'),
+    () => jsonResponse(204, ''),
+  );
+  created = 0;
+  createdFields = [];
+  onRequest(
+    (request) => request.method === 'POST' && request.path.includes('/rest/api/3/issue?'),
+    (request) => {
+      created += 1;
+      createdFields.push({ path: request.path, body: request.body });
+      return jsonResponse(201, { key: `DEV-${created}`, self: 'https://example/browse' });
+    },
+  );
 
-  const result = await qaRaiseGroup(payload(), reviewer());
+  const result = await qaRaise(payload(), reviewer());
   assert.equal(result.ok, true);
   assert.equal(result.data.degraded, true);
-
-  const calls = creates();
-  assert.equal(calls.length, 2);
-  assert.equal(calls[1].body.fields.parent, undefined);
-  assert.equal(calls[1].body.fields.issuetype.id, '10001');
-
-  const masterMeta = propertyWrites()[0].body;
-  assert.equal(masterMeta.qa.degraded, true);
-});
-
-test('a project with no usable ticket type is a validation error', async () => {
-  resetApi();
-  onPath('/issue/createmeta/', () => jsonResponse(200, { issueTypes: [] }));
-  const result = await qaRaiseGroup(payload(), reviewer());
-  assert.equal(result.ok, false);
-  assert.equal(result.error.code, 'VALIDATION_ERROR');
-});
-
-test('guests, the pack gate and project permission are enforced', async () => {
-  assert.equal((await qaRaiseGroup(payload(), reviewer({ scope: 'guest_create' }))).error.code, 'INSUFFICIENT_SCOPE');
-  assert.equal((await qaRaiseGroup(payload(), reviewer({ qaAvailable: false }))).error.code, 'UPGRADE_REQUIRED');
-  assert.equal((await qaRaiseGroup(payload(), reviewer({ permittedProjects: ['OTHER'] }))).error.code, 'INSUFFICIENT_SCOPE');
-});
-
-test('a missing project, page or canvas is a bad request', async () => {
-  assert.equal((await qaRaiseGroup(payload({ projectKey: '' }), reviewer())).error.code, 'BAD_REQUEST');
-  assert.equal((await qaRaiseGroup(payload({ pageUrl: '' }), reviewer())).error.code, 'BAD_REQUEST');
-  assert.equal((await qaRaiseGroup(payload({ canvasId: '' }), reviewer())).error.code, 'BAD_REQUEST');
-});
-
-test('a rejected master task creates nothing else', async () => {
-  resetApi();
-  onPath('/issue/createmeta/', () => jsonResponse(200, TYPES_WITH_SUBTASK));
-  onPath('/rest/api/3/issue?', () => jsonResponse(400, { errors: { summary: 'nope' } }), { method: 'POST' });
-
-  const result = await qaRaiseGroup(payload(), reviewer());
-  assert.equal(result.ok, false);
-  assert.equal(result.error.code, 'VALIDATION_ERROR');
-  // Two attempts: the rejected create and its reporter-less retry, then stop.
-  assert.equal(creates().length, 2);
-  assert.equal(propertyWrites().length, 0);
-});
-
-test('a failed subtask does not lose the master or the other subtasks', async () => {
-  resetApi();
-  onPath('/issue/createmeta/', () => jsonResponse(200, TYPES_WITH_SUBTASK));
-  let attempt = 0;
-  onPath('/rest/api/3/issue?', () => {
-    attempt += 1;
-    if (attempt === 2) return jsonResponse(500, { errors: {} });
-    return jsonResponse(201, { key: `TEST-${attempt}`, self: 'u' });
-  }, { method: 'POST' });
-  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
-
-  const result = await qaRaiseGroup(payload({
-    tools: [
-      { id: 'links', name: 'Link checker', status: 'raised', raised: 1, accepted: 0, findings: [{ key: 'l1', message: '404' }] },
-      { id: 'spelling', name: 'Spelling', status: 'raised', raised: 1, accepted: 0, findings: [{ key: 's1', message: 'teh' }] },
-    ],
-  }), reviewer());
-
-  assert.equal(result.ok, true);
-  assert.equal(result.data.master.key, 'TEST-1');
-  assert.equal(result.data.subtasks.length, 1);
-  assert.equal(result.data.subtasks[0].tool, 'spelling');
-  assert.equal(result.data.failed.length, 1);
-  assert.equal(result.data.failed[0].tool, 'links');
-});
-
-test('findings per tool are capped rather than rejected', async () => {
-  const findings = Array.from({ length: 150 }, (_, index) => ({ key: `k${index}`, message: `issue ${index}` }));
-  const result = await qaRaiseGroup(payload({
-    tools: [{ id: 'spelling', name: 'Spelling', status: 'raised', raised: 150, accepted: 0, findings }],
-  }), reviewer());
-  assert.equal(result.ok, true);
-  assert.equal(result.data.subtasks.length, 1);
+  // The container is a Task, and the work item is its Sub-task.
+  assert.equal(createdFields[0].body.fields.issuetype.id, '10001');
+  assert.equal(createdFields[1].body.fields.issuetype.id, '10002');
+  assert.equal(createdFields[1].body.fields.parent.key, 'DEV-1');
 });

@@ -745,14 +745,14 @@ async function main() {
           return JSON.stringify({ ok: false, reason: 'timeout' });
         })()`));
         record(
-          'qa: the kept set raises as a master task with subtasks',
-          qaRaiseGroup.ok === true && /TEST-QA/.test(String(qaRaiseGroup.text)),
+          'qa: the kept set raises under the canvas epic',
+          qaRaiseGroup.ok === true && /TEST-EPIC/.test(String(qaRaiseGroup.text)),
           JSON.stringify(qaRaiseGroup),
         );
 
         const raisePayload = servers.state.lastQaRaise;
         const raisedTool = raisePayload
-          ? (raisePayload.tools || []).find((tool) => tool.id === 'spelling')
+          ? (raisePayload.work || []).find((item) => item.tool === 'spelling')
           : null;
         // Tool 1 (tranche 3): a selection narrows the scan to that text.
         const qaSelection = JSON.parse(await page.evaluate(`(async () => {
@@ -796,8 +796,54 @@ async function main() {
             && raisedTool.findings.length === 1,
           JSON.stringify(raisePayload && {
             projectKey: raisePayload.projectKey,
-            tool: raisedTool && { id: raisedTool.id, raised: raisedTool.raised, findings: raisedTool.findings.length },
+            work: raisedTool && {
+              tool: raisedTool.tool,
+              raised: raisedTool.raised,
+              findings: raisedTool.findings.length,
+            },
           }),
+        );
+
+        // The ticket key the raise returned is shown on the tool row, and the
+        // next raise sends it back as the ticket to update.
+        const qaTicket = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const link = document.querySelector('[data-qa-ticket="spelling"]');
+          const linkText = link && !link.hidden ? link.textContent : '';
+          // Reopen the raise bar: it toggles, and after a submit it is open.
+          let submit = document.querySelector('[data-qa-raise-submit]');
+          for (let attempt = 0; attempt < 2 && !submit; attempt += 1) {
+            const button = document.querySelector('[data-qa-raise-group]');
+            if (!button) break;
+            button.click();
+            await wait(80);
+            submit = document.querySelector('[data-qa-raise-submit]');
+          }
+          const update = document.querySelector('[data-qa-update]');
+          const updateChecked = update ? update.checked : null;
+          if (submit) submit.click();
+          const started = Date.now();
+          while (Date.now() - started < 10000) {
+            const status = document.querySelector('[data-qa-raise-status]');
+            if (status && status.dataset.qaRaiseStatus === 'done') break;
+            await wait(100);
+          }
+          return JSON.stringify({ linkText, updateChecked });
+        })()`));
+        record(
+          'qa: the raised ticket is linked from the tool row',
+          qaTicket.linkText === 'TEST-QA-spelling',
+          JSON.stringify(qaTicket),
+        );
+
+        const secondRaise = servers.state.lastQaRaise;
+        const secondWork = secondRaise
+          ? (secondRaise.work || []).find((item) => item.tool === 'spelling')
+          : null;
+        record(
+          'qa: the next raise updates the same ticket instead of creating one',
+          Boolean(secondWork) && secondWork.updateKey === 'TEST-QA-spelling',
+          JSON.stringify(secondWork && { tool: secondWork.tool, updateKey: secondWork.updateKey }),
         );
 
         // Tool 4 (merged): running with no reference asks for one rather than
@@ -1049,7 +1095,7 @@ async function main() {
           return JSON.stringify({ ok: false, reason: 'timeout' });
         })()`));
         const diffTool = servers.state.lastQaRaise
-          ? (servers.state.lastQaRaise.tools || []).find((tool) => tool.id === 'copy-diff')
+          ? (servers.state.lastQaRaise.work || []).find((item) => item.tool === 'copy-diff')
           : null;
         record(
           'qa: a kept diff finding carries the actual and expected sentences',

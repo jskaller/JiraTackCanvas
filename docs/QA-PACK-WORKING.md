@@ -184,55 +184,47 @@ Run → findings list → **Review N** → one finding at a time, page scrolls a
 element, `K` keep / `S` stet / `→` next → **Raise as QA group**. Six tools need this; build
 once.
 
-### 2.4 Ticket hierarchy
+### 2.4 Ticket hierarchy (amended 2026-11-11)
 
 ```
-[JiraTack] QA — <Canvas> — <page path>          master, Task
-├── Spelling (12 findings)                      subtask
-├── Accessibility (7 findings)                  subtask
-├── Link failures (3)                           subtask
-└── …
+[JiraTack] QA — <Canvas>                                  epic, one per canvas
+├── [/cancer-center] [Copy diff]: Marketing brief          task, one per work item
+├── [/cancer-center] [Spelling]
+└── [/pricing] [Links]
 ```
 
 | Level | Summary | Body | Pin | Metadata |
 | --- | --- | --- | --- | --- |
-| Master | `[JiraTack] QA — <Canvas> — <page path>` | canvas, full URL, viewport/environment, cycle table (run / raised / accepted per tool), AI summary if enabled | viewport centre | `qa.role = 'master'`, `qa.canvasKey`, `qa.pageUrl`, `qa.cycleId` |
-| Subtask | `[JiraTack] QA — <Tool> (<n>)` | the tool's kept findings (per-tool payload, §4) | first finding | `qa.role = 'tool'`, `qa.tool`, `qa.canvasKey`, `qa.pageUrl` |
+| Epic | `[JiraTack] QA — <Canvas>` | index of pages and their work items, with ticket keys | viewport centre | `qa.role = 'epic'`, `qa.canvasKey` |
+| Task | `[/page] [<Tool>]: <label>` | the work item's kept findings (§4) | the work item's first finding | `qa.role = 'work'`, `qa.tool`, `qa.canvasKey`, `qa.pageUrl` |
 
-**Structure (confirmed, Q2).** The QA top level is a **Task**; each tool group is a
-**Sub-task** under it. Where the canvas itself sits under an Epic, the QA Task parents under
-that Epic and the Sub-tasks under the Task — standard Jira nesting (Epic → Task → Sub-task).
-The nesting is **user-configurable**; the default above is what ships.
+**Structure.** One epic per canvas, one task per **work item** — a comparison for copy diff, a
+tool run otherwise. **No sub-tasks.** One epic avoids putting twenty epics on the board for a
+twenty-page review, and the summary carries the page so the epic still reads page by page.
+A project with no Epic issue type degrades to a Task container with sub-tasks and says so.
 
 Rules that follow:
 
-- **The project is chosen at raise time** (Q3). A canvas may span multiple projects, so the
-  raise flow asks which project the QA group goes in, defaulting to the canvas's project or
-  the last choice. Never infer it silently.
-- A tool with **zero kept findings gets no subtask**; the master records "0 raised, N accepted".
-- A tool that did not run says **"Not run"** on the master. Never "0 issues".
-- Labels: `jiratack`, `jiratack-qa`, `jiratack-qa-master` / `jiratack-qa-<tool>`. The canvas
-  and page live in metadata, not labels — URLs are not label-safe.
-- Each subtask body names **the reviewer who raised it, the cycle time and the accepted count**,
-  so the ticket carries the audit trail that private decisions deliberately do not.
-- `createIssue` already accepts `parentKey`, so subtasks are parented creates.
-- Comments are already used elsewhere (`updatePinPosition` posts one), so the archive has
-  plumbing.
+- **The project is chosen at raise time** (Q3), never inferred.
+- A work item with nothing kept and no ticket **creates nothing**.
+- Summaries carry **no counts**; a count only means anything inside the session that produced
+  it, so it lives in the body where the next update archives it.
+- Labels: `jiratack`, `jiratack-qa`, `jiratack-qa-epic` / `jiratack-qa-<tool>`. The canvas and
+  page live in metadata, not labels — URLs are not label-safe.
+- Storage keys never embed the canvas name or the URL.
 
-### 2.5 Cycle lifecycle (confirmed: reuse + comment archive)
+### 2.5 Updating a ticket (amended 2026-11-11)
 
-Per canvas+page, per tool, **forever**:
-
-1. New cycle starts (suite run, or a single tool re-run).
-2. Before overwriting, the current subtask description is appended as a **comment**:
-   `Cycle 2026-11-08 14:32 — superseded` + the previous findings.
-3. The description is replaced with the new findings; counts and status update.
-4. Master gains a row in its cycle log, linking to the archive comment.
-5. Findings previously kept that no longer appear are listed as **fixed** in the new body.
-
-Confirmed (Q1, Q5): the master and its subtasks are **reused across cycles**; superseded
-findings are archived in comments. A **closed subtask reopens** when new findings appear in
-its tool, and a clean cycle **moves it to Done** with the counts in the body saying so.
+1. The panel sends `updateKey` — the ticket it was given last time — when the reviewer leaves
+   *Update existing tickets where they exist* ticked. The server honours it **only if the key is
+   registered to this canvas and page**, so a browser cannot retarget an arbitrary issue.
+2. If the work item's contents hash the same, nothing is written: no GET, no comment, no update.
+3. Otherwise the previous description is appended as a comment and the description replaced.
+4. A work item whose kept findings all become *Leave as is* gets a comment — "No kept findings in
+   this cycle, or findings have been removed. This ticket no longer requires work or action." —
+   and its status is left alone.
+5. Comparisons are page-session state, so after a reload the panel offers this page's tickets,
+   newest key first, and a re-added comparison can attach to the ticket it updates.
 
 ### 2.6 Run modes
 
@@ -546,6 +538,11 @@ from tranche 1 stay green, and the new surfaces sit behind the QA gate plus a pe
   compare the reference against the paragraphs at the top and report the real match as "not in
   the reference". Scan the whole page (800 is generous), and say so when it is truncated. The
   harness fixture now puts the matching paragraph at block 76 for exactly this reason.
+- **Epic Link is not `parent` everywhere.** Company-managed projects link a Task to its Epic
+  through an *Epic Link* custom field; team-managed projects use `parent`. Resolve it from the
+  issue type's create metadata (`schema.custom` ending `gh-epic-link`) rather than guessing —
+  guessing rejects every create. When there is no Epic type at all, the container becomes a Task
+  and the work items its sub-tasks, which is the one shape that works without the field.
 
 ## 9a. UI observations — capture, do not fix yet
 

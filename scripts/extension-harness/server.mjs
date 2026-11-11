@@ -254,20 +254,41 @@ function apiServer(state) {
         return;
       }
 
-      if (action === 'qaRaiseGroup') {
+      if (action === 'qaRaise') {
         const payload = body.payload || {};
         state.lastQaRaise = payload;
-        const raised = (payload.tools || []).filter((tool) => (tool.raised || 0) > 0);
+        state.qaRaiseCount = (state.qaRaiseCount || 0) + 1;
+        const work = Array.isArray(payload.work) ? payload.work : [];
+        const tasks = work.map((item) => {
+          const key = item.updateKey || `TEST-QA-${item.workRef}`;
+          return {
+            workRef: item.workRef,
+            tool: item.tool,
+            label: item.label,
+            key,
+            url: null,
+            created: !item.updateKey,
+            updated: Boolean(item.updateKey),
+            emptied: (item.raised || 0) === 0,
+            skipped: false,
+          };
+        });
+        state.lastQaRaiseTasks = tasks;
         send({
           ok: true,
           data: {
-            master: { key: 'TEST-QA', url: 'https://example.atlassian.net/browse/TEST-QA' },
-            subtasks: raised.map((tool) => ({ tool: tool.id, key: `TEST-QA-${tool.id}`, url: null, metadata: true })),
+            epic: { key: 'TEST-EPIC', url: null, created: state.qaRaiseCount === 1 },
+            tasks,
             failed: [],
             degraded: false,
             cycleId: 'qa-test',
           },
         });
+        return;
+      }
+
+      if (action === 'qaGetTickets') {
+        send({ ok: true, data: { epic: state.qaEpic || null, tickets: state.qaTickets || [] } });
         return;
       }
 

@@ -117,18 +117,24 @@ function pagePath(url) {
   }
 }
 
-/** `[JiraTack] QA — Spelling (12 findings)` */
-export function qaSubtaskSummary({ toolName, count } = {}) {
-  const name = clean(toolName, 80) || 'QA';
-  const number = Number.isFinite(Number(count)) ? Number(count) : 0;
-  const noun = number === 1 ? 'finding' : 'findings';
-  return truncateSummary(`[JiraTack] QA \u2014 ${name} (${number} ${noun})`);
+/**
+ * `[/pricing] [Copy diff]: Marketing brief`
+ *
+ * No count: a count is only meaningful inside the QA session that produced it,
+ * and a developer picking this up later does not need a number that goes stale.
+ */
+export function qaTaskSummary({ pageUrl, toolName, label } = {}) {
+  const path = pagePath(pageUrl) || '/';
+  const tool = clean(toolName, 40) || 'QA';
+  const name = clean(label, 80);
+  const head = `[${path}] [${tool}]`;
+  return truncateSummary(name ? `${head}: ${name}` : head);
 }
 
-/** `[JiraTack] QA — Fixture canvas — /pricing` */
-export function qaMasterSummary({ canvasName, pageUrl } = {}) {
+/** `[JiraTack] QA — Fixture canvas` — one epic per canvas, reused. */
+export function qaEpicSummary({ canvasName } = {}) {
   const canvas = clean(canvasName, 120) || 'Canvas';
-  return truncateSummary(`[JiraTack] QA \u2014 ${canvas} \u2014 ${pagePath(pageUrl)}`);
+  return truncateSummary(`[JiraTack] QA \u2014 ${canvas}`);
 }
 
 /**
@@ -329,9 +335,10 @@ function findingBlocks(toolId, findings) {
  * `accepted` is the count the reviewer stetted. It is stated rather than listed:
  * the ticket records what is being asked for, and that the rest was considered.
  */
-export function qaSubtaskBody({
+export function qaTaskBody({
   toolId,
   toolName,
+  label,
   findings,
   pageUrl,
   cycleAt,
@@ -347,7 +354,11 @@ export function qaSubtaskBody({
     .join(' \u00b7 ');
   if (context) content.push(para([textNode(context)]));
 
-  if (toolName) content.push(para([strong(clean(toolName, 80))]));
+  if (toolName) {
+    const name = clean(toolName, 80);
+    const named = clean(label, 80);
+    content.push(para([strong(named ? `${name} \u00b7 ${named}` : name)]));
+  }
 
   // A diff is only as good as the reference the reviewer supplied. Without this
   // line the ticket reads as JiraTack asserting the page is wrong, which it has
@@ -382,48 +393,68 @@ export function qaSubtaskBody({
 }
 
 /**
- * Master description: what ran, what it produced, and what did not run.
+ * Epic description: the index of what this canvas has been raised to.
  *
- * "Not run" is a first-class state. A tool that was skipped is not a clean
- * result, and the ticket must not imply it is.
+ * The epic is the navigation surface, not the request — each task under it is
+ * one work item and carries its own kept findings. Tasks are grouped by page so
+ * a twenty-page canvas still reads in page order.
  */
-export function qaMasterBody({
+export function qaEpicBody({
   canvasName,
   pageUrl,
   cycleAt,
   reviewerName,
-  tools,
-  summary,
+  groups,
 } = {}) {
   const content = [];
 
+  const when = formatWhen(cycleAt);
+  const context = [reviewerName ? `Updated by ${clean(reviewerName, 80)}` : '', when]
+    .filter(Boolean)
+    .join(' \u00b7 ');
+  if (context) content.push(para([textNode(context)]));
+  if (canvasName) content.push(para([strong(clean(canvasName, 120))]));
+  content.push(para([
+    textNode('Each task is one work item \u2014 a document compared against a page, or a tool run \u2014 and is updated in place when its kept findings change. Tools that did not run are not listed.'),
+  ]));
+
+  (Array.isArray(groups) ? groups : []).forEach((group) => {
+    const path = pagePath(group && group.pageUrl) || '/';
+    const rows = (Array.isArray(group && group.tickets) ? group.tickets : []).map((ticket) => {
+      const tool = clean((ticket && ticket.tool) || 'QA', 40);
+      const label = clean((ticket && ticket.label) || '', 80);
+      return para([
+        code((ticket && ticket.key) || ''),
+        textNode(` \u00b7 ${label ? `${tool}: ${label}` : tool}`),
+      ]);
+    });
+    const list = bullet(rows);
+    content.push(heading(3, path));
+    if (list) content.push(list);
+  });
+
+  return buildIssueDescription({
+    bodyAdf: { type: 'doc', version: 1, content },
+    pageUrl,
+  });
+}
+
+/** The body of a work item whose kept set has emptied. */
+export function qaEmptyBody({ toolName, label, pageUrl, cycleAt, reviewerName } = {}) {
+  const content = [];
   const when = formatWhen(cycleAt);
   const context = [reviewerName ? `Reviewed by ${clean(reviewerName, 80)}` : '', when]
     .filter(Boolean)
     .join(' \u00b7 ');
   if (context) content.push(para([textNode(context)]));
-  if (canvasName) content.push(para([strong(clean(canvasName, 120))]));
-  if (summary) content.push(para([textNode(clean(summary, MAX_TEXT))]));
-
-  const rows = (Array.isArray(tools) ? tools : []).map((tool) => {
-    const name = clean((tool && tool.name) || (tool && tool.id), 80) || 'Tool';
-    const status = tool && tool.status;
-    let detail = '';
-    if (status === 'not-run') detail = 'not run';
-    else if (status === 'failed') detail = 'failed \u2014 re-run before signing off';
-    else if (status === 'clean') detail = 'clean';
-    else {
-      const raised = Number(tool && tool.raised) || 0;
-      const accepted = Number(tool && tool.accepted) || 0;
-      detail = `${raised} raised`;
-      if (accepted > 0) detail += `, ${accepted} accepted`;
-    }
-    return para([strong(name), textNode(` \u2014 ${detail}`)]);
-  });
-
-  const list = bullet(rows);
-  if (list) content.push(heading(3, 'Tools'), list);
-
+  if (toolName) {
+    const name = clean(toolName, 80);
+    const named = clean(label, 80);
+    content.push(para([strong(named ? `${name} \u00b7 ${named}` : name)]));
+  }
+  content.push(para([
+    textNode('No kept findings in this cycle, or findings have been removed. This ticket no longer requires work or action.'),
+  ]));
   return buildIssueDescription({
     bodyAdf: { type: 'doc', version: 1, content },
     pageUrl,

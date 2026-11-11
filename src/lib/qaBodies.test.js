@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  qaMasterBody,
-  qaMasterSummary,
-  qaSubtaskBody,
-  qaSubtaskSummary,
+  qaEmptyBody,
+  qaEpicBody,
+  qaEpicSummary,
+  qaTaskBody,
+  qaTaskSummary,
 } from './qaBodies.js';
 
 const PAGE = 'https://shopify.example/pricing?currency=USD';
@@ -68,29 +69,36 @@ function finding(extra = {}) {
   };
 }
 
-test('the subtask summary is singular for one finding', () => {
-  assert.equal(qaSubtaskSummary({ toolName: 'Spelling', count: 1 }), '[JiraTack] QA \u2014 Spelling (1 finding)');
-  assert.equal(qaSubtaskSummary({ toolName: 'Spelling', count: 12 }), '[JiraTack] QA \u2014 Spelling (12 findings)');
+test('a task summary carries the page and the tool, not a count', () => {
+  assert.equal(
+    qaTaskSummary({ pageUrl: PAGE, toolName: 'Spelling' }),
+    '[/pricing?currency=USD] [Spelling]',
+  );
+  assert.equal(
+    qaTaskSummary({ pageUrl: PAGE, toolName: 'Copy diff', label: 'Marketing brief' }),
+    '[/pricing?currency=USD] [Copy diff]: Marketing brief',
+  );
 });
 
-test('the master summary names the canvas and the page path', () => {
+test('the epic summary names the canvas only', () => {
   assert.equal(
-    qaMasterSummary({ canvasName: 'Fixture canvas', pageUrl: PAGE }),
-    '[JiraTack] QA \u2014 Fixture canvas \u2014 /pricing?currency=USD',
+    qaEpicSummary({ canvasName: 'Fixture canvas' }),
+    '[JiraTack] QA \u2014 Fixture canvas',
   );
 });
 
 test('a long summary is truncated rather than rejected by Jira', () => {
-  const summary = qaMasterSummary({
-    canvasName: 'C'.repeat(300),
+  const summary = qaTaskSummary({
     pageUrl: `https://shopify.example/${'p'.repeat(300)}`,
+    toolName: 'Copy diff',
+    label: 'L'.repeat(300),
   });
   assert.ok(summary.length <= 250);
   assert.ok(summary.endsWith('\u2026'));
 });
 
 test('a subtask body carries the finding, its target and the accepted count', () => {
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'spelling',
     toolName: 'Spelling',
     findings: [finding()],
@@ -110,12 +118,12 @@ test('a subtask body carries the finding, its target and the accepted count', ()
 });
 
 test('one accepted finding reads in the singular', () => {
-  const doc = qaSubtaskBody({ toolId: 'spelling', findings: [finding()], accepted: 1 });
+  const doc = qaTaskBody({ toolId: 'spelling', findings: [finding()], accepted: 1 });
   assert.ok(textOf(doc).join(' ').includes('1 further finding was accepted'));
 });
 
 test('a text finding quotes the sentence it sits in', () => {
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'spelling',
     findings: [finding({ evidence: { sentence: 'Teh cat sat on the mat.', word: 'teh' } })],
   });
@@ -123,7 +131,7 @@ test('a text finding quotes the sentence it sits in', () => {
 });
 
 test('a link finding carries the anchor text and the surrounding sentence', () => {
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'links',
     findings: [finding({
       tool: 'links',
@@ -146,7 +154,7 @@ test('a link finding carries the anchor text and the surrounding sentence', () =
 });
 
 test('a large asset leads with its filename, then sizes and weight', () => {
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'assets',
     findings: [finding({
       tool: 'assets',
@@ -169,7 +177,7 @@ test('a large asset leads with its filename, then sizes and weight', () => {
 });
 
 test('a style finding shows expected and actual values', () => {
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'style-guide',
     findings: [finding({
       tool: 'style-guide',
@@ -190,7 +198,7 @@ test('a style finding shows expected and actual values', () => {
 });
 
 test('accessibility groups nodes under their rule', () => {
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'accessibility',
     findings: [
       finding({ tool: 'accessibility', rule: 'image-alt', evidence: { selector: 'img.logo', help: 'Images need alternate text.' } }),
@@ -210,13 +218,13 @@ test('accessibility groups nodes under their rule', () => {
 
 test('a long list is capped and says how many were left out', () => {
   const findings = Array.from({ length: 150 }, (_, index) => finding({ key: `k${index}`, target: `p#${index}` }));
-  const doc = qaSubtaskBody({ toolId: 'spelling', findings });
+  const doc = qaTaskBody({ toolId: 'spelling', findings });
   assert.equal(nodesOfType(doc, 'listItem').length, 100);
   assert.ok(textOf(doc).join(' ').includes('\u2026and 50 more not listed.'));
 });
 
 test('a very long finding is truncated, not dropped', () => {
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'spelling',
     findings: [finding({ message: 'x'.repeat(900) })],
   });
@@ -228,7 +236,7 @@ test('a very long finding is truncated, not dropped', () => {
 });
 
 test('separators keep their spacing between nodes', () => {
-  const doc = qaSubtaskBody({ toolId: 'spelling', findings: [finding()] });
+  const doc = qaTaskBody({ toolId: 'spelling', findings: [finding()] });
   const item = textOf(nodesOfType(doc, 'listItem')[0]).join('');
   assert.equal(item, '"teh" \u2192 the \u2014 p#intro');
 });
@@ -267,7 +275,7 @@ function diffFinding(extra = {}) {
 }
 
 test('a diff item shows the current sentence and what it should read', () => {
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'copy-diff',
     toolName: 'Diff check',
     findings: [diffFinding()],
@@ -285,7 +293,7 @@ test('a diff item shows the current sentence and what it should read', () => {
 });
 
 test('a sentence that exists only in the reference names the comparison', () => {
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'copy-diff',
     toolName: 'Diff check',
     findings: [diffFinding({
@@ -303,7 +311,7 @@ test('a sentence that exists only in the reference names the comparison', () => 
 });
 
 test('a diff subtask says the reference was reviewer-supplied', () => {
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'copy-diff',
     toolName: 'Diff check',
     findings: [diffFinding()],
@@ -314,7 +322,7 @@ test('a diff subtask says the reference was reviewer-supplied', () => {
 
 test('a copy diff ticket groups its differences by document section', () => {
   const base = diffFinding();
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'copy-diff',
     toolName: 'Copy diff',
     findings: [
@@ -328,7 +336,7 @@ test('a copy diff ticket groups its differences by document section', () => {
 });
 
 test('a low-confidence comparison is labelled in the ticket', () => {
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'copy-diff',
     toolName: 'Diff check',
     findings: [diffFinding({ evidence: { ...diffFinding().evidence, lowConfidence: true } })],
@@ -337,7 +345,7 @@ test('a low-confidence comparison is labelled in the ticket', () => {
 });
 
 test('a sentence that is not in the reference says so', () => {
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'copy-diff',
     toolName: 'Diff check',
     findings: [diffFinding({
@@ -354,7 +362,7 @@ test('a sentence that is not in the reference says so', () => {
 });
 
 test('a diff finding with no segments still reads', () => {
-  const doc = qaSubtaskBody({
+  const doc = qaTaskBody({
     toolId: 'copy-diff',
     findings: [diffFinding({ evidence: { actual: 'Old wording', expected: 'New wording' } })],
   });
@@ -365,7 +373,7 @@ test('a diff finding with no segments still reads', () => {
 });
 
 
-test('a finding with no evidence still produces a readable line', () => {  const doc = qaSubtaskBody({
+test('a finding with no evidence still produces a readable line', () => {  const doc = qaTaskBody({
     toolId: 'links',
     findings: [finding({ rule: 'unknown', message: 'Could not check', target: 'a#cta' })],
   });
@@ -374,31 +382,49 @@ test('a finding with no evidence still produces a readable line', () => {  const
 });
 
 test('an empty subtask says so rather than pretending it is clean', () => {
-  const doc = qaSubtaskBody({ toolId: 'spelling', findings: [] });
+  const doc = qaTaskBody({ toolId: 'spelling', findings: [] });
   assert.ok(textOf(doc).join(' ').includes('No kept findings.'));
 });
 
-test('the master lists every tool, including the ones that did not run', () => {
-  const doc = qaMasterBody({
+test('the epic indexes tasks by page', () => {
+  const doc = qaEpicBody({
     canvasName: 'Fixture canvas',
     pageUrl: PAGE,
     cycleAt: '2026-11-09T17:00:00.000Z',
     reviewerName: 'Alex',
-    summary: 'Three spelling issues and one broken link.',
-    tools: [
-      { id: 'spelling', name: 'Spelling', status: 'raised', raised: 3, accepted: 9 },
-      { id: 'links', name: 'Link checker', status: 'clean' },
-      { id: 'accessibility', name: 'Accessibility', status: 'not-run' },
-      { id: 'hygiene', name: 'Page hygiene', status: 'failed' },
+    groups: [
+      {
+        pageUrl: 'https://shopify.example/pricing',
+        tickets: [
+          { key: 'DEV-12', tool: 'Copy diff', label: 'Marketing brief' },
+          { key: 'DEV-9', tool: 'Spelling' },
+        ],
+      },
+      { pageUrl: 'https://shopify.example/', tickets: [{ key: 'DEV-4', tool: 'Links' }] },
     ],
   });
   assertValidAdf(doc);
 
-  const text = textOf(doc).join('');
-  assert.ok(text.includes('Reviewed by Alex'));
-  assert.ok(text.includes('Three spelling issues and one broken link.'));
-  assert.ok(text.includes('Spelling \u2014 3 raised, 9 accepted'));
-  assert.ok(text.includes('Link checker \u2014 clean'));
-  assert.ok(text.includes('Accessibility \u2014 not run'));
-  assert.ok(text.includes('Page hygiene \u2014 failed'));
+  const text = textOf(doc).join(' ');
+  assert.ok(text.includes('Updated by Alex'));
+  assert.ok(text.includes('Fixture canvas'));
+  assert.ok(text.includes('DEV-12'));
+  assert.ok(text.includes('Copy diff: Marketing brief'));
+  assert.ok(text.includes('DEV-9'));
+  const headings = nodesOfType(doc, 'heading').map((node) => textOf(node).join(''));
+  assert.deepEqual(headings, ['/pricing', '/']);
+});
+
+test('an emptied task says so in its body', () => {
+  const doc = qaEmptyBody({
+    toolName: 'Copy diff',
+    label: 'Marketing brief',
+    pageUrl: PAGE,
+    cycleAt: '2026-11-09T17:00:00.000Z',
+    reviewerName: 'Alex',
+  });
+  assertValidAdf(doc);
+  const text = textOf(doc).join(' ');
+  assert.ok(text.includes('No kept findings in this cycle, or findings have been removed'));
+  assert.ok(text.includes('no longer requires work or action'));
 });

@@ -121,6 +121,7 @@ export async function writeTicket(canvasKey, pageUrl, { key, tool, label, bodyHa
   const record = {
     version: RECORD_VERSION,
     key,
+    pageUrl: normalizeUrl(pageUrl) || String(pageUrl || ''),
     tool: String(tool || '').slice(0, 32),
     label: String(label || '').slice(0, 120),
     bodyHash: String(bodyHash || '').slice(0, 64),
@@ -144,15 +145,30 @@ export async function listTickets(canvasKey, pageUrl) {
     console.error('[JiraTack] QA work list failed:', e && e.message ? e.message : e);
     return [];
   }
-  const tickets = entries
-    .map((entry) => entry && entry.value)
-    .filter((value) => value && isTicketKey(value.key))
-    .map((value) => ({
-      key: value.key,
-      url: typeof value.url === 'string' ? value.url : '',
-      tool: typeof value.tool === 'string' ? value.tool : '',
-      label: typeof value.label === 'string' ? value.label : '',
-      updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : null,
-    }));
-  return sortTickets(tickets);
+  return sortTickets(entries.map(ticketOf).filter(Boolean));
+}
+
+/** Every ticket on the canvas, for the epic's index body. */
+export async function listCanvasTickets(canvasKey) {
+  let entries;
+  try {
+    entries = await kvsQueryAll(`${WORK_PREFIX}${digest(canvasKey, 12)}:`, { max: 2000 });
+  } catch (e) {
+    console.error('[JiraTack] QA canvas work list failed:', e && e.message ? e.message : e);
+    return [];
+  }
+  return entries.map(ticketOf).filter(Boolean);
+}
+
+function ticketOf(entry) {
+  const value = entry && entry.value;
+  if (!value || !isTicketKey(value.key)) return null;
+  return {
+    key: value.key,
+    url: typeof value.url === 'string' ? value.url : '',
+    pageUrl: typeof value.pageUrl === 'string' ? value.pageUrl : '',
+    tool: typeof value.tool === 'string' ? value.tool : '',
+    label: typeof value.label === 'string' ? value.label : '',
+    updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : null,
+  };
 }
