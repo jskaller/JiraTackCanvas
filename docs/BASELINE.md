@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.135.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-11T10:05Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.136.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-11T10:40Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `189f24704666` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `7e77914cd5ef` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-11.** Development runs the current tree as app **5.135.0**, SDK `189f24704666`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-11.** Development runs the current tree as app **5.136.0**, SDK `7e77914cd5ef`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -123,6 +123,7 @@
 | Copy diff: leaving a difference as is clears it from the page instead of leaving its redline in place, and a re-enabled preview skips left-as-is rows. The one-off per-finding action is now Create ticket so a row no longer shows two buttons labelled Add to ticket. | working tree (uncommitted) | **Deployed** 2026-11-11 as 5.133.0 |
 | Fix: the qaAvailable claim was never minted into the session JWT (only returned in the exchange response), so the QA panel appeared while every decision save, ignore-list write and group raise was refused with UPGRADE_REQUIRED. Mint it in all three exchange branches and the resolver session, keep guests false, and bump the client session schema so cached sessions re-exchange. Unit tests now decode the JWT; the harness cannot, because its stub does not verify claims. | working tree (uncommitted) | **Deployed** 2026-11-11 as 5.134.0 |
 | Copy diff on-page view shows every difference at once, word by word, instead of only the row under the cursor — a paragraph with three changed sentences now shows all three. Several changes in one text node are applied in a single pass, because splitting it per change invalidated the second range. Leaving a difference as is removes just its marks. Filter chips read All (n) / Warnings (n) / To add (n) behind a Filter label, and a single-section document no longer repeats its opening line above every row. | working tree (uncommitted) | **Deployed** 2026-11-11 as 5.135.0 |
+| Copy diff preview correctness: the 'N of M could not be shown' note counted rebuilt text nodes instead of changes, so one node holding three changes reported two missing. Count rendered changes. Rows whose anchor is missing or stale now keep their sentence and fall back to searching the page, instead of being dropped from the preview. | working tree (uncommitted) | **Deployed** 2026-11-11 as 5.136.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

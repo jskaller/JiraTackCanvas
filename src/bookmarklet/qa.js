@@ -144,12 +144,14 @@ function diffRowText(finding) {
  */
 const PREVIEWS = {
   'copy-diff': (row) => {
-    if (!row || !row.anchor || !row.rawActual) return null;
+    if (!row || !row.rawActual) return null;
     const evidence = (row.finding && row.finding.evidence) || {};
     if (!evidence.expected) return null;
     return {
       text: row.rawActual,
-      anchor: row.anchor,
+      // Without an anchor the preview falls back to searching the page for the
+      // sentence, so a row is not dropped just because its node path went stale.
+      anchor: row.anchor || null,
       replacement: evidence.expected,
       // Word-level marks when the row has them; the whole sentence is only the
       // fallback for a row with no segments.

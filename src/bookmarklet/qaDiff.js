@@ -569,12 +569,19 @@ export function collectCopyDiff(input) {
       findings.push(finding);
 
       // Preview data stays client-side: an anchor is a node path, which is
-      // noise on the wire and meaningless to the server.
-      if (row.actual && block && row.source) {
-        const sentenceRange = subRange(block.map, row.source.start, row.source.end);
-        const rawActual = sentenceRange ? sentenceRange.toString().trim() : row.actual;
-        const anchor = sentenceRange ? buildAnchor(sentenceRange, rawActual) : null;
-        if (anchor) previews[finding.key] = { anchor, rawActual };
+      // noise on the wire and meaningless to the server. A row with no anchor
+      // still carries its sentence, so the preview can search for it.
+      if (row.actual) {
+        let anchor = null;
+        let rawActual = row.actual;
+        if (block && row.source) {
+          const sentenceRange = subRange(block.map, row.source.start, row.source.end);
+          if (sentenceRange) {
+            rawActual = sentenceRange.toString().trim();
+            anchor = buildAnchor(sentenceRange, rawActual);
+          }
+        }
+        previews[finding.key] = { anchor, rawActual };
       }
     });
   });

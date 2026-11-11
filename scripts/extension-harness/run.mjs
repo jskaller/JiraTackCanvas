@@ -1142,16 +1142,21 @@ async function main() {
           if (toggle && toggle.getAttribute('aria-pressed') !== 'true') toggle.click();
           await wait(400);
           const paragraph = document.getElementById('copy3');
+          const note = document.querySelector('[data-qa-preview-note="copy-diff"]');
           return JSON.stringify({
             ok: true,
             holders: paragraph ? paragraph.querySelectorAll('.jiratack-text-preview').length : 0,
             rows: document.querySelectorAll('[data-qa-rows="copy-diff"] [data-qa-status]').length,
+            note: note ? note.textContent : '',
           });
         })()`));
         record(
           'qa: a paragraph with several changes shows all of them on the page',
           qaMultiPreview.ok === true
-            && qaMultiPreview.holders === 3,
+            && qaMultiPreview.holders === 3
+            // The count must be changes rendered, not text nodes rebuilt: one
+            // node holding three changes used to report "2 of 3 missing".
+            && !/could not be shown/i.test(String(qaMultiPreview.note)),
           JSON.stringify(qaMultiPreview),
         );
 

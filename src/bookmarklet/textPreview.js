@@ -236,13 +236,23 @@ export function createTextPreview() {
       }
     }
 
+    // No anchor survived, or it resolved to the wrong text: search for the
+    // sentence itself. A page re-render should not silently drop a change.
+    if (!resolved || resolved.toString().trim() !== trimmed(item.text)) {
+      const searched = resolveAnchorText({
+        text: item.text,
+        ancestorSelector: item.anchor ? item.anchor.ancestorSelector : null,
+      });
+      if (searched) resolved = searched;
+    }
+
     if (!rangeIsUsable(resolved)) return null;
     if (resolved.toString().trim() !== trimmed(item.text)) return null;
     return resolved;
   }
 
   /**
-   * Show every item at once. Returns how many actually rendered.
+   * Show every item at once. Returns how many changes actually rendered.
    *
    * Items in the same text node are applied together, so a paragraph with three
    * changed sentences shows all three rather than whichever was rendered first.
@@ -279,6 +289,8 @@ export function createTextPreview() {
 
     if (firstRange) scrollRangeIntoView(firstRange);
 
+    let rendered = 0;
+
     byNode.forEach((changes, node) => {
       const parent = node.parentNode;
       if (!parent) return;
@@ -290,14 +302,16 @@ export function createTextPreview() {
 
       let cursor = 0;
       changes.forEach((change) => {
-        if (change.start < cursor) return; // overlapping change; skip rather than nest
+        // Overlapping changes cannot both be inline. Skip rather than nest, and
+        // let the count report it honestly.
+        if (change.start < cursor) return;
         if (change.start > cursor) {
           wrapper.appendChild(document.createTextNode(full.slice(cursor, change.start)));
         }
         const holder = document.createElement('span');
         holder.className = 'jiratack-text-preview';
         if (change.segments && change.segments.length > 0) {
-          segmentNodes(change.segments).forEach((node) => holder.appendChild(node));
+          segmentNodes(change.segments).forEach((part) => holder.appendChild(part));
         } else {
           const original = document.createElement('span');
           original.className = 'jiratack-text-preview-original';
@@ -309,6 +323,7 @@ export function createTextPreview() {
           holder.appendChild(inserted);
         }
         wrapper.appendChild(holder);
+        rendered += 1;
         cursor = change.end;
       });
 
@@ -327,10 +342,13 @@ export function createTextPreview() {
 
     fallbacks.forEach((item) => {
       const bubble = showBubble(item.range, item.replacement);
-      if (bubble) bubbles.push(bubble);
+      if (bubble) {
+        bubbles.push(bubble);
+        rendered += 1;
+      }
     });
 
-    return groups.length + bubbles.length;
+    return rendered;
   }
 
   function show(item) {
