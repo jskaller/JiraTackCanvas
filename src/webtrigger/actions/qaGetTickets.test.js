@@ -1,0 +1,68 @@
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
+import { writeEpic, writeTicket } from '../../lib/qaTickets.js';
+import { qaGetTickets } from './qaGetTickets.js';
+
+const CANVAS = 'Fixture canvas';
+const PAGE = 'https://shopify.example/pricing?utm_source=mail';
+
+function reviewer(extra = {}) {
+  return {
+    sub: 'acc-reviewer-1',
+    scope: 'create',
+    qaAvailable: true,
+    permittedProjects: ['TEST'],
+    isAdmin: false,
+    ...extra,
+  };
+}
+
+function payload(extra = {}) {
+  return { canvasId: CANVAS, pageUrl: PAGE, ...extra };
+}
+
+beforeEach(async () => {
+  resetKvs();
+  await ensureCanvasRecord({ name: CANVAS });
+});
+
+test('a page with nothing raised returns no epic and no tickets', async () => {
+  const result = await qaGetTickets(payload(), reviewer());
+  assert.equal(result.ok, true);
+  assert.equal(result.data.epic, null);
+  assert.deepEqual(result.data.tickets, []);
+});
+
+test('the epic and this page’s tickets come back, newest key first', async () => {
+  const canvas = await ensureCanvasRecord({ name: CANVAS });
+  const canvasKey = canvas.record.key;
+  const page = 'https://shopify.example/pricing';
+
+  await writeEpic(canvasKey, { key: 'DEV-3', url: 'https://example/browse/DEV-3' });
+  await writeTicket(canvasKey, page, { key: 'DEV-9', tool: 'spelling' });
+  await writeTicket(canvasKey, page, { key: 'DEV-12', tool: 'copy-diff', label: 'Brief' });
+  // Another page's ticket must not leak into this page's list.
+  await writeTicket(canvasKey, 'https://shopify.example/other', { key: 'DEV-50', tool: 'links' });
+
+  const result = await qaGetTickets(payload(), reviewer());
+  assert.equal(result.ok, true);
+  assert.equal(result.data.epic.key, 'DEV-3');
+  assert.deepEqual(result.data.tickets.map((ticket) => ticket.key), ['DEV-12', 'DEV-9']);
+  assert.equal(result.data.tickets[0].label, 'Brief');
+});
+
+test('guests and installations without the pack are refused', async () => {
+  const guest = await qaGetTickets(payload(), reviewer({ scope: 'guest_create' }));
+  assert.equal(guest.error.code, 'INSUFFICIENT_SCOPE');
+
+  const gated = await qaGetTickets(payload(), reviewer({ qaAvailable: false }));
+  assert.equal(gated.error.code, 'UPGRADE_REQUIRED');
+});
+
+test('a missing page is a bad request, not an empty list', async () => {
+  const result = await qaGetTickets({ canvasId: CANVAS }, reviewer());
+  assert.equal(result.error.code, 'BAD_REQUEST');
+});

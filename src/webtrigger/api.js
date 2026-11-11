@@ -14,6 +14,7 @@ import { getStyleGuide } from './actions/getStyleGuide.js';
 import { qaGetDecisions, qaSaveDecisions } from './actions/qaDecisions.js';
 import { qaGetIgnore, qaSetIgnore } from './actions/qaIgnore.js';
 import { qaRaiseGroup } from './actions/qaRaise.js';
+import { qaGetTickets } from './actions/qaGetTickets.js';
 import { listCanvasesForUser } from './actions/listCanvasesForUser.js';
 import { createCanvas } from './actions/createCanvas.js';
 import { beginScreenshotUpload, uploadScreenshotChunk } from './actions/screenshotUpload.js';
@@ -188,6 +189,14 @@ export const handler = async (req, context) => {
       const auth = await authenticate(req, context, ['create', 'view', 'universal']);
       if (!auth.ok) return envelope(auth);
       return envelope(await qaRaiseGroup(payload, auth.claims), { okStatus: true });
+    }
+
+    // The tickets this page has already been raised to, so the panel can link
+    // to them and attach a re-added comparison to one after a reload.
+    if (action === 'qaGetTickets') {
+      const auth = await authenticate(req, context, ['create', 'view', 'universal']);
+      if (!auth.ok) return envelope(auth);
+      return envelope(await qaGetTickets(payload, auth.claims), { okStatus: true });
     }
 
     if (action === 'listCanvasesForUser') {

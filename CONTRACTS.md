@@ -710,6 +710,27 @@ Success:  { ok: true, data: {
 - Each issue gets `com.jiratack.metadata` with `pin` and the `qa` block (§1.1). Subtask pins are
   offset by 1.5% vertically per tool so a group does not stack into one dot.
 
+### 3.15 `qaGetTickets` (Q1)
+
+```text
+Request:  { action: "qaGetTickets", payload: { canvasId, pageUrl } }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success:  { ok: true, data: {
+              epic: { key, url } | null,
+              tickets: [{ key, url, tool, label, updatedAt }] } }
+```
+
+- Returns what this **canvas+page** has already been raised to, so the panel can put a link on
+  each work item and offer an existing ticket to attach a re-added comparison to.
+- `tickets` is ordered **highest key number first**, then most recently updated: the selector
+  should offer the ticket you made a moment ago, not the oldest in the project.
+- Backed by `qaEpic:<sha(canvasKey):12>` and
+  `qaWork:<sha(canvasKey):12>:<sha(page):16>:<ticketKey>`. One record per ticket, so concurrent
+  raises cannot overwrite each other's map.
+- A canvas the caller cannot access → `INSUFFICIENT_SCOPE`; a missing `canvasId`/`pageUrl` →
+  `BAD_REQUEST`.
+
 ---
 
 ## Part 4 — Resolver contracts
