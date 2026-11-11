@@ -997,6 +997,30 @@ async function main() {
           JSON.stringify(qaDiffPreview),
         );
 
+        // Leaving a difference as is must clear it from the page: the reviewer
+        // has just said the page is correct.
+        const qaStetPreview = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const stet = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-stet]');
+          if (!stet) return JSON.stringify({ ok: false, reason: 'no-stet' });
+          stet.click();
+          await wait(350);
+          const holder = document.querySelector('.jiratack-text-preview, .jiratack-text-preview-layer');
+          const note = document.querySelector('[data-qa-preview-note="copy-diff"]');
+          return JSON.stringify({
+            ok: true,
+            preview: Boolean(holder),
+            note: note ? note.textContent : '',
+          });
+        })()`));
+        record(
+          'qa: leaving a difference as is removes it from the page',
+          qaStetPreview.ok === true
+            && qaStetPreview.preview === false
+            && /left as is/i.test(String(qaStetPreview.note)),
+          JSON.stringify(qaStetPreview),
+        );
+
         // The ticket gets the two sentences it needs, not just the changed words.
         const qaDiffRaise = JSON.parse(await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
@@ -1047,6 +1071,7 @@ async function main() {
           const keep = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-keep]');
           const stet = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-stet]');
           const foot = document.querySelector('[data-qa-raise-group]');
+          const single = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-raise]');
           const launcher = document.getElementById('jiratack-qa-launcher');
           const sidebar = document.getElementById('jiratack-sidebar');
           const rect = launcher ? launcher.getBoundingClientRect() : null;
@@ -1055,6 +1080,7 @@ async function main() {
             keep: keep ? keep.textContent : null,
             stet: stet ? stet.textContent : null,
             foot: foot ? foot.textContent : null,
+            single: single ? single.textContent : null,
             launcher: launcher ? launcher.textContent : null,
             launcherRight: rect ? Math.round(rect.right) : null,
             sidebarLeft: sidebarRect ? Math.round(sidebarRect.left) : null,
@@ -1064,7 +1090,10 @@ async function main() {
         })()`));
         record(
           'qa: decisions read as Add to ticket and Leave as is',
-          qaLabels.keep === 'Add to ticket' && qaLabels.stet === 'Leave as is',
+          qaLabels.keep === 'Add to ticket'
+            && qaLabels.stet === 'Leave as is'
+            // The one-off action must not repeat the decision's label.
+            && qaLabels.single === 'Create ticket',
           JSON.stringify(qaLabels),
         );
         record(

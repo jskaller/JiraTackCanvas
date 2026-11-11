@@ -1224,8 +1224,14 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
   }
 
   // --- on-page preview -----------------------------------------------------
+  /**
+   * Rows the page may show. "Leave as is" is excluded: the reviewer has just
+   * said the page is correct, so drawing a redline over it would contradict
+   * the decision they made.
+   */
   function previewableRows(entry) {
     return visibleRows(entry)
+      .filter((row) => kindOf(entry, row) !== DECISION.STET)
       .filter((row) => !isRuleSuppressed(entry.decisions, row.rule))
       .filter((row) => !ignoredSet.has(ignoredTermOf(row.finding)));
   }
@@ -1254,8 +1260,24 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
   function showPreview(entry) {
     if (!entry.previewOn) return false;
     const list = previewableRows(entry);
-    let row = (entry.rows || []).find((candidate) => candidate.key === entry.previewKey);
-    if (!row || !list.some((candidate) => candidate.key === row.key)) row = list[0] || null;
+    let row = entry.previewKey
+      ? (entry.rows || []).find((candidate) => candidate.key === entry.previewKey)
+      : null;
+
+    // The current row stopped being previewable: it was left as is, or the
+    // filter hid it. Hide rather than jump, so the page matches the decision.
+    if (row && !list.some((candidate) => candidate.key === row.key)) {
+      preview.hide();
+      setPreviewNote(
+        entry,
+        kindOf(entry, row) === DECISION.STET
+          ? 'Left as is \u2014 not shown on the page.'
+          : 'Nothing to show on the page.',
+      );
+      return false;
+    }
+
+    if (!row) row = list[0] || null;
     entry.previewKey = row ? row.key : null;
     if (!row) {
       preview.hide();
@@ -1290,6 +1312,10 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       if (other !== entry && other.previewOn) hidePreview(other);
     });
     entry.previewOn = true;
+    // Re-enabling picks a difference worth showing: the last one may have been
+    // left as is, which must not be drawn on the page.
+    const current = (entry.rows || []).find((row) => row.key === entry.previewKey);
+    if (!current || kindOf(entry, current) === DECISION.STET) entry.previewKey = null;
     if (entry.previewToggle) {
       entry.previewToggle.setAttribute('aria-pressed', 'true');
       entry.previewToggle.textContent = 'Hide on page';
@@ -1393,8 +1419,8 @@ export function createQaLauncher({ host, runTool, onRaise, onRaiseGroup, decisio
       const raise = document.createElement('button');
       raise.type = 'button';
       raise.dataset.qaRaise = entry.tool.id;
-      raise.textContent = 'Add to ticket';
-      raise.title = 'Open the ticket form for this finding';
+      raise.textContent = 'Create ticket';
+      raise.title = 'Create one ticket from this finding with the full form';
       raise.style.cssText = 'padding:1px 6px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#0052cc;font:inherit;font-size:10px;cursor:pointer;';
       raise.addEventListener('click', (event) => {
         event.stopPropagation();
