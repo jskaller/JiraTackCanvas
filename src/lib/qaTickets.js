@@ -131,6 +131,9 @@ export async function readContainer(canvasKey) {
     epicKey,
     projectKey,
     assigneeId: typeof stored.assigneeId === 'string' && stored.assigneeId ? stored.assigneeId : null,
+    assigneeName: typeof stored.assigneeName === 'string' && stored.assigneeName
+      ? stored.assigneeName
+      : null,
     url: typeof stored.url === 'string' ? stored.url : '',
     roundId: mode === 'epic' ? `epic:${epicKey}` : `project:${projectKey}`,
     startedAt: typeof stored.startedAt === 'string' ? stored.startedAt : null,
@@ -152,6 +155,7 @@ export async function writeContainer(canvasKey, {
   epicKey,
   projectKey,
   assigneeId,
+  assigneeName,
   url,
   startedAt,
   startedBy,
@@ -177,6 +181,11 @@ export async function writeContainer(canvasKey, {
     epicKey: epic ? epicKeyOfRound(roundId) : null,
     projectKey: project,
     assigneeId: typeof assigneeId === 'string' && assigneeId.trim() ? assigneeId.trim() : null,
+    // Kept beside the id so the panel can say "assigned to Josh" without a
+    // second lookup, and so a reviewer recognises the person they picked.
+    assigneeName: typeof assigneeName === 'string' && assigneeName.trim()
+      ? assigneeName.trim().slice(0, 80)
+      : null,
     url: typeof url === 'string' ? url : '',
     roundId,
     startedAt: sameRound && previous.startedAt

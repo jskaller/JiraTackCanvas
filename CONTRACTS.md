@@ -763,12 +763,13 @@ Success:  { ok: true, data: {
 ```text
 Request:  { action: "qaContainer", payload: {
               canvasId, op: "bind" | "list", mode?: "epic" | "project",
-              action?: "create" | "join", projectKey?, epicKey?, assigneeId?,
-              canvasName?, reviewerName? } }
+              action?: "create" | "join", projectKey?, epicKey?,
+              assigneeId?, assigneeName?, canvasName?, reviewerName? } }
 Auth:     Bearer, scope create | view | universal (guests excluded)
 Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
 Success:  { ok: true, data: {
-              container: { mode, epicKey, projectKey, assigneeId, roundId, startedAt },
+              container: { mode, epicKey, projectKey, assigneeId, assigneeName,
+                           roundId, startedAt },
               created?: true, joined?: true } }
           { ok: true, data: { projectKey, epics: [{ key, summary, status, assigneeId }] } }
 ```
@@ -780,6 +781,10 @@ Success:  { ok: true, data: {
   optional assignee and the reviewer as reporter. `action: "join"` validates that the key exists,
   is an epic (`hierarchyLevel: 1` or named `Epic`) and belongs to `projectKey`; the epic's
   assignee is inherited when none is supplied.
+- `assigneeName` is stored beside `assigneeId` so the panel can say "assigned to Josh" without a
+  second lookup. The panel resolves it from Jira's assignable users (`searchUsers`, `/user/
+  assignable/search` for the project) as the reviewer types; text with no chosen user is refused
+  by the panel rather than silently meaning "unassigned".
 - A project with no epic type cannot create one → `VALIDATION_ERROR` naming the project-only
   option. A cross-project epic → `VALIDATION_ERROR`.
 - `op: "list"` returns up to 20 epics in the project (`project = X AND issuetype = Epic`, newest

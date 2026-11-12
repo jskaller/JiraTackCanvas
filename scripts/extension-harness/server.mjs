@@ -289,6 +289,17 @@ function apiServer(state) {
         return;
       }
 
+      if (action === 'searchUsers') {
+        // Assignable users for the project, as Jira would answer.
+        const query = String((body.payload && body.payload.query) || '').toLowerCase();
+        const users = [
+          { accountId: 'acc-josh', displayName: 'Josh Reviewer' },
+          { accountId: 'acc-sam', displayName: 'Sam Tester' },
+        ].filter((user) => !query || user.displayName.toLowerCase().includes(query));
+        send({ ok: true, data: { users } });
+        return;
+      }
+
       if (action === 'qaContainer') {
         const payload = body.payload || {};
         if (payload.op === 'list') {
@@ -307,6 +318,7 @@ function apiServer(state) {
           epicKey: mode === 'epic' ? (payload.epicKey || 'TEST-EPIC') : null,
           projectKey: payload.projectKey || 'TEST',
           assigneeId: payload.assigneeId || null,
+          assigneeName: payload.assigneeName || null,
           roundId: mode === 'epic' ? `epic:${payload.epicKey || 'TEST-EPIC'}` : `project:${payload.projectKey || 'TEST'}`,
           startedAt: new Date().toISOString(),
         };

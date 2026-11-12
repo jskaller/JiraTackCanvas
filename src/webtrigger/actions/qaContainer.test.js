@@ -59,6 +59,7 @@ test('creating an epic binds the canvas to it as the round', async () => {
     action: 'create',
     projectKey: 'et',
     assigneeId: 'acc-josh',
+    assigneeName: 'Josh',
   }, reviewer());
 
   assert.equal(result.ok, true);
@@ -66,6 +67,7 @@ test('creating an epic binds the canvas to it as the round', async () => {
   assert.equal(result.data.container.epicKey, 'ET-1');
   assert.equal(result.data.container.projectKey, 'ET');
   assert.equal(result.data.container.assigneeId, 'acc-josh');
+  assert.equal(result.data.container.assigneeName, 'Josh');
   assert.equal(result.data.container.roundId, 'epic:ET-1');
 
   // It is stored on the canvas, so a reload consumes it rather than asking again.
@@ -81,7 +83,7 @@ test('joining an existing epic inherits its assignee', async () => {
         summary: 'Sprint 14 QA',
         project: { key: 'ET' },
         issuetype: { name: 'Epic', hierarchyLevel: 1 },
-        assignee: { accountId: 'acc-owner' },
+        assignee: { accountId: 'acc-owner', displayName: 'Owner' },
       },
     }),
   );
@@ -98,6 +100,7 @@ test('joining an existing epic inherits its assignee', async () => {
   assert.equal(created, 0);
   assert.equal(result.data.container.epicKey, 'ET-7');
   assert.equal(result.data.container.assigneeId, 'acc-owner');
+  assert.equal(result.data.container.assigneeName, 'Owner');
 });
 
 test('joining something that is not an epic is refused', async () => {

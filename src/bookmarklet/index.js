@@ -2162,7 +2162,9 @@ async function init(config) {
       },
       findUsers: async (projectKey, query) => {
         if (!current || !current.session) return [];
-        return searchUsers(current.config, current.session, projectKey, query);
+        // searchUsers answers { users }, not an array.
+        const data = await searchUsers(current.config, current.session, projectKey, query);
+        return (data && data.users) || [];
       },
       onToggleFinding: async (payload) => {
         if (!current || !current.session || !current.canvasName) {

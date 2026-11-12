@@ -1090,7 +1090,11 @@ export function createQaLauncher({
       parts.push(`Project ${container.projectKey}`);
       parts.push('no epic');
     }
-    parts.push(container.assigneeId ? 'assignee set' : 'unassigned');
+    parts.push(
+      container.assigneeName
+        ? `assigned to ${container.assigneeName}`
+        : (container.assigneeId ? 'assigned' : 'unassigned'),
+    );
     containerText.textContent = parts.join(' \u00b7 ');
     containerText.title = `Tickets are raised into ${container.mode === 'epic' ? `epic ${container.epicKey}` : `project ${container.projectKey}`}. Changing it starts a new round; tickets already in Jira are left untouched.`;
     containerButton.textContent = 'Change';
@@ -1202,17 +1206,120 @@ export function createQaLauncher({
     epicWrap.appendChild(epicSelect);
     epicWrap.appendChild(epicInput);
 
-    const assignee = document.createElement('input');
-    assignee.dataset.qaContainerAssignee = 'true';
-    assignee.placeholder = 'Name or email (optional)';
-    assignee.style.cssText = FIELD_STYLE;
+    // A live picker, not a text box resolved on save: the names come from
+    // Jira's assignable users for this project as you type, so what you pick is
+    // what will be set.
     const assigneeWrap = document.createElement('div');
-    assigneeWrap.style.cssText = 'display:flex;flex-direction:column;gap:2px;';
+    assigneeWrap.style.cssText = 'position:relative;display:flex;flex-direction:column;gap:2px;';
     const assigneeCaption = document.createElement('span');
     assigneeCaption.textContent = 'Assign tickets to';
     assigneeCaption.style.cssText = 'font-size:10px;color:#5e6c84;';
+
+    const assigneeBox = document.createElement('div');
+    assigneeBox.style.cssText = 'display:flex;gap:4px;align-items:center;';
+
+    const assignee = document.createElement('input');
+    assignee.dataset.qaContainerAssignee = 'true';
+    assignee.placeholder = 'Start typing a name (optional)';
+    assignee.autocomplete = 'off';
+    assignee.style.cssText = `${FIELD_STYLE}flex:1 1 auto;`;
+    if (container && container.assigneeName) assignee.value = container.assigneeName;
+
+    const clearAssignee = document.createElement('button');
+    clearAssignee.type = 'button';
+    clearAssignee.textContent = 'Clear';
+    clearAssignee.hidden = !assignee.value;
+    clearAssignee.style.cssText = 'padding:2px 7px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+
+    const assigneeList = document.createElement('div');
+    assigneeList.dataset.qaAssigneeList = 'true';
+    assigneeList.setAttribute('role', 'listbox');
+    assigneeList.hidden = true;
+    assigneeList.style.cssText = 'max-height:150px;overflow:auto;border:1px solid #dfe1e6;border-radius:4px;background:#fff;box-shadow:0 4px 12px rgba(9,30,66,.18);';
+
+    assigneeBox.appendChild(assignee);
+    assigneeBox.appendChild(clearAssignee);
     assigneeWrap.appendChild(assigneeCaption);
-    assigneeWrap.appendChild(assignee);
+    assigneeWrap.appendChild(assigneeBox);
+    assigneeWrap.appendChild(assigneeList);
+
+    let chosenAssignee = container && container.assigneeId
+      ? {
+        accountId: container.assigneeId,
+        displayName: container.assigneeName || container.assigneeId,
+      }
+      : null;
+    let assigneeTimer = null;
+
+    function hideAssigneeList() {
+      assigneeList.hidden = true;
+      assigneeList.textContent = '';
+    }
+
+    function renderAssigneeList(users) {
+      assigneeList.textContent = '';
+      if (!users || users.length === 0) {
+        const empty = document.createElement('div');
+        empty.dataset.qaAssigneeEmpty = 'true';
+        empty.textContent = `No assignable users match "${String(assignee.value || '').trim()}".`;
+        empty.style.cssText = 'padding:6px 8px;font-size:10px;color:#6b778c;';
+        assigneeList.appendChild(empty);
+        assigneeList.hidden = false;
+        return;
+      }
+      users.forEach((user) => {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.dataset.qaAssigneeOption = user.accountId;
+        option.textContent = user.displayName || user.accountId;
+        option.style.cssText = 'display:block;width:100%;text-align:left;padding:5px 8px;border:none;border-bottom:1px solid #f4f5f7;background:#fff;color:#172b4d;font:inherit;font-size:11px;cursor:pointer;';
+        // mousedown would blur the input and close the list before the click.
+        option.addEventListener('mousedown', (event) => event.preventDefault());
+        option.addEventListener('click', (event) => {
+          event.stopPropagation();
+          chosenAssignee = { accountId: user.accountId, displayName: user.displayName || user.accountId };
+          assignee.value = chosenAssignee.displayName;
+          clearAssignee.hidden = false;
+          hideAssigneeList();
+          error.hidden = true;
+        });
+        assigneeList.appendChild(option);
+      });
+      assigneeList.hidden = false;
+    }
+
+    function searchAssignableUsers() {
+      const projectKey = String(currentProject() || '').trim().toUpperCase();
+      const query = String(assignee.value || '').trim();
+      if (typeof findUsers !== 'function' || !projectKey || query.length < 2) {
+        hideAssigneeList();
+        return;
+      }
+      Promise.resolve(findUsers(projectKey, query))
+        .then((users) => {
+          // A later keystroke wins; an older response must not reopen the list.
+          if (String(assignee.value || '').trim() !== query) return;
+          renderAssigneeList(Array.isArray(users) ? users : []);
+        })
+        .catch(() => hideAssigneeList());
+    }
+
+    assignee.addEventListener('input', () => {
+      chosenAssignee = null;
+      clearAssignee.hidden = !assignee.value;
+      if (assigneeTimer) window.clearTimeout(assigneeTimer);
+      assigneeTimer = window.setTimeout(searchAssignableUsers, 220);
+    });
+    assignee.addEventListener('blur', () => {
+      window.setTimeout(hideAssigneeList, 120);
+    });
+    clearAssignee.addEventListener('click', (event) => {
+      event.stopPropagation();
+      chosenAssignee = null;
+      assignee.value = '';
+      clearAssignee.hidden = true;
+      hideAssigneeList();
+    });
 
     const error = document.createElement('div');
     error.dataset.qaContainerError = 'true';
@@ -1305,23 +1412,14 @@ export function createQaLauncher({
         }
       }
       const assigneeText = String(assignee.value || '').trim();
-      if (assigneeText) {
-        if (typeof findUsers !== 'function') {
-          showError('The assignee cannot be looked up here.');
-          return;
-        }
-        try {
-          const users = await findUsers(projectKey, assigneeText);
-          const match = Array.isArray(users) ? users[0] : null;
-          if (!match) {
-            showError(`No assignable user matches "${assigneeText}".`);
-            return;
-          }
-          payload.assigneeId = match.accountId;
-        } catch (e) {
-          showError('Could not look that user up.');
-          return;
-        }
+      if (assigneeText && !chosenAssignee) {
+        // Text with no choice behind it would silently mean "unassigned".
+        showError('Choose a name from the list, or clear the field.');
+        return;
+      }
+      if (chosenAssignee) {
+        payload.assigneeId = chosenAssignee.accountId;
+        payload.assigneeName = chosenAssignee.displayName;
       }
       save.disabled = true;
       save.textContent = 'Saving\u2026';

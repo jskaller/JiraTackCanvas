@@ -690,15 +690,36 @@ async function main() {
         // interaction: no "choose a container, then find the row again".
         const qaBind = JSON.parse(await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          // The assignee field is a picker: typing asks Jira for assignable
+          // users, and the name you click is the one that is saved.
+          const assignee = document.querySelector('[data-qa-container-assignee]');
+          if (!assignee) return JSON.stringify({ ok: false, reason: 'no-assignee-field' });
+          assignee.value = 'josh';
+          assignee.dispatchEvent(new Event('input', { bubbles: true }));
+          let option = null;
+          for (let attempt = 0; attempt < 60 && !option; attempt += 1) {
+            await wait(100);
+            option = document.querySelector('[data-qa-assignee-option]');
+          }
+          if (!option) return JSON.stringify({ ok: false, reason: 'no-assignee-option' });
+          const optionText = option.textContent;
+          option.click();
+          await wait(60);
+
           const save = document.querySelector('[data-qa-container-save]');
           if (!save) return JSON.stringify({ ok: false, reason: 'no-sheet' });
           save.click();
           for (let attempt = 0; attempt < 80; attempt += 1) {
             const text = document.querySelector('[data-qa-container-text]');
             const line = document.querySelector('[data-qa-decisions="spelling"]');
-            if (text && /Epic TEST-EPIC/.test(text.textContent)
+            if (text && /assigned to Josh Reviewer/.test(text.textContent)
               && line && /1 finding on TEST-QA-SPELLING/.test(line.textContent)) {
-              return JSON.stringify({ ok: true, text: text.textContent, line: line.textContent });
+              return JSON.stringify({
+                ok: true,
+                optionText,
+                text: text.textContent,
+                line: line.textContent,
+              });
             }
             await wait(100);
           }
@@ -707,8 +728,13 @@ async function main() {
           return JSON.stringify({ ok: false, text: text ? text.textContent : '', line: line ? line.textContent : '' });
         })()`));
         record(
+          'qa: the assignee picker lists Jira users and saves the chosen one',
+          qaBind.ok === true && /Josh Reviewer/.test(String(qaBind.optionText)),
+          JSON.stringify(qaBind),
+        );
+        record(
           'qa: choosing the epic finishes the click that asked',
-          qaBind.ok === true,
+          qaBind.ok === true && /Epic TEST-EPIC/.test(String(qaBind.text)),
           JSON.stringify(qaBind),
         );
 

@@ -64,6 +64,9 @@ function validate(payload, claims) {
     assigneeId: payload && typeof payload.assigneeId === 'string' && payload.assigneeId.trim()
       ? payload.assigneeId.trim()
       : null,
+    assigneeName: payload && typeof payload.assigneeName === 'string' && payload.assigneeName.trim()
+      ? payload.assigneeName.trim().slice(0, 80)
+      : null,
     canvasName: String((payload && payload.canvasName) || canvasId).slice(0, 120),
     reviewerName: String((payload && payload.reviewerName) || '').slice(0, 80),
   };
@@ -138,15 +141,19 @@ async function bindEpic(request, canvasKey) {
       );
     }
 
-    const assigneeId = request.assigneeId
-      || (issue.fields && issue.fields.assignee && issue.fields.assignee.accountId)
-      || null;
+    const epicAssignee = (issue.fields && issue.fields.assignee) || null;
+    const assigneeId = request.assigneeId || (epicAssignee && epicAssignee.accountId) || null;
+    const assigneeName = request.assigneeName
+      || (assigneeId && epicAssignee && epicAssignee.accountId === assigneeId
+        ? epicAssignee.displayName || null
+        : null);
 
     const written = await writeContainer(canvasKey, {
       mode: 'epic',
       epicKey: request.epicKey,
       projectKey: request.projectKey,
       assigneeId,
+      assigneeName,
       url: '',
       startedBy: request.accountId,
     });
@@ -179,6 +186,7 @@ async function bindEpic(request, canvasKey) {
     epicKey: created.key,
     projectKey: request.projectKey,
     assigneeId: request.assigneeId,
+    assigneeName: request.assigneeName,
     url: created.url || '',
     startedBy: request.accountId,
   });
@@ -239,6 +247,7 @@ export async function qaContainer(payload, claims) {
       mode: 'project',
       projectKey: request.projectKey,
       assigneeId: request.assigneeId,
+      assigneeName: request.assigneeName,
       startedBy: request.accountId,
     });
     if (!written) return errorResult('INTERNAL', 'The container could not be stored.');

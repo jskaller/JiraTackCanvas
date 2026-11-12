@@ -128,6 +128,7 @@ test('the container round-trips with its project and assignee', async () => {
     epicKey: 'ET-1',
     projectKey: 'ET',
     assigneeId: 'acc-qa',
+    assigneeName: 'Alex',
     url: 'https://example/browse/ET-1',
   }), true);
 
@@ -136,6 +137,7 @@ test('the container round-trips with its project and assignee', async () => {
   assert.equal(container.epicKey, 'ET-1');
   assert.equal(container.projectKey, 'ET');
   assert.equal(container.assigneeId, 'acc-qa');
+  assert.equal(container.assigneeName, 'Alex');
   assert.equal(container.roundId, 'epic:ET-1');
 });
 

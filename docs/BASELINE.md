@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.141.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-12T20:10Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.142.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-12T20:40Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `23242d7e7067` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `9a318e443141` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-12.** Development runs the current tree as app **5.141.0**, SDK `23242d7e7067`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-12.** Development runs the current tree as app **5.142.0**, SDK `9a318e443141`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -129,6 +129,7 @@
 | Explain the project list in the raise dialog: it is a snapshot minted when the browser connected, so a Jira space created afterwards is absent until the reviewer reconnects (dashboard: Connect this browser) or pastes a fresh canvas link. A webtrigger cannot re-derive it, because it has no user identity. | working tree (uncommitted) | **Deployed** 2026-11-12 as 5.139.0 |
 | Project picker is live: the extension reads the user's create-capable projects from Jira with their own session (project/search?action=create through the isolated-world bridge), so a space created after the connection appears with no user action. The server authorises a project by checking CREATE_ISSUES for the account (/permissions/check) and treats the token snapshot as a fast path; a view token is still held to its snapshot. Session schema 7. | working tree (uncommitted) | **Deployed** 2026-11-12 as 5.140.0 |
 | Spelling is rebuilt on the round model: a container (epic or project) is chosen in the panel header and stored on the canvas; one click adds a finding to the page's spelling ticket and a second removes it; the first click creates it and inherits the epic's assignee; the last removal rewrites the body to 'No spelling suggestions at this time'. Every finding is marked and numbered on the page, hidden blocks are skipped and counted, rows show placement and sentence instead of CSS selectors, the filter is boxed and the open tool tinted. | working tree (uncommitted) | **Deployed** 2026-11-12 as 5.141.0 |
+| The assignee field is a live picker: typing asks Jira for the project's assignable users and the name you click is saved (searchUsers answered { users }, which the panel was treating as an array, so every lookup failed). The container stores the chosen display name beside the account id, so the header says 'assigned to ...' and a joined epic's assignee is shown. | working tree (uncommitted) | **Deployed** 2026-11-12 as 5.142.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
