@@ -830,6 +830,27 @@ async function main() {
           JSON.stringify(qaMarks),
         );
 
+        // A re-render invalidates the stored node path. The mark must still be
+        // found from its sentence rather than silently disappearing.
+        const qaFallback = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const marked = () => document.querySelectorAll('.jiratack-qa-mark').length;
+          const before = marked();
+          const para = document.getElementById('copy-typos');
+          if (!para) return JSON.stringify({ ok: false, reason: 'no-para' });
+          const span = document.createElement('span');
+          while (para.firstChild) span.appendChild(para.firstChild);
+          para.appendChild(span);
+          window.dispatchEvent(new Event('scroll'));
+          await wait(300);
+          return JSON.stringify({ ok: true, before, after: marked() });
+        })()`));
+        record(
+          'qa: a stale anchor still finds its sentence on the page',
+          qaFallback.ok === true && qaFallback.before > 0 && qaFallback.after >= qaFallback.before,
+          JSON.stringify(qaFallback),
+        );
+
         const qaChrome = JSON.parse(await page.evaluate(`(() => {
           const filters = document.querySelector('[data-qa-filters="spelling"]');
           const border = filters ? getComputedStyle(filters).borderTopWidth : '';

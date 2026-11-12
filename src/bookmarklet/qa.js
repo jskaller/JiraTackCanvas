@@ -1764,15 +1764,15 @@ export function createQaLauncher({
   }
 
   /** Putting a word back: the findings it hid return, and are marked again. */
-  function restoreWord(entry, word) {
+  function restoreWord(entry, word, source = 'dictionary') {
     const needle = String(word || '').trim().toLowerCase();
     Array.from(rows.values()).forEach((other) => {
       const returning = (other.skipped || []).filter(
-        (item) => item.term === needle && item.source === 'dictionary',
+        (item) => item.term === needle && item.source === source,
       );
       if (returning.length === 0) return;
       other.skipped = (other.skipped || []).filter(
-        (item) => !(item.term === needle && item.source === 'dictionary'),
+        (item) => !(item.term === needle && item.source === source),
       );
       const nextNumber = (other.rows || []).reduce((max, row) => Math.max(max, row.number || 0), 0);
       returning.forEach((item, index) => {
@@ -1810,18 +1810,24 @@ export function createQaLauncher({
       : `Ignored on this canvas by a reviewer.`;
     row.appendChild(text);
 
-    if (item.source === 'dictionary' && dictionary && typeof dictionary.remove === 'function') {
+    const canRemove = item.source === 'dictionary'
+      ? Boolean(dictionary && typeof dictionary.remove === 'function')
+      : Boolean(decisions && typeof decisions.removeIgnore === 'function');
+    if (canRemove) {
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.dataset.qaSkippedRemove = item.term;
       remove.textContent = 'Remove';
-      remove.title = `Stop treating "${item.term}" as correct; the finding comes back`;
+      remove.title = item.source === 'dictionary'
+        ? `Stop treating "${item.term}" as correct; the finding comes back`
+        : `Stop ignoring "${item.term}" on this canvas; the finding comes back`;
       remove.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
       remove.addEventListener('click', async (event) => {
         event.stopPropagation();
         try {
-          setDictionary(await dictionary.remove(item.term));
-          restoreWord(entry, item.term);
+          if (item.source === 'dictionary') setDictionary(await dictionary.remove(item.term));
+          else await decisions.removeIgnore(item.term);
+          restoreWord(entry, item.term, item.source);
         } catch (e) {
           noteError(entry, `Could not remove "${item.term}".`);
         }
@@ -2510,6 +2516,9 @@ export function createQaLauncher({
         return {
           text: evidence.word,
           anchor: evidence.anchor,
+          // Used when the anchor has gone stale: find the sentence, then the
+          // word inside it.
+          sentence: evidence.sentence || '',
           number: row.number,
           found: Boolean(evidence.word && evidence.anchor),
         };

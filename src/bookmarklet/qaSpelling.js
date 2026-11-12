@@ -138,8 +138,12 @@ export async function collectSpellingIssues() {
 export function summariseSpelling(result) {
   if (!result || result.ok !== true) return 'Could not check';
   if (result.note) return 'No text to check';
+  // Thousands of hidden menu nodes produce a number nobody can use; past a
+  // point, saying so is more useful than counting.
   const hidden = Number.isFinite(result.hidden) && result.hidden > 0
-    ? ` \u00b7 ${result.hidden} hidden skipped`
+    ? (result.hidden > 200
+      ? ' \u00b7 hidden text skipped'
+      : ` \u00b7 ${result.hidden} hidden skipped`)
     : '';
   if (!result.findings || result.findings.length === 0) return `No misspellings${hidden}`;
   const prefix = result.selection ? 'Selection: ' : '';

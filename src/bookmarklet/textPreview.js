@@ -51,6 +51,71 @@ function rangeIsUsable(range) {
   }
 }
 
+/**
+ * The range of `word` inside `range`, used when a stored anchor no longer
+ * resolves but the sentence it came from is still on the page.
+ */
+function wordRangeInside(range, word) {
+  const needle = String(word || '').toLowerCase();
+  if (!needle || !range) return null;
+  let root = null;
+  try {
+    root = range.commonAncestorContainer;
+  } catch (e) {
+    return null;
+  }
+  if (!root) return null;
+  if (root.nodeType === 3) root = root.parentNode;
+  if (!root || typeof document.createTreeWalker !== 'function') return null;
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+  const parts = [];
+  let node = walker.nextNode();
+  while (node) {
+    let inside = false;
+    try {
+      inside = range.intersectsNode(node);
+    } catch (e) {
+      inside = false;
+    }
+    if (inside) {
+      const text = node.nodeValue || '';
+      const start = node === range.startContainer ? range.startOffset : 0;
+      const end = node === range.endContainer ? range.endOffset : text.length;
+      if (end > start) parts.push({ node, offset: start, text: text.slice(start, end) });
+    }
+    node = walker.nextNode();
+  }
+  if (parts.length === 0) return null;
+
+  const all = parts.map((part) => part.text).join('');
+  const at = all.toLowerCase().indexOf(needle);
+  if (at < 0) return null;
+
+  const locate = (index) => {
+    let consumed = 0;
+    for (const part of parts) {
+      if (index <= consumed + part.text.length) {
+        return { node: part.node, offset: part.offset + (index - consumed) };
+      }
+      consumed += part.text.length;
+    }
+    const last = parts[parts.length - 1];
+    return { node: last.node, offset: last.offset + last.text.length };
+  };
+
+  try {
+    const from = locate(at);
+    const to = locate(at + needle.length);
+    const found = document.createRange();
+    found.setStart(from.node, from.offset);
+    found.setEnd(to.node, to.offset);
+    return found;
+  } catch (e) {
+    return null;
+  }
+}
+
 function scrollRangeIntoView(range) {
   try {
     const rect = range.getBoundingClientRect();
@@ -363,8 +428,20 @@ export function createTextPreview() {
       }
     }
 
-    // No anchor survived, or it resolved to the wrong text: search for the
-    // sentence itself. A page re-render should not silently drop a change.
+    // No anchor survived, or it resolved to the wrong text. For a mark, find
+    // the sentence first and the word inside it, so a duplicate word elsewhere
+    // on the page is not marked by mistake.
+    if ((!resolved || resolved.toString().trim() !== trimmed(item.text)) && item.sentence) {
+      const sentenceRange = resolveAnchorText({
+        text: item.sentence,
+        ancestorSelector: item.anchor ? item.anchor.ancestorSelector : null,
+      });
+      const inside = sentenceRange ? wordRangeInside(sentenceRange, item.text) : null;
+      if (inside) resolved = inside;
+    }
+
+    // Last resort: search for the text itself. Better than silently dropping a
+    // finding from the page.
     if (!resolved || resolved.toString().trim() !== trimmed(item.text)) {
       const searched = resolveAnchorText({
         text: item.text,

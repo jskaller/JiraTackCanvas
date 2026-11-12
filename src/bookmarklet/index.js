@@ -2306,6 +2306,18 @@ async function init(config) {
           if (current) current.qaIgnore = (data && data.terms) || [];
           return current ? current.qaIgnore : [];
         },
+        removeIgnore: async (term) => {
+          if (!current || !current.session || !current.canvasName) {
+            throw new Error('No canvas is open.');
+          }
+          const data = await setQaIgnore(current.config, current.session, {
+            canvasId: current.canvasName,
+            term,
+            action: 'remove',
+          });
+          if (current) current.qaIgnore = (data && data.terms) || [];
+          return current ? current.qaIgnore : [];
+        },
       },
     });
     current.textSuggest = installTextSuggest({
