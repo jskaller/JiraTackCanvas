@@ -673,28 +673,31 @@ Success:       { ok: true, data: { terms: [{ term, by, at }], changed? } }
 
 ```text
 Request:  { action: "qaRaise", payload: {
-              canvasId, canvasName?, pageUrl, projectKey,
+              canvasId, canvasName?, pageUrl, projectKey?,
               cycleAt, reviewerName, pinPosition,
               work: [{ workRef, tool, toolName, label, status, raised, accepted,
                        findings: [finding], updateKey? }] } }
 Auth:     Bearer, scope create | view | universal (guests excluded)
 Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
 Success:  { ok: true, data: {
-              epic: { key, url, created },
+              epic: { key, url, created } | null,
+              container: { mode, epicKey, projectKey, roundId },
               tasks: [{ workRef, tool, label, key, url, created, updated, emptied, skipped }],
               failed: [{ tool, label, status, detail }],
               degraded: boolean,
               cycleId } }
 ```
 
-- One **epic per canvas**, created on the first raise and reused; its description is an index of
-  pages and their work items. One **task per work item** — a comparison for copy diff, a tool run
-  otherwise. **No sub-tasks.**
+- The container is chosen **before** any raise (§3.16) and is never created here. No container →
+  `NO_CONTAINER`; a container whose epic no longer exists → `CONTAINER_MISSING`; a `projectKey`
+  in the payload that differs from the container's project → `CONTAINER_MISMATCH`.
+- `mode: "epic"` → one **task per work item** under that epic, whose description is an index of
+  pages and their work items. `mode: "project"` → the same tasks with **no parent and no epic
+  link**, and `degraded: true`. **No sub-tasks** in either mode.
 - Issue types come from `createmeta`: the epic is the type with `hierarchyLevel: 1` (else one
-  named `Epic`); the task is the project's `Task` (else its first non-subtask type). **No epic
-  type** → the container is a Task, work items become its sub-tasks, and `degraded` is `true`.
-  Tasks link to the epic through the `Epic Link` field when createmeta offers one, otherwise
-  through `parent`.
+  named `Epic`); the task is the project's `Task` (else its first non-subtask type). Tasks link
+  to the epic through the `Epic Link` field when createmeta offers one, otherwise through
+  `parent`. The task `assignee` is inherited from the container; unset means unassigned.
 - `updateKey` updates an existing ticket **only when it is registered to this canvas and page**;
   anything else → `BAD_REQUEST`. Without it, a task is created.
 - A work item whose contents hash the same as its recorded ticket writes **nothing** and reports
@@ -734,18 +737,89 @@ Auth:     Bearer, scope create | view | universal (guests excluded)
 Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
 Success:  { ok: true, data: {
               epic: { key, url } | null,
-              tickets: [{ key, url, tool, label, updatedAt }] } }
+              container: { mode, epicKey, projectKey, assigneeId, roundId, startedAt } | null,
+              tickets: [{ key, url, tool, label, roundId, updatedAt }],
+              earlier: [ same shape ],
+              work: [{ tool, key, findings: [findingKey], updatedAt }] } }
 ```
 
 - Returns what this **canvas+page** has already been raised to, so the panel can put a link on
   each work item and offer an existing ticket to attach a re-added comparison to.
+- `tickets` is **this round only**; tickets from a previous round are in `earlier` and must not be
+  offered for updating. `work` says which finding keys are already on each tool's ticket, so a
+  reload renders the rows as they are rather than as if nothing had been filed.
 - `tickets` is ordered **highest key number first**, then most recently updated: the selector
   should offer the ticket you made a moment ago, not the oldest in the project.
-- Backed by `qaEpic:<sha(canvasKey):12>` and
-  `qaWork:<sha(canvasKey):12>:<sha(page):16>:<ticketKey>`. One record per ticket, so concurrent
-  raises cannot overwrite each other's map.
+- Backed by `qaEpic:<sha(canvasKey):12>` (the container),
+  `qaWork:<sha(canvasKey):12>:<sha(page):16>:<ticketKey>` (the page listing) and
+  `qaWorkItem:<sha(canvasKey):12>:<sha(roundId):12>:<sha(page):16>:<tool>` (the work item's
+  identity and finding set). One record per ticket and one per work item, so concurrent raises
+  cannot overwrite each other's map.
 - A canvas the caller cannot access → `INSUFFICIENT_SCOPE`; a missing `canvasId`/`pageUrl` →
   `BAD_REQUEST`.
+
+### 3.16 `qaContainer` (Q1)
+
+```text
+Request:  { action: "qaContainer", payload: {
+              canvasId, op: "bind" | "list", mode?: "epic" | "project",
+              action?: "create" | "join", projectKey?, epicKey?, assigneeId?,
+              canvasName?, reviewerName? } }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success:  { ok: true, data: {
+              container: { mode, epicKey, projectKey, assigneeId, roundId, startedAt },
+              created?: true, joined?: true } }
+          { ok: true, data: { projectKey, epics: [{ key, summary, status, assigneeId }] } }
+```
+
+- The container is the round: an **epic**, or a **project** when the reviewer wants standalone
+  tasks. It is stored on the canvas and read back with it by §3.15, so the panel never asks for a
+  project on every raise.
+- `mode: "epic", action: "create"` creates a `jiratack-qa-epic` issue in the project, with the
+  optional assignee and the reviewer as reporter. `action: "join"` validates that the key exists,
+  is an epic (`hierarchyLevel: 1` or named `Epic`) and belongs to `projectKey`; the epic's
+  assignee is inherited when none is supplied.
+- A project with no epic type cannot create one → `VALIDATION_ERROR` naming the project-only
+  option. A cross-project epic → `VALIDATION_ERROR`.
+- `op: "list"` returns up to 20 epics in the project (`project = X AND issuetype = Epic`, newest
+  first) so joining is a choice rather than a key to recall.
+- Binding a **different** container starts a new round: `roundId` is derived from the container
+  (`epic:ET-1` or `project:ET`). No ticket is written, moved, commented on or deleted — work item
+  records are scoped to the round, so they stop matching, and the panel files new tickets.
+
+### 3.17 `qaToggleFinding` (Q1)
+
+```text
+Request:  { action: "qaToggleFinding", payload: {
+              canvasId, pageUrl, roundId?, tool, toolName, label?,
+              finding: { key, message, target?, fix?, placement?, evidence? },
+              onTicket: boolean, cycleAt?, reviewerName? } }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success:  { ok: true, data: {
+              key: string | null, action: "created" | "updated" | "emptied" | "unchanged" | "none",
+              count: number, warning?: string | null } }
+```
+
+- One click, one finding. `onTicket: true` adds it to the work item's ticket; `false` removes it.
+  The server applies **add/remove to its stored set**, so clicks commute and two reviewers cannot
+  overwrite each other's view of the set.
+- The work item is keyed by (canvas, round, page, tool). A click with a `roundId` that is not the
+  canvas's current round → `CONTAINER_MISMATCH`; no container → `NO_CONTAINER`. A stale tab
+  therefore cannot update a ticket from a replaced round.
+- Before creating, the page listing is checked for a ticket already filed by this round for the
+  same tool; if one exists it is adopted and updated. A missing identity record therefore cannot
+  produce a second ticket.
+- The first finding creates the task, inheriting the container's assignee and epic; later clicks
+  update the same key. Removing the last finding writes
+  `No spelling suggestions at this time.` (per-tool text; the generic body for other tools) and
+  **keeps the ticket** — nothing is deleted, so links and keys stay valid. Re-adding updates it.
+- Bodies are built server-side by `src/lib/qaBodies.js`, ordered by the finding's `evidence.percent`
+  so the ticket reads top-to-bottom. Stored findings are capped (100 per work item, 300 chars per
+  field, 700 chars of evidence) so the record always fits.
+- A storage failure after a successful write returns `ok` with a `warning`, rather than pretending
+  the link was kept.
 
 ---
 

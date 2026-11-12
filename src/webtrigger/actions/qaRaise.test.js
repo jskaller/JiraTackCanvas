@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { jsonResponse, onRequest, resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
+import { writeContainer } from '../../lib/qaTickets.js';
 import { qaRaise } from './qaRaise.js';
 
 function reviewer(extra = {}) {
@@ -64,6 +65,7 @@ const TYPES = {
 };
 
 let created;
+let nextKey;
 let updated;
 let comments;
 let createdFields;
@@ -77,8 +79,13 @@ const PREVIOUS_BODY = {
 beforeEach(async () => {
   resetKvs();
   resetApi();
-  await ensureCanvasRecord({ name: 'Fixture canvas' });
+  const canvas = await ensureCanvasRecord({ name: 'Fixture canvas' });
+  const canvasKey = canvas.record.key;
+  // The container is chosen before any raise; there is no lazy epic any more.
+  // It is stored against the canvas *key*, which is what a raise resolves to.
+  await writeContainer(canvasKey, { mode: 'epic', epicKey: 'DEV-1', projectKey: 'TEST' });
   created = 0;
+  nextKey = 1;
   updated = [];
   comments = [];
   createdFields = [];
@@ -125,26 +132,28 @@ beforeEach(async () => {
     (request) => request.method === 'POST' && request.path.includes('/rest/api/3/issue?'),
     (request) => {
       created += 1;
+      nextKey += 1;
       createdFields.push({ path: request.path, body: request.body });
-      return jsonResponse(201, { key: `DEV-${created}`, self: `https://example/browse/DEV-${created}` });
+      return jsonResponse(201, { key: `DEV-${nextKey}`, self: `https://example/browse/DEV-${nextKey}` });
     },
   );
 });
 
-test('the first raise creates one epic and one task per work item', async () => {
+test('a raise files one task per work item, under the chosen epic', async () => {
   const result = await qaRaise(payload({
     work: [workItem(), workItem({ tool: 'spelling', toolName: 'Spelling', label: '', findings: [finding({ key: 'k2' })] })],
   }), reviewer());
 
   assert.equal(result.ok, true);
-  assert.equal(result.data.epic.created, true);
+  // The epic was not created by the raise: it is the container already chosen.
+  assert.equal(result.data.epic.created, false);
   assert.equal(result.data.epic.key, 'DEV-1');
   assert.equal(result.data.degraded, false);
   assert.deepEqual(result.data.tasks.map((task) => task.key), ['DEV-2', 'DEV-3']);
   assert.ok(result.data.tasks.every((task) => task.created === true && task.updated === false));
 
   // The task summary carries the page and the tool, and no count.
-  const taskFields = createdFields[1].body.fields;
+  const taskFields = createdFields[0].body.fields;
   assert.equal(taskFields.summary, '[/pricing] [Copy diff]: Marketing brief');
   assert.equal(taskFields.parent.key, 'DEV-1');
   assert.deepEqual(taskFields.labels, ['jiratack', 'jiratack-qa', 'jiratack-qa-copy-diff']);
@@ -163,8 +172,8 @@ test('raising again updates the same ticket and archives the previous body', asy
   }), reviewer());
 
   assert.equal(second.ok, true);
-  // Only the epic was created the second time round, and nothing new after it.
-  assert.equal(created, 2);
+  // Nothing new was created the second time round.
+  assert.equal(created, 1);
   assert.equal(second.data.tasks[0].key, taskKey);
   assert.equal(second.data.tasks[0].updated, true);
   assert.equal(second.data.tasks[0].created, false);
@@ -212,8 +221,8 @@ test('a work item with nothing kept and no ticket creates nothing', async () => 
   assert.equal(result.ok, true);
   assert.equal(result.data.tasks[0].key, null);
   assert.equal(result.data.tasks[0].emptied, true);
-  // Only the epic.
-  assert.equal(created, 1);
+  // No ticket: the epic is not created by a raise.
+  assert.equal(created, 0);
 });
 
 test('an update key that is not a Jira key is refused', async () => {
@@ -271,7 +280,7 @@ test('the pack gate and the guest exclusion still apply', async () => {
   assert.equal(guest.error.code, 'INSUFFICIENT_SCOPE');
 });
 
-test('a project without an epic type degrades to a task with sub-tasks', async () => {
+test('project mode files standalone tasks with no parent', async () => {
   resetApi();
   onRequest(
     (request) => request.method === 'GET' && request.path.endsWith('/issuetypes'),
@@ -307,11 +316,61 @@ test('a project without an epic type degrades to a task with sub-tasks', async (
     },
   );
 
+  const canvas = await ensureCanvasRecord({ name: 'Fixture canvas' });
+  const canvasKey = canvas.record.key;
+  await writeContainer(canvasKey, { mode: 'project', projectKey: 'TEST' });
+
   const result = await qaRaise(payload(), reviewer());
   assert.equal(result.ok, true);
   assert.equal(result.data.degraded, true);
-  // The container is a Task, and the work item is its Sub-task.
+  assert.equal(result.data.epic, null);
   assert.equal(createdFields[0].body.fields.issuetype.id, '10001');
-  assert.equal(createdFields[1].body.fields.issuetype.id, '10002');
-  assert.equal(createdFields[1].body.fields.parent.key, 'DEV-1');
+  assert.equal(createdFields[0].body.fields.parent, undefined);
+  assert.equal(createdFields[0].body.fields.project.key, 'TEST');
+});
+
+test('a raise without a container is refused rather than inventing an epic', async () => {
+  resetKvs();
+  await ensureCanvasRecord({ name: 'Fixture canvas' });
+
+  const result = await qaRaise(payload(), reviewer());
+  assert.equal(result.error.code, 'NO_CONTAINER');
+  assert.equal(created, 0);
+});
+
+test('a raise into a different project than the container is refused', async () => {
+  const result = await qaRaise(payload({ projectKey: 'OTHER' }), reviewer());
+  assert.equal(result.error.code, 'CONTAINER_MISMATCH');
+  assert.equal(created, 0);
+});
+
+test('the task assignee is inherited from the container', async () => {
+  const canvas = await ensureCanvasRecord({ name: 'Fixture canvas' });
+  const canvasKey = canvas.record.key;
+  await writeContainer(canvasKey, {
+    mode: 'epic',
+    epicKey: 'DEV-1',
+    projectKey: 'TEST',
+    assigneeId: 'acc-qa',
+  });
+
+  await qaRaise(payload(), reviewer());
+  assert.equal(createdFields[0].body.fields.assignee.accountId, 'acc-qa');
+});
+
+test('a container whose epic has been deleted is reported, not recreated', async () => {
+  resetApi();
+  onRequest(
+    (request) => request.method === 'GET' && request.path.endsWith('/issuetypes'),
+    () => jsonResponse(200, TYPES),
+  );
+  // The container still names the epic, but Jira no longer has it.
+  onRequest(
+    (request) => request.method === 'GET' && request.path.includes('/issue/DEV-1'),
+    () => jsonResponse(404, { errorMessages: ['not found'] }),
+  );
+
+  const result = await qaRaise(payload(), reviewer());
+  assert.equal(result.error.code, 'CONTAINER_MISSING');
+  assert.equal(created, 0);
 });

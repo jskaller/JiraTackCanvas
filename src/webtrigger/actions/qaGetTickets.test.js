@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
-import { writeEpic, writeTicket } from '../../lib/qaTickets.js';
+import { writeContainer, writeEpic, writeTicket } from '../../lib/qaTickets.js';
 import { qaGetTickets } from './qaGetTickets.js';
 
 const CANVAS = 'Fixture canvas';
@@ -42,16 +42,31 @@ test('the epic and this page’s tickets come back, newest key first', async () 
   const page = 'https://shopify.example/pricing';
 
   await writeEpic(canvasKey, { key: 'DEV-3', url: 'https://example/browse/DEV-3' });
-  await writeTicket(canvasKey, page, { key: 'DEV-9', tool: 'spelling' });
-  await writeTicket(canvasKey, page, { key: 'DEV-12', tool: 'copy-diff', label: 'Brief' });
+  await writeTicket(canvasKey, page, { key: 'DEV-9', tool: 'spelling', roundId: 'epic:DEV-3' });
+  await writeTicket(canvasKey, page, { key: 'DEV-12', tool: 'copy-diff', label: 'Brief', roundId: 'epic:DEV-3' });
   // Another page's ticket must not leak into this page's list.
-  await writeTicket(canvasKey, 'https://shopify.example/other', { key: 'DEV-50', tool: 'links' });
+  await writeTicket(canvasKey, 'https://shopify.example/other', { key: 'DEV-50', tool: 'links', roundId: 'epic:DEV-3' });
 
   const result = await qaGetTickets(payload(), reviewer());
   assert.equal(result.ok, true);
   assert.equal(result.data.epic.key, 'DEV-3');
   assert.deepEqual(result.data.tickets.map((ticket) => ticket.key), ['DEV-12', 'DEV-9']);
   assert.equal(result.data.tickets[0].label, 'Brief');
+  assert.deepEqual(result.data.earlier, []);
+});
+
+test('a ticket from an earlier round is listed as earlier, not as this round', async () => {
+  const canvas = await ensureCanvasRecord({ name: CANVAS });
+  const canvasKey = canvas.record.key;
+  const page = 'https://shopify.example/pricing';
+
+  await writeContainer(canvasKey, { mode: 'epic', epicKey: 'DEV-7', projectKey: 'TEST' });
+  await writeTicket(canvasKey, page, { key: 'DEV-8', tool: 'spelling', roundId: 'epic:DEV-3' });
+
+  const result = await qaGetTickets(payload(), reviewer());
+  assert.deepEqual(result.data.tickets, []);
+  assert.deepEqual(result.data.earlier.map((ticket) => ticket.key), ['DEV-8']);
+  assert.equal(result.data.container.roundId, 'epic:DEV-7');
 });
 
 test('guests and installations without the pack are refused', async () => {

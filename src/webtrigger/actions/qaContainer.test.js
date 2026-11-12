@@ -1,0 +1,249 @@
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { jsonResponse, onRequest, resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
+import { readContainer, readWorkItem, writeContainer, writeTicket } from '../../lib/qaTickets.js';
+import { qaContainer } from './qaContainer.js';
+
+function reviewer(extra = {}) {
+  return {
+    sub: 'acc-qa',
+    scope: 'create',
+    qaAvailable: true,
+    permittedProjects: ['ET', 'DEV'],
+    isAdmin: false,
+    ...extra,
+  };
+}
+
+const TYPES = {
+  issueTypes: [
+    { id: '10000', name: 'Epic', subtask: false, hierarchyLevel: 1 },
+    { id: '10001', name: 'Task', subtask: false, hierarchyLevel: 0 },
+  ],
+};
+
+let canvasKey;
+let created;
+
+beforeEach(async () => {
+  resetKvs();
+  resetApi();
+  const canvas = await ensureCanvasRecord({ name: 'Checkout review' });
+  canvasKey = canvas.record.key;
+  created = 0;
+
+  onRequest(
+    (request) => request.method === 'GET' && request.path.endsWith('/issuetypes'),
+    () => jsonResponse(200, TYPES),
+  );
+  onRequest(
+    (request) => request.method === 'POST' && request.path.includes('/rest/api/3/issue?'),
+    () => {
+      created += 1;
+      return jsonResponse(201, { key: 'ET-1', self: 'https://example/browse/ET-1' });
+    },
+  );
+  onRequest(
+    (request) => request.method === 'PUT' && request.path.includes('/properties/'),
+    () => jsonResponse(204, ''),
+  );
+});
+
+test('creating an epic binds the canvas to it as the round', async () => {
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    mode: 'epic',
+    action: 'create',
+    projectKey: 'et',
+    assigneeId: 'acc-josh',
+  }, reviewer());
+
+  assert.equal(result.ok, true);
+  assert.equal(created, 1);
+  assert.equal(result.data.container.epicKey, 'ET-1');
+  assert.equal(result.data.container.projectKey, 'ET');
+  assert.equal(result.data.container.assigneeId, 'acc-josh');
+  assert.equal(result.data.container.roundId, 'epic:ET-1');
+
+  // It is stored on the canvas, so a reload consumes it rather than asking again.
+  const stored = await readContainer(canvasKey);
+  assert.equal(stored.epicKey, 'ET-1');
+});
+
+test('joining an existing epic inherits its assignee', async () => {
+  onRequest(
+    (request) => request.method === 'GET' && request.path.includes('/issue/ET-7?fields='),
+    () => jsonResponse(200, {
+      fields: {
+        summary: 'Sprint 14 QA',
+        project: { key: 'ET' },
+        issuetype: { name: 'Epic', hierarchyLevel: 1 },
+        assignee: { accountId: 'acc-owner' },
+      },
+    }),
+  );
+
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    mode: 'epic',
+    action: 'join',
+    projectKey: 'ET',
+    epicKey: 'ET-7',
+  }, reviewer());
+
+  assert.equal(result.ok, true);
+  assert.equal(created, 0);
+  assert.equal(result.data.container.epicKey, 'ET-7');
+  assert.equal(result.data.container.assigneeId, 'acc-owner');
+});
+
+test('joining something that is not an epic is refused', async () => {
+  onRequest(
+    (request) => request.method === 'GET' && request.path.includes('/issue/ET-7?fields='),
+    () => jsonResponse(200, {
+      fields: {
+        project: { key: 'ET' },
+        issuetype: { name: 'Task', hierarchyLevel: 0 },
+      },
+    }),
+  );
+
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    mode: 'epic',
+    action: 'join',
+    projectKey: 'ET',
+    epicKey: 'ET-7',
+  }, reviewer());
+
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, /not an epic/);
+});
+
+test('an epic from another project cannot be joined', async () => {
+  onRequest(
+    (request) => request.method === 'GET' && request.path.includes('/issue/DEV-3?fields='),
+    () => jsonResponse(200, {
+      fields: {
+        project: { key: 'DEV' },
+        issuetype: { name: 'Epic', hierarchyLevel: 1 },
+      },
+    }),
+  );
+
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    mode: 'epic',
+    action: 'join',
+    projectKey: 'ET',
+    epicKey: 'DEV-3',
+  }, reviewer());
+
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, /is in DEV/);
+});
+
+test('a project with no epic type is refused, and told what to do instead', async () => {
+  resetApi();
+  onRequest(
+    (request) => request.method === 'GET' && request.path.endsWith('/issuetypes'),
+    () => jsonResponse(200, {
+      issueTypes: [{ id: '10001', name: 'Task', subtask: false, hierarchyLevel: 0 }],
+    }),
+  );
+
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    mode: 'epic',
+    action: 'create',
+    projectKey: 'ET',
+  }, reviewer());
+
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, /standalone tasks/);
+  assert.equal(await readContainer(canvasKey), null);
+});
+
+test('project mode binds a round with no epic', async () => {
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    mode: 'project',
+    projectKey: 'et',
+    assigneeId: 'acc-qa',
+  }, reviewer());
+
+  assert.equal(result.ok, true);
+  assert.equal(created, 0);
+  assert.equal(result.data.container.mode, 'project');
+  assert.equal(result.data.container.epicKey, null);
+  assert.equal(result.data.container.roundId, 'project:ET');
+  assert.equal(result.data.container.assigneeId, 'acc-qa');
+});
+
+test('changing the epic starts a new round and leaves the old tickets alone', async () => {
+  await writeContainer(canvasKey, { mode: 'epic', epicKey: 'ET-1', projectKey: 'ET' });
+  await writeTicket(canvasKey, 'https://shopify.example/checkout', {
+    key: 'ET-2',
+    tool: 'spelling',
+    roundId: 'epic:ET-1',
+  });
+
+  onRequest(
+    (request) => request.method === 'GET' && request.path.includes('/issue/ET-9?fields='),
+    () => jsonResponse(200, {
+      fields: {
+        project: { key: 'ET' },
+        issuetype: { name: 'Epic', hierarchyLevel: 1 },
+      },
+    }),
+  );
+
+  await qaContainer({
+    canvasId: canvasKey,
+    mode: 'epic',
+    action: 'join',
+    projectKey: 'ET',
+    epicKey: 'ET-9',
+  }, reviewer());
+
+  const stored = await readContainer(canvasKey);
+  assert.equal(stored.roundId, 'epic:ET-9');
+
+  // Nothing was written to the old ticket, and it is no longer this round's.
+  const work = await readWorkItem(canvasKey, 'epic:ET-9', 'https://shopify.example/checkout', 'spelling');
+  assert.equal(work, null);
+});
+
+test('the epic list names the epics a reviewer could join', async () => {
+  onRequest(
+    (request) => request.method === 'POST' && request.path.includes('/search/jql'),
+    () => jsonResponse(200, {
+      issues: [{
+        key: 'ET-4',
+        fields: { summary: 'Sprint 14', status: { name: 'In progress' }, assignee: null },
+      }],
+    }),
+  );
+
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    op: 'list',
+    projectKey: 'ET',
+  }, reviewer());
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.epics.map((epic) => epic.key), ['ET-4']);
+});
+
+test('the pack gate applies to the container too', async () => {
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    mode: 'project',
+    projectKey: 'ET',
+  }, reviewer({ qaAvailable: false }));
+
+  assert.equal(result.error.code, 'UPGRADE_REQUIRED');
+});

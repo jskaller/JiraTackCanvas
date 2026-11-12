@@ -18,7 +18,13 @@ import { normalizeUrl } from '../shared/urlNormalize.js';
 
 const EPIC_PREFIX = 'qaEpic:';
 const WORK_PREFIX = 'qaWork:';
-const RECORD_VERSION = 1;
+const WORK_ITEM_PREFIX = 'qaWorkItem:';
+const RECORD_VERSION = 2;
+
+const TOOL_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const MAX_WORK_FINDINGS = 100;
+const MAX_FINDING_TEXT = 300;
+const MAX_EVIDENCE_JSON = 700;
 
 /** Jira's key shape. Anything else is refused rather than used in a key. */
 const TICKET_KEY_RE = /^[A-Z][A-Z0-9_]{0,15}-\d{1,9}$/;
@@ -55,6 +61,160 @@ export function epicStorageKey(canvasKey) {
   return `${EPIC_PREFIX}${digest(canvasKey, 12)}`;
 }
 
+/**
+ * The round a canvas is raising into.
+ *
+ * A round is a container: an epic, or a project when the reviewer wants
+ * parentless tasks. Its id is derived from the container rather than stored, so
+ * it cannot drift from the thing it names, and changing the epic changes the
+ * id — which is what makes a new round start with no associated work.
+ */
+export function roundIdFor({ mode, epicKey, projectKey } = {}) {
+  if (mode === 'epic') {
+    const key = String(epicKey == null ? '' : epicKey).trim();
+    return isTicketKey(key) ? `epic:${key}` : null;
+  }
+  const project = String(projectKey == null ? '' : projectKey).trim().toUpperCase();
+  return mode === 'project' && project ? `project:${project}` : null;
+}
+
+export function roundIsEpic(roundId) {
+  return String(roundId == null ? '' : roundId).startsWith('epic:');
+}
+
+export function epicKeyOfRound(roundId) {
+  return roundIsEpic(roundId) ? String(roundId).slice('epic:'.length) : null;
+}
+
+/**
+ * The container this canvas raises into, or null when none was chosen.
+ *
+ * Version 1 of the record held only an epic key, minted lazily by the first
+ * raise. It is still read as an epic container so an in-flight canvas keeps
+ * working; its project is filled in by the caller once known.
+ */
+export async function readContainer(canvasKey) {
+  let stored;
+  try {
+    stored = await kvsGet(epicStorageKey(canvasKey));
+  } catch (e) {
+    console.error('[JiraTack] QA container read failed:', e && e.message ? e.message : e);
+    return null;
+  }
+  if (!stored || typeof stored !== 'object') return null;
+
+  if (!stored.mode) {
+    if (!isTicketKey(stored.key)) return null;
+    return {
+      mode: 'epic',
+      epicKey: stored.key,
+      projectKey: null,
+      assigneeId: null,
+      url: typeof stored.url === 'string' ? stored.url : '',
+      roundId: `epic:${stored.key}`,
+      startedAt: null,
+      startedBy: null,
+      updatedAt: typeof stored.updatedAt === 'string' ? stored.updatedAt : null,
+    };
+  }
+
+  const mode = stored.mode === 'project' ? 'project' : 'epic';
+  const epicKey = mode === 'epic' && isTicketKey(stored.epicKey) ? stored.epicKey : null;
+  const projectKey = typeof stored.projectKey === 'string' && stored.projectKey
+    ? stored.projectKey.toUpperCase()
+    : null;
+  if (mode === 'epic' && !epicKey) return null;
+  if (mode === 'project' && !projectKey) return null;
+
+  return {
+    mode,
+    epicKey,
+    projectKey,
+    assigneeId: typeof stored.assigneeId === 'string' && stored.assigneeId ? stored.assigneeId : null,
+    url: typeof stored.url === 'string' ? stored.url : '',
+    roundId: mode === 'epic' ? `epic:${epicKey}` : `project:${projectKey}`,
+    startedAt: typeof stored.startedAt === 'string' ? stored.startedAt : null,
+    startedBy: typeof stored.startedBy === 'string' ? stored.startedBy : null,
+    updatedAt: typeof stored.updatedAt === 'string' ? stored.updatedAt : null,
+  };
+}
+
+/**
+ * Bind the canvas to a container.
+ *
+ * Re-binding the same container preserves its start time (the round has not
+ * changed). Binding a different one starts a new round without touching any
+ * ticket: the association is derived from the round id, so old work item
+ * records simply stop matching.
+ */
+export async function writeContainer(canvasKey, {
+  mode,
+  epicKey,
+  projectKey,
+  assigneeId,
+  url,
+  startedAt,
+  startedBy,
+} = {}) {
+  const roundId = roundIdFor({ mode, epicKey, projectKey });
+  if (!roundId) return false;
+  const epic = roundIsEpic(roundId);
+
+  let previous = null;
+  try {
+    previous = await readContainer(canvasKey);
+  } catch (e) {
+    previous = null;
+  }
+  const sameRound = Boolean(previous && previous.roundId === roundId);
+  const project = typeof projectKey === 'string' && projectKey.trim()
+    ? projectKey.trim().toUpperCase()
+    : (sameRound ? previous.projectKey : null);
+
+  const record = {
+    version: RECORD_VERSION,
+    mode: epic ? 'epic' : 'project',
+    epicKey: epic ? epicKeyOfRound(roundId) : null,
+    projectKey: project,
+    assigneeId: typeof assigneeId === 'string' && assigneeId.trim() ? assigneeId.trim() : null,
+    url: typeof url === 'string' ? url : '',
+    roundId,
+    startedAt: sameRound && previous.startedAt
+      ? previous.startedAt
+      : (typeof startedAt === 'string' && startedAt ? startedAt : new Date().toISOString()),
+    startedBy: sameRound && previous.startedBy
+      ? previous.startedBy
+      : (typeof startedBy === 'string' && startedBy ? startedBy : null),
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    await kvsSet(epicStorageKey(canvasKey), record);
+    return true;
+  } catch (e) {
+    console.error('[JiraTack] QA container write failed:', e && e.message ? e.message : e);
+    return false;
+  }
+}
+
+/** The epic of the current round, in the shape the older callers expected. */
+export async function readEpic(canvasKey) {
+  const container = await readContainer(canvasKey);
+  if (!container || !container.epicKey) return null;
+  return { key: container.epicKey, url: container.url, updatedAt: container.updatedAt };
+}
+
+export async function writeEpic(canvasKey, { key, url }) {
+  const existing = await readContainer(canvasKey);
+  return writeContainer(canvasKey, {
+    mode: 'epic',
+    epicKey: key,
+    url,
+    projectKey: existing && existing.epicKey === key ? existing.projectKey : null,
+    assigneeId: existing && existing.epicKey === key ? existing.assigneeId : null,
+  });
+}
+
 function pageScope(canvasKey, pageUrl) {
   return `${WORK_PREFIX}${digest(canvasKey, 12)}:${digest(normalizeUrl(pageUrl) || pageUrl, 16)}:`;
 }
@@ -63,37 +223,152 @@ export function workStorageKey(canvasKey, pageUrl, ticketKey) {
   return `${pageScope(canvasKey, pageUrl)}${String(ticketKey || '').trim()}`;
 }
 
-export async function readEpic(canvasKey) {
+function roundScope(canvasKey, roundId) {
+  return `${WORK_ITEM_PREFIX}${digest(canvasKey, 12)}:${digest(roundId, 12)}:`;
+}
+
+/**
+ * One work item's record: the identity that makes a ticket updateable.
+ *
+ * Keyed by (canvas, round, page, tool) rather than by ticket key, so asking
+ * "does this work item have a ticket?" is one deterministic read. That is the
+ * question the per-row action asks on every click.
+ */
+export function workItemStorageKey(canvasKey, roundId, pageUrl, tool) {
+  const round = String(roundId == null ? '' : roundId).trim();
+  const id = String(tool == null ? '' : tool).trim();
+  if (!round || !TOOL_RE.test(id)) return null;
+  return `${roundScope(canvasKey, round)}${digest(normalizeUrl(pageUrl) || pageUrl, 16)}:${id}`;
+}
+
+export async function readWorkItem(canvasKey, roundId, pageUrl, tool) {
+  const storageKey = workItemStorageKey(canvasKey, roundId, pageUrl, tool);
+  if (!storageKey) return null;
   let stored;
   try {
-    stored = await kvsGet(epicStorageKey(canvasKey));
+    stored = await kvsGet(storageKey);
   } catch (e) {
-    console.error('[JiraTack] QA epic read failed:', e && e.message ? e.message : e);
+    console.error('[JiraTack] QA work item read failed:', e && e.message ? e.message : e);
     return null;
   }
-  if (!stored || typeof stored !== 'object' || !isTicketKey(stored.key)) return null;
+  if (!stored || typeof stored !== 'object') return null;
   return {
-    key: stored.key,
-    url: typeof stored.url === 'string' ? stored.url : '',
+    key: isTicketKey(stored.key) ? stored.key : null,
+    roundId: typeof stored.roundId === 'string' ? stored.roundId : roundId,
+    tool: String(tool || ''),
+    pageUrl: normalizeUrl(pageUrl) || String(pageUrl || ''),
+    status: stored.status === 'creating' ? 'creating' : 'ready',
+    findings: compactFindings(stored.findings),
+    bodyHash: typeof stored.bodyHash === 'string' ? stored.bodyHash : '',
     updatedAt: typeof stored.updatedAt === 'string' ? stored.updatedAt : null,
   };
 }
 
-export async function writeEpic(canvasKey, { key, url }) {
-  if (!isTicketKey(key)) return false;
+export async function writeWorkItem(canvasKey, roundId, pageUrl, tool, {
+  key,
+  status,
+  findings,
+  bodyHash,
+} = {}) {
+  const storageKey = workItemStorageKey(canvasKey, roundId, pageUrl, tool);
+  if (!storageKey) return false;
   const record = {
     version: RECORD_VERSION,
-    key,
-    url: typeof url === 'string' ? url : '',
+    roundId,
+    key: isTicketKey(key) ? key : null,
+    tool: String(tool || ''),
+    status: status === 'creating' ? 'creating' : 'ready',
+    pageUrl: normalizeUrl(pageUrl) || String(pageUrl || ''),
+    findings: compactFindings(findings),
+    bodyHash: String(bodyHash || '').slice(0, 64),
     updatedAt: new Date().toISOString(),
   };
   try {
-    await kvsSet(epicStorageKey(canvasKey), record);
+    await kvsSet(storageKey, record);
     return true;
   } catch (e) {
-    console.error('[JiraTack] QA epic write failed:', e && e.message ? e.message : e);
+    console.error('[JiraTack] QA work item write failed:', e && e.message ? e.message : e);
     return false;
   }
+}
+
+/**
+ * This page's work items for a round: one per tool, with the ticket key and
+ * the finding keys currently on it. The panel needs the keys after a reload,
+ * or every row would look unticketed and the first click would file a second
+ * ticket.
+ */
+export async function listWorkItems(canvasKey, roundId, pageUrl) {
+  const scope = `${roundScope(canvasKey, roundId)}${digest(normalizeUrl(pageUrl) || String(pageUrl || ''), 16)}:`;
+  let entries;
+  try {
+    entries = await kvsQueryAll(scope, { max: 100 });
+  } catch (e) {
+    console.error('[JiraTack] QA work item list failed:', e && e.message ? e.message : e);
+    return [];
+  }
+  return entries
+    .map((entry) => (entry && entry.value) || null)
+    .filter((value) => value && typeof value === 'object' && isTicketKey(value.key))
+    .map((value) => ({
+      tool: typeof value.tool === 'string' ? value.tool : '',
+      key: value.key,
+      findings: compactFindings(value.findings).map((finding) => finding.key),
+      updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : null,
+    }));
+}
+
+function clean(value, limit = MAX_FINDING_TEXT) {
+  if (value == null) return '';
+  const text = typeof value === 'string' ? value : String(value);
+  return text.length > limit ? `${text.slice(0, limit - 1)}\u2026` : text;
+}
+
+function compactEvidence(evidence) {
+  if (!evidence || typeof evidence !== 'object') return null;
+  const out = {};
+  ['context', 'sentence', 'actual', 'expected', 'word', 'placement', 'percent'].forEach((name) => {
+    const value = evidence[name];
+    if (typeof value === 'string' && value) out[name] = clean(value, 300);
+  });
+  if (Array.isArray(evidence.suggestions)) {
+    out.suggestions = evidence.suggestions.slice(0, 6).map((item) => clean(item, 40));
+  }
+  if (evidence.lowConfidence === true) out.lowConfidence = true;
+  if (Object.keys(out).length === 0) return null;
+  try {
+    if (JSON.stringify(out).length > MAX_EVIDENCE_JSON) {
+      // Keep what a reader needs to find the text; drop the rest rather than
+      // store a record too large to write.
+      const context = out.context || out.sentence || '';
+      return context ? { context } : null;
+    }
+  } catch (e) {
+    return null;
+  }
+  return out;
+}
+
+/** A finding reduced to what the ticket body renders, and capped. */
+export function compactFinding(finding) {
+  if (!finding || typeof finding !== 'object') return null;
+  const key = clean(finding.key, 200).trim();
+  if (!key) return null;
+  return {
+    key,
+    message: clean(finding.message),
+    target: clean(finding.target, 200),
+    fix: clean(finding.fix),
+    placement: clean(finding.placement, 40),
+    evidence: compactEvidence(finding.evidence),
+  };
+}
+
+export function compactFindings(list) {
+  return (Array.isArray(list) ? list : [])
+    .map(compactFinding)
+    .filter(Boolean)
+    .slice(0, MAX_WORK_FINDINGS);
 }
 
 /** The ticket a work item was raised to, or null when it has never been raised. */
@@ -112,11 +387,12 @@ export async function readTicket(canvasKey, pageUrl, ticketKey) {
     tool: typeof stored.tool === 'string' ? stored.tool : '',
     label: typeof stored.label === 'string' ? stored.label : '',
     bodyHash: typeof stored.bodyHash === 'string' ? stored.bodyHash : '',
+    roundId: typeof stored.roundId === 'string' ? stored.roundId : null,
     updatedAt: typeof stored.updatedAt === 'string' ? stored.updatedAt : null,
   };
 }
 
-export async function writeTicket(canvasKey, pageUrl, { key, tool, label, bodyHash }) {
+export async function writeTicket(canvasKey, pageUrl, { key, tool, label, bodyHash, roundId }) {
   if (!isTicketKey(key)) return false;
   const record = {
     version: RECORD_VERSION,
@@ -125,6 +401,9 @@ export async function writeTicket(canvasKey, pageUrl, { key, tool, label, bodyHa
     tool: String(tool || '').slice(0, 32),
     label: String(label || '').slice(0, 120),
     bodyHash: String(bodyHash || '').slice(0, 64),
+    // Which round filed this ticket. Absent on records written before rounds
+    // existed, which is how the panel tells "this round" from "earlier".
+    roundId: typeof roundId === 'string' && roundId ? roundId : null,
     updatedAt: new Date().toISOString(),
   };
   try {
@@ -169,6 +448,7 @@ function ticketOf(entry) {
     pageUrl: typeof value.pageUrl === 'string' ? value.pageUrl : '',
     tool: typeof value.tool === 'string' ? value.tool : '',
     label: typeof value.label === 'string' ? value.label : '',
+    roundId: typeof value.roundId === 'string' ? value.roundId : null,
     updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : null,
   };
 }

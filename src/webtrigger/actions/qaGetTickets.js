@@ -2,7 +2,7 @@ import { errorResult } from '../../lib/errors.js';
 import { canAccessCanvas } from '../middleware/scope.js';
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
-import { listTickets, readEpic } from '../../lib/qaTickets.js';
+import { listTickets, listWorkItems, readContainer } from '../../lib/qaTickets.js';
 
 /**
  * What this page has already been raised to.
@@ -45,10 +45,33 @@ export async function qaGetTickets(payload, claims) {
   );
   const canvasKey = (canvas && canvas.key) || request.canvasId;
 
-  const [epic, tickets] = await Promise.all([
-    readEpic(canvasKey),
+  const container = await readContainer(canvasKey);
+  const [tickets, work] = await Promise.all([
     listTickets(canvasKey, request.pageUrl),
+    container ? listWorkItems(canvasKey, container.roundId, request.pageUrl) : Promise.resolve([]),
   ]);
 
-  return { ok: true, data: { epic, tickets } };
+  // Tickets from an earlier round are still on the page and still worth
+  // linking, but they are not this round's work: the panel must not offer to
+  // update them, because the reviewer chose a different container.
+  const current = container
+    ? tickets.filter((ticket) => ticket.roundId === container.roundId)
+    : [];
+  const earlier = tickets.filter((ticket) => !container || ticket.roundId !== container.roundId);
+
+  return {
+    ok: true,
+    data: {
+      // `epic` stays for callers that only want the container key.
+      epic: container && container.epicKey
+        ? { key: container.epicKey, url: container.url, updatedAt: container.updatedAt }
+        : null,
+      container,
+      tickets: current,
+      earlier,
+      // Which findings are on each work item's ticket, so a reload can render
+      // the rows as they are rather than as if nothing had been filed.
+      work,
+    },
+  };
 }

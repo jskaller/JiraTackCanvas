@@ -1,18 +1,25 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetKvs, seedKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import {
+  compactFindings,
   epicStorageKey,
   isTicketKey,
   keyNumber,
   listTickets,
+  readContainer,
   readEpic,
   readTicket,
+  readWorkItem,
+  roundIdFor,
   sortTickets,
+  workItemStorageKey,
   workStorageKey,
+  writeContainer,
   writeEpic,
   writeTicket,
+  writeWorkItem,
 } from './qaTickets.js';
 
 const CANVAS = 'Fixture canvas';
@@ -104,4 +111,118 @@ test('storage keys never embed the canvas name or the URL', () => {
   assert.equal(epicStorageKey(CANVAS).includes('Fixture'), false);
   assert.equal(workStorageKey(CANVAS, PAGE, 'DEV-12').includes('shopify'), false);
   assert.equal(workStorageKey(CANVAS, PAGE, 'DEV-12').endsWith('DEV-12'), true);
+});
+
+test('a round is the epic, or the project when there is no epic', () => {
+  assert.equal(roundIdFor({ mode: 'epic', epicKey: 'ET-1' }), 'epic:ET-1');
+  assert.equal(roundIdFor({ mode: 'epic', epicKey: 'nonsense' }), null);
+  assert.equal(roundIdFor({ mode: 'project', projectKey: 'et' }), 'project:ET');
+  assert.equal(roundIdFor({ mode: 'project', projectKey: '' }), null);
+});
+
+test('the container round-trips with its project and assignee', async () => {
+  assert.equal(await readContainer(CANVAS), null);
+
+  assert.equal(await writeContainer(CANVAS, {
+    mode: 'epic',
+    epicKey: 'ET-1',
+    projectKey: 'ET',
+    assigneeId: 'acc-qa',
+    url: 'https://example/browse/ET-1',
+  }), true);
+
+  const container = await readContainer(CANVAS);
+  assert.equal(container.mode, 'epic');
+  assert.equal(container.epicKey, 'ET-1');
+  assert.equal(container.projectKey, 'ET');
+  assert.equal(container.assigneeId, 'acc-qa');
+  assert.equal(container.roundId, 'epic:ET-1');
+});
+
+test('re-binding the same epic keeps the round; a different epic starts a new one', async () => {
+  await writeContainer(CANVAS, { mode: 'epic', epicKey: 'ET-1', projectKey: 'ET' });
+  const first = await readContainer(CANVAS);
+  assert.ok(first.startedAt);
+
+  await new Promise((resolve) => { setTimeout(resolve, 2); });
+  await writeContainer(CANVAS, { mode: 'epic', epicKey: 'ET-1', projectKey: 'ET', assigneeId: 'acc-qa' });
+  const same = await readContainer(CANVAS);
+  assert.equal(same.startedAt, first.startedAt);
+  assert.equal(same.assigneeId, 'acc-qa');
+
+  await writeContainer(CANVAS, { mode: 'epic', epicKey: 'ET-9', projectKey: 'ET' });
+  const next = await readContainer(CANVAS);
+  assert.equal(next.roundId, 'epic:ET-9');
+  assert.notEqual(next.startedAt, first.startedAt);
+});
+
+test('a project container has no epic and still defines a round', async () => {
+  await writeContainer(CANVAS, { mode: 'project', projectKey: 'et' });
+  const container = await readContainer(CANVAS);
+  assert.equal(container.mode, 'project');
+  assert.equal(container.epicKey, null);
+  assert.equal(container.roundId, 'project:ET');
+});
+
+test('a version 1 epic record is still read as a container', async () => {
+  seedKvs({ [epicStorageKey(CANVAS)]: { version: 1, key: 'ET-3', url: '' } });
+
+  const container = await readContainer(CANVAS);
+  assert.equal(container.mode, 'epic');
+  assert.equal(container.epicKey, 'ET-3');
+  assert.equal(container.projectKey, null);
+  assert.equal(container.roundId, 'epic:ET-3');
+});
+
+test('a work item is one deterministic read, scoped by round and page', async () => {
+  assert.equal(await readWorkItem(CANVAS, 'epic:ET-1', PAGE, 'spelling'), null);
+
+  assert.equal(await writeWorkItem(CANVAS, 'epic:ET-1', PAGE, 'spelling', {
+    key: 'ET-2',
+    findings: [{ key: 'spelling:k1', message: '"Montefiore"' }],
+    bodyHash: 'abc',
+  }), true);
+
+  const item = await readWorkItem(CANVAS, 'epic:ET-1', PAGE, 'spelling');
+  assert.equal(item.key, 'ET-2');
+  assert.equal(item.status, 'ready');
+  assert.equal(item.findings.length, 1);
+  assert.equal(item.findings[0].message, '"Montefiore"');
+
+  // A new round does not inherit the association: that is the reset.
+  assert.equal(await readWorkItem(CANVAS, 'epic:ET-9', PAGE, 'spelling'), null);
+  // A different tool is a different work item.
+  assert.equal(await readWorkItem(CANVAS, 'epic:ET-1', PAGE, 'grammar'), null);
+  // A different page too.
+  assert.equal(await readWorkItem(CANVAS, 'epic:ET-1', 'https://shopify.example/other', 'spelling'), null);
+});
+
+test('a work item storage key refuses an id JiraTack did not issue', () => {
+  assert.equal(workItemStorageKey(CANVAS, 'epic:ET-1', PAGE, 'Spelling!'), null);
+  assert.equal(workItemStorageKey(CANVAS, '', PAGE, 'spelling'), null);
+  assert.equal(workItemStorageKey(CANVAS, 'epic:ET-1', PAGE, 'spelling').includes('shopify'), false);
+});
+
+test('stored findings are capped so the record always fits', () => {
+  const long = 'x'.repeat(1000);
+  const findings = compactFindings([
+    { key: 'k1', message: long, target: long, fix: long, evidence: { context: long, segments: [{ text: long }] } },
+    { key: '', message: 'no key' },
+    null,
+  ]);
+
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].key, 'k1');
+  assert.ok(findings[0].message.length <= 300);
+  assert.ok(JSON.stringify(findings[0].evidence).length <= 700);
+  assert.equal(findings[0].evidence.context.slice(0, 1), 'x');
+});
+
+test('the page listing says which round filed each ticket', async () => {
+  await writeTicket(CANVAS, PAGE, { key: 'ET-2', tool: 'spelling', roundId: 'epic:ET-1' });
+  await writeTicket(CANVAS, PAGE, { key: 'ET-3', tool: 'spelling' });
+
+  const tickets = await listTickets(CANVAS, PAGE);
+  assert.equal(tickets.find((ticket) => ticket.key === 'ET-2').roundId, 'epic:ET-1');
+  assert.equal(tickets.find((ticket) => ticket.key === 'ET-3').roundId, null);
 });

@@ -198,14 +198,20 @@ once.
 | Epic | `[JiraTack] QA — <Canvas>` | index of pages and their work items, with ticket keys | viewport centre | `qa.role = 'epic'`, `qa.canvasKey` |
 | Task | `[/page] [<Tool>]: <label>` | the work item's kept findings (§4) | the work item's first finding | `qa.role = 'work'`, `qa.tool`, `qa.canvasKey`, `qa.pageUrl` |
 
-**Structure.** One epic per canvas, one task per **work item** — a comparison for copy diff, a
-tool run otherwise. **No sub-tasks.** One epic avoids putting twenty epics on the board for a
+**Structure.** A **container** is chosen before anything is raised: an **epic**, or a **project**
+when the reviewer wants standalone tasks. One task per **work item** — a comparison for copy diff,
+a tool run otherwise. **No sub-tasks.** One epic avoids putting twenty epics on the board for a
 twenty-page review, and the summary carries the page so the epic still reads page by page.
-A project with no Epic issue type degrades to a Task container with sub-tasks and says so.
 
 Rules that follow:
 
-- **The project is chosen at raise time** (Q3), never inferred.
+- **The container is chosen up front** and stored on the canvas; a raise never invents one
+  (`NO_CONTAINER`). Project mode files the same tasks with no parent and no epic link, and says
+  `degraded: true`. A project with no Epic type can therefore still be reviewed; it just cannot
+  host an epic.
+- **The container is the round.** Its id (`epic:ET-1` or `project:ET`) scopes every work item
+  record, so choosing a different epic starts a new round with no association to the old one, and
+  no ticket is moved, commented on or deleted.
 - A work item with nothing kept and no ticket **creates nothing**.
 - Summaries carry **no counts**; a count only means anything inside the session that produced
   it, so it lives in the body where the next update archives it.
@@ -213,18 +219,25 @@ Rules that follow:
   page live in metadata, not labels — URLs are not label-safe.
 - Storage keys never embed the canvas name or the URL.
 
-### 2.5 Updating a ticket (amended 2026-11-11)
+### 2.5 Updating a ticket (amended 2026-11-12)
 
-1. The panel sends `updateKey` — the ticket it was given last time — when the reviewer leaves
-   *Update existing tickets where they exist* ticked. The server honours it **only if the key is
-   registered to this canvas and page**, so a browser cannot retarget an arbitrary issue.
-2. If the work item's contents hash the same, nothing is written: no GET, no comment, no update.
-3. Otherwise the previous description is appended as a comment and the description replaced.
-4. A work item whose kept findings all become *Leave as is* gets a comment — "No kept findings in
-   this cycle, or findings have been removed. This ticket no longer requires work or action." —
-   and its status is left alone.
-5. Comparisons are page-session state, so after a reload the panel offers this page's tickets,
-   newest key first, and a re-added comparison can attach to the ticket it updates.
+1. A work item's record is keyed by **(canvas, round, page, tool)**, so "does this have a ticket?"
+   is one deterministic read. The record holds the **finding set**; a click adds or removes one
+   finding, and the server renders the body from what it stored. Clicks commute, and two
+   reviewers cannot overwrite each other's view of the set.
+2. The first click creates the ticket, inheriting the container's assignee and epic. Later clicks
+   update the same key. If the identity record is missing but the page listing has a ticket from
+   this round for the same tool, that ticket is adopted rather than a second one filed.
+3. If the work item's contents hash the same, nothing is written: no GET, no update.
+4. Removing the last finding **keeps the ticket** and rewrites the body — for spelling, "No
+   spelling suggestions at this time." Deleting would break the key on the row, the link in the
+   epic body and any notification, so it is never automatic.
+5. **Tool-owned task bodies are replaced, not archived.** Archiving every change would turn one
+   ticket into a comment log of every click; the archive comment stays for human-edited bodies.
+6. A click carrying a `roundId` that is not the canvas's current round is refused
+   (`CONTAINER_MISMATCH`), so a tab opened before the epic changed cannot update the old ticket.
+7. After a reload the panel renders the rows from `work` in `qaGetTickets`: on-ticket findings are
+   ticked because the record says so, not because the panel remembered.
 
 ### 2.6 Run modes
 

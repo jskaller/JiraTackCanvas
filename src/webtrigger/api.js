@@ -14,6 +14,8 @@ import { getStyleGuide } from './actions/getStyleGuide.js';
 import { qaGetDecisions, qaSaveDecisions } from './actions/qaDecisions.js';
 import { qaGetIgnore, qaSetIgnore } from './actions/qaIgnore.js';
 import { qaRaise } from './actions/qaRaise.js';
+import { qaContainer } from './actions/qaContainer.js';
+import { qaToggleFinding } from './actions/qaToggleFinding.js';
 import { qaGetTickets } from './actions/qaGetTickets.js';
 import { listCanvasesForUser } from './actions/listCanvasesForUser.js';
 import { createCanvas } from './actions/createCanvas.js';
@@ -189,6 +191,21 @@ export const handler = async (req, context) => {
       const auth = await authenticate(req, context, ['create', 'view', 'universal']);
       if (!auth.ok) return envelope(auth);
       return envelope(await qaRaise(payload, auth.claims), { okStatus: true });
+    }
+
+    // Where this canvas raises into: an epic, or a project. Chosen deliberately,
+    // because a raise must never invent a target.
+    if (action === 'qaContainer') {
+      const auth = await authenticate(req, context, ['create', 'view', 'universal']);
+      if (!auth.ok) return envelope(auth);
+      return envelope(await qaContainer(payload, auth.claims), { okStatus: true });
+    }
+
+    // One finding, one click, written straight to the work item's ticket.
+    if (action === 'qaToggleFinding') {
+      const auth = await authenticate(req, context, ['create', 'view', 'universal']);
+      if (!auth.ok) return envelope(auth);
+      return envelope(await qaToggleFinding(payload, auth.claims), { okStatus: true });
     }
 
     // The tickets this page has already been raised to, so the panel can link

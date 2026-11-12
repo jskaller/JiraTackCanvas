@@ -844,6 +844,47 @@ The tool list, per-tool rules and build notes are kept in `docs/QA-PACK.md`.
 
 **Applies to:** `docs/QA-PACK.md`; DECISIONS D49, D50; PR-21; `src/extension/*`, `src/bookmarklet/*`, `src/webtrigger/actions/exchangeToken.js`.
 
+### D52 — The QA round is a container chosen before any raise
+
+**Status:** Resolved (2026-11-12)
+
+**Question:** the panel used to mint an epic inside the first raise and ask for a project every
+time. Projects and epics are created all the time in normal Jira use, so what is the target of a
+raise, and how does changing it behave?
+
+**Resolution:**
+
+1. **A container is chosen explicitly and stored on the canvas**: an epic, or a project when the
+   reviewer wants standalone tasks. It is read back with the canvas, so the panel never asks for a
+   project per raise. A project with no Epic type can still be reviewed; its tasks simply have no
+   parent.
+2. **The container is the round.** Its id (`epic:ET-1`, `project:ET`) scopes every work item
+   record. Choosing a different epic starts a new round: no ticket is moved, re-parented,
+   commented on or deleted. The old round's tickets keep their epic, their body and their index
+   entry; the panel just stops matching them, and the next click files new ones.
+3. **A raise never creates a container** (`NO_CONTAINER`), and a container whose epic no longer
+   exists is reported (`CONTAINER_MISSING`) rather than silently replaced. A stale round is
+   refused (`CONTAINER_MISMATCH`), so a tab opened before the change cannot touch the old ticket.
+4. **One work item, one ticket.** Identity is (canvas, round, page, tool), keyed deterministically,
+   with the finding set stored beside it. A click adds or removes one finding, so clicks commute
+   and the body is rendered from stored state rather than from what the panel happened to send.
+5. **Removing the last finding keeps the ticket** and rewrites it ("No spelling suggestions at
+   this time"), because deleting breaks the key shown on the row, the link in the epic body and
+   any notification, and needs a permission a reviewer may not hold.
+6. **Tool-owned bodies are replaced, not archived.** An archive comment per click turns the ticket
+   into a log of the review rather than a request for work. Archive stays for human-edited bodies.
+7. **Runs are not gated**; writes are. Running is read-only, and the moment a reviewer most wants
+   to run is when they have not committed to a container yet. The first ticket click opens the
+   container sheet, so the choice is made where it matters.
+
+**Rejected alternatives:** creating the epic on first raise (the target was unknowable until
+something was filed); per-raise project picker (same question asked repeatedly, and the snapshot
+went stale); re-parenting or deleting the old round's tickets (destructive, needs permissions, and
+contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis).
+
+**Applies to:** `CONTRACTS.md` §3.14–3.17; SPEC §10.6; `src/lib/qaTickets.js`;
+`src/webtrigger/actions/qaContainer.js`, `qaToggleFinding.js`, `qaRaise.js`, `qaGetTickets.js`.
+
 ## How to update this file
 
 When a decision is resolved:

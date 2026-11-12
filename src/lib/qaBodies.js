@@ -152,6 +152,9 @@ function defaultItem(finding) {
   const parts = [strong((finding && finding.message) || 'Finding')];
   if (finding && finding.target) parts.push(textNode(` \u2014 ${clean(finding.target, 200)}`));
   if (finding && finding.fix) parts.push(textNode(` \u00b7 ${clean(finding.fix, MAX_CONTEXT)}`));
+  // Where on the page it is, so a reader can find it without a selector: the
+  // panel speaks in reading order, not in CSS.
+  if (finding && finding.placement) parts.push(textNode(` \u00b7 ${clean(finding.placement, 40)}`));
   const context = contextOf(finding);
   if (context) parts.push(textNode(` \u00b7 \u201c${context}\u201d`));
   return para(parts);
@@ -440,7 +443,14 @@ export function qaEpicBody({
 }
 
 /** The body of a work item whose kept set has emptied. */
-export function qaEmptyBody({ toolName, label, pageUrl, cycleAt, reviewerName } = {}) {
+export function qaEmptyBody({
+  toolName,
+  label,
+  pageUrl,
+  cycleAt,
+  reviewerName,
+  message,
+} = {}) {
   const content = [];
   const when = formatWhen(cycleAt);
   const context = [reviewerName ? `Reviewed by ${clean(reviewerName, 80)}` : '', when]
@@ -453,7 +463,10 @@ export function qaEmptyBody({ toolName, label, pageUrl, cycleAt, reviewerName } 
     content.push(para([strong(named ? `${name} \u00b7 ${named}` : name)]));
   }
   content.push(para([
-    textNode('No kept findings in this cycle, or findings have been removed. This ticket no longer requires work or action.'),
+    textNode(
+      message
+        || 'No kept findings in this cycle, or findings have been removed. This ticket no longer requires work or action.',
+    ),
   ]));
   return buildIssueDescription({
     bodyAdf: { type: 'doc', version: 1, content },

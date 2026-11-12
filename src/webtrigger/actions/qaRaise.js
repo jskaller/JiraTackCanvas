@@ -8,16 +8,14 @@ import { writeMetadata } from '../../lib/metadata.js';
 import {
   qaEmptyBody,
   qaEpicBody,
-  qaEpicSummary,
   qaTaskBody,
   qaTaskSummary,
 } from '../../lib/qaBodies.js';
 import {
   isTicketKey,
   listCanvasTickets,
-  readEpic,
+  readContainer,
   readTicket,
-  writeEpic,
   writeTicket,
 } from '../../lib/qaTickets.js';
 
@@ -171,7 +169,7 @@ async function userCanCreateIn(projectKey, accountId) {
   }
 }
 
-async function projectIsAllowed(projectKey, claims) {
+export async function projectIsAllowed(projectKey, claims) {
   const listed = Array.isArray(claims.permittedProjects) && claims.permittedProjects.length > 0;
   if (!listed) return true;
   if (claims.permittedProjects.includes(projectKey)) return true;
@@ -183,7 +181,7 @@ async function projectIsAllowed(projectKey, claims) {
   return allowed !== false;
 }
 
-async function loadIssueTypes(projectKey) {
+export async function loadIssueTypes(projectKey) {
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes`);
   if (!res.ok) return { ok: false, status: res.status };
   const data = await res.json();
@@ -203,7 +201,7 @@ async function loadIssueTypes(projectKey) {
  * ones use `parent`. Ask createmeta for this issue type rather than guessing:
  * picking the wrong one rejects every create.
  */
-async function epicLinkField(projectKey, typeId) {
+export async function epicLinkField(projectKey, typeId) {
   const res = await api.asApp().requestJira(
     route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes/${typeId}`,
   );
@@ -221,7 +219,7 @@ async function epicLinkField(projectKey, typeId) {
   }
 }
 
-async function createQaIssue(fields) {  const post = (body) => api.asApp().requestJira(
+export async function createQaIssue(fields) {  const post = (body) => api.asApp().requestJira(
     route`/rest/api/3/issue?overrideScreenSecurity=true&overrideEditableFlag=true`,
     {
       method: 'POST',
@@ -252,7 +250,7 @@ async function createQaIssue(fields) {  const post = (body) => api.asApp().reque
   return { ok: true, key: created.key, url: created.self || null };
 }
 
-async function updateQaIssue(key, fields) {
+export async function updateQaIssue(key, fields) {
   const res = await api.asApp().requestJira(
     route`/rest/api/3/issue/${key}?overrideScreenSecurity=true&overrideEditableFlag=true`,
     {
@@ -271,7 +269,7 @@ async function updateQaIssue(key, fields) {
   return { ok: false, status: res.status, detail: detail.slice(0, 600) };
 }
 
-async function issueExists(key) {
+export async function issueExists(key) {
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/${key}?fields=summary`);
   return res.ok;
 }
@@ -371,15 +369,50 @@ function groupByPage(tickets) {
     .sort((left, right) => left.pageUrl.localeCompare(right.pageUrl));
 }
 
+/** The project an epic lives in, when the container record predates projects. */
+export async function projectOfEpic(epicKey) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${epicKey}?fields=project`);
+  if (!res.ok) return null;
+  try {
+    const data = await res.json();
+    return (data && data.fields && data.fields.project && data.fields.project.key) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
 export async function qaRaise(payload, claims) {
   const request = validate(payload, claims);
   if (request.error) return request.error;
 
-  if (!(await projectIsAllowed(request.projectKey, claims))) {
+  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId: request.canvasId }), { scan: true });
+  const canvasKey = (canvas && canvas.key) || request.canvasId;
+  const canvasName = (canvas && canvas.name) || request.canvasName;
+
+  // The container is chosen before anything is raised. It is never invented
+  // here: a raise that silently mints an epic makes "where did this go?" a
+  // question nobody can answer until the ticket already exists.
+  const container = await readContainer(canvasKey);
+  if (!container) {
+    return errorResult('NO_CONTAINER', 'Choose a project or an epic before raising tickets.');
+  }
+  const projectKey = container.projectKey
+    || (container.epicKey ? await projectOfEpic(container.epicKey) : null);
+  if (!projectKey) {
+    return errorResult('NO_CONTAINER', 'The project for this round could not be resolved.');
+  }
+  if (request.projectKey && request.projectKey !== projectKey) {
+    return errorResult(
+      'CONTAINER_MISMATCH',
+      `This canvas raises into ${projectKey}, not ${request.projectKey}.`,
+    );
+  }
+
+  if (!(await projectIsAllowed(projectKey, claims))) {
     return errorResult('INSUFFICIENT_SCOPE', 'You cannot create tickets in that project.');
   }
 
-  const types = await loadIssueTypes(request.projectKey);
+  const types = await loadIssueTypes(projectKey);
   if (!types.ok) {
     return errorResult(
       types.status === 404 ? 'NOT_FOUND' : 'INTERNAL',
@@ -390,62 +423,20 @@ export async function qaRaise(payload, claims) {
     return errorResult('VALIDATION_ERROR', 'That project has no ticket type a QA task can be created with.');
   }
 
-  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId: request.canvasId }), { scan: true });
-  const canvasKey = (canvas && canvas.key) || request.canvasId;
-  const canvasName = (canvas && canvas.name) || request.canvasName;
   const cycleId = `qa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  // No Epic type: the container becomes a Task and the work items its sub-tasks,
-  // so the shape stays two levels and the caller is told.
-  const degraded = !types.epic;
-  const containerType = types.epic || types.task;
-  const workType = degraded ? (types.subtask || types.task) : (types.task || types.subtask);
-
-  // --- the container (epic, or a task when the project has no epic type) -----
-  let epic = await readEpic(canvasKey);
-  let epicCreated = false;
+  const epic = container.epicKey ? { key: container.epicKey, url: container.url || '' } : null;
   if (epic && !(await issueExists(epic.key))) {
-    // Deleted in Jira: recreate rather than failing every raise from now on.
-    epic = null;
+    return errorResult(
+      'CONTAINER_MISSING',
+      'The epic for this round no longer exists. Choose a container again.',
+    );
   }
-  if (!epic) {
-    const created = await createQaIssue({
-      summary: qaEpicSummary({ canvasName }),
-      description: qaEpicBody({ canvasName, pageUrl: request.pageUrl }),
-      issuetype: { id: containerType.id },
-      project: { key: request.projectKey },
-      labels: ['jiratack', 'jiratack-qa', 'jiratack-qa-epic'],
-      reporter: { accountId: request.accountId },
-    });
-    if (!created.ok) {
-      return errorResult(
-        created.status === 400 ? 'VALIDATION_ERROR' : 'INTERNAL',
-        'Jira rejected the QA epic.',
-        { raw: created.detail },
-      );
-    }
-    epic = { key: created.key, url: created.url };
-    epicCreated = true;
-    await writeEpic(canvasKey, epic);
-
-    const written = await writeMetadata(epic.key, metadataFor({
-      canvasName,
-      canvasKey,
-      pageUrl: request.pageUrl,
-      position: request.pinPosition,
-      qa: {
-        role: 'epic',
-        canvasKey,
-        pageUrl: request.pageUrl,
-        cycleId,
-        reviewer: request.accountId,
-      },
-    }));
-    if (!written.ok) {
-      return errorResult('INTERNAL', 'The QA epic was created but its pin could not be stored.', {
-        key: epic.key,
-      });
-    }
+  // Project mode: tasks stand alone, with no parent and no epic link.
+  const parentless = !epic;
+  if (parentless && !types.task) {
+    return errorResult('VALIDATION_ERROR', 'That project has no standalone task type.');
   }
+  const workType = types.task || types.subtask;
 
   // --- one task per work item -------------------------------------------------
   const tasks = [];
@@ -453,9 +444,9 @@ export async function qaRaise(payload, claims) {
   let index = 0;
 
   // Resolve the epic link once per raise; the create metadata is per issue type.
-  const epicLink = degraded || !types.task
+  const epicLink = parentless || !types.task
     ? null
-    : await epicLinkField(request.projectKey, types.task.id);
+    : await epicLinkField(projectKey, types.task.id);
 
   for (const item of request.work) {
     const bodyHash = workHash(item);
@@ -528,6 +519,7 @@ export async function qaRaise(payload, claims) {
         tool: item.tool,
         label: item.label,
         bodyHash,
+        roundId: container.roundId,
       });
       tasks.push({
         tool: item.tool,
@@ -547,18 +539,17 @@ export async function qaRaise(payload, claims) {
       summary: qaTaskSummary({ pageUrl: request.pageUrl, toolName: item.toolName, label: item.label }),
       description,
       issuetype: { id: workType.id },
-      project: { key: request.projectKey },
+      project: { key: projectKey },
       labels: ['jiratack', 'jiratack-qa', `jiratack-qa-${item.tool}`],
       reporter: { accountId: request.accountId },
     };
-    if (degraded) {
-      if (workType.subtask) fields.parent = { key: epic.key };
-    } else if (epicLink) {
-      fields[epicLink] = epic.key;
-    } else {
+    if (!parentless) {
+      if (epicLink) fields[epicLink] = epic.key;
       // Team-managed projects link a Task to its Epic with `parent`.
-      fields.parent = { key: epic.key };
+      else fields.parent = { key: epic.key };
     }
+    // The assignee is inherited from the container, never chosen per ticket.
+    if (container.assigneeId) fields.assignee = { accountId: container.assigneeId };
 
     const created = await createQaIssue(fields);
     if (!created.ok) {
@@ -571,6 +562,7 @@ export async function qaRaise(payload, claims) {
       tool: item.tool,
       label: item.label,
       bodyHash,
+      roundId: container.roundId,
     });
     await writeMetadata(created.key, metadataFor({
       canvasName,
@@ -601,24 +593,32 @@ export async function qaRaise(payload, claims) {
     });
   }
 
-  // --- rewrite the epic index -------------------------------------------------
-  const all = await listCanvasTickets(canvasKey);
-  const epicBody = qaEpicBody({
-    canvasName,
-    pageUrl: request.pageUrl,
-    cycleAt: request.cycleAt,
-    reviewerName: request.reviewerName,
-    groups: groupByPage(all),
-  });
-  await updateQaIssue(epic.key, { description: epicBody });
+  // --- rewrite the epic index (there is none in project mode) -----------------
+  if (epic) {
+    const all = await listCanvasTickets(canvasKey);
+    const epicBody = qaEpicBody({
+      canvasName,
+      pageUrl: request.pageUrl,
+      cycleAt: request.cycleAt,
+      reviewerName: request.reviewerName,
+      groups: groupByPage(all),
+    });
+    await updateQaIssue(epic.key, { description: epicBody });
+  }
 
   return {
     ok: true,
     data: {
-      epic: { key: epic.key, url: epic.url || '', created: epicCreated },
+      epic: epic ? { key: epic.key, url: epic.url || '', created: false } : null,
+      container: {
+        mode: container.mode,
+        epicKey: container.epicKey,
+        projectKey,
+        roundId: container.roundId,
+      },
       tasks,
       failed,
-      degraded,
+      degraded: parentless,
       cycleId,
     },
   };
