@@ -113,6 +113,16 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'qaRaise', payload, true);
   }
 
+  /** Chosen before any raise: an epic, or a project for standalone tasks. */
+  async function setQaContainer(config, session, payload) {
+    return postAction(config, session, 'qaContainer', payload, true);
+  }
+
+  /** One finding, one click: put it on the ticket, or take it off. */
+  async function toggleQaFinding(config, session, payload) {
+    return postAction(config, session, 'qaToggleFinding', payload, true);
+  }
+
   /** What this page has already been raised to, for links and the selector. */
   async function getQaTickets(config, session, payload) {
     return postAction(config, session, 'qaGetTickets', payload, true);
@@ -220,6 +230,8 @@ export function createApiClient(options = {}) {
     getQaIgnore,
     setQaIgnore,
     raiseQa,
+    setQaContainer,
+    toggleQaFinding,
     getQaTickets,
     listCanvasesForUser,
     createCanvas,
@@ -246,6 +258,8 @@ export const saveQaDecisions = browserClient.saveQaDecisions;
 export const getQaIgnore = browserClient.getQaIgnore;
 export const setQaIgnore = browserClient.setQaIgnore;
 export const raiseQa = browserClient.raiseQa;
+export const setQaContainer = browserClient.setQaContainer;
+export const toggleQaFinding = browserClient.toggleQaFinding;
 export const getQaTickets = browserClient.getQaTickets;
 export const listCanvasesForUser = browserClient.listCanvasesForUser;
 export const createCanvas = browserClient.createCanvas;

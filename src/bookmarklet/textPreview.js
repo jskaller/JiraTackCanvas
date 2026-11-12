@@ -123,6 +123,7 @@ export function createTextPreview() {
 
   function hide() {
     cancelFrame();
+    clearMarks();
     restoreGroups();
     bubbles.forEach((entry) => {
       if (entry.removeListeners) entry.removeListeners();
@@ -218,6 +219,106 @@ export function createTextPreview() {
 
     drawBubble(entry);
     return entry;
+  }
+
+  /**
+   * Numbered marks: every finding visible at once, with no text replaced.
+   *
+   * A spelling finding is not a proposed edit — the word stays as it is — so
+   * the inline replacement machinery is the wrong shape. Marks are drawn on a
+   * fixed layer from resolved ranges: the page is never mutated, so the anchor
+   * and the text it points at cannot drift because of the preview itself.
+   */
+  let marks = null;
+
+  function clearMarks() {
+    if (!marks) return;
+    if (marks.removeListeners) marks.removeListeners();
+    try {
+      marks.layer.remove();
+    } catch (e) {
+      // Already gone.
+    }
+    marks = null;
+  }
+
+  function drawMarks() {
+    if (!marks) return;
+    const layer = marks.layer;
+    Array.from(layer.querySelectorAll('.jiratack-qa-mark, .jiratack-qa-mark-badge'))
+      .forEach((node) => node.remove());
+
+    let shown = 0;
+    marks.items.forEach((item) => {
+      const range = resolveItem(item);
+      if (!range) return;
+      const rects = Array.from(range.getClientRects())
+        .filter((rect) => rect.width > 1 && rect.height > 1);
+      if (rects.length === 0) return;
+
+      rects.forEach((rect) => {
+        const box = document.createElement('div');
+        box.className = 'jiratack-qa-mark';
+        box.style.left = `${Math.round(rect.left) - 2}px`;
+        box.style.top = `${Math.round(rect.top) - 2}px`;
+        box.style.width = `${Math.round(rect.width) + 4}px`;
+        box.style.height = `${Math.round(rect.height) + 4}px`;
+        layer.appendChild(box);
+      });
+
+      const first = rects[0];
+      const badge = document.createElement('span');
+      badge.className = 'jiratack-qa-mark-badge';
+      badge.textContent = String(item.number || shown + 1);
+      badge.style.left = `${Math.round(first.right)}px`;
+      badge.style.top = `${Math.round(first.top) - 10}px`;
+      layer.appendChild(badge);
+      shown += 1;
+    });
+    marks.shown = shown;
+  }
+
+  function showMarks(items) {
+    clearMarks();
+    const list = (Array.isArray(items) ? items : []).filter(Boolean).slice(0, 300);
+    if (list.length === 0) return 0;
+
+    const layer = document.createElement('div');
+    layer.className = 'jiratack-text-preview-layer jiratack-qa-marks';
+    host().appendChild(layer);
+
+    marks = { layer, items: list, shown: 0 };
+    const redraw = () => {
+      if (!marks || frame !== null) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        drawMarks();
+      });
+    };
+    window.addEventListener('scroll', redraw, true);
+    window.addEventListener('resize', redraw);
+    marks.removeListeners = () => {
+      window.removeEventListener('scroll', redraw, true);
+      window.removeEventListener('resize', redraw);
+    };
+
+    drawMarks();
+    return marks.shown;
+  }
+
+  /** Scroll to one numbered mark without changing what is shown. */
+  function revealMark(number) {
+    if (!marks) return false;
+    const item = marks.items.find((entry) => Number(entry.number) === Number(number));
+    if (!item) return false;
+    const range = resolveItem(item);
+    if (!range) return false;
+    scrollRangeIntoView(range);
+    return true;
+  }
+
+  function marksVisible() {
+    return Boolean(marks && marks.layer && marks.layer.isConnected);
   }
 
   function resolveItem(item) {
@@ -369,6 +470,10 @@ export function createTextPreview() {
   return {
     show,
     showMany,
+    showMarks,
+    revealMark,
+    hideMarks: clearMarks,
+    marksVisible,
     reveal,
     hide,
     isVisible: () => groups.length > 0 || bubbles.length > 0,

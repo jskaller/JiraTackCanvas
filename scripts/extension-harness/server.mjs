@@ -20,6 +20,8 @@ const PAGE = (title, body) => `<!doctype html>
   </div>
   <button id="action">Do the thing</button>
   <p id="links"><a href="/plain">ok link</a> <a href="/broken-link">broken link</a></p>
+  <p id="copy-typos">Please recieve the accomodation details seperately.</p>
+  <div style="display:none"><p id="hidden-copy">Original headline text for the text-edit fixture.</p></div>
   ${body || ''}
   <script nonce="abc" src="/page.js"></script>
 </body></html>`;
@@ -287,8 +289,92 @@ function apiServer(state) {
         return;
       }
 
+      if (action === 'qaContainer') {
+        const payload = body.payload || {};
+        if (payload.op === 'list') {
+          send({
+            ok: true,
+            data: {
+              projectKey: payload.projectKey,
+              epics: [{ key: 'TEST-EPIC', summary: 'Round 1 QA', status: 'In progress', assigneeId: null }],
+            },
+          });
+          return;
+        }
+        const mode = payload.mode === 'project' ? 'project' : 'epic';
+        const container = {
+          mode,
+          epicKey: mode === 'epic' ? (payload.epicKey || 'TEST-EPIC') : null,
+          projectKey: payload.projectKey || 'TEST',
+          assigneeId: payload.assigneeId || null,
+          roundId: mode === 'epic' ? `epic:${payload.epicKey || 'TEST-EPIC'}` : `project:${payload.projectKey || 'TEST'}`,
+          startedAt: new Date().toISOString(),
+        };
+        state.qaContainer = container;
+        state.lastQaContainer = payload;
+        send({ ok: true, data: { container } });
+        return;
+      }
+
+      if (action === 'qaToggleFinding') {
+        const payload = body.payload || {};
+        state.lastQaToggle = payload;
+        if (!state.qaContainer) {
+          send({ ok: false, error: { code: 'NO_CONTAINER', message: 'Choose a project or an epic before filing tickets.' } });
+          return;
+        }
+        if (payload.roundId && payload.roundId !== state.qaContainer.roundId) {
+          send({ ok: false, error: { code: 'CONTAINER_MISMATCH', message: 'That ticket belongs to an earlier round.' } });
+          return;
+        }
+        state.qaWork = state.qaWork || {};
+        const current = state.qaWork[payload.tool] || { key: null, findings: [] };
+        const next = current.findings.filter((key) => key !== (payload.finding && payload.finding.key));
+        if (payload.onTicket !== false) next.push(payload.finding.key);
+        const first = !current.key && next.length > 0;
+        if (first) current.key = `TEST-QA-${String(payload.tool || 'x').toUpperCase()}`;
+        current.findings = next;
+        state.qaWork[payload.tool] = current;
+        state.qaTicketCount = (state.qaTicketCount || 0) + (first ? 1 : 0);
+        send({
+          ok: true,
+          data: {
+            key: current.key,
+            action: first ? 'created' : (next.length === 0 ? 'emptied' : 'updated'),
+            count: next.length,
+          },
+        });
+        return;
+      }
+
       if (action === 'qaGetTickets') {
-        send({ ok: true, data: { epic: state.qaEpic || null, tickets: state.qaTickets || [] } });
+        const work = Object.entries(state.qaWork || {}).map(([tool, item]) => ({
+          tool,
+          key: item.key,
+          findings: item.findings,
+        }));
+        const tickets = work
+          .filter((item) => item.key)
+          .map((item) => ({
+            key: item.key,
+            url: null,
+            tool: item.tool,
+            label: '',
+            roundId: state.qaContainer ? state.qaContainer.roundId : null,
+            updatedAt: null,
+          }));
+        send({
+          ok: true,
+          data: {
+            epic: state.qaContainer && state.qaContainer.epicKey
+              ? { key: state.qaContainer.epicKey, url: null }
+              : null,
+            container: state.qaContainer || null,
+            tickets,
+            earlier: [],
+            work,
+          },
+        });
         return;
       }
 

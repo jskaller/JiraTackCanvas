@@ -662,131 +662,192 @@ async function main() {
           qaSpelling !== 'no-button' && qaSpelling !== 'timeout',
           String(qaSpelling),
         );
+        // Hidden text is not content to review, and the count says so rather
+        // than silently scanning less of the page.
+        record(
+          'qa: text nobody can see is skipped and counted',
+          /hidden skipped/.test(String(qaSpelling)),
+          String(qaSpelling),
+        );
 
-        // Triage (tranche 2b): the review queue, Keep/Stet, and the fact that a
-        // decision survives a re-run through the per-reviewer store.
-        const qaQueue = JSON.parse(await page.evaluate(`(async () => {
-          const review = document.querySelector('[data-qa-review="spelling"]');
-          if (!review) return JSON.stringify({ ok: false, reason: 'no-review-button' });
-          review.click();
-          await new Promise((r) => window.setTimeout(r, 60));
-          const current = document.querySelector('[data-qa-rows="spelling"] [data-qa-current="true"]');
-          const panel = document.getElementById('jiratack-qa-panel');
-          panel.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }));
-          await new Promise((r) => window.setTimeout(r, 120));
-          const line = document.querySelector('[data-qa-decisions="spelling"]');
-          return JSON.stringify({ ok: true, current: Boolean(current), line: line ? line.textContent : '' });
+        // D52: a container is chosen before a ticket is filed. With none, the
+        // click asks where the ticket goes instead of inventing an epic.
+        const qaNoContainer = JSON.parse(await page.evaluate(`(async () => {
+          const toggle = document.querySelector('[data-qa-rows="spelling"] [data-qa-toggle]');
+          if (!toggle) return JSON.stringify({ ok: false, reason: 'no-toggle' });
+          toggle.click();
+          await new Promise((r) => window.setTimeout(r, 80));
+          const sheet = document.querySelector('[data-qa-container-sheet]');
+          return JSON.stringify({ ok: Boolean(sheet) && !sheet.hidden });
         })()`));
         record(
-          'qa: the review queue starts on the first open finding and answers to S',
-          qaQueue.ok === true && qaQueue.current === true && /1 left as is/.test(String(qaQueue.line)),
-          JSON.stringify(qaQueue),
+          'qa: a ticket click with no container asks where it goes',
+          qaNoContainer.ok === true,
+          JSON.stringify(qaNoContainer),
         );
 
-        const qaSaved = await waitFor(async () => {
-          const save = servers.state.lastQaSave;
-          if (!save) return null;
-          const states = Object.values(save.decisions).map((entry) => entry.state);
-          return states.includes('stet') ? { key: save.key, states } : null;
-        }, { timeout: 6000, interval: 100 });
-        record(
-          'qa: a decision is saved through the per-reviewer store',
-          Boolean(qaSaved) && /spelling/.test(qaSaved.key),
-          JSON.stringify(qaSaved),
-        );
-
-        const qaRerun = await page.evaluate(`(async () => {
-          const run = document.querySelector('[data-qa-run="spelling"]');
-          if (!run) return 'no-button';
-          run.click();
-          const started = Date.now();
-          while (Date.now() - started < 20000) {
-            const state = document.querySelector('[data-qa-state="spelling"]');
+        // Choosing the epic finishes the click that asked, so it stays one
+        // interaction: no "choose a container, then find the row again".
+        const qaBind = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const save = document.querySelector('[data-qa-container-save]');
+          if (!save) return JSON.stringify({ ok: false, reason: 'no-sheet' });
+          save.click();
+          for (let attempt = 0; attempt < 80; attempt += 1) {
+            const text = document.querySelector('[data-qa-container-text]');
             const line = document.querySelector('[data-qa-decisions="spelling"]');
-            const stateText = state ? state.textContent : '';
-            if (stateText && stateText !== 'Not run' && stateText.indexOf('Running') !== 0
-              && line && /1 left as is/.test(line.textContent)) return line.textContent;
-            await new Promise((r) => window.setTimeout(r, 100));
+            if (text && /Epic TEST-EPIC/.test(text.textContent)
+              && line && /1 finding on TEST-QA-SPELLING/.test(line.textContent)) {
+              return JSON.stringify({ ok: true, text: text.textContent, line: line.textContent });
+            }
+            await wait(100);
           }
+          const text = document.querySelector('[data-qa-container-text]');
           const line = document.querySelector('[data-qa-decisions="spelling"]');
-          return 'timeout:' + (line ? line.textContent : '');
-        })()`);
+          return JSON.stringify({ ok: false, text: text ? text.textContent : '', line: line ? line.textContent : '' });
+        })()`));
         record(
-          'qa: a stet survives a re-run',
-          /1 left as is/.test(String(qaRerun)),
-          String(qaRerun),
+          'qa: choosing the epic finishes the click that asked',
+          qaBind.ok === true,
+          JSON.stringify(qaBind),
         );
 
-        // 2c: the kept set becomes a master task plus a subtask per tool.
-        const qaRaiseGroup = JSON.parse(await page.evaluate(`(async () => {
-          const keep = document.querySelector('[data-qa-rows="spelling"] [data-qa-keep]');
-          if (!keep) return JSON.stringify({ ok: false, reason: 'no-keep-button' });
+        // One click adds a finding; a click on an on-ticket row takes just that
+        // finding off. No bottom bar, no "update existing" checkbox.
+        const qaToggle = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const line = () => document.querySelector('[data-qa-decisions="spelling"]');
+          const toggleFor = (pattern) => Array.from(document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-toggle]'))
+            .find((node) => pattern.test(node.textContent));
+          const add = toggleFor(/Add to ticket/);
+          if (!add) return JSON.stringify({ ok: false, reason: 'no-add-row' });
+          add.click();
+          for (let attempt = 0; attempt < 80; attempt += 1) {
+            if (line() && /2 findings on TEST-QA-SPELLING/.test(line().textContent)) break;
+            await wait(100);
+          }
+          const added = line() ? line().textContent : '';
+          const remove = toggleFor(/On ticket/);
+          if (!remove) return JSON.stringify({ ok: false, reason: 'no-on-ticket-row', added });
+          remove.click();
+          for (let attempt = 0; attempt < 80; attempt += 1) {
+            if (line() && /1 finding on TEST-QA-SPELLING/.test(line().textContent)) break;
+            await wait(100);
+          }
+          return JSON.stringify({ ok: true, added, removed: line() ? line().textContent : '' });
+        })()`));
+        record(
+          'qa: a second click adds to the same ticket, and a third takes one off',
+          qaToggle.ok === true
+            && /2 findings on TEST-QA-SPELLING/.test(String(qaToggle.added))
+            && /1 finding on TEST-QA-SPELLING/.test(String(qaToggle.removed)),
+          JSON.stringify(qaToggle),
+        );
+
+        // Removing the last finding empties the ticket and keeps it: deleting
+        // would break the key on the row and the link in the epic.
+        const qaEmpty = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const line = () => document.querySelector('[data-qa-decisions="spelling"]');
+          const remove = Array.from(document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-toggle]'))
+            .find((node) => /On ticket/.test(node.textContent));
+          if (!remove) return JSON.stringify({ ok: false, reason: 'nothing-on-ticket' });
+          remove.click();
+          for (let attempt = 0; attempt < 80; attempt += 1) {
+            if (line() && /0 findings on TEST-QA-SPELLING/.test(line().textContent)) {
+              return JSON.stringify({ ok: true, line: line().textContent });
+            }
+            await wait(100);
+          }
+          return JSON.stringify({ ok: false, line: line() ? line().textContent : '' });
+        })()`));
+        record(
+          'qa: removing the last finding empties the ticket and keeps it',
+          qaEmpty.ok === true
+            && servers.state.qaWork
+            && servers.state.qaWork.spelling
+            && servers.state.qaWork.spelling.findings.length === 0,
+          JSON.stringify(qaEmpty),
+        );
+
+        // Every finding is marked on the page and numbered to match the row.
+        const qaMarks = JSON.parse(await page.evaluate(`(() => {
+          const rows = document.querySelector('[data-qa-rows="spelling"]');
+          const text = rows ? rows.textContent : '';
+          return JSON.stringify({
+            boxes: document.querySelectorAll('.jiratack-qa-mark').length,
+            badges: Array.from(document.querySelectorAll('.jiratack-qa-mark-badge'))
+              .map((badge) => badge.textContent).slice(0, 6),
+            classLabels: /(^|\\s)(div|p|li|span|td)[.#][a-z]/i.test(text),
+          });
+        })()`));
+        record(
+          'qa: every spelling finding is marked and numbered on the page',
+          qaMarks.boxes > 0 && qaMarks.badges.includes('1'),
+          JSON.stringify(qaMarks),
+        );
+        record(
+          'qa: rows carry page context, not CSS selectors',
+          qaMarks.classLabels === false,
+          JSON.stringify(qaMarks),
+        );
+
+        const qaChrome = JSON.parse(await page.evaluate(`(() => {
+          const filters = document.querySelector('[data-qa-filters="spelling"]');
+          const border = filters ? getComputedStyle(filters).borderTopWidth : '';
+          const row = document.querySelector('[data-qa-row="spelling"]');
+          const tinted = row ? getComputedStyle(row).backgroundColor : '';
+          return JSON.stringify({ border, tinted });
+        })()`));
+        record(
+          'qa: the filter has its own box and the open tool is tinted',
+          qaChrome.border === '1px' && qaChrome.tinted !== 'rgba(0, 0, 0, 0)',
+          JSON.stringify(qaChrome),
+        );
+
+        // The batch flow is unchanged for the other tools: keep a readability
+        // finding, then raise the kept set.
+        const qaBatch = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const run = document.querySelector('[data-qa-run="readability"]');
+          if (!run) return JSON.stringify({ ok: false, reason: 'no-run' });
+          run.click();
+          for (let attempt = 0; attempt < 200; attempt += 1) {
+            const state = document.querySelector('[data-qa-state="readability"]');
+            if (state && state.textContent && state.textContent !== 'Not run'
+              && state.textContent.indexOf('Running') !== 0) break;
+            await wait(100);
+          }
+          const keep = document.querySelector('[data-qa-rows="readability"] [data-qa-keep]');
+          if (!keep) return JSON.stringify({ ok: false, reason: 'no-keep' });
           keep.click();
-          await new Promise((r) => window.setTimeout(r, 120));
+          await wait(120);
           const button = document.querySelector('[data-qa-raise-group]');
           if (!button) return JSON.stringify({ ok: false, reason: 'no-raise-button' });
           button.click();
-          await new Promise((r) => window.setTimeout(r, 80));
-          const project = document.querySelector('[data-qa-project]');
+          await wait(80);
           const submit = document.querySelector('[data-qa-raise-submit]');
-          if (!project || !submit) return JSON.stringify({ ok: false, reason: 'no-dialog' });
+          if (!submit) return JSON.stringify({ ok: false, reason: 'no-dialog' });
           submit.click();
-          const started = Date.now();
-          while (Date.now() - started < 10000) {
+          for (let attempt = 0; attempt < 120; attempt += 1) {
             const status = document.querySelector('[data-qa-raise-status]');
             if (status && status.dataset.qaRaiseStatus === 'done') {
-              return JSON.stringify({ ok: true, text: status.textContent, project: project.value });
+              return JSON.stringify({ ok: true, text: status.textContent });
             }
-            if (status && status.dataset.qaRaiseStatus === 'failed') {
-              return JSON.stringify({ ok: false, reason: status.textContent });
-            }
-            await new Promise((r) => window.setTimeout(r, 100));
+            await wait(100);
           }
           return JSON.stringify({ ok: false, reason: 'timeout' });
         })()`));
         record(
-          'qa: the kept set raises under the canvas epic',
-          qaRaiseGroup.ok === true && /TEST-EPIC/.test(String(qaRaiseGroup.text)),
-          JSON.stringify(qaRaiseGroup),
+          'qa: the batch raise still files a kept set',
+          qaBatch.ok === true,
+          JSON.stringify(qaBatch),
         );
 
         const raisePayload = servers.state.lastQaRaise;
         const raisedTool = raisePayload
-          ? (raisePayload.work || []).find((item) => item.tool === 'spelling')
+          ? (raisePayload.work || []).find((item) => item.tool === 'readability')
           : null;
-        // Tool 1 (tranche 3): a selection narrows the scan to that text.
-        const qaSelection = JSON.parse(await page.evaluate(`(async () => {
-          const copy = document.getElementById('copy');
-          if (!copy || !window.getSelection) return JSON.stringify({ ok: false, reason: 'no-copy' });
-          const range = document.createRange();
-          range.selectNodeContents(copy);
-          const selection = window.getSelection();
-          selection.removeAllRanges();
-          selection.addRange(range);
-          const run = document.querySelector('[data-qa-run="spelling"]');
-          if (!run) return JSON.stringify({ ok: false, reason: 'no-run-button' });
-          run.click();
-          const started = Date.now();
-          let stateText = '';
-          while (Date.now() - started < 15000) {
-            const state = document.querySelector('[data-qa-state="spelling"]');
-            const rows = document.querySelector('[data-qa-rows="spelling"]');
-            stateText = state ? state.textContent : '';
-            if (stateText.indexOf('Selection:') === 0 && rows && /selection/.test(rows.textContent)) {
-              selection.removeAllRanges();
-              return JSON.stringify({ ok: true, state: stateText });
-            }
-            await new Promise((r) => window.setTimeout(r, 100));
-          }
-          selection.removeAllRanges();
-          return JSON.stringify({ ok: false, state: stateText });
-        })()`));
-        record(
-          'qa: spelling scans only the selection when text is selected',
-          qaSelection.ok === true,
-          JSON.stringify(qaSelection),
-        );
-
         record(
           'qa: the raise payload carries the project and the kept findings',
           Boolean(raisePayload)
@@ -802,48 +863,6 @@ async function main() {
               findings: raisedTool.findings.length,
             },
           }),
-        );
-
-        // The ticket key the raise returned is shown on the tool row, and the
-        // next raise sends it back as the ticket to update.
-        const qaTicket = JSON.parse(await page.evaluate(`(async () => {
-          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
-          const link = document.querySelector('[data-qa-ticket="spelling"]');
-          const linkText = link && !link.hidden ? link.textContent : '';
-          // Reopen the raise bar: it toggles, and after a submit it is open.
-          let submit = document.querySelector('[data-qa-raise-submit]');
-          for (let attempt = 0; attempt < 2 && !submit; attempt += 1) {
-            const button = document.querySelector('[data-qa-raise-group]');
-            if (!button) break;
-            button.click();
-            await wait(80);
-            submit = document.querySelector('[data-qa-raise-submit]');
-          }
-          const update = document.querySelector('[data-qa-update]');
-          const updateChecked = update ? update.checked : null;
-          if (submit) submit.click();
-          const started = Date.now();
-          while (Date.now() - started < 10000) {
-            const status = document.querySelector('[data-qa-raise-status]');
-            if (status && status.dataset.qaRaiseStatus === 'done') break;
-            await wait(100);
-          }
-          return JSON.stringify({ linkText, updateChecked });
-        })()`));
-        record(
-          'qa: the raised ticket is linked from the tool row',
-          qaTicket.linkText === 'TEST-QA-spelling',
-          JSON.stringify(qaTicket),
-        );
-
-        const secondRaise = servers.state.lastQaRaise;
-        const secondWork = secondRaise
-          ? (secondRaise.work || []).find((item) => item.tool === 'spelling')
-          : null;
-        record(
-          'qa: the next raise updates the same ticket instead of creating one',
-          Boolean(secondWork) && secondWork.updateKey === 'TEST-QA-spelling',
-          JSON.stringify(secondWork && { tool: secondWork.tool, updateKey: secondWork.updateKey }),
         );
 
         // Tool 4 (merged): running with no reference asks for one rather than
@@ -1253,8 +1272,8 @@ async function main() {
           });
         })()`));
         record(
-          'qa: findings still offer the per-finding Raise affordance',
-          qaRaise.raiseButtons > 0 && qaRaise.tools.includes('spelling'),
+          'qa: spelling findings no longer carry a second Create ticket affordance',
+          !qaRaise.tools.includes('spelling'),
           JSON.stringify(qaRaise),
         );
       }

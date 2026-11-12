@@ -4,6 +4,10 @@
  * Spelling, grammar, readability and copy-doc all want "the prose on this page,
  * or the selection if there is one". Keeping that in one place means selection
  * mode cannot behave differently per tool, and the block selector cannot drift.
+ *
+ * What counts as prose excludes anything the reader cannot see. A hidden tab, a
+ * collapsed menu or a display:none template is not content to review, and
+ * surfacing it produces findings nobody can act on.
  */
 
 import { isOwnNode } from './qaDom.js';
@@ -12,11 +16,124 @@ export const DEFAULT_BLOCK_SELECTOR = 'p, li, blockquote, dd, figcaption, td, h1
 export const MAX_BLOCK_TEXT = 4000;
 const MIN_SELECTION = 8;
 
+/**
+ * The nearest heading that encloses the block, as a reader would name it.
+ *
+ * A CSS selector ("li.hidden") tells a reviewer nothing — it may not even be
+ * visible, and it changes with the site's build. "Fees and charges" is what the
+ * page itself calls that area.
+ */
+export function nearestHeading(element) {
+  let scope = element && element.parentElement;
+  let depth = 0;
+  while (scope && scope !== document.body && depth < 6) {
+    const heading = scope.querySelector('h1, h2, h3, h4, h5, h6');
+    if (heading) {
+      const text = String(heading.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text) return text.slice(0, 60);
+    }
+    scope = scope.parentElement;
+    depth += 1;
+  }
+  return '';
+}
+
 export function labelOf(element) {
-  const tag = element.tagName.toLowerCase();
-  if (element.id) return `${tag}#${element.id}`;
-  const cls = String(element.className || '').trim().split(/\s+/)[0];
-  return cls ? `${tag}.${cls}` : tag;
+  return nearestHeading(element);
+}
+
+/**
+ * Whether this element is something a reader can actually see.
+ *
+ * `getClientRects()` is the decisive test: display:none, hidden, a closed
+ * `<details>`, `content-visibility` and zero-size boxes all produce no rect.
+ * `display: contents` has no box of its own but visible children, so it is not
+ * skipped on that basis.
+ */
+export function isReviewable(element) {
+  if (!element || !element.isConnected) return false;
+  let style = null;
+  try {
+    style = window.getComputedStyle(element);
+  } catch (e) {
+    style = null;
+  }
+  if (style) {
+    if (style.display === 'none') return false;
+    if (style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+    if (Number(style.opacity) === 0) return false;
+  }
+  if (style && style.display === 'contents') return true;
+  const rects = typeof element.getClientRects === 'function' ? element.getClientRects() : null;
+  if (rects && rects.length === 0) return false;
+  const rect = typeof element.getBoundingClientRect === 'function'
+    ? element.getBoundingClientRect()
+    : null;
+  if (rect && rect.width === 0 && rect.height === 0) return false;
+  return true;
+}
+
+/**
+ * How far down the page the block starts, as a percentage.
+ *
+ * A hint for a human reading the ticket, never part of an identity: a reflow
+ * changes it, so nothing keys off it.
+ */
+export function pagePositionOf(element) {
+  if (typeof window === 'undefined' || !element || typeof element.getBoundingClientRect !== 'function') {
+    return null;
+  }
+  const height = Math.max(
+    1,
+    document.documentElement ? document.documentElement.scrollHeight : window.innerHeight,
+  );
+  const rect = element.getBoundingClientRect();
+  const top = rect.top + (window.scrollY || 0);
+  const percent = Math.round((top / height) * 100);
+  return Math.max(0, Math.min(100, percent));
+}
+
+/**
+ * The Range of the first occurrence of `word` inside `element`.
+ *
+ * Used to anchor a finding to the page. Spelling reports one issue per distinct
+ * word per block and the finding was built from the first occurrence, so first
+ * occurrence is the same text by construction.
+ */
+export function wordRange(element, word) {
+  const needle = String(word || '').toLowerCase();
+  if (!needle || typeof document === 'undefined' || !element) return null;
+
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, null);
+  const nodes = [];
+  let total = 0;
+  let node = walker.nextNode();
+  while (node) {
+    const text = node.nodeValue || '';
+    nodes.push({ node, start: total, text });
+    total += text.length;
+    node = walker.nextNode();
+  }
+  if (nodes.length === 0) return null;
+
+  const all = nodes.map((entry) => entry.text).join('');
+  const at = all.toLowerCase().indexOf(needle);
+  if (at < 0) return null;
+
+  const startNode = nodes.find((entry) => at >= entry.start && at < entry.start + entry.text.length)
+    || nodes[nodes.length - 1];
+  const endAt = at + needle.length;
+  const endNode = nodes.find((entry) => endAt <= entry.start + entry.text.length)
+    || nodes[nodes.length - 1];
+
+  try {
+    const range = document.createRange();
+    range.setStart(startNode.node, Math.max(0, at - startNode.start));
+    range.setEnd(endNode.node, Math.max(0, Math.min(endNode.text.length, endAt - endNode.start)));
+    return range;
+  } catch (e) {
+    return null;
+  }
 }
 
 export function selectedText() {
@@ -31,25 +148,49 @@ export function selectedText() {
 /**
  * Blocks of prose, or a single `selection` block when text is selected.
  * `selection: true` is the flag the summaries and tests use.
+ *
+ * The returned array carries `skipped`: how many candidate blocks were hidden.
+ * Saying so beats silently scanning less of the page than the reviewer expects.
+ * Each block also carries its `element`, which is stripped before anything is
+ * posted to the extension (a DOM node cannot be structured-cloned).
  */
 export function collectTextBlocks(options = {}) {
   const selector = options.selector || DEFAULT_BLOCK_SELECTOR;
   const minLength = Number.isFinite(options.minLength) ? options.minLength : 12;
   const maxBlocks = Number.isFinite(options.maxBlocks) ? options.maxBlocks : 60;
   const textLimit = Number.isFinite(options.textLimit) ? options.textLimit : MAX_BLOCK_TEXT;
+  const visibleOnly = options.visibleOnly !== false;
 
   const selection = selectedText();
   if (selection.length >= MIN_SELECTION) {
-    return [{ label: 'selection', text: selection.slice(0, textLimit), selection: true }];
+    const blocks = [{
+      label: 'selection',
+      text: selection.slice(0, textLimit),
+      selection: true,
+      element: null,
+    }];
+    blocks.skipped = 0;
+    return blocks;
   }
 
   const blocks = [];
+  let skipped = 0;
   const nodes = document.body ? document.body.querySelectorAll(selector) : [];
   for (let index = 0; index < nodes.length && blocks.length < maxBlocks; index += 1) {
     if (isOwnNode(nodes[index])) continue;
+    if (visibleOnly && !isReviewable(nodes[index])) {
+      skipped += 1;
+      continue;
+    }
     const text = (nodes[index].textContent || '').replace(/\s+/g, ' ').trim();
     if (text.length < minLength) continue;
-    blocks.push({ label: labelOf(nodes[index]), text: text.slice(0, textLimit) });
+    blocks.push({
+      label: labelOf(nodes[index]),
+      text: text.slice(0, textLimit),
+      element: nodes[index],
+      position: pagePositionOf(nodes[index]),
+    });
   }
+  blocks.skipped = skipped;
   return blocks;
 }

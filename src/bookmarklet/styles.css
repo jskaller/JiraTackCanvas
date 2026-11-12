@@ -2268,3 +2268,31 @@ body.jiratack-pin-mode #jiratack-overlay .jiratack-pinmode * {
   background: #deebff;
   color: #0747a6;
 }
+
+/* Spelling marks: a light red box with a dotted outline reads on any page,
+   and the numbered badge is what survives a dark or busy background. */
+.jiratack-qa-marks {
+  z-index: 2147483645;
+}
+
+.jiratack-qa-mark {
+  position: absolute;
+  border-radius: 2px;
+  background: rgba(206, 40, 18, 0.14);
+  outline: 2px dotted #c9372c;
+  outline-offset: 1px;
+}
+
+.jiratack-qa-mark-badge {
+  position: absolute;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: #c9372c;
+  box-shadow: 0 0 0 1px #ffffff;
+  color: #ffffff;
+  font: 700 9px/14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  text-align: center;
+  box-sizing: border-box;
+}

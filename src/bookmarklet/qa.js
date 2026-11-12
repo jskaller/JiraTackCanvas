@@ -142,7 +142,20 @@ function diffRowText(finding) {
  * A tool may offer an on-page view of a row. The registry mirrors VIEWS: a new
  * previewable tool is one entry, never an edit to the renderer.
  */
+/**
+ * Tools whose rows write one finding at a time.
+ *
+ * "Add to ticket" used to be a triage decision, with a separate send at the
+ * bottom; two buttons with the same words, and a ticket whose target the panel
+ * often did not know. Here a click is the whole interaction, and the button
+ * says what actually happened.
+ */
+const IMMEDIATE_TOOLS = new Set(['spelling']);
+
 const PREVIEWS = {
+  // Spelling marks every finding in place, numbered; there is no replacement
+  // text, so the spec is built from the row rather than from a diff.
+  spelling: () => null,
   'copy-diff': (row) => {
     if (!row || !row.rawActual) return null;
     const evidence = (row.finding && row.finding.evidence) || {};
@@ -593,7 +606,26 @@ const VIEWS = {
       }),
     };
   },
-  spelling: plainView(summariseSpelling, (finding) => `${finding.message} \u2014 ${finding.target}`),
+  spelling: (result) => ({
+    summary: summariseSpelling(result),
+    note: (result && result.note) || '',
+    rows: ((result && result.findings) || []).map((finding, index) => {
+      const evidence = (finding && finding.evidence) || {};
+      const sentence = String(evidence.sentence || '').replace(/\s+/g, ' ').trim();
+      const snippet = sentence.length > 96 ? `${sentence.slice(0, 95)}\u2026` : sentence;
+      return {
+        id: `s${index}`,
+        text: finding.message,
+        // What to look for, and how far down the page it is. A reader in Jira
+        // has neither the page nor a selector, so this is the locator.
+        subtext: [finding.placement, snippet ? `\u201c${snippet}\u201d` : '']
+          .filter(Boolean)
+          .join(' \u00b7 '),
+        status: severityOf(finding),
+        finding,
+      };
+    }),
+  }),
 };
 
 const defaultView = (result) => {
@@ -644,6 +676,10 @@ export function createQaLauncher({
   canDecide,
   ticketUrl,
   loadProjects,
+  onToggleFinding,
+  bindContainer,
+  listEpics,
+  findUsers,
 } = {}) {
   if (!host) return null;
 
@@ -719,6 +755,35 @@ export function createQaLauncher({
   head.appendChild(wide);
   head.appendChild(close);
 
+  // Where tickets go. Chosen before a ticket is filed, never invented by a
+  // raise, and shown here so the target is never a mystery.
+  const containerBar = document.createElement('div');
+  containerBar.dataset.qaContainer = 'true';
+  containerBar.style.cssText = 'padding:7px 10px;border-bottom:1px solid #f4f5f7;background:#fafbfc;font-size:11px;color:#42526e;';
+
+  const containerRowEl = document.createElement('div');
+  containerRowEl.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;';
+
+  const containerText = document.createElement('span');
+  containerText.dataset.qaContainerText = 'true';
+  containerText.style.cssText = 'flex:1 1 auto;min-width:0;';
+
+  const containerButton = document.createElement('button');
+  containerButton.type = 'button';
+  containerButton.dataset.qaContainerOpen = 'true';
+  containerButton.textContent = 'Create / join an epic';
+  containerButton.style.cssText = 'padding:2px 8px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:10px;cursor:pointer;';
+
+  const containerSheet = document.createElement('div');
+  containerSheet.dataset.qaContainerSheet = 'true';
+  containerSheet.hidden = true;
+  containerSheet.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding-top:7px;';
+
+  containerRowEl.appendChild(containerText);
+  containerRowEl.appendChild(containerButton);
+  containerBar.appendChild(containerRowEl);
+  containerBar.appendChild(containerSheet);
+
   const list = document.createElement('div');
   list.style.cssText = 'overflow:auto;padding:0;';
 
@@ -785,7 +850,9 @@ export function createQaLauncher({
   let defaultProject = null;
   let projectsMintedAt = null;
   let raising = false;
+  let pendingToggle = null;
   let epicKey = null;
+  let container = null;
   let updateExistingEl = null;
 
   function setIgnored(list) {
@@ -872,6 +939,16 @@ export function createQaLauncher({
   });
 
   // --- state line ----------------------------------------------------------
+  /**
+   * The open tool is tinted: with twelve rows, "which one am I reading?" should
+   * not be a question the layout refuses to answer.
+   */
+  function applyRowTint(entry, open) {
+    if (!entry || !entry.row) return;
+    entry.row.style.background = open ? '#f7f8f9' : '';
+    entry.row.style.boxShadow = open ? 'inset 2px 0 0 #0c66e4' : '';
+  }
+
   function setState(entry, kind, text) {
     entry.kind = kind;
     entry.state.textContent = text;
@@ -912,7 +989,7 @@ export function createQaLauncher({
   }
 
   function raiseTotals() {
-    const entries = Array.from(rows.values());
+    const entries = Array.from(rows.values()).filter((entry) => !IMMEDIATE_TOOLS.has(entry.tool.id));
     const kept = entries.reduce((sum, entry) => sum + keptRowsOf(entry).length, 0);
     const accepted = entries.reduce((sum, entry) => sum + (entry.rows || [])
       .filter((row) => kindOf(entry, row) === DECISION.STET).length, 0);
@@ -995,6 +1072,289 @@ export function createQaLauncher({
     epicLine.appendChild(link);
   }
 
+  // --- the container: where tickets go (D52) -------------------------------
+  const FIELD_STYLE = 'padding:2px 5px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:11px;';
+
+  function renderContainer() {
+    if (!container) {
+      containerText.textContent = 'No container yet \u2014 a ticket will ask where it goes.';
+      containerText.title = 'Choose an epic, or a project for standalone tasks, before filing a ticket.';
+      containerButton.textContent = 'Create / join an epic';
+      return;
+    }
+    const parts = [];
+    if (container.mode === 'epic') {
+      parts.push(`Epic ${container.epicKey}`);
+      if (container.projectKey) parts.push(container.projectKey);
+    } else {
+      parts.push(`Project ${container.projectKey}`);
+      parts.push('no epic');
+    }
+    parts.push(container.assigneeId ? 'assignee set' : 'unassigned');
+    containerText.textContent = parts.join(' \u00b7 ');
+    containerText.title = `Tickets are raised into ${container.mode === 'epic' ? `epic ${container.epicKey}` : `project ${container.projectKey}`}. Changing it starts a new round; tickets already in Jira are left untouched.`;
+    containerButton.textContent = 'Change';
+  }
+
+  function applyContainer(next) {
+    const changedRound = Boolean(next) && next.roundId !== (container && container.roundId);
+    container = next || null;
+    epicKey = container && container.epicKey ? container.epicKey : null;
+    renderContainer();
+    renderEpicLine();
+    if (changedRound) {
+      // A new round has no associated work: every row starts unticketed. The
+      // old tickets are not touched, which is the point.
+      Array.from(rows.values()).forEach((entry) => {
+        entry.ticketKey = null;
+        entry.onTicket = new Set();
+        renderRows(entry);
+        renderDecisionLine(entry);
+      });
+      renderTicketLinks();
+      updateFoot();
+    }
+  }
+
+  function closeContainerSheet() {
+    containerSheet.hidden = true;
+    containerSheet.textContent = '';
+    renderContainer();
+  }
+
+  function openContainerSheet() {
+    containerSheet.textContent = '';
+    containerSheet.hidden = false;
+    renderContainer();
+    containerButton.textContent = 'Cancel';
+
+    if (typeof bindContainer !== 'function') {
+      const note = document.createElement('div');
+      note.textContent = 'Open a canvas first.';
+      note.style.cssText = 'font-size:10px;color:#974f0c;';
+      containerSheet.appendChild(note);
+      return;
+    }
+
+    const projectSelect = document.createElement('select');
+    projectSelect.dataset.qaContainerProject = 'true';
+    projectSelect.style.cssText = FIELD_STYLE;
+    if (projects.length > 0) {
+      projects.forEach((key) => {
+        const option = document.createElement('option');
+        option.value = key;
+        option.textContent = key;
+        if (key === (container && container.projectKey || defaultProject)) option.selected = true;
+        projectSelect.appendChild(option);
+      });
+    }
+    const projectWrap = document.createElement('div');
+    projectWrap.style.cssText = 'display:flex;flex-direction:column;gap:2px;';
+    const projectCaption = document.createElement('span');
+    projectCaption.textContent = 'Project';
+    projectCaption.style.cssText = 'font-size:10px;color:#5e6c84;';
+    projectWrap.appendChild(projectCaption);
+    if (projects.length > 0) {
+      projectWrap.appendChild(projectSelect);
+    } else {
+      const projectInput = document.createElement('input');
+      projectInput.dataset.qaContainerProject = 'true';
+      projectInput.placeholder = 'PROJECT';
+      projectInput.value = (container && container.projectKey) || defaultProject || '';
+      projectInput.style.cssText = FIELD_STYLE;
+      projectWrap.appendChild(projectInput);
+    }
+
+    const choice = document.createElement('select');
+    choice.dataset.qaContainerChoice = 'true';
+    choice.style.cssText = FIELD_STYLE;
+    [
+      ['epic-create', 'Create a new epic'],
+      ['epic-join', 'Join an existing epic'],
+      ['project', 'No epic \u2014 standalone tasks'],
+    ].forEach(([value, label]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      choice.appendChild(option);
+    });
+    choice.value = container
+      ? (container.mode === 'project' ? 'project' : 'epic-join')
+      : 'epic-create';
+    const choiceWrap = document.createElement('div');
+    choiceWrap.style.cssText = 'display:flex;flex-direction:column;gap:2px;';
+    const choiceCaption = document.createElement('span');
+    choiceCaption.textContent = 'Tickets go to';
+    choiceCaption.style.cssText = 'font-size:10px;color:#5e6c84;';
+    choiceWrap.appendChild(choiceCaption);
+    choiceWrap.appendChild(choice);
+
+    const epicWrap = document.createElement('div');
+    epicWrap.style.cssText = 'display:flex;flex-direction:column;gap:3px;';
+    const epicSelect = document.createElement('select');
+    epicSelect.dataset.qaContainerEpic = 'true';
+    epicSelect.style.cssText = FIELD_STYLE;
+    const epicInput = document.createElement('input');
+    epicInput.dataset.qaContainerEpicKey = 'true';
+    epicInput.placeholder = 'Or paste an epic key (ET-1)';
+    epicInput.style.cssText = FIELD_STYLE;
+    if (container && container.epicKey) epicInput.value = container.epicKey;
+    epicWrap.appendChild(epicSelect);
+    epicWrap.appendChild(epicInput);
+
+    const assignee = document.createElement('input');
+    assignee.dataset.qaContainerAssignee = 'true';
+    assignee.placeholder = 'Name or email (optional)';
+    assignee.style.cssText = FIELD_STYLE;
+    const assigneeWrap = document.createElement('div');
+    assigneeWrap.style.cssText = 'display:flex;flex-direction:column;gap:2px;';
+    const assigneeCaption = document.createElement('span');
+    assigneeCaption.textContent = 'Assign tickets to';
+    assigneeCaption.style.cssText = 'font-size:10px;color:#5e6c84;';
+    assigneeWrap.appendChild(assigneeCaption);
+    assigneeWrap.appendChild(assignee);
+
+    const error = document.createElement('div');
+    error.dataset.qaContainerError = 'true';
+    error.style.cssText = 'font-size:10px;color:#bf2600;';
+    error.hidden = true;
+
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:6px;';
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.dataset.qaContainerSave = 'true';
+    save.textContent = 'Save';
+    save.style.cssText = 'padding:2px 10px;border:1px solid #0052cc;border-radius:3px;background:#0052cc;color:#fff;font:inherit;font-size:11px;font-weight:600;cursor:pointer;';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Cancel';
+    cancel.style.cssText = 'padding:2px 10px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:11px;cursor:pointer;';
+    cancel.addEventListener('click', (event) => {
+      event.stopPropagation();
+      closeContainerSheet();
+    });
+    actions.appendChild(save);
+    actions.appendChild(cancel);
+
+    function showError(message) {
+      error.textContent = message;
+      error.hidden = false;
+    }
+
+    async function refreshEpics() {
+      epicWrap.hidden = choice.value !== 'epic-join';
+      if (epicWrap.hidden) return;
+      const projectKey = String(currentProject() || '').trim().toUpperCase();
+      epicSelect.textContent = '';
+      const loading = document.createElement('option');
+      loading.value = '';
+      loading.textContent = 'Loading epics\u2026';
+      epicSelect.appendChild(loading);
+      if (typeof listEpics !== 'function' || !projectKey) return;
+      try {
+        const epics = await listEpics(projectKey);
+        epicSelect.textContent = '';
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = epics.length > 0 ? 'Choose an epic' : 'No epics in this project';
+        epicSelect.appendChild(placeholder);
+        epics.forEach((epic) => {
+          const option = document.createElement('option');
+          option.value = epic.key;
+          option.textContent = `${epic.key} \u00b7 ${epic.summary || 'Epic'}`;
+          epicSelect.appendChild(option);
+        });
+        if (container && container.epicKey && epics.some((epic) => epic.key === container.epicKey)) {
+          epicSelect.value = container.epicKey;
+        }
+      } catch (e) {
+        epicSelect.textContent = '';
+      }
+    }
+
+    function currentProject() {
+      return projectWrap.querySelector('[data-qa-container-project]')
+        ? projectWrap.querySelector('[data-qa-container-project]').value
+        : '';
+    }
+
+    choice.addEventListener('change', () => {
+      refreshEpics();
+      renderContainer();
+    });
+    projectWrap.addEventListener('change', () => refreshEpics());
+
+    save.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      error.hidden = true;
+      const mode = choice.value === 'project' ? 'project' : 'epic';
+      const projectKey = String(currentProject() || '').trim().toUpperCase();
+      if (!projectKey) {
+        showError('Choose a project first.');
+        return;
+      }
+      const payload = { mode, projectKey };
+      if (choice.value === 'epic-create') payload.action = 'create';
+      if (choice.value === 'epic-join') {
+        payload.action = 'join';
+        payload.epicKey = String(epicSelect.value || epicInput.value || '').trim().toUpperCase();
+        if (!payload.epicKey) {
+          showError('Choose an epic, or paste its key.');
+          return;
+        }
+      }
+      const assigneeText = String(assignee.value || '').trim();
+      if (assigneeText) {
+        if (typeof findUsers !== 'function') {
+          showError('The assignee cannot be looked up here.');
+          return;
+        }
+        try {
+          const users = await findUsers(projectKey, assigneeText);
+          const match = Array.isArray(users) ? users[0] : null;
+          if (!match) {
+            showError(`No assignable user matches "${assigneeText}".`);
+            return;
+          }
+          payload.assigneeId = match.accountId;
+        } catch (e) {
+          showError('Could not look that user up.');
+          return;
+        }
+      }
+      save.disabled = true;
+      save.textContent = 'Saving\u2026';
+      try {
+        const result = await bindContainer(payload);
+        applyContainer((result && result.container) || null);
+        closeContainerSheet();
+        const pending = pendingToggle;
+        pendingToggle = null;
+        if (pending) toggleFindingRow(pending.entry, pending.row);
+      } catch (e) {
+        showError((e && e.message) || 'Could not save the container.');
+      } finally {
+        save.disabled = false;
+        save.textContent = 'Save';
+      }
+    });
+
+    containerSheet.appendChild(projectWrap);
+    containerSheet.appendChild(choiceWrap);
+    containerSheet.appendChild(epicWrap);
+    containerSheet.appendChild(assigneeWrap);
+    containerSheet.appendChild(error);
+    containerSheet.appendChild(actions);
+    refreshEpics();
+  }
+
+  containerButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (containerSheet.hidden) openContainerSheet();
+    else closeContainerSheet();
+  });
+
   // --- raise as QA group (2c) ---------------------------------------------
   function viewportCentrePosition() {
     const width = Math.max(1, document.documentElement.scrollWidth || window.innerWidth);
@@ -1014,6 +1374,7 @@ export function createQaLauncher({
     const work = [];
 
     Array.from(rows.values()).forEach((entry) => {
+      if (IMMEDIATE_TOOLS.has(entry.tool.id)) return;
       const kept = keptRowsOf(entry);
       const accepted = (entry.rows || []).filter((row) => kindOf(entry, row) === DECISION.STET).length;
 
@@ -1240,10 +1601,77 @@ export function createQaLauncher({
   }
 
   function kindOf(entry, row) {
+    if (IMMEDIATE_TOOLS.has(entry.tool.id)) {
+      return entry.onTicket && entry.onTicket.has(row.key) ? DECISION.KEPT : DECISION.OPEN;
+    }
     return decisionFor(entry.decisions, row.key);
   }
 
+  /**
+   * One click: add the finding to the ticket, or take it off.
+   *
+   * The state comes back from the server (which key, how many are on it), so a
+   * failed write leaves the row exactly as it was rather than pretending.
+   */
+  async function toggleFindingRow(entry, row) {
+    if (!row || row.updating || typeof onToggleFinding !== 'function') return;
+    if (!container) {
+      // One extra step the first time, then one click every time after. The
+      // click is remembered so the reviewer does not have to find the row again.
+      pendingToggle = { entry, row };
+      openContainerSheet();
+      return;
+    }
+    const wasOn = Boolean(entry.onTicket && entry.onTicket.has(row.key));
+    const next = !wasOn;
+    row.updating = true;
+    renderRows(entry);
+    try {
+      const result = await onToggleFinding({
+        tool: entry.tool.id,
+        toolName: entry.tool.name,
+        label: '',
+        roundId: container ? container.roundId : undefined,
+        finding: row.finding,
+        onTicket: next,
+      });
+      if (result && result.key) entry.ticketKey = result.key;
+      if (!entry.onTicket) entry.onTicket = new Set();
+      if (next) entry.onTicket.add(row.key);
+      else entry.onTicket.delete(row.key);
+      entry.note = (result && result.warning) || '';
+      entry.noteEl.textContent = entry.note;
+      entry.noteEl.hidden = !entry.note;
+    } catch (e) {
+      // The row did not move, because the ticket did not.
+      entry.note = `Could not update the ticket: ${(e && e.message) || 'the server refused it'}`;
+      entry.noteEl.textContent = entry.note;
+      entry.noteEl.hidden = false;
+    } finally {
+      row.updating = false;
+      renderRows(entry);
+      renderDecisionLine(entry);
+      renderTicketLinks();
+      renderEpicLine();
+      updateFoot();
+    }
+  }
+
   function renderDecisionLine(entry) {
+    if (IMMEDIATE_TOOLS.has(entry.tool.id)) {
+      const count = entry.onTicket ? entry.onTicket.size : 0;
+      const noun = count === 1 ? 'finding' : 'findings';
+      entry.decisionText.textContent = entry.ticketKey
+        ? `${count} ${noun} on ${entry.ticketKey}`
+        : (count > 0 ? `${count} ${noun} to add` : 'Not on a ticket yet');
+      entry.decisionLine.style.color = '#6b778c';
+      if (entry.saveNote) entry.saveNote.textContent = '';
+      if (entry.reviewButton) entry.reviewButton.hidden = true;
+      renderMuted(entry);
+      renderPrompt(entry);
+      updateFoot();
+      return;
+    }
     if (entry.rows.length > 0 && !canKeep()) {
       entry.decisionText.textContent = 'Select a canvas to record decisions';
       entry.decisionLine.style.color = '#974f0c';
@@ -1491,6 +1919,7 @@ export function createQaLauncher({
 
   function hidePreview(entry) {
     entry.previewOn = false;
+    preview.hideMarks();
     if (entry.previewToggle) {
       entry.previewToggle.setAttribute('aria-pressed', 'false');
       entry.previewToggle.textContent = 'View on page';
@@ -1502,8 +1931,43 @@ export function createQaLauncher({
     preview.hide();
   }
 
+  /**
+   * The numbered set of marks for a tool whose rows are findings, not edits.
+   *
+   * The number on the page is the row's number in the panel, which is what
+   * turns the list into a map: "error 4" means the same thing in both places.
+   */
+  function markSpecs(entry) {
+    return previewableRows(entry)
+      .map((row, index) => {
+        const evidence = (row.finding && row.finding.evidence) || {};
+        // The number is the panel's row number, so a row that cannot be
+        // anchored leaves a gap rather than renumbering everything below it.
+        return { text: evidence.word, anchor: evidence.anchor, number: index + 1, found: Boolean(evidence.word && evidence.anchor) };
+      })
+      .filter((item) => item.found);
+  }
+
+  function showMarksPreview(entry) {
+    const specs = markSpecs(entry);
+    if (specs.length === 0) {
+      preview.hideMarks();
+      setPreviewNote(entry, 'Nothing to mark on the page.');
+      return false;
+    }
+    const shown = preview.showMarks(specs);
+    setPreviewNote(
+      entry,
+      shown < specs.length
+        ? `${specs.length - shown} of ${specs.length} could not be marked on the page.`
+        : '',
+    );
+    return shown > 0;
+  }
+
   function showPreview(entry) {
     if (!entry.previewOn) return false;
+    if (IMMEDIATE_TOOLS.has(entry.tool.id)) return showMarksPreview(entry);
 
     // Every row the page may show, not just the one under the cursor: a
     // paragraph with three changed sentences should show all three, otherwise
@@ -1552,13 +2016,17 @@ export function createQaLauncher({
       entry.previewToggle.style.color = '#0747a6';
     }
     const shown = showPreview(entry);
-    // The panel now runs to 90vw. Collapse to the corner icon so the preview is
-    // actually visible; reopening keeps the preview running.
-    if (shown) setOpen(false);
+    // Collapsing is for a replacement preview, which needs the page in view.
+    // Marks are read *with* the list, so the panel stays where it is.
+    if (shown && !IMMEDIATE_TOOLS.has(entry.tool.id)) setOpen(false);
   }
 
   function rowElement(entry, row) {
-    const decision = kindOf(entry, row);
+    const immediate = IMMEDIATE_TOOLS.has(entry.tool.id);
+    const onTicket = immediate && entry.onTicket ? entry.onTicket.has(row.key) : false;
+    const decision = immediate
+      ? (onTicket ? DECISION.KEPT : DECISION.OPEN)
+      : kindOf(entry, row);
     const rowEl = document.createElement('div');
     rowEl.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:6px;padding:3px 0 3px 6px;border-left:2px solid transparent;';
     rowEl.style.borderLeftColor = decision === 'kept'
@@ -1610,12 +2078,41 @@ export function createQaLauncher({
     } else {
       text.textContent = row.text;
     }
+    if (typeof row.subtext === 'string' && row.subtext) {
+      const sub = document.createElement('div');
+      sub.dataset.qaSubtext = 'true';
+      sub.textContent = row.subtext;
+      sub.style.cssText = 'margin-top:1px;font-size:10px;color:#6b778c;line-height:1.35;';
+      text.appendChild(sub);
+    }
     rowEl.appendChild(text);
 
     const tools = document.createElement('span');
     tools.style.cssText = 'display:flex;gap:3px;flex:0 0 auto;';
 
-    if (canKeep()) {
+    if (immediate) {
+      if (canKeep()) {
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.dataset.qaToggle = row.key;
+        toggle.textContent = row.updating
+          ? 'Saving\u2026'
+          : (onTicket ? 'On ticket \u2713' : 'Add to ticket');
+        toggle.title = onTicket
+          ? 'Remove this finding from the ticket'
+          : (entry.ticketKey
+            ? `Add this finding to ${entry.ticketKey}`
+            : 'Add this finding to a ticket');
+        toggle.setAttribute('aria-pressed', onTicket ? 'true' : 'false');
+        toggle.disabled = Boolean(row.updating);
+        toggle.style.cssText = `padding:1px 6px;border:1px solid ${onTicket ? '#0052cc' : '#dfe1e6'};border-radius:3px;background:${onTicket ? '#deebff' : '#fff'};color:${onTicket ? '#0747a6' : '#42526e'};font:inherit;font-size:10px;cursor:${row.updating ? 'default' : 'pointer'};`;
+        toggle.addEventListener('click', (event) => {
+          event.stopPropagation();
+          toggleFindingRow(entry, row);
+        });
+        tools.appendChild(toggle);
+      }
+    } else if (canKeep()) {
       const keep = document.createElement('button');
       keep.type = 'button';
       keep.dataset.qaKeep = row.key;
@@ -1643,7 +2140,7 @@ export function createQaLauncher({
       tools.appendChild(stet);
     }
 
-    if (row.finding && typeof onRaise === 'function') {
+    if (!immediate && row.finding && typeof onRaise === 'function') {
       const raise = document.createElement('button');
       raise.type = 'button';
       raise.dataset.qaRaise = entry.tool.id;
@@ -1664,8 +2161,15 @@ export function createQaLauncher({
     // content, not a header, so it must not also collapse the tool row.
     rowEl.addEventListener('click', (event) => {
       event.stopPropagation();
-      if (!entry.previewOn) return;
       if (event.target && event.target.closest && event.target.closest('button')) return;
+      if (immediate) {
+        // Show it in context: scroll to the mark, then collapse to the
+        // launcher so the panel is not sitting on top of the page.
+        if (entry.previewOn && row.markIndex) preview.revealMark(row.markIndex);
+        setOpen(false);
+        return;
+      }
+      if (!entry.previewOn) return;
       // Every difference is already drawn; a click locates this one.
       const spec = PREVIEWS[entry.tool.id](row);
       if (spec) preview.reveal(spec);
@@ -1692,7 +2196,8 @@ export function createQaLauncher({
     // every row, so headings appear only when there is more than one section.
     const groupCount = new Set(shown.map((row) => row.group).filter(Boolean)).size;
     let lastGroup = null;
-    shown.forEach((row) => {
+    shown.forEach((row, index) => {
+      row.markIndex = index + 1;
       // A tool may group its rows (copy diff groups by document section). The
       // heading is generic so a second grouped tool needs no renderer change.
       if (groupCount > 1 && row.group && row.group !== lastGroup) {
@@ -1718,6 +2223,10 @@ export function createQaLauncher({
 
     entry.rowsEl.hidden = false;
     entry.details.hidden = false;
+    applyRowTint(entry, true);
+    // The filter changes which rows exist, so the numbers on the page must be
+    // redrawn to match. requestAnimationFrame keeps this off the click path.
+    if (entry.previewOn) showPreview(entry);
   }
 
   // --- review queue --------------------------------------------------------
@@ -1907,6 +2416,11 @@ export function createQaLauncher({
     entry.noteEl.hidden = !entry.note;
     renderChips(entry);
     renderRows(entry);
+    // Requirement: while the spelling tool is open, every finding is on the
+    // page. No toggle to find, and no collapse at this point.
+    if (IMMEDIATE_TOOLS.has(entry.tool.id) && (entry.rows || []).length > 0) {
+      setPreview(entry, true);
+    }
     if (entry.input && typeof entry.input.onResult === 'function') entry.input.onResult(result);
     renderDecisionLine(entry);
     updateFoot();
@@ -2139,7 +2653,8 @@ export function createQaLauncher({
 
       const filters = document.createElement('div');
       filters.dataset.qaFilters = tool.id;
-      filters.style.cssText = 'display:flex;flex-wrap:wrap;padding:2px 0 4px;';
+      // A visible box, so the filter is not mistaken for another row.
+      filters.style.cssText = 'display:flex;flex-wrap:wrap;padding:6px;margin:2px 0 7px;border:1px solid #dfe1e6;border-radius:4px;background:#fafbfc;';
       filters.hidden = true;
 
       const rowsEl = document.createElement('div');
@@ -2171,6 +2686,8 @@ export function createQaLauncher({
         previewNote,
         ticketLink,
         ticketKey: null,
+        onTicket: new Set(),
+        roundId: null,
         filters,
         rowsEl,
         input: null,
@@ -2237,6 +2754,7 @@ export function createQaLauncher({
           && event.target.closest('button, textarea, input, select')) return;
         if (details.hidden && entry.rows.length === 0 && !entry.note && !entry.input) return;
         details.hidden = !details.hidden;
+        applyRowTint(entry, !details.hidden);
         if (!details.hidden) {
           try {
             row.scrollIntoView({ block: 'nearest' });
@@ -2251,6 +2769,7 @@ export function createQaLauncher({
     });
 
   panel.appendChild(head);
+  panel.appendChild(containerBar);
   panel.appendChild(list);
   panel.appendChild(raiseBar);
   panel.appendChild(foot);
@@ -2275,6 +2794,7 @@ export function createQaLauncher({
 
   button.addEventListener('click', () => setOpen(!open));
   close.addEventListener('click', () => setOpen(false));
+  renderContainer();
   setOpen(false);
   placeLauncher();
 
@@ -2312,24 +2832,34 @@ export function createQaLauncher({
     setIgnored,
     // Links and the per-comparison ticket selector, from qaGetTickets.
     setTickets(data) {
-      const epic = data && data.epic;
+      const nextContainer = (data && data.container) || null;
       const tickets = Array.isArray(data && data.tickets) ? data.tickets : [];
-      epicKey = epic && epic.key ? epic.key : null;
-      renderEpicLine();
+      const work = Array.isArray(data && data.work) ? data.work : [];
+      applyContainer(nextContainer);
 
       const byTool = new Map();
       tickets.forEach((ticket) => {
         if (!ticket.label) byTool.set(ticket.tool, ticket.key);
       });
+      const workByTool = new Map(work.map((item) => [item.tool, item]));
+
       Array.from(rows.values()).forEach((entry) => {
         if (entry.tool.id === 'copy-diff') return;
-        entry.ticketKey = byTool.get(entry.tool.id) || null;
+        const item = workByTool.get(entry.tool.id);
+        entry.roundId = nextContainer ? nextContainer.roundId : null;
+        // The record is the authority on which findings are already on the
+        // ticket; the page listing only says which key belongs to this tool.
+        entry.ticketKey = item ? item.key : (byTool.get(entry.tool.id) || null);
+        entry.onTicket = new Set(item ? item.findings : []);
+        renderRows(entry);
+        renderDecisionLine(entry);
       });
       const diff = rows.get('copy-diff');
       if (diff && diff.input && typeof diff.input.setTickets === 'function') {
         diff.input.setTickets(tickets.filter((ticket) => ticket.tool === 'copy-diff'));
       }
       renderTicketLinks();
+      updateFoot();
     },
     setProjects(list, selected, mintedAt) {
       projectsSnapshot = Array.isArray(list)

@@ -12,7 +12,8 @@
  */
 
 import { makeFinding, sentenceAround, textFindingParts } from './qaFindings.js';
-import { collectTextBlocks } from './qaText.js';
+import { collectTextBlocks, wordRange } from './qaText.js';
+import { buildAnchor } from './textAnchor.js';
 
 export { collectTextBlocks };
 
@@ -70,16 +71,35 @@ export function buildFindings(blocks, scanned) {
       const suggestions = Array.isArray(issue.suggestions) ? issue.suggestions : [];
       const suggestion = suggestions.length > 0 ? ` \u2192 ${suggestions.join(', ')}` : '';
 
+      // An anchor lets the panel mark this word on the page, and lets the
+      // ticket say where it is without a selector. `wordRange` is a page-world
+      // concern, so it is resolved here rather than posted to the extension.
+      let anchor = null;
+      if (block.element) {
+        const range = wordRange(block.element, word);
+        if (range) {
+          try {
+            anchor = buildAnchor(range, word);
+          } catch (e) {
+            anchor = null;
+          }
+        }
+      }
+
+      const percent = Number.isFinite(block.position) ? block.position : null;
       findings.push(makeFinding('spelling', {
         rule: 'dictionary',
         severity: 'warning',
-        target: block.label,
+        target: block.label || '',
+        placement: percent === null ? '' : `${percent}% down this page`,
         message: `"${word}"${suggestion}`,
         keyParts: parts,
         evidence: {
           word,
           suggestions,
           sentence: at >= 0 ? sentenceAround(text, at, word.length) : text,
+          percent: percent === null ? null : String(percent),
+          anchor,
         },
       }));
     });
@@ -98,12 +118,16 @@ export async function collectSpellingIssues() {
     return { ok: true, blocks: 0, findings: [], note: 'No text to check.' };
   }
 
-  const result = await requestScan(blocks);
+  // DOM nodes cannot be structured-cloned, so the scan payload is text only;
+  // the elements stay here to anchor the findings that come back.
+  const payload = blocks.map((block) => ({ label: block.label, text: block.text }));
+  const result = await requestScan(payload);
   if (!result || result.ok !== true) return result;
 
   return {
     ok: true,
     blocks: blocks.length,
+    skipped: Number.isFinite(blocks.skipped) ? blocks.skipped : 0,
     selection: blocks.length === 1 && blocks[0].selection === true,
     findings: buildFindings(blocks, result).slice(0, 150),
   };
@@ -112,7 +136,11 @@ export async function collectSpellingIssues() {
 export function summariseSpelling(result) {
   if (!result || result.ok !== true) return 'Could not check';
   if (result.note) return 'No text to check';
-  if (!result.findings || result.findings.length === 0) return 'No misspellings';
+  const hidden = Number.isFinite(result.skipped) && result.skipped > 0
+    ? ` \u00b7 ${result.skipped} hidden skipped`
+    : '';
+  if (!result.findings || result.findings.length === 0) return `No misspellings${hidden}`;
   const prefix = result.selection ? 'Selection: ' : '';
-  return `${prefix}${result.findings.length} ${result.findings.length === 1 ? 'misspelling' : 'misspellings'}`;
+  const count = result.findings.length === 1 ? 'misspelling' : 'misspellings';
+  return `${prefix}${result.findings.length} ${count}${hidden}`;
 }

@@ -1,5 +1,5 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, searchUsers } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
@@ -2138,6 +2138,44 @@ async function init(config) {
         current ? current.qaIgnore : [],
       ),
       onRaise: (payload) => raiseQaFinding(payload),
+      // D52: the container is chosen explicitly, and one click on a finding is
+      // the write. Both carry the canvas and page the server validates.
+      bindContainer: async (payload) => {
+        if (!current || !current.session || !current.canvasName) {
+          throw new Error('Open a canvas first.');
+        }
+        return setQaContainer(current.config, current.session, {
+          ...payload,
+          canvasId: current.canvasName,
+          canvasName: current.canvasName,
+          reviewerName: current.session.displayName || '',
+        });
+      },
+      listEpics: async (projectKey) => {
+        if (!current || !current.session) return [];
+        const data = await setQaContainer(current.config, current.session, {
+          canvasId: current.canvasName,
+          op: 'list',
+          projectKey,
+        });
+        return (data && data.epics) || [];
+      },
+      findUsers: async (projectKey, query) => {
+        if (!current || !current.session) return [];
+        return searchUsers(current.config, current.session, projectKey, query);
+      },
+      onToggleFinding: async (payload) => {
+        if (!current || !current.session || !current.canvasName) {
+          throw new Error('Open a canvas first.');
+        }
+        return toggleQaFinding(current.config, current.session, {
+          ...payload,
+          canvasId: current.canvasName,
+          pageUrl: window.location.href,
+          cycleAt: new Date().toISOString(),
+          reviewerName: current.session.displayName || '',
+        });
+      },
       // Q1: the panel decides which findings are kept; the host adds the
       // canvas, page and reviewer identity the server validates. One work item
       // per comparison, or per tool, becomes one ticket.
