@@ -123,6 +123,11 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'qaToggleFinding', payload, true);
   }
 
+  /** The site's spelling dictionary (get, add, remove). */
+  async function getQaDictionary(config, session, payload) {
+    return postAction(config, session, 'qaDictionary', payload || { op: 'get' }, true);
+  }
+
   /** What this page has already been raised to, for links and the selector. */
   async function getQaTickets(config, session, payload) {
     return postAction(config, session, 'qaGetTickets', payload, true);
@@ -232,6 +237,7 @@ export function createApiClient(options = {}) {
     raiseQa,
     setQaContainer,
     toggleQaFinding,
+    getQaDictionary,
     getQaTickets,
     listCanvasesForUser,
     createCanvas,
@@ -260,6 +266,7 @@ export const setQaIgnore = browserClient.setQaIgnore;
 export const raiseQa = browserClient.raiseQa;
 export const setQaContainer = browserClient.setQaContainer;
 export const toggleQaFinding = browserClient.toggleQaFinding;
+export const getQaDictionary = browserClient.getQaDictionary;
 export const getQaTickets = browserClient.getQaTickets;
 export const listCanvasesForUser = browserClient.listCanvasesForUser;
 export const createCanvas = browserClient.createCanvas;

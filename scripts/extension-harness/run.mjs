@@ -831,6 +831,88 @@ async function main() {
           JSON.stringify(qaChrome),
         );
 
+        // The row and the page carry the same number, and filtering keeps them.
+        const qaNumbers = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const rowNumbers = () => Array.from(document.querySelectorAll('[data-qa-number]'))
+            .map((node) => Number(node.textContent));
+          const badgeNumbers = () => Array.from(document.querySelectorAll('.jiratack-qa-mark-badge'))
+            .map((node) => Number(node.textContent));
+          const before = { rows: rowNumbers(), badges: badgeNumbers() };
+          const chip = document.querySelector('[data-qa-filter="spelling:warning"]');
+          if (chip) {
+            chip.click();
+            await wait(200);
+          }
+          return JSON.stringify({
+            before,
+            after: { rows: rowNumbers(), badges: badgeNumbers() },
+            filtered: Boolean(chip),
+          });
+        })()`));
+        record(
+          'qa: rows and marks carry the same number, and a filter keeps them',
+          qaNumbers.before.rows.length > 0
+            && qaNumbers.before.rows.join(',') === qaNumbers.before.badges.join(',')
+            && (!qaNumbers.filtered
+              || qaNumbers.after.rows.every((number) => qaNumbers.before.rows.includes(number))),
+          JSON.stringify(qaNumbers),
+        );
+
+        // A proper noun goes into the site dictionary from the row menu; the row
+        // disappears and a re-run does not flag it again.
+        const qaDictAdd = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const rows = () => document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-toggle]').length;
+          const before = rows();
+          const more = document.querySelector('[data-qa-rows="spelling"] [data-qa-more]');
+          if (!more) return JSON.stringify({ ok: false, reason: 'no-menu' });
+          more.click();
+          await wait(80);
+          const action = document.querySelector('[data-qa-row-menu-action="dictionary"]');
+          if (!action) return JSON.stringify({ ok: false, reason: 'no-dictionary-item' });
+          action.click();
+          for (let attempt = 0; attempt < 60; attempt += 1) {
+            if (rows() === before - 1) return JSON.stringify({ ok: true, before, after: rows() });
+            await wait(100);
+          }
+          return JSON.stringify({ ok: false, before, after: rows() });
+        })()`));
+        record(
+          'qa: a word can be added to the site dictionary from a finding',
+          qaDictAdd.ok === true
+            && Array.isArray(servers.state.qaDictionary)
+            && servers.state.qaDictionary.length === 1,
+          JSON.stringify({ ...qaDictAdd, dictionary: servers.state.qaDictionary }),
+        );
+
+        const qaDictRerun = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const run = document.querySelector('[data-qa-run="spelling"]');
+          if (!run) return JSON.stringify({ ok: false, reason: 'no-run' });
+          run.click();
+          for (let attempt = 0; attempt < 200; attempt += 1) {
+            const state = document.querySelector('[data-qa-state="spelling"]');
+            const text = state ? state.textContent : '';
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) {
+              const note = document.querySelector('[data-qa-note="spelling"]');
+              return JSON.stringify({
+                ok: true,
+                state: text,
+                note: note ? note.textContent : '',
+                rows: document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-toggle]').length,
+              });
+            }
+            await wait(100);
+          }
+          return JSON.stringify({ ok: false, reason: 'timeout' });
+        })()`));
+        record(
+          'qa: a dictionary word is not flagged again',
+          qaDictRerun.ok === true && /ignored by the canvas or dictionary/.test(String(qaDictRerun.note)),
+          JSON.stringify(qaDictRerun),
+        );
+
         // The batch flow is unchanged for the other tools: keep a readability
         // finding, then raise the kept set.
         const qaBatch = JSON.parse(await page.evaluate(`(async () => {

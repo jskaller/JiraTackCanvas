@@ -677,6 +677,7 @@ export function createQaLauncher({
   ticketUrl,
   loadProjects,
   onToggleFinding,
+  dictionary,
   bindContainer,
   listEpics,
   findUsers,
@@ -853,6 +854,7 @@ export function createQaLauncher({
   let pendingToggle = null;
   let epicKey = null;
   let container = null;
+  let dictionaryWords = [];
   let updateExistingEl = null;
 
   function setIgnored(list) {
@@ -1216,7 +1218,7 @@ export function createQaLauncher({
     assigneeCaption.style.cssText = 'font-size:10px;color:#5e6c84;';
 
     const assigneeBox = document.createElement('div');
-    assigneeBox.style.cssText = 'display:flex;gap:4px;align-items:center;';
+    assigneeBox.style.cssText = 'position:relative;display:flex;gap:4px;align-items:center;';
 
     const assignee = document.createElement('input');
     assignee.dataset.qaContainerAssignee = 'true';
@@ -1235,13 +1237,14 @@ export function createQaLauncher({
     assigneeList.dataset.qaAssigneeList = 'true';
     assigneeList.setAttribute('role', 'listbox');
     assigneeList.hidden = true;
-    assigneeList.style.cssText = 'max-height:150px;overflow:auto;border:1px solid #dfe1e6;border-radius:4px;background:#fff;box-shadow:0 4px 12px rgba(9,30,66,.18);';
+    // Absolute, so opening it does not shove Save and the tool list down.
+    assigneeList.style.cssText = 'position:absolute;top:calc(100% + 3px);left:0;right:0;z-index:20;max-height:180px;overflow:auto;border:1px solid #dfe1e6;border-radius:4px;background:#fff;box-shadow:0 6px 16px rgba(9,30,66,.22);';
 
     assigneeBox.appendChild(assignee);
     assigneeBox.appendChild(clearAssignee);
+    assigneeBox.appendChild(assigneeList);
     assigneeWrap.appendChild(assigneeCaption);
     assigneeWrap.appendChild(assigneeBox);
-    assigneeWrap.appendChild(assigneeList);
 
     let chosenAssignee = container && container.assigneeId
       ? {
@@ -1271,8 +1274,23 @@ export function createQaLauncher({
         const option = document.createElement('button');
         option.type = 'button';
         option.dataset.qaAssigneeOption = user.accountId;
-        option.textContent = user.displayName || user.accountId;
-        option.style.cssText = 'display:block;width:100%;text-align:left;padding:5px 8px;border:none;border-bottom:1px solid #f4f5f7;background:#fff;color:#172b4d;font:inherit;font-size:11px;cursor:pointer;';
+        option.style.cssText = 'display:flex;align-items:center;gap:7px;width:100%;text-align:left;padding:5px 8px;border:none;border-bottom:1px solid #f4f5f7;background:#fff;color:#172b4d;font:inherit;font-size:11px;cursor:pointer;';
+        const avatar = document.createElement('span');
+        avatar.style.cssText = 'flex:0 0 auto;width:18px;height:18px;border-radius:50%;overflow:hidden;background:#deebff;color:#0747a6;font:600 9px/18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;text-align:center;';
+        if (user.avatarUrl) {
+          const image = document.createElement('img');
+          image.src = user.avatarUrl;
+          image.alt = '';
+          image.width = 18;
+          image.height = 18;
+          image.style.cssText = 'display:block;width:18px;height:18px;border-radius:50%;object-fit:cover;';
+          avatar.appendChild(image);
+        } else {
+          avatar.textContent = String(user.displayName || user.accountId || '?')
+            .split(/\s+/).map((part) => part.charAt(0)).join('').slice(0, 2).toUpperCase();
+        }
+        option.appendChild(avatar);
+        option.appendChild(document.createTextNode(user.displayName || user.accountId));
         // mousedown would blur the input and close the list before the click.
         option.addEventListener('mousedown', (event) => event.preventDefault());
         option.addEventListener('click', (event) => {
@@ -1705,6 +1723,139 @@ export function createQaLauncher({
     return decisionFor(entry.decisions, row.key);
   }
 
+  function setDictionary(words) {
+    dictionaryWords = (Array.isArray(words) ? words : [])
+      .map((word) => String(word || '').trim().toLowerCase())
+      .filter(Boolean);
+  }
+
+  /** Every row whose finding is this word, across tools. */
+  function dropWord(word) {
+    const needle = String(word || '').trim().toLowerCase();
+    if (!needle) return;
+    Array.from(rows.values()).forEach((entry) => {
+      const before = (entry.rows || []).length;
+      entry.rows = (entry.rows || []).filter((row) => ignoredTermOf(row.finding) !== needle);
+      if (entry.rows.length !== before) {
+        renderChips(entry);
+        renderRows(entry);
+        renderDecisionLine(entry);
+      }
+    });
+    updateFoot();
+  }
+
+  function noteError(entry, message) {
+    entry.note = message;
+    entry.noteEl.textContent = message;
+    entry.noteEl.hidden = !message;
+  }
+
+  async function ignoreWord(entry, row) {
+    const word = ignoredTermOf(row.finding);
+    if (!word || !decisions || typeof decisions.addIgnore !== 'function') return;
+    try {
+      await decisions.addIgnore(word);
+      // A finding that is on the ticket must not outlive the row.
+      if (entry.onTicket && entry.onTicket.has(row.key)) await toggleFindingRow(entry, row);
+      dropWord(word);
+    } catch (e) {
+      noteError(entry, `Could not ignore "${word}".`);
+    }
+  }
+
+  async function addToDictionary(entry, row) {
+    const word = ignoredTermOf(row.finding);
+    if (!word || !dictionary || typeof dictionary.add !== 'function') return;
+    try {
+      setDictionary(await dictionary.add(word));
+      if (entry.onTicket && entry.onTicket.has(row.key)) await toggleFindingRow(entry, row);
+      dropWord(word);
+      renderDecisionLine(entry);
+    } catch (e) {
+      noteError(entry, `Could not add "${word}" to the dictionary.`);
+    }
+  }
+
+  function closeRowMenu() {
+    Array.from(document.querySelectorAll('[data-qa-row-menu]')).forEach((node) => node.remove());
+  }
+
+  function openRowMenu(entry, row, rowEl) {
+    closeRowMenu();
+    const menu = document.createElement('div');
+    menu.dataset.qaRowMenu = 'true';
+    menu.style.cssText = 'position:absolute;right:8px;top:100%;z-index:30;min-width:164px;padding:3px;border:1px solid #dfe1e6;border-radius:4px;background:#fff;box-shadow:0 6px 16px rgba(9,30,66,.22);';
+    const word = ignoredTermOf(row.finding);
+    [
+      ['Ignore word', 'ignore', `Hide "${word}" on this canvas`],
+      ['Add to dictionary', 'dictionary', `Treat "${word}" as correct everywhere on this site`],
+    ].forEach(([label, action, title]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.qaRowMenuAction = action;
+      button.textContent = label;
+      button.title = title;
+      button.style.cssText = 'display:block;width:100%;text-align:left;padding:4px 7px;border:none;background:#fff;color:#172b4d;font:inherit;font-size:11px;cursor:pointer;';
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        closeRowMenu();
+        if (action === 'dictionary') addToDictionary(entry, row);
+        else ignoreWord(entry, row);
+      });
+      menu.appendChild(button);
+    });
+    rowEl.style.position = 'relative';
+    rowEl.appendChild(menu);
+    window.setTimeout(() => {
+      const onDocument = (event) => {
+        if (menu.contains(event.target)) return;
+        document.removeEventListener('click', onDocument, true);
+        closeRowMenu();
+      };
+      document.addEventListener('click', onDocument, true);
+    }, 0);
+  }
+
+  function toggleWordList(entry) {
+    const existing = entry.decisionLine.querySelector('[data-qa-dictionary-list]');
+    if (existing) {
+      existing.remove();
+      return;
+    }
+    const list = document.createElement('div');
+    list.dataset.qaDictionaryList = 'true';
+    list.style.cssText = 'flex:1 1 100%;display:flex;flex-wrap:wrap;gap:4px;padding:5px 0 0;font-size:10px;color:#6b778c;';
+    if (dictionaryWords.length === 0) {
+      list.textContent = 'No words yet. Add one from a finding.';
+    } else {
+      dictionaryWords.forEach((word) => {
+        const chip = document.createElement('span');
+        chip.style.cssText = 'display:inline-flex;align-items:center;gap:2px;padding:1px 3px 1px 7px;border:1px solid #dfe1e6;border-radius:10px;background:#fff;color:#42526e;';
+        chip.appendChild(document.createTextNode(word));
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.dataset.qaDictionaryRemove = word;
+        remove.textContent = '\u00d7';
+        remove.title = `Stop treating "${word}" as correct`;
+        remove.style.cssText = 'border:none;background:transparent;color:#6b778c;font:inherit;font-size:12px;line-height:1;cursor:pointer;padding:0 2px;';
+        remove.addEventListener('click', async (event) => {
+          event.stopPropagation();
+          if (!dictionary || typeof dictionary.remove !== 'function') return;
+          try {
+            setDictionary(await dictionary.remove(word));
+            renderDecisionLine(entry);
+          } catch (e) {
+            noteError(entry, `Could not remove "${word}".`);
+          }
+        });
+        chip.appendChild(remove);
+        list.appendChild(chip);
+      });
+    }
+    entry.decisionLine.appendChild(list);
+  }
+
   /**
    * One click: add the finding to the ticket, or take it off.
    *
@@ -1763,6 +1914,19 @@ export function createQaLauncher({
         ? `${count} ${noun} on ${entry.ticketKey}`
         : (count > 0 ? `${count} ${noun} to add` : 'Not on a ticket yet');
       entry.decisionLine.style.color = '#6b778c';
+      Array.from(entry.decisionLine.querySelectorAll('[data-qa-dictionary-count], [data-qa-dictionary-list]'))
+        .forEach((node) => node.remove());
+      const words = document.createElement('button');
+      words.type = 'button';
+      words.dataset.qaDictionaryCount = 'true';
+      words.textContent = `Words (${dictionaryWords.length})`;
+      words.title = 'Words this site treats as correct; click to manage';
+      words.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+      words.addEventListener('click', (event) => {
+        event.stopPropagation();
+        toggleWordList(entry);
+      });
+      entry.decisionLine.appendChild(words);
       if (entry.saveNote) entry.saveNote.textContent = '';
       if (entry.reviewButton) entry.reviewButton.hidden = true;
       renderMuted(entry);
@@ -2036,12 +2200,17 @@ export function createQaLauncher({
    * turns the list into a map: "error 4" means the same thing in both places.
    */
   function markSpecs(entry) {
+    // Marks follow the filter, but the numbers are the run's, so a hidden row
+    // leaves a gap on the page rather than renumbering what is left.
     return previewableRows(entry)
-      .map((row, index) => {
+      .map((row) => {
         const evidence = (row.finding && row.finding.evidence) || {};
-        // The number is the panel's row number, so a row that cannot be
-        // anchored leaves a gap rather than renumbering everything below it.
-        return { text: evidence.word, anchor: evidence.anchor, number: index + 1, found: Boolean(evidence.word && evidence.anchor) };
+        return {
+          text: evidence.word,
+          anchor: evidence.anchor,
+          number: row.number,
+          found: Boolean(evidence.word && evidence.anchor),
+        };
       })
       .filter((item) => item.found);
   }
@@ -2138,6 +2307,15 @@ export function createQaLauncher({
       rowEl.style.background = '#deebff';
     }
 
+    if (immediate && row.number) {
+      const badge = document.createElement('span');
+      badge.dataset.qaNumber = String(row.number);
+      badge.textContent = String(row.number);
+      badge.title = `Finding ${row.number} on the page`;
+      badge.style.cssText = 'flex:0 0 auto;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:#c9372c;color:#fff;font:700 9px/15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;text-align:center;box-sizing:border-box;';
+      rowEl.appendChild(badge);
+    }
+
     const text = document.createElement('span');
     text.style.cssText = 'flex:1 1 auto;word-break:break-word;min-width:0;';
     if (Array.isArray(row.lines) && row.lines.length > 0) {
@@ -2209,6 +2387,19 @@ export function createQaLauncher({
           toggleFindingRow(entry, row);
         });
         tools.appendChild(toggle);
+
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.dataset.qaMore = row.key;
+        more.textContent = '\u22ef';
+        more.title = 'Ignore this word, or add it to the site dictionary';
+        more.setAttribute('aria-haspopup', 'true');
+        more.style.cssText = 'padding:1px 5px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+        more.addEventListener('click', (event) => {
+          event.stopPropagation();
+          openRowMenu(entry, row, rowEl);
+        });
+        tools.appendChild(more);
       }
     } else if (canKeep()) {
       const keep = document.createElement('button');
@@ -2294,8 +2485,8 @@ export function createQaLauncher({
     // every row, so headings appear only when there is more than one section.
     const groupCount = new Set(shown.map((row) => row.group).filter(Boolean)).size;
     let lastGroup = null;
-    shown.forEach((row, index) => {
-      row.markIndex = index + 1;
+    shown.forEach((row) => {
+      row.markIndex = row.number || 1;
       // A tool may group its rows (copy diff groups by document section). The
       // heading is generic so a second grouped tool needs no renderer change.
       if (groupCount > 1 && row.group && row.group !== lastGroup) {
@@ -2493,15 +2684,21 @@ export function createQaLauncher({
 
     // Identity is attached here, once, so every tool's decisions survive a
     // re-run. Tools that supply their own key parts (tranche 3) win.
-    entry.rows = rowsIn.map((row) => {
-      if (!row.finding) return { ...row, key: `${entry.tool.id}:${row.id}`, rule: entry.tool.id };
-      const finding = withKey(entry.tool.id, row.finding);
-      return { ...row, finding, key: finding.key, rule: finding.rule };
+    entry.rows = rowsIn.map((row, index) => {
+      const base = row.finding
+        ? (() => {
+          const finding = withKey(entry.tool.id, row.finding);
+          return { ...row, finding, key: finding.key, rule: finding.rule };
+        })()
+        : { ...row, key: `${entry.tool.id}:${row.id}`, rule: entry.tool.id };
+      // Stable for the life of the result: filtering narrows the list, it does
+      // not change what "9" means on the page.
+      return { ...base, number: index + 1 };
     });
     entry.filter = 'all';
     entry.note = viewResult.note || '';
     if (Number(result.ignored) > 0) {
-      entry.note = [entry.note, `${result.ignored} ignored by the canvas list`]
+      entry.note = [entry.note, `${result.ignored} ignored by the canvas or dictionary`]
         .filter(Boolean)
         .join(' \u00b7 ');
     }
@@ -2928,6 +3125,8 @@ export function createQaLauncher({
     isOpen: () => open,
     width: () => Number(panel.dataset.qaWidth),
     setIgnored,
+    // The site's spelling dictionary, loaded once by the host.
+    setDictionary,
     // Links and the per-comparison ticket selector, from qaGetTickets.
     setTickets(data) {
       const nextContainer = (data && data.container) || null;

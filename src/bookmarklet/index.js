@@ -1,5 +1,5 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, searchUsers } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, searchUsers } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
@@ -919,6 +919,24 @@ function renderPinsAndSidebar() {
       const fallbackProject = computeDefaults().projectKey;
       current.qaLauncher.setProjects(permitted, fallbackProject, session.mintedAt || null);
     }
+  }
+
+  // The spelling dictionary is site-wide (D52), so it is loaded once when the
+  // gate opens rather than per canvas, and survives switching canvases.
+  if (!qaGate) {
+    current.qaDictionary = [];
+    current.qaDictionaryLoaded = false;
+  } else if (!current.qaDictionaryLoaded) {
+    current.qaDictionaryLoaded = true;
+    getQaDictionary(config, session, { op: 'get' })
+      .then((data) => {
+        if (!current) return;
+        current.qaDictionary = (data && data.words) || [];
+        if (current.qaLauncher) current.qaLauncher.setDictionary(current.qaDictionary);
+      })
+      .catch(() => {
+        // The scans still run; only the dictionary is missing.
+      });
   }
 
   // Q17: the ignore list is shared per canvas, so load it once when the gate
@@ -2112,6 +2130,8 @@ async function init(config) {
       qaLauncher: null,
       qaIgnore: [],
       qaIgnoreCanvas: null,
+      qaDictionary: [],
+      qaDictionaryLoaded: false,
     };
     current.layoutMode = applyLayoutMode(getStoredLayoutMode());
     setStoredLayoutMode(current.layoutMode);
@@ -2135,7 +2155,7 @@ async function init(config) {
       host: overlay.qaHostEl,
       runTool: async (id, input) => filterIgnoredResult(
         await runQaTool(id, input),
-        current ? current.qaIgnore : [],
+        current ? [...current.qaIgnore, ...(current.qaDictionary || [])] : [],
       ),
       onRaise: (payload) => raiseQaFinding(payload),
       // D52: the container is chosen explicitly, and one click on a finding is
@@ -2159,6 +2179,21 @@ async function init(config) {
           projectKey,
         });
         return (data && data.epics) || [];
+      },
+      dictionary: {
+        get: () => (current && Array.isArray(current.qaDictionary) ? current.qaDictionary : []),
+        add: async (word) => {
+          if (!current || !current.session) throw new Error('No session.');
+          const data = await getQaDictionary(current.config, current.session, { op: 'add', word });
+          if (current) current.qaDictionary = (data && data.words) || [];
+          return current ? current.qaDictionary : [];
+        },
+        remove: async (word) => {
+          if (!current || !current.session) throw new Error('No session.');
+          const data = await getQaDictionary(current.config, current.session, { op: 'remove', word });
+          if (current) current.qaDictionary = (data && data.words) || [];
+          return current ? current.qaDictionary : [];
+        },
       },
       findUsers: async (projectKey, query) => {
         if (!current || !current.session) return [];

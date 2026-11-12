@@ -300,6 +300,20 @@ function apiServer(state) {
         return;
       }
 
+      if (action === 'qaDictionary') {
+        const payload = body.payload || {};
+        state.qaDictionary = state.qaDictionary || [];
+        const word = String(payload.word || '').trim().toLowerCase();
+        if (payload.op === 'add' && word && !state.qaDictionary.includes(word)) {
+          state.qaDictionary.push(word);
+        }
+        if (payload.op === 'remove') {
+          state.qaDictionary = state.qaDictionary.filter((item) => item !== word);
+        }
+        send({ ok: true, data: { words: state.qaDictionary } });
+        return;
+      }
+
       if (action === 'qaContainer') {
         const payload = body.payload || {};
         if (payload.op === 'list') {
