@@ -1161,6 +1161,15 @@ export function createQaLauncher({
     field.appendChild(label);
     field.appendChild(input);
 
+    // The project list is a snapshot taken when this browser connected. A space
+    // created since then is invisible until the connection is refreshed, and
+    // saying so beats silently omitting it.
+    const projectHint = document.createElement('div');
+    projectHint.dataset.qaProjectHint = 'true';
+    projectHint.textContent = 'Missing a project? Reconnect JiraTack to refresh this list.';
+    projectHint.title = 'Projects are the ones your JiraTack connection was issued with. A space created since then appears after reconnecting (dashboard: Connect this browser), or after pasting a freshly generated canvas link.';
+    projectHint.style.cssText = 'font-size:10px;color:#6b778c;';
+
     const actions = document.createElement('div');
     actions.style.cssText = 'display:flex;gap:6px;';
 
@@ -1193,6 +1202,7 @@ export function createQaLauncher({
     raiseBar.appendChild(title);
     raiseBar.appendChild(updateWrap);
     raiseBar.appendChild(field);
+    if (projects.length > 0) raiseBar.appendChild(projectHint);
     raiseBar.appendChild(actions);
   }
 

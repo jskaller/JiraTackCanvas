@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.138.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-11T12:20Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.139.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-12T09:20Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `51305c6b6a93` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `d38be4c3f257` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-11.** Development runs the current tree as app **5.138.0**, SDK `51305c6b6a93`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-12.** Development runs the current tree as app **5.139.0**, SDK `d38be4c3f257`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -126,6 +126,7 @@
 | Copy diff preview correctness: the 'N of M could not be shown' note counted rebuilt text nodes instead of changes, so one node holding three changes reported two missing. Count rendered changes. Rows whose anchor is missing or stale now keep their sentence and fall back to searching the page, instead of being dropped from the preview. | working tree (uncommitted) | **Deployed** 2026-11-11 as 5.136.0 |
 | Copy diff: scan every paragraph on the page instead of the first sixty. A long marketing page compared the reference against the paragraphs at the top and reported the real match as 'not in the reference'. Section matching now scores how much of the reference appears in the block (recall) rather than a max()-denominator similarity that penalises long paragraphs, and a truncated scan says so. Harness fixture puts its matching paragraph at block 76. | working tree (uncommitted) | **Deployed** 2026-11-11 as 5.137.0 |
 | QA ticketing reworked: one epic per canvas, one task per work item (a comparison for copy diff, a tool run otherwise), no sub-tasks. Raising again updates the same ticket — the panel sends back the key it was given, the server accepts it only when it is registered to that canvas and page, the previous body is archived as a comment, and an unchanged raise writes nothing. A work item emptied of kept findings gets a comment and keeps its status. Summaries carry page + tool with no count; counts live in the body. Ticket keys are links on the tool row (and per comparison) and the epic key is in the footer; after a reload the panel offers this page's tickets newest-first so a re-added comparison can attach. New qaGetTickets read action and qaTickets store. | working tree (uncommitted) | **Deployed** 2026-11-11 as 5.138.0 |
+| Explain the project list in the raise dialog: it is a snapshot minted when the browser connected, so a Jira space created afterwards is absent until the reviewer reconnects (dashboard: Connect this browser) or pastes a fresh canvas link. A webtrigger cannot re-derive it, because it has no user identity. | working tree (uncommitted) | **Deployed** 2026-11-12 as 5.139.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
