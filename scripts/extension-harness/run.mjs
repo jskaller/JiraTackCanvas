@@ -300,21 +300,31 @@ async function main() {
       if (fixture.path === '/strict') {
         // D51: the QA launcher needs both gates - the session claim and the
         // per-browser preference - and it must show tools, not results.
-        const qa = JSON.parse(await page.evaluate(`(() => {
-          const button = document.getElementById('jiratack-qa-launcher');
+        const qa = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          // The gate turns on when the session exchange lands, which is after
+          // the first paint; wait for the switch rather than for a clock.
+          let button = null;
+          for (let attempt = 0; attempt < 150 && !button; attempt += 1) {
+            button = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
+            if (!button) await wait(100);
+          }
           if (!button) return JSON.stringify({ present: false });
+          const label = button.textContent;
           button.click();
+          await wait(150);
           const panel = document.getElementById('jiratack-qa-panel');
           return JSON.stringify({
             present: true,
+            label,
             open: panel ? getComputedStyle(panel).display !== 'none' : false,
             rows: panel ? panel.querySelectorAll('div').length : 0,
             firstRow: panel ? (panel.textContent || '').slice(0, 40) : '',
           });
         })()`));
         record(
-          'qa: launcher renders when the pack and the preference are on',
-          qa.present === true && qa.open === true && qa.rows >= 13,
+          'qa: the dock switch renders when the pack and the preference are on',
+          qa.present === true && qa.open === true && qa.rows >= 13 && qa.label === 'QA tools',
           JSON.stringify(qa),
         );
 
@@ -720,6 +730,7 @@ async function main() {
                 optionText,
                 text: text.textContent,
                 line: line.textContent,
+                sheetHidden: document.querySelector('[data-qa-container-sheet]').hidden,
               });
             }
             await wait(100);
@@ -734,8 +745,8 @@ async function main() {
           JSON.stringify(qaBind),
         );
         record(
-          'qa: choosing the epic finishes the click that asked',
-          qaBind.ok === true && /Epic TEST-EPIC/.test(String(qaBind.text)),
+          'qa: choosing the epic finishes the click that asked, and folds the form',
+          qaBind.ok === true && /Epic TEST-EPIC/.test(String(qaBind.text)) && qaBind.sheetHidden === true,
           JSON.stringify(qaBind),
         );
 
@@ -936,21 +947,32 @@ async function main() {
 
         const qaTicketsView = JSON.parse(await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
-          const button = document.querySelector('[data-qa-tickets-view]');
+          const qaSwitch = document.querySelector('#jiratack-qa-panel [data-qa-switch]');
+          const qaRect = qaSwitch ? qaSwitch.getBoundingClientRect() : null;
+          const button = document.querySelector('#jiratack-qa-panel [data-qa-switch-view="tickets"]');
           if (!button) return JSON.stringify({ ok: false, reason: 'no-tickets-button' });
           button.click();
-          await wait(120);
+          await wait(150);
           const sidebar = document.getElementById('jiratack-sidebar');
+          const sidebarSwitch = document.querySelector('#jiratack-sidebar [data-qa-switch]');
+          const sidebarRect = sidebarSwitch ? sidebarSwitch.getBoundingClientRect() : null;
           const closed = {
             panel: document.getElementById('jiratack-qa-panel').style.display,
             sidebar: sidebar ? getComputedStyle(sidebar).display : 'missing',
             docked: document.body.classList.contains('jiratack-qa-docked'),
+            top: sidebarRect ? Math.round(sidebarRect.top) : null,
+            left: sidebarRect ? Math.round(sidebarRect.left) : null,
           };
           // Put the workspace back for the assertions that follow.
-          document.getElementById('jiratack-qa-launcher').click();
-          await wait(120);
+          const opener = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
+          if (!opener) return JSON.stringify({ ok: false, reason: 'no-qa-switch-in-sidebar', closed });
+          opener.click();
+          await wait(150);
           return JSON.stringify({
             closed,
+            qaTop: qaRect ? Math.round(qaRect.top) : null,
+            qaLeft: qaRect ? Math.round(qaRect.left) : null,
+            viewport: window.innerWidth,
             reopened: document.getElementById('jiratack-qa-panel').style.display !== 'none',
           });
         })()`));
@@ -962,6 +984,14 @@ async function main() {
             && qaTicketsView.closed.docked === false
             && qaTicketsView.reopened === true,
           JSON.stringify(qaTicketsView),
+        );
+        // The docks are different widths, so "same place" means the same row at
+        // the top of whichever view is showing - never a floating corner button.
+        record(
+          'qa: the switch is at the top of both views',
+          qaTicketsView.qaTop !== null
+            && Math.abs(qaTicketsView.qaTop - (qaTicketsView.closed || {}).top) <= 2,
+          JSON.stringify({ qaTop: qaTicketsView.qaTop, qaLeft: qaTicketsView.qaLeft, tickets: qaTicketsView.closed }),
         );
 
         // One at a time: the row opens the review bar, the arrows move, A adds
@@ -993,6 +1023,7 @@ async function main() {
             addLabel,
             closed: bar().hidden,
             current,
+            reviewButtons: document.querySelectorAll('[data-qa-spell-review]').length,
           });
         })()`));
         record(
@@ -1001,7 +1032,8 @@ async function main() {
             && qaReview.first !== qaReview.second
             && qaReview.addLabel === 'On ticket \u2713'
             && qaReview.closed === true
-            && qaReview.current === 1,
+            && qaReview.current === 1
+            && qaReview.reviewButtons === 1,
           JSON.stringify(qaReview),
         );
 
@@ -1333,19 +1365,19 @@ async function main() {
           const stet = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-stet]');
           const foot = document.querySelector('[data-qa-raise-group]');
           const single = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-raise]');
-          const launcher = document.getElementById('jiratack-qa-launcher');
-          const sidebar = document.getElementById('jiratack-sidebar');
-          const rect = launcher ? launcher.getBoundingClientRect() : null;
-          const sidebarRect = sidebar ? sidebar.getBoundingClientRect() : null;
+          // The panel can be collapsed by a preview, so the switch may be in
+          // the sidebar view at this point.
+          const switcher = document.querySelector('#jiratack-qa-panel [data-qa-switch]')
+            || document.querySelector('#jiratack-sidebar [data-qa-switch]');
+          const rect = switcher ? switcher.getBoundingClientRect() : null;
           return JSON.stringify({
             keep: keep ? keep.textContent : null,
             stet: stet ? stet.textContent : null,
             foot: foot ? foot.textContent : null,
             single: single ? single.textContent : null,
-            launcher: launcher ? launcher.textContent : null,
-            launcherRight: rect ? Math.round(rect.right) : null,
-            sidebarLeft: sidebarRect ? Math.round(sidebarRect.left) : null,
-            sidebarWidth: sidebarRect ? Math.round(sidebarRect.width) : 0,
+            switcher: switcher ? switcher.textContent : null,
+            switchLeft: rect ? Math.round(rect.left) : null,
+            switchTop: rect ? Math.round(rect.top) : null,
             viewport: window.innerWidth,
           });
         })()`));
@@ -1362,14 +1394,11 @@ async function main() {
           /^Add \d+ findings? to Jira$/.test(String(qaLabels.foot)),
           String(qaLabels.foot),
         );
-        const launcherClear = qaLabels.launcherRight !== null
-          && (qaLabels.sidebarWidth > 0
-            ? qaLabels.launcherRight <= qaLabels.sidebarLeft + 1
-            : qaLabels.launcherRight >= qaLabels.viewport - 40)
-          && qaLabels.launcherRight > qaLabels.viewport / 2;
+        const switchInHeader = /QA tools/.test(String(qaLabels.switcher))
+          && /Tickets/.test(String(qaLabels.switcher));
         record(
-          'qa: the collapsed launcher sits clear of the sidebar and the body column',
-          launcherClear,
+          'qa: the QA/Tickets switch sits in the dock header',
+          switchInHeader,
           JSON.stringify(qaLabels),
         );
 

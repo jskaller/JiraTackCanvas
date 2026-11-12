@@ -1087,6 +1087,12 @@ function renderPinsAndSidebar() {
     onBeforeNavigate: handleBeforeNavigate,
     layoutMode: current.layoutMode || 'push',
     onLayoutModeChange: handleLayoutModeChange,
+    // D53: the ticket view carries the same QA/Tickets switch as the dock.
+    qaAvailable: qaGate,
+    qaCount: current.qaCount || 0,
+    onShowQa: () => {
+      if (current && current.qaLauncher) current.qaLauncher.setOpen(true);
+    },
     canvasSelector,
     guestSelector,
     emptyMessage: universal && !hasCanvas ? 'Select a canvas to start.' : undefined,
@@ -2132,6 +2138,7 @@ async function init(config) {
       qaIgnoreCanvas: null,
       qaDictionary: [],
       qaDictionaryLoaded: false,
+      qaCount: 0,
     };
     current.layoutMode = applyLayoutMode(getStoredLayoutMode());
     setStoredLayoutMode(current.layoutMode);

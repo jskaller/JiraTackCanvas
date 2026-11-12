@@ -38,6 +38,7 @@ import {
   unsuppressRule,
 } from './qaDecisions.js';
 import { createTextPreview } from './textPreview.js';
+import { createQaSwitch } from './qaSwitch.js';
 import { createSelectionTracker } from './selectionTracker.js';
 import { normalizeUrl } from '../shared/urlNormalize.js';
 
@@ -701,28 +702,9 @@ export function createQaLauncher({
     return selectionTracker;
   }
 
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.id = 'jiratack-qa-launcher';
-  button.textContent = 'QA';
-  button.title = 'QA tools';
-  button.setAttribute('aria-expanded', 'false');
-  // Lower right, clear of the body column: a reviewer reading the page should
-  // not have to look past JiraTack's own chrome.
-  button.style.cssText = `position:fixed;right:16px;bottom:44px;z-index:2147483647;padding:5px 10px;border:1px solid #dfe1e6;border-radius:6px;background:#fff;color:#172b4d;color-scheme:light;${FONT}font-weight:700;cursor:pointer;pointer-events:auto;box-shadow:0 2px 8px rgba(9,30,66,.2);`;
-
-  function placeLauncher() {
-    let offset = 16;
-    const sidebar = document.getElementById('jiratack-sidebar');
-    if (sidebar) {
-      const rect = sidebar.getBoundingClientRect();
-      if (rect.width > 0 && rect.left > 0) {
-        offset = Math.max(16, Math.round(window.innerWidth - rect.left + 16));
-      }
-    }
-    button.style.right = `${offset}px`;
-    button.style.left = 'auto';
-  }
+  // The QA/Tickets switch lives in the dock header, in both views. There is no
+  // floating launcher: the control never moves, so "where do I switch?" has one
+  // answer.
 
   const panel = document.createElement('div');
   panel.id = 'jiratack-qa-panel';
@@ -735,16 +717,14 @@ export function createQaLauncher({
   panel.style.cssText = `position:fixed;right:0;top:0;bottom:0;z-index:2147483647;width:${readWidth()}px;max-width:100vw;height:100vh;display:none;flex-direction:column;border-left:1px solid #dfe1e6;border-radius:0;background:#fff;color:#172b4d;color-scheme:light;${FONT}${SHADOW}pointer-events:auto;`;
 
   const head = document.createElement('div');
-  head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid #f4f5f7;font-weight:700;';
-  head.appendChild(document.createTextNode('QA tools'));
-
-  const ticketsButton = document.createElement('button');
-  ticketsButton.type = 'button';
-  ticketsButton.dataset.qaTicketsView = 'true';
-  ticketsButton.textContent = 'Tickets';
-  ticketsButton.title = 'Back to the ticket list for this canvas';
-  ticketsButton.style.cssText = 'margin-left:8px;padding:1px 7px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;font-weight:400;cursor:pointer;';
-  ticketsButton.addEventListener('click', () => setOpen(false));
+  head.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:16px 16px 12px;border-bottom:1px solid #f4f5f7;font-weight:700;';
+  const viewSwitch = createQaSwitch({
+    active: 'qa',
+    onSelect: (view) => {
+      if (view === 'tickets') setOpen(false);
+    },
+  });
+  head.appendChild(viewSwitch.element);
 
   const widthLabel = document.createElement('span');
   widthLabel.dataset.qaWidthLabel = 'true';
@@ -764,7 +744,6 @@ export function createQaLauncher({
   close.setAttribute('aria-label', 'Close QA tools');
   close.style.cssText = 'border:none;background:transparent;color:#42526e;font:inherit;font-size:16px;line-height:1;cursor:pointer;';
 
-  head.appendChild(ticketsButton);
   head.appendChild(widthLabel);
   head.appendChild(wide);
   head.appendChild(close);
@@ -1032,8 +1011,11 @@ export function createQaLauncher({
       footText.textContent = parts.join(' \u00b7 ');
     }
 
-    button.textContent = totals.kept > 0 ? `QA \u00b7 ${totals.kept}` : 'QA';
-    button.title = totals.kept > 0 ? `QA tools \u00b7 ${totals.kept} to add` : 'QA tools';
+    viewSwitch.setCount(totals.kept);
+    const sidebarSwitch = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
+    if (sidebarSwitch) {
+      sidebarSwitch.textContent = totals.kept > 0 ? `QA tools \u00b7 ${totals.kept}` : 'QA tools';
+    }
 
     if (entryFootButton) {
       entryFootButton.hidden = totals.kept === 0 || !canKeep();
@@ -1102,7 +1084,7 @@ export function createQaLauncher({
     if (!container) {
       containerText.textContent = 'No container yet \u2014 a ticket will ask where it goes.';
       containerText.title = 'Choose an epic, or a project for standalone tasks, before filing a ticket.';
-      containerButton.textContent = 'Create / join an epic';
+      containerButton.textContent = 'Create / join an epic \u25be';
       return;
     }
     const parts = [];
@@ -1120,7 +1102,7 @@ export function createQaLauncher({
     );
     containerText.textContent = parts.join(' \u00b7 ');
     containerText.title = `Tickets are raised into ${container.mode === 'epic' ? `epic ${container.epicKey}` : `project ${container.projectKey}`}. Changing it starts a new round; tickets already in Jira are left untouched.`;
-    containerButton.textContent = 'Change';
+    containerButton.textContent = 'Change \u25be';
   }
 
   function applyContainer(next) {
@@ -1153,7 +1135,7 @@ export function createQaLauncher({
     containerSheet.textContent = '';
     containerSheet.hidden = false;
     renderContainer();
-    containerButton.textContent = 'Cancel';
+    containerButton.textContent = 'Cancel \u25b4';
 
     if (typeof bindContainer !== 'function') {
       const note = document.createElement('div');
@@ -1897,14 +1879,17 @@ export function createQaLauncher({
     if (!entry.previewOn) setPreview(entry, true);
     const match = row ? list.find((item) => item.key === row.key) : list[0];
     reviewState = { entry, key: (match || list[0]).key };
+    renderDecisionLine(entry);
     renderReviewBar();
   }
 
   function reviewDone() {
+    const entry = reviewState ? reviewState.entry : null;
     reviewState = null;
     reviewBar.hidden = true;
     reviewBar.textContent = '';
     preview.highlightMark(null);
+    if (entry) renderDecisionLine(entry);
   }
 
   function reviewMove(delta) {
@@ -2124,17 +2109,22 @@ export function createQaLauncher({
         ? `${count} ${noun} on ${entry.ticketKey}`
         : (count > 0 ? `${count} ${noun} to add` : 'Not on a ticket yet');
       entry.decisionLine.style.color = '#6b778c';
-      Array.from(entry.decisionLine.querySelectorAll('[data-qa-dictionary-count], [data-qa-dictionary-list]'))
-        .forEach((node) => node.remove());
+      Array.from(entry.decisionLine.querySelectorAll(
+        '[data-qa-dictionary-count], [data-qa-dictionary-list], [data-qa-spell-review]',
+      )).forEach((node) => node.remove());
+      const reviewing = Boolean(reviewState && reviewState.entry === entry);
       const review = document.createElement('button');
       review.type = 'button';
       review.dataset.qaSpellReview = 'true';
-      review.textContent = 'Review on page';
-      review.title = 'One at a time on the page: A add, I ignore, arrow keys move, Esc done';
-      review.style.cssText = 'padding:0 7px;border:1px solid #0052cc;border-radius:9px;background:#fff;color:#0052cc;font:inherit;font-size:10px;font-weight:600;cursor:pointer;';
+      review.textContent = reviewing ? 'Stop review' : 'Review on page';
+      review.title = reviewing
+        ? 'Stop walking the findings on the page'
+        : 'One at a time on the page: A add, I ignore, arrow keys move, Esc done';
+      review.style.cssText = `padding:0 7px;border:1px solid ${reviewing ? '#0c66e4' : '#0052cc'};border-radius:9px;background:${reviewing ? '#deebff' : '#fff'};color:${reviewing ? '#0747a6' : '#0052cc'};font:inherit;font-size:10px;font-weight:600;cursor:pointer;`;
       review.addEventListener('click', (event) => {
         event.stopPropagation();
-        beginReview(entry, null);
+        if (reviewState && reviewState.entry === entry) reviewDone();
+        else beginReview(entry, null);
       });
       entry.decisionLine.appendChild(review);
 
@@ -3295,36 +3285,27 @@ export function createQaLauncher({
   panel.appendChild(reviewBar);
   panel.appendChild(foot);
   panel.appendChild(grip);
-  host.appendChild(button);
   host.appendChild(panel);
 
   let open = false;
   function setOpen(value) {
     open = Boolean(value);
     panel.style.display = open ? 'flex' : 'none';
-    button.style.display = open ? 'none' : '';
-    button.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open) {
       if (Number(panel.dataset.qaWidth) > maxWidth()) setWidth(maxWidth(), false);
       panel.style.width = `${Number(panel.dataset.qaWidth)}px`;
+      // The container is configuration, not a workspace: it starts folded.
+      closeContainerSheet();
       refreshProjects();
     }
-    // Tell the host first: the sidebar reappears before the launcher measures
-    // where to sit, or the handle ends up on top of it.
     if (typeof onOpenChange === 'function') onOpenChange(open);
-    // Closing deliberately leaves an on-page preview running: the reviewer
-    // closes the workspace precisely so they can see the page.
-    placeLauncher();
   }
 
-  button.addEventListener('click', () => setOpen(!open));
   close.addEventListener('click', () => setOpen(false));
   renderContainer();
   setOpen(false);
-  placeLauncher();
 
   function onResize() {
-    placeLauncher();
     if (open && Number(panel.dataset.qaWidth) > maxWidth()) setWidth(maxWidth(), false);
   }
   window.addEventListener('resize', onResize);
@@ -3349,7 +3330,6 @@ export function createQaLauncher({
         Array.from(rows.values()).forEach(hidePreview);
         setOpen(false);
       }
-      placeLauncher();
     },
     setOpen,
     isOpen: () => open,
@@ -3412,7 +3392,6 @@ export function createQaLauncher({
       preview.hide();
       if (selectionTracker) selectionTracker.destroy();
       window.removeEventListener('resize', onResize);
-      button.remove();
       panel.remove();
     },
   };

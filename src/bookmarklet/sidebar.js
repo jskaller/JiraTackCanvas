@@ -1,4 +1,5 @@
 import { renderInlineEdit } from './inlineEdit.js';
+import { createQaSwitch } from './qaSwitch.js';
 import { normalizeUrl, filterPinsByUrl, countPinsByUrl } from '../shared/urlNormalize.js';
 import { toSafeHttpUrl } from '../shared/safeUrl.js';
 
@@ -146,6 +147,22 @@ export function renderSidebar(container, options) {
   const form = container.querySelector('.jiratack-new-ticket-form');
 
   header.innerHTML = '';
+
+  // The same control, in the same place, as the QA workspace (D53). Switching
+  // views should never mean hunting for a button that moved.
+  if (options.qaAvailable && typeof options.onShowQa === 'function') {
+    const switcher = createQaSwitch({
+      active: 'tickets',
+      count: options.qaCount || 0,
+      onSelect: (view) => {
+        if (view === 'qa') options.onShowQa();
+      },
+    });
+    const row = make('div', 'jiratack-dock-switch');
+    row.appendChild(switcher.element);
+    header.appendChild(row);
+  }
+
   if (selectorContainer) selectorContainer.innerHTML = '';
   list.innerHTML = '';
   // In compose mode the form belongs to a live controller; rebuilding the

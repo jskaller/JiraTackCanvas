@@ -2312,3 +2312,7 @@ body.jiratack-qa-docked #jiratack-sidebar {
 .jiratack-qa-mark-badge-current {
   box-shadow: 0 0 0 2px #172b4d;
 }
+
+.jiratack-dock-switch {
+  margin-bottom: 10px;
+}

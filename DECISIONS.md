@@ -894,7 +894,7 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 **Resolution:**
 
 1. **One surface on the right.** The QA workspace takes the place of the ticket sidebar while it is open; the sidebar returns when it closes. QA and tickets are two views of the same dock, not two panels competing for width.
-2. **The floating panel is removed**, along with its own geometry. The launcher is hidden while the dock is open and returns as the edge handle when it closes.
+2. **The floating panel and its launcher are removed.** The **QA tools / Tickets** switch is rendered at the top of the dock in both views, at the same height, so the way in and out never moves. It is the only way to switch.
 3. **The dock overlays the page; it never reflows it.** Reflowing a customer's site to make room for our own panel would break their layout, and the sidebar already overlays.
 4. **One width, remembered per browser**, dragged from the page-facing edge (dragging left widens a right-hand dock), and the same width serves both views.
 5. **Review one-at-a-time lives in the dock's footer**: the finding under review, its number, the sentence, `Add to ticket`, `Ignore word`, prev/next and `Done`, with `A`/`I`/arrows/`Esc`. Clicking a row starts there, so the dock never needs to collapse to let the page be read.
