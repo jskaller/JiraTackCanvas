@@ -268,6 +268,9 @@ export async function readWorkItem(canvasKey, roundId, pageUrl, tool) {
     pageUrl: normalizeUrl(pageUrl) || String(pageUrl || ''),
     status: stored.status === 'creating' ? 'creating' : 'ready',
     findings: compactFindings(stored.findings),
+    skippedWords: Array.isArray(stored.skippedWords)
+      ? stored.skippedWords.map((word) => String(word || '').slice(0, 40)).filter(Boolean).slice(0, 20)
+      : [],
     bodyHash: typeof stored.bodyHash === 'string' ? stored.bodyHash : '',
     updatedAt: typeof stored.updatedAt === 'string' ? stored.updatedAt : null,
   };
@@ -277,6 +280,7 @@ export async function writeWorkItem(canvasKey, roundId, pageUrl, tool, {
   key,
   status,
   findings,
+  skippedWords,
   bodyHash,
 } = {}) {
   const storageKey = workItemStorageKey(canvasKey, roundId, pageUrl, tool);
@@ -289,6 +293,10 @@ export async function writeWorkItem(canvasKey, roundId, pageUrl, tool, {
     status: status === 'creating' ? 'creating' : 'ready',
     pageUrl: normalizeUrl(pageUrl) || String(pageUrl || ''),
     findings: compactFindings(findings),
+    skippedWords: (Array.isArray(skippedWords) ? skippedWords : [])
+      .map((word) => String(word || '').slice(0, 40))
+      .filter(Boolean)
+      .slice(0, 20),
     bodyHash: String(bodyHash || '').slice(0, 64),
     updatedAt: new Date().toISOString(),
   };

@@ -115,6 +115,53 @@ export function ignoredTermOf(finding) {
   return '';
 }
 
+/**
+ * Where a finding went, when it was suppressed rather than raised.
+ *
+ * `skipped` is returned instead of being thrown away: a dictionary word hides a
+ * finding for everyone, and a wrong entry has to be visible somewhere. The panel
+ * lists what was skipped on demand and the ticket records it.
+ */
+export function filterSuppressedResult(result, { dictionary = [], ignored = [] } = {}) {
+  if (!result || result.ok !== true || !Array.isArray(result.findings)) return result;
+
+  const toWord = (entry) => (entry && typeof entry === 'object' ? entry.word : entry);
+  const dictionaryWords = new Set(
+    (Array.isArray(dictionary) ? dictionary : [])
+      .map(toWord)
+      .map((word) => String(word || '').trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const canvasTerms = new Set(
+    (Array.isArray(ignored) ? ignored : [])
+      .map((entry) => (entry && typeof entry === 'object' ? entry.term : entry))
+      .map((term) => String(term || '').trim().toLowerCase())
+      .filter(Boolean),
+  );
+
+  if (dictionaryWords.size === 0 && canvasTerms.size === 0) {
+    return { ...result, skipped: [] };
+  }
+
+  const kept = [];
+  const skipped = [];
+  result.findings.forEach((finding) => {
+    const term = ignoredTermOf(finding);
+    if (term && dictionaryWords.has(term)) {
+      skipped.push({ finding, term, source: 'dictionary' });
+      return;
+    }
+    if (term && canvasTerms.has(term)) {
+      skipped.push({ finding, term, source: 'canvas' });
+      return;
+    }
+    kept.push(finding);
+  });
+
+  if (skipped.length === 0) return { ...result, skipped: [] };
+  return { ...result, findings: kept, ignored: skipped.length, skipped };
+}
+
 /** Drops findings the canvas has already agreed to ignore (Q17). */
 export function filterIgnoredResult(result, terms) {
   if (!result || result.ok !== true || !Array.isArray(result.findings)) return result;

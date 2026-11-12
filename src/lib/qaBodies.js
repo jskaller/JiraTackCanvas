@@ -347,6 +347,7 @@ export function qaTaskBody({
   cycleAt,
   reviewerName,
   accepted = 0,
+  skippedWords = [],
 } = {}) {
   const list = (Array.isArray(findings) ? findings : []).filter(Boolean);
   const content = [];
@@ -387,6 +388,20 @@ export function qaTaskBody({
     content.push(para([textNode('No kept findings.')]));
   } else {
     content.push(...findingBlocks(toolId, list));
+  }
+
+  // What the site dictionary excluded is part of the record: a wrong entry
+  // hides a defect from everyone, so the ticket says what was left out.
+  const skipped = (Array.isArray(skippedWords) ? skippedWords : [])
+    .map((word) => clean(String(word || ''), 40))
+    .filter(Boolean)
+    .slice(0, 20);
+  if (skipped.length > 0) {
+    content.push(para([
+      textNode('Skipped by the site dictionary: '),
+      textNode(skipped.join(', ')),
+      textNode('.'),
+    ]));
   }
 
   return buildIssueDescription({

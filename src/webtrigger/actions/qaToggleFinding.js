@@ -75,6 +75,10 @@ function validate(payload, claims) {
     toolName: text(payload.toolName || payload.name || tool, 80),
     label: text(payload.label, 120),
     finding,
+    skippedWords: (Array.isArray(payload.skippedWords) ? payload.skippedWords : [])
+      .map((word) => text(word, 40).trim())
+      .filter(Boolean)
+      .slice(0, 20),
     onTicket: payload.onTicket !== false,
     reviewerName: text(payload.reviewerName, 80),
     cycleAt: typeof payload.cycleAt === 'string' && Number.isFinite(Date.parse(payload.cycleAt))
@@ -83,9 +87,12 @@ function validate(payload, claims) {
   };
 }
 
-function bodyHashOf(findings) {
+function bodyHashOf(findings, skippedWords = []) {
   return crypto.createHash('sha256')
-    .update(JSON.stringify(findings.map((finding) => [finding.key, finding.placement || '']).sort()))
+    .update(JSON.stringify({
+      findings: findings.map((finding) => [finding.key, finding.placement || '']).sort(),
+      skipped: (Array.isArray(skippedWords) ? skippedWords : []).slice().sort(),
+    }))
     .digest('hex')
     .slice(0, 32);
 }
@@ -181,9 +188,10 @@ export async function qaToggleFinding(payload, claims) {
       pageUrl: request.pageUrl,
       cycleAt: request.cycleAt,
       reviewerName: request.reviewerName,
+      skippedWords: request.skippedWords,
     });
 
-  const bodyHash = bodyHashOf(ordered);
+  const bodyHash = bodyHashOf(ordered, request.skippedWords);
   const key = (work && work.key) || (await existingRoundTicket(canvasKey, request.pageUrl, request.tool, container.roundId));
 
   if (key) {
@@ -197,6 +205,7 @@ export async function qaToggleFinding(payload, claims) {
     const stored = await writeWorkItem(canvasKey, container.roundId, request.pageUrl, request.tool, {
       key,
       findings: ordered,
+      skippedWords: request.skippedWords,
       bodyHash,
     });
     const listed = await writeTicket(canvasKey, request.pageUrl, {
@@ -257,6 +266,7 @@ export async function qaToggleFinding(payload, claims) {
   const stored = await writeWorkItem(canvasKey, container.roundId, request.pageUrl, request.tool, {
     key: created.key,
     findings: ordered,
+    skippedWords: request.skippedWords,
     bodyHash,
   });
   const listed = await writeTicket(canvasKey, request.pageUrl, {

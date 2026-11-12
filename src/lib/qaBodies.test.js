@@ -428,3 +428,23 @@ test('an emptied task says so in its body', () => {
   assert.ok(text.includes('No kept findings in this cycle, or findings have been removed'));
   assert.ok(text.includes('no longer requires work or action'));
 });
+
+test('a task records the words the site dictionary excluded', () => {
+  const body = qaTaskBody({
+    toolId: 'spelling',
+    toolName: 'Spelling',
+    findings: [{
+      key: 'k1',
+      message: '"Necrology"',
+      placement: '12% down this page',
+      evidence: { sentence: 'The Necrology ward.' },
+    }],
+    pageUrl: 'https://example.test/a',
+    skippedWords: ['montefiore', 'taxol'],
+  });
+  // ADF splits runs into separate text nodes, so assert on the parts.
+  const text = JSON.stringify(body);
+  assert.match(text, /Skipped by the site dictionary: /);
+  assert.match(text, /montefiore, taxol/);
+  assert.match(text, /Necrology/);
+});

@@ -23,10 +23,12 @@ test('the dictionary is read, extended and pruned', async () => {
   assert.deepEqual(empty.data.words, []);
 
   const added = await qaDictionary({ op: 'add', word: 'Montefiore' }, reviewer());
-  assert.deepEqual(added.data.words, ['montefiore']);
+  assert.deepEqual(added.data.words.map((entry) => entry.word), ['montefiore']);
+  assert.equal(added.data.words[0].addedBy, 'acc-qa');
 
-  const again = await qaDictionary({ op: 'add', word: 'montefiore' }, reviewer());
-  assert.deepEqual(again.data.words, ['montefiore']);
+  const again = await qaDictionary({ op: 'add', word: 'montefiore' }, reviewer({ sub: 'acc-other' }));
+  assert.equal(again.data.words.length, 1);
+  assert.equal(again.data.words[0].addedBy, 'acc-qa');
 
   const removed = await qaDictionary({ op: 'remove', word: 'Montefiore' }, reviewer());
   assert.deepEqual(removed.data.words, []);

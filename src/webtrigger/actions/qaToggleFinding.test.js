@@ -240,6 +240,18 @@ test('the findings are written in page order, not click order', async () => {
   assert.ok(text.indexOf('Anchor') < text.indexOf('Zebra'));
 });
 
+test('the ticket records the dictionary words that were skipped', async () => {
+  const result = await qaToggleFinding(payload({ skippedWords: ['montefiore', 'taxol'] }), reviewer());
+
+  assert.equal(result.ok, true);
+  const body = bodyText(createdFields[0].description);
+  assert.match(body, /Skipped by the site dictionary: /);
+  assert.match(body, /montefiore, taxol/);
+
+  const work = await readWorkItem(canvasKey, 'epic:ET-1', PAGE, 'spelling');
+  assert.deepEqual(work.skippedWords, ['montefiore', 'taxol']);
+});
+
 test('the pack gate and the guest exclusion apply', async () => {
   const gated = await qaToggleFinding(payload(), reviewer({ qaAvailable: false }));
   assert.equal(gated.error.code, 'UPGRADE_REQUIRED');

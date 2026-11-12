@@ -2316,3 +2316,10 @@ body.jiratack-qa-docked #jiratack-sidebar {
 .jiratack-dock-switch {
   margin-bottom: 10px;
 }
+
+/* A suppressed word: neutral, because the system says it is not a finding. */
+.jiratack-qa-mark-muted {
+  background: rgba(9, 30, 66, 0.06);
+  outline: 2px dotted #8993a4;
+  outline-offset: 1px;
+}

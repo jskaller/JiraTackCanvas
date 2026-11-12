@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   filterIgnoredResult,
+  filterSuppressedResult,
   findingKey,
   ignoredTermOf,
   makeFinding,
@@ -134,4 +135,26 @@ test('a result with nothing ignored is returned untouched', () => {
   const result = { ok: true, findings: [{ message: 'a', word: 'teh' }] };
   assert.equal(filterIgnoredResult(result, ['jiratack']), result);
   assert.equal(filterIgnoredResult(result, []), result);
+});
+
+test('a suppressed finding is returned with where it went, not dropped', () => {
+  const finding = (word) => ({ message: word, evidence: { word, sentence: `${word} here` } });
+  const result = { ok: true, findings: [finding('teh'), finding('recieve'), finding('fine')] };
+
+  const filtered = filterSuppressedResult(result, {
+    dictionary: [{ word: 'recieve', addedBy: 'acc-1' }],
+    ignored: ['teh'],
+  });
+
+  assert.deepEqual(filtered.findings.map((item) => item.evidence.word), ['fine']);
+  assert.deepEqual(filtered.skipped.map((item) => item.source), ['canvas', 'dictionary']);
+  assert.equal(filtered.skipped[1].term, 'recieve');
+  assert.equal(filtered.ignored, 2);
+});
+
+test('with nothing suppressed the findings are untouched', () => {
+  const result = { ok: true, findings: [{ message: 'a', evidence: { word: 'a' } }] };
+  const filtered = filterSuppressedResult(result, { dictionary: [], ignored: [] });
+  assert.deepEqual(filtered.findings, result.findings);
+  assert.deepEqual(filtered.skipped, []);
 });

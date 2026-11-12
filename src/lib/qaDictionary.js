@@ -27,6 +27,28 @@ export function normaliseWord(value) {
   return word.length > MAX_WORD ? word.slice(0, MAX_WORD) : word;
 }
 
+/**
+ * One entry, from either the current shape or the first one.
+ *
+ * The first version stored bare strings, which made a shared switch with no
+ * record of who flipped it. Reading both means an installation that added words
+ * before attribution keeps them.
+ */
+function entryOf(value) {
+  if (typeof value === 'string') {
+    const word = normaliseWord(value);
+    return word ? { word, addedBy: null, addedAt: null } : null;
+  }
+  if (!value || typeof value !== 'object') return null;
+  const word = normaliseWord(value.word);
+  if (!word) return null;
+  return {
+    word,
+    addedBy: typeof value.addedBy === 'string' && value.addedBy ? value.addedBy : null,
+    addedAt: typeof value.addedAt === 'string' && value.addedAt ? value.addedAt : null,
+  };
+}
+
 export async function readDictionary() {
   let stored;
   try {
@@ -35,21 +57,29 @@ export async function readDictionary() {
     console.error('[JiraTack] QA dictionary read failed:', e && e.message ? e.message : e);
     return [];
   }
-  const words = Array.isArray(stored && stored.words) ? stored.words : [];
-  return words
-    .map(normaliseWord)
-    .filter((word, index, all) => word && all.indexOf(word) === index)
-    .slice(0, MAX_WORDS);
+  const raw = Array.isArray(stored && stored.words) ? stored.words : [];
+  const seen = new Set();
+  const entries = [];
+  raw.forEach((value) => {
+    const entry = entryOf(value);
+    if (!entry || seen.has(entry.word)) return;
+    seen.add(entry.word);
+    if (entries.length < MAX_WORDS) entries.push(entry);
+  });
+  return entries;
 }
 
-async function writeDictionary(words) {
+async function writeDictionary(entries) {
   const unique = [];
-  (Array.isArray(words) ? words : []).forEach((value) => {
-    const word = normaliseWord(value);
-    if (word && !unique.includes(word) && unique.length < MAX_WORDS) unique.push(word);
+  const seen = new Set();
+  (Array.isArray(entries) ? entries : []).forEach((value) => {
+    const entry = entryOf(value);
+    if (!entry || seen.has(entry.word) || unique.length >= MAX_WORDS) return;
+    seen.add(entry.word);
+    unique.push(entry);
   });
   try {
-    await kvsSet(KEY, { version: 1, words: unique, updatedAt: new Date().toISOString() });
+    await kvsSet(KEY, { version: 2, words: unique, updatedAt: new Date().toISOString() });
     return unique;
   } catch (e) {
     console.error('[JiraTack] QA dictionary write failed:', e && e.message ? e.message : e);
@@ -57,20 +87,25 @@ async function writeDictionary(words) {
   }
 }
 
-export async function addDictionaryWord(word) {
+export async function addDictionaryWord(word, { by = null } = {}) {
   const normalised = normaliseWord(word);
   if (!normalised) return readDictionary();
-  const words = await readDictionary();
-  if (words.includes(normalised)) return words;
-  const written = await writeDictionary([...words, normalised]);
-  return written === null ? words : written;
+  const entries = await readDictionary();
+  if (entries.some((entry) => entry.word === normalised)) return entries;
+  const next = entries.concat([{
+    word: normalised,
+    addedBy: typeof by === 'string' && by ? by : null,
+    addedAt: new Date().toISOString(),
+  }]);
+  const written = await writeDictionary(next);
+  return written === null ? entries : written;
 }
 
 export async function removeDictionaryWord(word) {
   const normalised = normaliseWord(word);
-  const words = await readDictionary();
-  const next = words.filter((item) => item !== normalised);
-  if (next.length === words.length) return words;
+  const entries = await readDictionary();
+  const next = entries.filter((entry) => entry.word !== normalised);
+  if (next.length === entries.length) return entries;
   const written = await writeDictionary(next);
-  return written === null ? words : written;
+  return written === null ? entries : written;
 }

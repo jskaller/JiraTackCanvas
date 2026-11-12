@@ -853,6 +853,7 @@ export function createQaLauncher({
   let epicKey = null;
   let container = null;
   let dictionaryWords = [];
+  let dictionaryEntries = new Map();
   let reviewState = null;
   let updateExistingEl = null;
 
@@ -1726,26 +1727,108 @@ export function createQaLauncher({
     return decisionFor(entry.decisions, row.key);
   }
 
-  function setDictionary(words) {
-    dictionaryWords = (Array.isArray(words) ? words : [])
-      .map((word) => String(word || '').trim().toLowerCase())
-      .filter(Boolean);
+  function setDictionary(list) {
+    dictionaryEntries = new Map();
+    (Array.isArray(list) ? list : []).forEach((item) => {
+      const word = String(item && typeof item === 'object' ? item.word : item || '')
+        .trim().toLowerCase();
+      if (!word) return;
+      dictionaryEntries.set(word, {
+        word,
+        addedBy: item && item.addedBy ? String(item.addedBy) : null,
+        addedAt: item && item.addedAt ? String(item.addedAt) : null,
+      });
+    });
+    dictionaryWords = Array.from(dictionaryEntries.keys());
   }
 
-  /** Every row whose finding is this word, across tools. */
-  function dropWord(word) {
+  /**
+   * A suppressed finding is kept, not deleted: the run has to be able to say
+   * what it hid, and a wrong dictionary entry has to be findable.
+   */
+  function dropWord(word, source = 'dictionary') {
     const needle = String(word || '').trim().toLowerCase();
     if (!needle) return;
     Array.from(rows.values()).forEach((entry) => {
-      const before = (entry.rows || []).length;
+      const matching = (entry.rows || []).filter((row) => ignoredTermOf(row.finding) === needle);
+      if (matching.length === 0) return;
       entry.rows = (entry.rows || []).filter((row) => ignoredTermOf(row.finding) !== needle);
-      if (entry.rows.length !== before) {
-        renderChips(entry);
-        renderRows(entry);
-        renderDecisionLine(entry);
-      }
+      entry.skipped = (entry.skipped || []).concat(
+        matching.map((row) => ({ finding: row.finding, term: needle, source })),
+      );
+      renderChips(entry);
+      renderRows(entry);
+      renderDecisionLine(entry);
     });
     updateFoot();
+  }
+
+  /** Putting a word back: the findings it hid return, and are marked again. */
+  function restoreWord(entry, word) {
+    const needle = String(word || '').trim().toLowerCase();
+    Array.from(rows.values()).forEach((other) => {
+      const returning = (other.skipped || []).filter(
+        (item) => item.term === needle && item.source === 'dictionary',
+      );
+      if (returning.length === 0) return;
+      other.skipped = (other.skipped || []).filter(
+        (item) => !(item.term === needle && item.source === 'dictionary'),
+      );
+      const nextNumber = (other.rows || []).reduce((max, row) => Math.max(max, row.number || 0), 0);
+      returning.forEach((item, index) => {
+        const finding = item.finding || null;
+        other.rows = (other.rows || []).concat([{
+          id: finding && finding.key ? finding.key : `${other.tool.id}:${needle}`,
+          text: finding && finding.message ? finding.message : needle,
+          status: (finding && finding.severity) || 'warning',
+          finding,
+          key: finding && finding.key ? finding.key : `${other.tool.id}:${needle}`,
+          rule: (finding && finding.rule) || other.tool.id,
+          number: nextNumber + index + 1,
+        }]);
+      });
+      renderChips(other);
+      renderRows(other);
+      renderDecisionLine(other);
+    });
+    updateFoot();
+  }
+
+  function skippedRow(entry, item) {
+    const row = document.createElement('div');
+    row.dataset.qaSkipped = item.term;
+    row.style.cssText = 'display:flex;align-items:center;gap:6px;padding:2px 0 2px 6px;border-left:2px solid #dfe1e6;color:#6b778c;font-size:10px;';
+    const text = document.createElement('span');
+    text.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    const message = item.finding && item.finding.message ? item.finding.message : 'skipped';
+    const who = item.source === 'dictionary'
+      ? (dictionaryEntries.get(item.term) || {}).addedBy
+      : null;
+    text.textContent = `${item.term} \u2014 ${message}${who ? ` \u00b7 ${who}` : ''}`;
+    text.title = item.source === 'dictionary'
+      ? `The site dictionary lists "${item.term}" as correct${who ? ` (added by ${who})` : ''}. Remove it to flag the word again.`
+      : `Ignored on this canvas by a reviewer.`;
+    row.appendChild(text);
+
+    if (item.source === 'dictionary' && dictionary && typeof dictionary.remove === 'function') {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.dataset.qaSkippedRemove = item.term;
+      remove.textContent = 'Remove';
+      remove.title = `Stop treating "${item.term}" as correct; the finding comes back`;
+      remove.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+      remove.addEventListener('click', async (event) => {
+        event.stopPropagation();
+        try {
+          setDictionary(await dictionary.remove(item.term));
+          restoreWord(entry, item.term);
+        } catch (e) {
+          noteError(entry, `Could not remove "${item.term}".`);
+        }
+      });
+      row.appendChild(remove);
+    }
+    return row;
   }
 
   function noteError(entry, message) {
@@ -1761,7 +1844,7 @@ export function createQaLauncher({
       await decisions.addIgnore(word);
       // A finding that is on the ticket must not outlive the row.
       if (entry.onTicket && entry.onTicket.has(row.key)) await toggleFindingRow(entry, row);
-      dropWord(word);
+      dropWord(word, 'canvas');
     } catch (e) {
       noteError(entry, `Could not ignore "${word}".`);
     }
@@ -1773,7 +1856,7 @@ export function createQaLauncher({
     try {
       setDictionary(await dictionary.add(word));
       if (entry.onTicket && entry.onTicket.has(row.key)) await toggleFindingRow(entry, row);
-      dropWord(word);
+      dropWord(word, 'dictionary');
       renderDecisionLine(entry);
     } catch (e) {
       noteError(entry, `Could not add "${word}" to the dictionary.`);
@@ -2078,6 +2161,12 @@ export function createQaLauncher({
         roundId: container ? container.roundId : undefined,
         finding: row.finding,
         onTicket: next,
+        // The ticket says what the dictionary excluded, so a wrong entry is
+        // visible to whoever reads the request.
+        skippedWords: (entry.skipped || [])
+          .filter((item) => item.source === 'dictionary')
+          .map((item) => item.term)
+          .filter((term, index, all) => all.indexOf(term) === index),
       });
       if (result && result.key) entry.ticketKey = result.key;
       if (!entry.onTicket) entry.onTicket = new Set();
@@ -2435,12 +2524,22 @@ export function createQaLauncher({
       setPreviewNote(entry, 'Nothing to mark on the page.');
       return false;
     }
-    const shown = preview.showMarks(specs);
+    const muted = entry.showSkipped
+      ? (entry.skipped || [])
+        .filter((item) => item.source === 'dictionary')
+        .map((item) => {
+          const evidence = (item.finding && item.finding.evidence) || {};
+          return evidence.anchor
+            ? { text: evidence.word || item.term, anchor: evidence.anchor, muted: true }
+            : null;
+        })
+        .filter(Boolean)
+      : [];
+    const shown = preview.showMarks(specs.concat(muted));
+    const total = specs.length + muted.length;
     setPreviewNote(
       entry,
-      shown < specs.length
-        ? `${specs.length - shown} of ${specs.length} could not be marked on the page.`
-        : '',
+      shown < total ? `${total - shown} of ${total} could not be marked on the page.` : '',
     );
     return shown > 0;
   }
@@ -2722,6 +2821,35 @@ export function createQaLauncher({
       entry.rowsEl.appendChild(more);
     }
 
+    if ((entry.skipped || []).length > 0) {
+      const dictionaryCount = entry.skipped.filter((item) => item.source === 'dictionary').length;
+      const canvasCount = entry.skipped.length - dictionaryCount;
+      const line = document.createElement('div');
+      line.dataset.qaSkippedLine = 'true';
+      line.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:5px;padding-top:4px;border-top:1px dashed #dfe1e6;color:#6b778c;font-size:10px;';
+      const label = document.createElement('span');
+      const parts = [];
+      if (dictionaryCount > 0) parts.push(`${dictionaryCount} skipped by the site dictionary`);
+      if (canvasCount > 0) parts.push(`${canvasCount} ignored on this canvas`);
+      label.textContent = parts.join(' \u00b7 ');
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.dataset.qaSkippedShow = 'true';
+      toggle.textContent = entry.showSkipped ? 'hide' : 'show';
+      toggle.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+      toggle.addEventListener('click', (event) => {
+        event.stopPropagation();
+        entry.showSkipped = !entry.showSkipped;
+        renderRows(entry);
+      });
+      line.appendChild(label);
+      line.appendChild(toggle);
+      entry.rowsEl.appendChild(line);
+      if (entry.showSkipped) {
+        entry.skipped.forEach((item) => entry.rowsEl.appendChild(skippedRow(entry, item)));
+      }
+    }
+
     entry.rowsEl.hidden = false;
     entry.details.hidden = false;
     applyRowTint(entry, true);
@@ -2908,6 +3036,8 @@ export function createQaLauncher({
       return { ...base, number: index + 1 };
     });
     entry.filter = 'all';
+    entry.skipped = Array.isArray(result.skipped) ? result.skipped : [];
+    entry.showSkipped = false;
     entry.note = viewResult.note || '';
     if (Number(result.ignored) > 0) {
       entry.note = [entry.note, `${result.ignored} ignored by the canvas or dictionary`]

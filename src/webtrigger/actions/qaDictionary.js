@@ -33,7 +33,8 @@ export async function qaDictionary(payload, claims) {
   if (request.error) return request.error;
 
   if (request.op === 'add') {
-    const words = await addDictionaryWord(request.word);
+    // Attributed, because one person's entry changes what everyone sees.
+    const words = await addDictionaryWord(request.word, { by: claims.sub });
     return { ok: true, data: { words, added: request.word } };
   }
   if (request.op === 'remove') {

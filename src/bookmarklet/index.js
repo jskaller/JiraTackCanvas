@@ -4,7 +4,7 @@ import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
 import { createQaLauncher } from './qa.js';
-import { filterIgnoredResult } from './qaFindings.js';
+import { filterSuppressedResult } from './qaFindings.js';
 import { collectNetworkFailures } from './qaNetwork.js';
 import { collectMissingAssets } from './qaAssets.js';
 import { collectPageLinks, checkLinks } from './qaLinks.js';
@@ -2160,9 +2160,12 @@ async function init(config) {
 
     current.qaLauncher = createQaLauncher({
       host: overlay.qaHostEl,
-      runTool: async (id, input) => filterIgnoredResult(
+      runTool: async (id, input) => filterSuppressedResult(
         await runQaTool(id, input),
-        current ? [...current.qaIgnore, ...(current.qaDictionary || [])] : [],
+        {
+          ignored: current ? current.qaIgnore : [],
+          dictionary: current ? current.qaDictionary : [],
+        },
       ),
       onRaise: (payload) => raiseQaFinding(payload),
       // D52: the container is chosen explicitly, and one click on a finding is

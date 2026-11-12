@@ -925,6 +925,57 @@ async function main() {
           JSON.stringify(qaDictRerun),
         );
 
+        // What the dictionary hid is visible on demand, in grey, and can be
+        // undone at the moment the mistake is noticed.
+        const qaAudit = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const line = () => document.querySelector('[data-qa-skipped-line]');
+          const show = () => document.querySelector('[data-qa-skipped-show]');
+          if (!line() || !show()) return JSON.stringify({ ok: false, reason: 'no-skip-line' });
+          const text = line().textContent;
+          const greyBefore = document.querySelectorAll('.jiratack-qa-mark-muted').length;
+          show().click();
+          await wait(220);
+          const removeControl = document.querySelector('[data-qa-skipped-remove]');
+          const greyAfter = document.querySelectorAll('.jiratack-qa-mark-muted').length;
+          if (!removeControl) return JSON.stringify({ ok: false, reason: 'no-remove', text, greyAfter });
+          const word = removeControl.dataset.qaSkippedRemove;
+          // Raising something while auditing records the exclusion on the ticket.
+          const toggle = document.querySelector('[data-qa-rows="spelling"] [data-qa-toggle]');
+          if (toggle) {
+            toggle.click();
+            await wait(500);
+          }
+          removeControl.click();
+          await wait(500);
+          return JSON.stringify({
+            ok: true,
+            text,
+            word,
+            greyBefore,
+            greyAfter,
+            greyFinal: document.querySelectorAll('.jiratack-qa-mark-muted').length,
+            rowsAfter: document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-toggle]').length,
+          });
+        })()`));
+        const auditSkipped = servers.state.lastQaToggle
+          ? servers.state.lastQaToggle.skippedWords
+          : null;
+        record(
+          'qa: the audit lists what the dictionary hid, and removing it brings the finding back',
+          qaAudit.ok === true
+            && /skipped by the site dictionary/.test(String(qaAudit.text))
+            && qaAudit.greyBefore === 0
+            && qaAudit.greyAfter > 0
+            && qaAudit.greyFinal === 0
+            && Array.isArray(auditSkipped)
+            && auditSkipped.includes(qaAudit.word)
+            && Array.isArray(servers.state.qaDictionary)
+            && servers.state.qaDictionary.length === 0
+            && qaAudit.rowsAfter > 0,
+          JSON.stringify({ audit: qaAudit, skippedOnTicket: auditSkipped, dictionary: servers.state.qaDictionary }),
+        );
+
         // D53: the workspace docks to the right and owns that side while open.
         const qaDock = JSON.parse(await page.evaluate(`(() => {
           const panel = document.getElementById('jiratack-qa-panel');

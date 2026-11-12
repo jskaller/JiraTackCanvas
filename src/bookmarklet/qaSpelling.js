@@ -127,7 +127,9 @@ export async function collectSpellingIssues() {
   return {
     ok: true,
     blocks: blocks.length,
-    skipped: Number.isFinite(blocks.skipped) ? blocks.skipped : 0,
+    // `hidden` is blocks nobody can see; `skipped` on a result means findings
+    // the dictionary or canvas ignore list suppressed. Different facts.
+    hidden: Number.isFinite(blocks.skipped) ? blocks.skipped : 0,
     selection: blocks.length === 1 && blocks[0].selection === true,
     findings: buildFindings(blocks, result).slice(0, 150),
   };
@@ -136,8 +138,8 @@ export async function collectSpellingIssues() {
 export function summariseSpelling(result) {
   if (!result || result.ok !== true) return 'Could not check';
   if (result.note) return 'No text to check';
-  const hidden = Number.isFinite(result.skipped) && result.skipped > 0
-    ? ` \u00b7 ${result.skipped} hidden skipped`
+  const hidden = Number.isFinite(result.hidden) && result.hidden > 0
+    ? ` \u00b7 ${result.hidden} hidden skipped`
     : '';
   if (!result.findings || result.findings.length === 0) return `No misspellings${hidden}`;
   const prefix = result.selection ? 'Selection: ' : '';

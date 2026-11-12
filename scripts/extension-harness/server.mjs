@@ -304,11 +304,16 @@ function apiServer(state) {
         const payload = body.payload || {};
         state.qaDictionary = state.qaDictionary || [];
         const word = String(payload.word || '').trim().toLowerCase();
-        if (payload.op === 'add' && word && !state.qaDictionary.includes(word)) {
-          state.qaDictionary.push(word);
+        const has = () => state.qaDictionary.some((entry) => (entry.word || entry) === word);
+        if (payload.op === 'add' && word && !has()) {
+          state.qaDictionary.push({
+            word,
+            addedBy: 'fixture-account-1',
+            addedAt: new Date().toISOString(),
+          });
         }
         if (payload.op === 'remove') {
-          state.qaDictionary = state.qaDictionary.filter((item) => item !== word);
+          state.qaDictionary = state.qaDictionary.filter((entry) => (entry.word || entry) !== word);
         }
         send({ ok: true, data: { words: state.qaDictionary } });
         return;

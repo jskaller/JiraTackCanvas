@@ -799,7 +799,7 @@ Success:  { ok: true, data: {
 Request:  { action: "qaToggleFinding", payload: {
               canvasId, pageUrl, roundId?, tool, toolName, label?,
               finding: { key, message, target?, fix?, placement?, evidence? },
-              onTicket: boolean, cycleAt?, reviewerName? } }
+              onTicket: boolean, skippedWords?: [string], cycleAt?, reviewerName? } }
 Auth:     Bearer, scope create | view | universal (guests excluded)
 Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
 Success:  { ok: true, data: {
@@ -820,6 +820,10 @@ Success:  { ok: true, data: {
   update the same key. Removing the last finding writes
   `No spelling suggestions at this time.` (per-tool text; the generic body for other tools) and
   **keeps the ticket** — nothing is deleted, so links and keys stay valid. Re-adding updates it.
+- `skippedWords` (max 20, 40 chars each) are the site-dictionary words whose findings this run
+  suppressed. They are stored on the work item and rendered as one line —
+  `Skipped by the site dictionary: montefiore, taxol` — so an exclusion that hides a defect is
+  visible to whoever reads the ticket, not only to the reviewer who added the word.
 - Bodies are built server-side by `src/lib/qaBodies.js`, ordered by the finding's `evidence.percent`
   so the ticket reads top-to-bottom. Stored findings are capped (100 per work item, 300 chars per
   field, 700 chars of evidence) so the record always fits.
@@ -832,13 +836,17 @@ Success:  { ok: true, data: {
 Request:  { action: "qaDictionary", payload: { op: "get" | "add" | "remove", word? } }
 Auth:     Bearer, scope create | view | universal (guests excluded)
 Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
-Success:  { ok: true, data: { words: [string], added?: string, removed?: string } }
+Success:  { ok: true, data: {
+              words: [{ word, addedBy, addedAt }],
+              added?: string, removed?: string } }
 ```
 
 - One dictionary per **installation** (the site), not per canvas: a proper noun stays correct
   across pages and rounds, while the canvas ignore list stays for one-offs.
 - Words are lowercased, punctuation-trimmed, de-duplicated, capped at 40 characters and 500
   entries. An `add` with nothing left after normalisation → `BAD_REQUEST`.
+- Each entry records **who added it and when** (`addedBy` = the token's `sub`). The first version
+  stored bare strings; those are still read, with a null `addedBy`.
 - The list is applied when findings are built, so counts and page marks drop immediately. Removing
   a word takes effect on the next run (the findings it hid are not resurrected).
 - Adding or removing is a shared decision: it changes what every reviewer on the installation sees.

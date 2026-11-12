@@ -250,13 +250,14 @@ export function createTextPreview() {
 
     let shown = 0;
     // The mark under review is drawn last, so nothing overlaps it.
-    const ordered = marks.items.slice().sort((left, right) => {
-      const leftCurrent = marks.current && Number(left.number) === marks.current ? 1 : 0;
-      const rightCurrent = marks.current && Number(right.number) === marks.current ? 1 : 0;
-      return leftCurrent - rightCurrent;
-    });
+    const rank = (item) => {
+      if (item.muted) return 0;
+      return marks.current && Number(item.number) === marks.current ? 2 : 1;
+    };
+    const ordered = marks.items.slice().sort((left, right) => rank(left) - rank(right));
     ordered.forEach((item) => {
       const current = Boolean(marks.current) && Number(item.number) === marks.current;
+      const muted = item.muted === true;
       const range = resolveItem(item);
       if (!range) return;
       const rects = Array.from(range.getClientRects())
@@ -265,7 +266,9 @@ export function createTextPreview() {
 
       rects.forEach((rect) => {
         const box = document.createElement('div');
-        box.className = current ? 'jiratack-qa-mark jiratack-qa-mark-current' : 'jiratack-qa-mark';
+        box.className = muted
+          ? 'jiratack-qa-mark jiratack-qa-mark-muted'
+          : (current ? 'jiratack-qa-mark jiratack-qa-mark-current' : 'jiratack-qa-mark');
         box.style.left = `${Math.round(rect.left) - 2}px`;
         box.style.top = `${Math.round(rect.top) - 2}px`;
         box.style.width = `${Math.round(rect.width) + 4}px`;
@@ -273,6 +276,7 @@ export function createTextPreview() {
         layer.appendChild(box);
       });
 
+      if (muted) return;
       const first = rects[0];
       const badge = document.createElement('span');
       badge.className = current
