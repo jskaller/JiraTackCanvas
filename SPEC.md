@@ -852,7 +852,7 @@ The **Description** field is its own card; there is no separate CONTENT wrapper.
 
 ### 10.6 QA panel (D51)
 
-A floating panel, separate from the sidebar, available only when `qaAvailable` is true and the person turned the pack on for this browser. Guests never see it.
+A workspace docked to the right-hand edge (D53), available only when `qaAvailable` is true and the person turned the pack on for this browser. Guests never see it. Opening it replaces the ticket sidebar; **Tickets** returns, and closing it restores the sidebar. The dock overlays the page and never reflows it.
 
 - **Tools are listed alphabetically** (Q9), all twelve including the unbuilt one, each with its own state: *Not run*, *Running… n s*, *Done*, *Cancelled* or *Failed*. A tool that has not run is never shown as clean.
 - **Run per tool**, with a **Cancel** that stops waiting immediately: the scan may finish in the background, but its result is ignored and never rendered.
@@ -876,7 +876,8 @@ A floating panel, separate from the sidebar, available only when `qaAvailable` i
 - **Spelling writes on click.** One row is one finding: *Add to ticket* puts it on the page's spelling ticket and becomes *On ticket ✓*, which takes it off again. The first click creates the ticket — inheriting the assignee and epic from the container — and the row then shows its key; later clicks update the same ticket. There is no *Leave as is*, no second *Create ticket* and no bottom bar for this tool.
   - The work item is one per **page and tool**. The server holds the finding set, so clicks add and remove rather than replacing a set the panel happened to send. Removing the last finding rewrites the ticket to *No spelling suggestions at this time* and keeps it: deleting would break the key on the row and the link in the epic.
   - A click from a tab that predates a container change is refused, so an old round's ticket cannot be updated by accident.
-- **Every spelling finding is on the page while the tool is open**, marked with a light red box, a dotted outline and a number matching its row. Clicking a row scrolls to its mark and collapses the panel to the launcher, so the page can be read in context; reopening restores the marks.
+- **Every spelling finding is on the page while the tool is open**, marked with a light red box, a dotted outline and a number matching its row. The marks follow the filter, and the numbers are the run's: filtering hides a row and its mark without renumbering what is left.
+- **Clicking a row reviews it in place**: the dock's footer shows the finding's number, word, sentence and position (`2 of 6`), with `Add to ticket`, `Ignore word`, prev/next and `Done`. `A` adds, `I` ignores the word, the arrow keys move, `Esc` leaves. The tool's name carries the same keys as a tooltip. The row under review is drawn strongest on the page.
 - Rows carry **what to look for, not a selector**: the suggestion, `62% down this page`, and the sentence around the word. Blocks nobody can see — `display:none`, `visibility:hidden`, zero opacity, no layout box — are not scanned, and the summary says how many were skipped.
 - The **filter has its own boxed panel**, and the open tool is tinted, so the current selection is obvious among twelve rows.
 - **Add N findings to Jira** raises the kept set of the other tools after choosing a project; the hierarchy is **one Epic per canvas** and **one Task per work item** — a comparison for copy diff, a tool run otherwise — with no sub-tasks. The epic is created when the container is chosen, not by a raise, and its body indexes the pages and their tickets. A project with no Epic issue type is reviewed through the project itself, with standalone tasks.

@@ -2195,6 +2195,17 @@ async function init(config) {
           return current ? current.qaDictionary : [];
         },
       },
+      // D53: while the QA workspace is open it owns the right side; the ticket
+      // sidebar returns when it closes.
+      onOpenChange: (isOpen) => {
+        const open = Boolean(isOpen);
+        document.documentElement.classList.toggle('jiratack-qa-docked', open);
+        document.body.classList.toggle('jiratack-qa-docked', open);
+        // The overlay is mounted on <html>, so a body-scoped rule would not
+        // reach the sidebar; setting it here is the one that always applies.
+        const sidebar = document.getElementById('jiratack-sidebar');
+        if (sidebar) sidebar.style.display = open ? 'none' : '';
+      },
       findUsers: async (projectKey, query) => {
         if (!current || !current.session) return [];
         // searchUsers answers { users }, not an array.

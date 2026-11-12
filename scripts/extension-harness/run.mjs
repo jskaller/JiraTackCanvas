@@ -391,12 +391,13 @@ async function main() {
           if (!grip) return JSON.stringify({ ok: false });
           const press = (key) => grip.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
           grip.focus();
-          press('ArrowRight');
-          press('ArrowRight');
+          // The dock is on the right, so widening is ArrowLeft.
+          press('ArrowLeft');
+          press('ArrowLeft');
           const grown = Number(panel.dataset.qaWidth);
           const stored = window.localStorage.getItem('jiratack:qaWidth');
-          press('ArrowLeft');
-          press('ArrowLeft');
+          press('ArrowRight');
+          press('ArrowRight');
           return JSON.stringify({ ok: true, grown, stored, reset: Number(panel.dataset.qaWidth) });
         })()`));
         record(
@@ -911,6 +912,97 @@ async function main() {
           'qa: a dictionary word is not flagged again',
           qaDictRerun.ok === true && /ignored by the canvas or dictionary/.test(String(qaDictRerun.note)),
           JSON.stringify(qaDictRerun),
+        );
+
+        // D53: the workspace docks to the right and owns that side while open.
+        const qaDock = JSON.parse(await page.evaluate(`(() => {
+          const panel = document.getElementById('jiratack-qa-panel');
+          const sidebar = document.getElementById('jiratack-sidebar');
+          const rect = panel.getBoundingClientRect();
+          return JSON.stringify({
+            open: panel.style.display !== 'none',
+            width: Math.round(rect.width),
+            right: Math.round(window.innerWidth - rect.right),
+            sidebar: sidebar ? getComputedStyle(sidebar).display : 'missing',
+            docked: document.body.classList.contains('jiratack-qa-docked'),
+          });
+        })()`));
+        record(
+          'qa: the workspace docks right and replaces the ticket sidebar',
+          qaDock.open === true && qaDock.width > 320 && qaDock.right === 0
+            && qaDock.sidebar === 'none' && qaDock.docked === true,
+          JSON.stringify(qaDock),
+        );
+
+        const qaTicketsView = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const button = document.querySelector('[data-qa-tickets-view]');
+          if (!button) return JSON.stringify({ ok: false, reason: 'no-tickets-button' });
+          button.click();
+          await wait(120);
+          const sidebar = document.getElementById('jiratack-sidebar');
+          const closed = {
+            panel: document.getElementById('jiratack-qa-panel').style.display,
+            sidebar: sidebar ? getComputedStyle(sidebar).display : 'missing',
+            docked: document.body.classList.contains('jiratack-qa-docked'),
+          };
+          // Put the workspace back for the assertions that follow.
+          document.getElementById('jiratack-qa-launcher').click();
+          await wait(120);
+          return JSON.stringify({
+            closed,
+            reopened: document.getElementById('jiratack-qa-panel').style.display !== 'none',
+          });
+        })()`));
+        record(
+          'qa: Tickets returns the sidebar and the launcher reopens the workspace',
+          qaTicketsView.closed
+            && qaTicketsView.closed.panel === 'none'
+            && qaTicketsView.closed.sidebar !== 'none'
+            && qaTicketsView.closed.docked === false
+            && qaTicketsView.reopened === true,
+          JSON.stringify(qaTicketsView),
+        );
+
+        // One at a time: the row opens the review bar, the arrows move, A adds
+        // to the ticket, Escape leaves.
+        const qaReview = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const panel = document.getElementById('jiratack-qa-panel');
+          const rowEl = document.querySelector('[data-qa-rows="spelling"] [data-qa-key]');
+          const target = rowEl ? rowEl.querySelector('[data-qa-subtext]') : null;
+          if (!target) return JSON.stringify({ ok: false, reason: 'no-row-target' });
+          target.click();
+          await wait(150);
+          const bar = () => document.querySelector('[data-qa-review-bar]');
+          if (!bar() || bar().hidden) return JSON.stringify({ ok: false, reason: 'no-bar' });
+          const first = (bar().querySelector('[data-qa-review-count]') || {}).textContent;
+          panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+          await wait(150);
+          const second = (document.querySelector('[data-qa-review-count]') || {}).textContent;
+          panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+          await wait(600);
+          const addLabel = (document.querySelector('[data-qa-review-add]') || {}).textContent;
+          const current = document.querySelectorAll('.jiratack-qa-mark-current').length;
+          panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          await wait(100);
+          return JSON.stringify({
+            ok: true,
+            first,
+            second,
+            addLabel,
+            closed: bar().hidden,
+            current,
+          });
+        })()`));
+        record(
+          'qa: review walks the filter one finding at a time and A adds it',
+          qaReview.ok === true
+            && qaReview.first !== qaReview.second
+            && qaReview.addLabel === 'On ticket \u2713'
+            && qaReview.closed === true
+            && qaReview.current === 1,
+          JSON.stringify(qaReview),
         );
 
         // The batch flow is unchanged for the other tools: keep a readability

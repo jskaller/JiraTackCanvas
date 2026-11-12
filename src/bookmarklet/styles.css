@@ -2296,3 +2296,19 @@ body.jiratack-pin-mode #jiratack-overlay .jiratack-pinmode * {
   text-align: center;
   box-sizing: border-box;
 }
+
+/* One right-hand surface (D53): the QA workspace replaces the ticket sidebar
+   while it is open, and the sidebar returns when it closes. */
+html.jiratack-qa-docked #jiratack-sidebar,
+body.jiratack-qa-docked #jiratack-sidebar {
+  display: none !important;
+}
+
+.jiratack-qa-mark-current {
+  background: rgba(206, 40, 18, 0.22);
+  outline: 3px solid #c9372c;
+}
+
+.jiratack-qa-mark-badge-current {
+  box-shadow: 0 0 0 2px #172b4d;
+}

@@ -826,6 +826,26 @@ Success:  { ok: true, data: {
 - A storage failure after a successful write returns `ok` with a `warning`, rather than pretending
   the link was kept.
 
+### 3.18 `qaDictionary` (D52)
+
+```text
+Request:  { action: "qaDictionary", payload: { op: "get" | "add" | "remove", word? } }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success:  { ok: true, data: { words: [string], added?: string, removed?: string } }
+```
+
+- One dictionary per **installation** (the site), not per canvas: a proper noun stays correct
+  across pages and rounds, while the canvas ignore list stays for one-offs.
+- Words are lowercased, punctuation-trimmed, de-duplicated, capped at 40 characters and 500
+  entries. An `add` with nothing left after normalisation → `BAD_REQUEST`.
+- The list is applied when findings are built, so counts and page marks drop immediately. Removing
+  a word takes effect on the next run (the findings it hid are not resurrected).
+- Adding or removing is a shared decision: it changes what every reviewer on the installation sees.
+  The panel says so before adding, from a finding's row menu.
+
+---
+
 ---
 
 ## Part 4 — Resolver contracts

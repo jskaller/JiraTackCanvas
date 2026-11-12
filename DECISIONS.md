@@ -885,6 +885,25 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 **Applies to:** `CONTRACTS.md` §3.14–3.17; SPEC §10.6; `src/lib/qaTickets.js`;
 `src/webtrigger/actions/qaContainer.js`, `qaToggleFinding.js`, `qaRaise.js`, `qaGetTickets.js`.
 
+### D53 — One right-hand workspace for QA and tickets
+
+**Status:** Resolved (2026-11-13)
+
+**Question:** the QA panel floated bottom-left while the ticket sidebar occupied the right, so the panel covered the content it was describing, copy diff had no room for a side-by-side, and the reviewer had two overlays in opposite corners.
+
+**Resolution:**
+
+1. **One surface on the right.** The QA workspace takes the place of the ticket sidebar while it is open; the sidebar returns when it closes. QA and tickets are two views of the same dock, not two panels competing for width.
+2. **The floating panel is removed**, along with its own geometry. The launcher is hidden while the dock is open and returns as the edge handle when it closes.
+3. **The dock overlays the page; it never reflows it.** Reflowing a customer's site to make room for our own panel would break their layout, and the sidebar already overlays.
+4. **One width, remembered per browser**, dragged from the page-facing edge (dragging left widens a right-hand dock), and the same width serves both views.
+5. **Review one-at-a-time lives in the dock's footer**: the finding under review, its number, the sentence, `Add to ticket`, `Ignore word`, prev/next and `Done`, with `A`/`I`/arrows/`Esc`. Clicking a row starts there, so the dock never needs to collapse to let the page be read.
+6. **No floating/docked preference.** A mode toggle would be two mental models and two geometries to test; narrow viewports simply let the dock take more of the width.
+
+**Rejected alternatives:** keeping the floating panel and adding a dock (two panels, two geometries); a docked/floating preference (a second mode to test and explain); reflowing the host page (breaks customer layouts); stacking QA over the sidebar (two right-hand panels eat half the page).
+
+**Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `src/bookmarklet/index.js`; SPEC §10.6; D51.
+
 ## How to update this file
 
 When a decision is resolved:

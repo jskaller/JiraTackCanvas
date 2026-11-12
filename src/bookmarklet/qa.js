@@ -679,6 +679,7 @@ export function createQaLauncher({
   onToggleFinding,
   dictionary,
   bindContainer,
+  onOpenChange,
   listEpics,
   findUsers,
 } = {}) {
@@ -728,11 +729,22 @@ export function createQaLauncher({
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'QA tools');
   panel.dataset.qaWidth = String(readWidth());
-  panel.style.cssText = `position:fixed;left:8px;bottom:80px;z-index:2147483647;width:${readWidth()}px;max-width:calc(100vw - 16px);max-height:calc(100vh - 100px);display:none;flex-direction:column;border:1px solid #dfe1e6;border-radius:8px;background:#fff;color:#172b4d;color-scheme:light;${FONT}${SHADOW}pointer-events:auto;`;
+  // One surface on the right (D53): the QA workspace takes the place of the
+  // ticket sidebar while it is open, rather than floating over the page in the
+  // opposite corner from the thing it describes.
+  panel.style.cssText = `position:fixed;right:0;top:0;bottom:0;z-index:2147483647;width:${readWidth()}px;max-width:100vw;height:100vh;display:none;flex-direction:column;border-left:1px solid #dfe1e6;border-radius:0;background:#fff;color:#172b4d;color-scheme:light;${FONT}${SHADOW}pointer-events:auto;`;
 
   const head = document.createElement('div');
   head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid #f4f5f7;font-weight:700;';
   head.appendChild(document.createTextNode('QA tools'));
+
+  const ticketsButton = document.createElement('button');
+  ticketsButton.type = 'button';
+  ticketsButton.dataset.qaTicketsView = 'true';
+  ticketsButton.textContent = 'Tickets';
+  ticketsButton.title = 'Back to the ticket list for this canvas';
+  ticketsButton.style.cssText = 'margin-left:8px;padding:1px 7px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;font-weight:400;cursor:pointer;';
+  ticketsButton.addEventListener('click', () => setOpen(false));
 
   const widthLabel = document.createElement('span');
   widthLabel.dataset.qaWidthLabel = 'true';
@@ -752,6 +764,7 @@ export function createQaLauncher({
   close.setAttribute('aria-label', 'Close QA tools');
   close.style.cssText = 'border:none;background:transparent;color:#42526e;font:inherit;font-size:16px;line-height:1;cursor:pointer;';
 
+  head.appendChild(ticketsButton);
   head.appendChild(widthLabel);
   head.appendChild(wide);
   head.appendChild(close);
@@ -786,12 +799,18 @@ export function createQaLauncher({
   containerBar.appendChild(containerSheet);
 
   const list = document.createElement('div');
-  list.style.cssText = 'overflow:auto;padding:0;';
+  list.style.cssText = 'overflow:auto;padding:0;flex:1 1 auto;min-height:0;';
 
   const raiseBar = document.createElement('div');
   raiseBar.dataset.qaRaiseBar = 'true';
   raiseBar.style.cssText = 'display:none;flex-direction:column;gap:6px;padding:8px 10px;border-top:1px solid #f4f5f7;background:#fafbfc;';
   raiseBar.hidden = true;
+
+  // One-at-a-time review: the finding under the cursor, with the page in view.
+  const reviewBar = document.createElement('div');
+  reviewBar.dataset.qaReviewBar = 'true';
+  reviewBar.hidden = true;
+  reviewBar.style.cssText = 'flex:0 0 auto;padding:8px 10px;border-top:1px solid #dfe1e6;background:#f7f8f9;font-size:11px;color:#172b4d;';
 
   const foot = document.createElement('div');
   foot.dataset.qaFoot = 'true';
@@ -855,6 +874,7 @@ export function createQaLauncher({
   let epicKey = null;
   let container = null;
   let dictionaryWords = [];
+  let reviewState = null;
   let updateExistingEl = null;
 
   function setIgnored(list) {
@@ -908,7 +928,7 @@ export function createQaLauncher({
   grip.setAttribute('aria-valuemin', String(WIDTH.min));
   grip.setAttribute('aria-valuemax', String(maxWidth()));
   grip.setAttribute('aria-valuenow', panel.dataset.qaWidth);
-  grip.style.cssText = 'position:absolute;top:0;right:-4px;width:8px;height:100%;cursor:col-resize;background:transparent;';
+  grip.style.cssText = 'position:absolute;top:0;left:-4px;width:8px;height:100%;cursor:col-resize;background:transparent;';
 
   let drag = null;
   grip.addEventListener('pointerdown', (event) => {
@@ -918,7 +938,8 @@ export function createQaLauncher({
   });
   grip.addEventListener('pointermove', (event) => {
     if (!drag) return;
-    const next = setWidth(drag.startWidth + (event.clientX - drag.startX), false);
+    // Dragging left widens a right-hand dock.
+    const next = setWidth(drag.startWidth + (drag.startX - event.clientX), false);
     grip.setAttribute('aria-valuenow', String(next));
   });
   function endDrag() {
@@ -930,8 +951,8 @@ export function createQaLauncher({
   grip.addEventListener('pointercancel', endDrag);
   grip.addEventListener('keydown', (event) => {
     let next = null;
-    if (event.key === 'ArrowRight') next = Number(panel.dataset.qaWidth) + WIDTH.step;
-    else if (event.key === 'ArrowLeft') next = Number(panel.dataset.qaWidth) - WIDTH.step;
+    if (event.key === 'ArrowLeft') next = Number(panel.dataset.qaWidth) + WIDTH.step;
+    else if (event.key === 'ArrowRight') next = Number(panel.dataset.qaWidth) - WIDTH.step;
     else if (event.key === 'Home') next = WIDTH.min;
     else if (event.key === 'End') next = maxWidth();
     if (next === null) return;
@@ -1856,6 +1877,195 @@ export function createQaLauncher({
     entry.decisionLine.appendChild(list);
   }
 
+  function reviewRows(entry) {
+    // The filter is the reviewer's working set, so review walks it too.
+    return previewableRows(entry);
+  }
+
+  function currentReviewRow() {
+    if (!reviewState) return null;
+    const list = reviewRows(reviewState.entry);
+    return list.find((row) => row.key === reviewState.key) || list[0] || null;
+  }
+
+  function beginReview(entry, row) {
+    const list = reviewRows(entry);
+    if (list.length === 0) {
+      setPreviewNote(entry, 'Nothing to review.');
+      return;
+    }
+    if (!entry.previewOn) setPreview(entry, true);
+    const match = row ? list.find((item) => item.key === row.key) : list[0];
+    reviewState = { entry, key: (match || list[0]).key };
+    renderReviewBar();
+  }
+
+  function reviewDone() {
+    reviewState = null;
+    reviewBar.hidden = true;
+    reviewBar.textContent = '';
+    preview.highlightMark(null);
+  }
+
+  function reviewMove(delta) {
+    if (!reviewState) return;
+    const list = reviewRows(reviewState.entry);
+    if (list.length === 0) {
+      reviewDone();
+      return;
+    }
+    const at = list.findIndex((row) => row.key === reviewState.key);
+    const next = Math.max(0, Math.min(list.length - 1, (at < 0 ? 0 : at) + delta));
+    reviewState.key = list[next].key;
+    renderReviewBar();
+  }
+
+  async function reviewAct(action) {
+    if (!reviewState) return;
+    const row = currentReviewRow();
+    if (!row) return;
+    const entry = reviewState.entry;
+    const list = reviewRows(entry);
+    const index = Math.max(0, list.findIndex((item) => item.key === row.key));
+    if (action === 'add') {
+      await toggleFindingRow(entry, row);
+      renderReviewBar();
+      return;
+    }
+    if (action === 'ignore') {
+      await ignoreWord(entry, row);
+      const after = reviewRows(entry);
+      if (after.length === 0) {
+        reviewDone();
+        return;
+      }
+      reviewState.key = after[Math.min(index, after.length - 1)].key;
+      renderReviewBar();
+    }
+  }
+
+  function renderReviewBar() {
+    if (!reviewState) return;
+    const entry = reviewState.entry;
+    const list = reviewRows(entry);
+    const row = currentReviewRow();
+    if (!row) {
+      reviewDone();
+      return;
+    }
+    reviewBar.textContent = '';
+    reviewBar.hidden = false;
+
+    const index = list.findIndex((item) => item.key === row.key);
+    const onTicket = Boolean(entry.onTicket && entry.onTicket.has(row.key));
+    const evidence = (row.finding && row.finding.evidence) || {};
+    const word = String(evidence.word || '');
+    const sentence = String(evidence.sentence || '').replace(/\s+/g, ' ').trim();
+
+    const head = document.createElement('div');
+    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
+    const title = document.createElement('span');
+    title.style.cssText = 'font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    title.textContent = `${row.number ? `${row.number}. ` : ''}${row.text}`;
+    const count = document.createElement('span');
+    count.dataset.qaReviewCount = 'true';
+    count.style.cssText = 'flex:0 0 auto;color:#6b778c;font-size:10px;';
+    count.textContent = `${index + 1} of ${list.length}`;
+    head.appendChild(title);
+    head.appendChild(count);
+
+    const context = document.createElement('div');
+    context.style.cssText = 'margin-top:2px;color:#6b778c;font-size:10px;line-height:1.35;';
+    context.textContent = [sentence ? `\u201c${sentence}\u201d` : '', word && !sentence.includes(word) ? word : '']
+      .filter(Boolean)
+      .join(' \u00b7 ');
+
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;';
+
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.dataset.qaReviewAdd = 'true';
+    add.textContent = onTicket ? 'On ticket \u2713' : 'Add to ticket';
+    add.style.cssText = `padding:2px 9px;border:1px solid ${onTicket ? '#0052cc' : '#dfe1e6'};border-radius:3px;background:${onTicket ? '#deebff' : '#fff'};color:${onTicket ? '#0747a6' : '#172b4d'};font:inherit;font-size:11px;font-weight:600;cursor:pointer;`;
+    add.addEventListener('click', () => reviewAct('add'));
+
+    const ignore = document.createElement('button');
+    ignore.type = 'button';
+    ignore.dataset.qaReviewIgnore = 'true';
+    ignore.textContent = 'Ignore word';
+    ignore.title = 'Stop flagging this word on this canvas';
+    ignore.style.cssText = 'padding:2px 9px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:11px;cursor:pointer;';
+    ignore.addEventListener('click', () => reviewAct('ignore'));
+
+    const prev = document.createElement('button');
+    prev.type = 'button';
+    prev.dataset.qaReviewPrev = 'true';
+    prev.textContent = '\u2190';
+    prev.setAttribute('aria-label', 'Previous finding');
+    prev.style.cssText = 'padding:2px 8px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:11px;cursor:pointer;';
+    prev.addEventListener('click', () => reviewMove(-1));
+
+    const next = document.createElement('button');
+    next.type = 'button';
+    next.dataset.qaReviewNext = 'true';
+    next.textContent = '\u2192';
+    next.setAttribute('aria-label', 'Next finding');
+    next.style.cssText = 'padding:2px 8px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:11px;cursor:pointer;';
+    next.addEventListener('click', () => reviewMove(1));
+
+    const done = document.createElement('button');
+    done.type = 'button';
+    done.dataset.qaReviewDone = 'true';
+    done.textContent = 'Done';
+    done.style.cssText = 'padding:2px 9px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:11px;cursor:pointer;';
+    done.addEventListener('click', () => reviewDone());
+
+    actions.appendChild(add);
+    actions.appendChild(ignore);
+    actions.appendChild(prev);
+    actions.appendChild(next);
+    actions.appendChild(done);
+
+    const keys = document.createElement('div');
+    keys.style.cssText = 'margin-top:5px;color:#6b778c;font-size:9px;';
+    keys.textContent = 'A add \u00b7 I ignore \u00b7 \u2190 \u2192 move \u00b7 Esc done';
+
+    reviewBar.appendChild(head);
+    if (context.textContent) reviewBar.appendChild(context);
+    reviewBar.appendChild(actions);
+    reviewBar.appendChild(keys);
+
+    // The mark under review is the one drawn strongest on the page.
+    preview.highlightMark(row.number);
+  }
+
+  panel.addEventListener('keydown', (event) => {
+    if (!reviewState) return;
+    const target = event.target;
+    if (target && target.closest && target.closest('input, textarea, select')) return;
+    const key = String(event.key || '').toLowerCase();
+    if (key === 'escape') {
+      event.preventDefault();
+      reviewDone();
+      return;
+    }
+    if (key === 'arrowleft') {
+      event.preventDefault();
+      reviewMove(-1);
+      return;
+    }
+    if (key === 'arrowright') {
+      event.preventDefault();
+      reviewMove(1);
+      return;
+    }
+    if (key === 'a' || key === 'i') {
+      event.preventDefault();
+      reviewAct(key === 'a' ? 'add' : 'ignore');
+    }
+  });
+
   /**
    * One click: add the finding to the ticket, or take it off.
    *
@@ -1916,6 +2126,18 @@ export function createQaLauncher({
       entry.decisionLine.style.color = '#6b778c';
       Array.from(entry.decisionLine.querySelectorAll('[data-qa-dictionary-count], [data-qa-dictionary-list]'))
         .forEach((node) => node.remove());
+      const review = document.createElement('button');
+      review.type = 'button';
+      review.dataset.qaSpellReview = 'true';
+      review.textContent = 'Review on page';
+      review.title = 'One at a time on the page: A add, I ignore, arrow keys move, Esc done';
+      review.style.cssText = 'padding:0 7px;border:1px solid #0052cc;border-radius:9px;background:#fff;color:#0052cc;font:inherit;font-size:10px;font-weight:600;cursor:pointer;';
+      review.addEventListener('click', (event) => {
+        event.stopPropagation();
+        beginReview(entry, null);
+      });
+      entry.decisionLine.appendChild(review);
+
       const words = document.createElement('button');
       words.type = 'button';
       words.dataset.qaDictionaryCount = 'true';
@@ -2181,6 +2403,7 @@ export function createQaLauncher({
 
   function hidePreview(entry) {
     entry.previewOn = false;
+    if (reviewState && reviewState.entry === entry) reviewDone();
     preview.hideMarks();
     if (entry.previewToggle) {
       entry.previewToggle.setAttribute('aria-pressed', 'false');
@@ -2452,10 +2675,9 @@ export function createQaLauncher({
       event.stopPropagation();
       if (event.target && event.target.closest && event.target.closest('button')) return;
       if (immediate) {
-        // Show it in context: scroll to the mark, then collapse to the
-        // launcher so the panel is not sitting on top of the page.
-        if (entry.previewOn && row.markIndex) preview.revealMark(row.markIndex);
-        setOpen(false);
+        // Review it where it is: the dock stays, the page scrolls, and the
+        // bar takes over so the next finding is one key away.
+        beginReview(entry, row);
         return;
       }
       if (!entry.previewOn) return;
@@ -2828,6 +3050,9 @@ export function createQaLauncher({
       const name = document.createElement('span');
       name.dataset.qaName = tool.id;
       name.textContent = tool.name;
+      if (IMMEDIATE_TOOLS.has(tool.id)) {
+        name.title = `${tool.name}: click a finding to review it on the page. A add to ticket, I ignore the word, arrow keys move, Esc done.`;
+      }
 
       const right = document.createElement('span');
       right.style.cssText = 'display:flex;align-items:center;gap:6px;flex:0 0 auto;';
@@ -3067,6 +3292,7 @@ export function createQaLauncher({
   panel.appendChild(containerBar);
   panel.appendChild(list);
   panel.appendChild(raiseBar);
+  panel.appendChild(reviewBar);
   panel.appendChild(foot);
   panel.appendChild(grip);
   host.appendChild(button);
@@ -3076,14 +3302,18 @@ export function createQaLauncher({
   function setOpen(value) {
     open = Boolean(value);
     panel.style.display = open ? 'flex' : 'none';
+    button.style.display = open ? 'none' : '';
     button.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open) {
       if (Number(panel.dataset.qaWidth) > maxWidth()) setWidth(maxWidth(), false);
       panel.style.width = `${Number(panel.dataset.qaWidth)}px`;
       refreshProjects();
     }
+    // Tell the host first: the sidebar reappears before the launcher measures
+    // where to sit, or the handle ends up on top of it.
+    if (typeof onOpenChange === 'function') onOpenChange(open);
     // Closing deliberately leaves an on-page preview running: the reviewer
-    // closes the panel precisely so they can see the page.
+    // closes the workspace precisely so they can see the page.
     placeLauncher();
   }
 

@@ -249,7 +249,14 @@ export function createTextPreview() {
       .forEach((node) => node.remove());
 
     let shown = 0;
-    marks.items.forEach((item) => {
+    // The mark under review is drawn last, so nothing overlaps it.
+    const ordered = marks.items.slice().sort((left, right) => {
+      const leftCurrent = marks.current && Number(left.number) === marks.current ? 1 : 0;
+      const rightCurrent = marks.current && Number(right.number) === marks.current ? 1 : 0;
+      return leftCurrent - rightCurrent;
+    });
+    ordered.forEach((item) => {
+      const current = Boolean(marks.current) && Number(item.number) === marks.current;
       const range = resolveItem(item);
       if (!range) return;
       const rects = Array.from(range.getClientRects())
@@ -258,7 +265,7 @@ export function createTextPreview() {
 
       rects.forEach((rect) => {
         const box = document.createElement('div');
-        box.className = 'jiratack-qa-mark';
+        box.className = current ? 'jiratack-qa-mark jiratack-qa-mark-current' : 'jiratack-qa-mark';
         box.style.left = `${Math.round(rect.left) - 2}px`;
         box.style.top = `${Math.round(rect.top) - 2}px`;
         box.style.width = `${Math.round(rect.width) + 4}px`;
@@ -268,7 +275,9 @@ export function createTextPreview() {
 
       const first = rects[0];
       const badge = document.createElement('span');
-      badge.className = 'jiratack-qa-mark-badge';
+      badge.className = current
+        ? 'jiratack-qa-mark-badge jiratack-qa-mark-badge-current'
+        : 'jiratack-qa-mark-badge';
       badge.textContent = String(item.number || shown + 1);
       badge.style.left = `${Math.round(first.right)}px`;
       badge.style.top = `${Math.round(first.top) - 10}px`;
@@ -319,6 +328,19 @@ export function createTextPreview() {
 
   function marksVisible() {
     return Boolean(marks && marks.layer && marks.layer.isConnected);
+  }
+
+  /** Make one mark the one under review, and scroll to it. */
+  function highlightMark(number, { reveal = true } = {}) {
+    if (!marks) return false;
+    marks.current = Number(number) || null;
+    drawMarks();
+    if (reveal && marks.current) {
+      const item = marks.items.find((entry) => Number(entry.number) === marks.current);
+      const range = item ? resolveItem(item) : null;
+      if (range) scrollRangeIntoView(range);
+    }
+    return true;
   }
 
   function resolveItem(item) {
@@ -471,6 +493,7 @@ export function createTextPreview() {
     show,
     showMany,
     showMarks,
+    highlightMark,
     revealMark,
     hideMarks: clearMarks,
     marksVisible,
