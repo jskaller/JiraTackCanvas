@@ -225,6 +225,44 @@ test('an update key that is not a Jira key is refused', async () => {
   assert.match(result.error.message, /updateKey/);
 });
 
+test('a project outside the connection snapshot is allowed when Jira says the user can create there', async () => {
+  onRequest(
+    (request) => request.method === 'GET' && request.path.includes('/rest/api/3/project/TEST'),
+    () => jsonResponse(200, { id: '10001', key: 'TEST' }),
+  );
+  onRequest(
+    (request) => request.method === 'POST' && request.path.includes('/permissions/check'),
+    () => jsonResponse(200, {
+      projectPermissions: [{ permission: 'CREATE_ISSUES', projects: [10001] }],
+    }),
+  );
+
+  const result = await qaRaise(payload(), reviewer({ permittedProjects: ['OTHER'] }));
+  assert.equal(result.ok, true);
+});
+
+test('a project Jira says the user cannot create in is refused', async () => {
+  onRequest(
+    (request) => request.method === 'GET' && request.path.includes('/rest/api/3/project/TEST'),
+    () => jsonResponse(200, { id: '10001', key: 'TEST' }),
+  );
+  onRequest(
+    (request) => request.method === 'POST' && request.path.includes('/permissions/check'),
+    () => jsonResponse(200, { projectPermissions: [] }),
+  );
+
+  const result = await qaRaise(payload(), reviewer({ permittedProjects: ['OTHER'] }));
+  assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
+});
+
+test('a view token is still held to its snapshot', async () => {
+  const result = await qaRaise(
+    payload(),
+    reviewer({ scope: 'view', permittedProjects: ['OTHER'] }),
+  );
+  assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
+});
+
 test('the pack gate and the guest exclusion still apply', async () => {
   const gated = await qaRaise(payload(), reviewer({ qaAvailable: false }));
   assert.equal(gated.error.code, 'UPGRADE_REQUIRED');

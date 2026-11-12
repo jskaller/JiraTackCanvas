@@ -99,13 +99,6 @@ function validate(payload, claims) {
     ? payload.projectKey.trim().toUpperCase()
     : '';
   if (!projectKey) return { error: errorResult('BAD_REQUEST', 'projectKey is required.') };
-  if (
-    Array.isArray(claims.permittedProjects)
-    && claims.permittedProjects.length > 0
-    && !claims.permittedProjects.includes(projectKey)
-  ) {
-    return { error: errorResult('INSUFFICIENT_SCOPE', 'You cannot create tickets in that project.') };
-  }
 
   const listIn = Array.isArray(payload && payload.work) ? payload.work : [];
   if (listIn.length > MAX_WORK) {
@@ -141,6 +134,53 @@ function validate(payload, claims) {
     canvasName: String((payload && payload.canvasName) || canvasId).slice(0, 120),
     work,
   };
+}
+
+/**
+ * Can this reviewer raise into this project?
+ *
+ * `permittedProjects` is a snapshot minted when the browser connected, so a
+ * space created since is missing from it. A web trigger cannot re-read the
+ * user's access, but it can ask Jira whether this *account* may create issues
+ * in the project, which is the fact the snapshot was standing in for. The
+ * snapshot stays as a fast path; a view token is still held to its list.
+ */
+async function userCanCreateIn(projectKey, accountId) {
+  if (!accountId) return null;
+  try {
+    const projectRes = await api.asApp().requestJira(route`/rest/api/3/project/${projectKey}`);
+    if (!projectRes.ok) return null;
+    const project = await projectRes.json();
+    const id = project && project.id;
+    if (!id) return null;
+
+    const res = await api.asApp().requestJira(route`/rest/api/3/permissions/check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accountId,
+        projectPermissions: [{ permissions: ['CREATE_ISSUES'], projects: [id] }],
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const entry = (data && Array.isArray(data.projectPermissions) && data.projectPermissions[0]) || null;
+    return Boolean(entry && Array.isArray(entry.projects) && entry.projects.length > 0);
+  } catch (e) {
+    return null;
+  }
+}
+
+async function projectIsAllowed(projectKey, claims) {
+  const listed = Array.isArray(claims.permittedProjects) && claims.permittedProjects.length > 0;
+  if (!listed) return true;
+  if (claims.permittedProjects.includes(projectKey)) return true;
+  if (claims.scope === 'view') return false;
+
+  const allowed = await userCanCreateIn(projectKey, claims.sub);
+  // null: the check was unavailable. The create still has to pass createmeta,
+  // and a licensed user holding a canvas token is not an anonymous stranger.
+  return allowed !== false;
 }
 
 async function loadIssueTypes(projectKey) {
@@ -334,6 +374,10 @@ function groupByPage(tickets) {
 export async function qaRaise(payload, claims) {
   const request = validate(payload, claims);
   if (request.error) return request.error;
+
+  if (!(await projectIsAllowed(request.projectKey, claims))) {
+    return errorResult('INSUFFICIENT_SCOPE', 'You cannot create tickets in that project.');
+  }
 
   const types = await loadIssueTypes(request.projectKey);
   if (!types.ok) {

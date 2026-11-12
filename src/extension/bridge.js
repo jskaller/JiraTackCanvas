@@ -57,6 +57,34 @@ window.addEventListener('message', function (event) {
     return;
   }
 
+  if (data.type === 'projects-request') {
+    // The project picker must show what Jira offers this user now, not what the
+    // token recorded when the browser connected.
+    if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
+    try {
+      chrome.runtime.sendMessage({
+        type: 'jiratack-projects',
+        jiraBaseUrl: typeof data.jiraBaseUrl === 'string' ? data.jiraBaseUrl : '',
+      }, function (response) {
+        void chrome.runtime.lastError;
+        window.postMessage({
+          source: 'jiratack',
+          type: 'projects-result',
+          requestId: data.requestId,
+          result: response || { ok: false, reason: 'The extension did not answer.' },
+        }, '*');
+      });
+    } catch (e) {
+      window.postMessage({
+        source: 'jiratack',
+        type: 'projects-result',
+        requestId: data.requestId,
+        result: { ok: false, reason: 'The extension was reloaded.' },
+      }, '*');
+    }
+    return;
+  }
+
   if (data.type === 'link-check-request') {
     // QA link checker: the page cannot read cross-origin statuses, so the
     // service worker does the probing and the answer is posted back here.

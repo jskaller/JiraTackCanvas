@@ -2,7 +2,7 @@ import { postJson } from './transport.js';
 const SESSION_KEY_PREFIX = 'jiratack_jwt_';
 // Bump whenever the session shape changes. Cached sessions from an older shape
 // are re-exchanged instead of being reused with missing fields.
-const SESSION_SCHEMA = 6;
+const SESSION_SCHEMA = 7;
 
 /**
  * Sync storage adapter used by the bookmarklet. A Chrome extension can pass
@@ -184,6 +184,10 @@ export function createSessionManager(storage) {
       // has it. The client gate is convenience; QA writes are re-checked.
       qaAvailable: data.qaAvailable === true,
     };
+    // When this list was minted. The project list is a snapshot, and knowing
+    // how old it is turns "my new space is missing" into a fact rather than a
+    // guess.
+    session.mintedAt = Date.now();
     write(canvasId, session);
     return session;
   }

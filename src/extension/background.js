@@ -769,6 +769,40 @@ chrome.tabs.onUpdated.addListener(function (tabId, changeInfo) {
   });
 });
 
+/**
+ * The projects this browser's Jira user can raise into.
+ *
+ * Read with the user's own Jira session, because a web trigger has no user
+ * identity and the token's project list is a snapshot from connection time.
+ * `action=create` is the set Jira itself would offer when creating an issue.
+ */
+function loadProjects(jiraBaseUrl, sendResponse) {
+  var base = typeof jiraBaseUrl === 'string' ? jiraBaseUrl.replace(/\/+$/, '') : '';
+  if (!/^https:\/\/[a-z0-9.-]+/i.test(base)) {
+    sendResponse({ ok: false, reason: 'No Jira base URL.' });
+    return;
+  }
+  var url = base + '/rest/api/3/project/search?action=create&maxResults=1000';
+  fetch(url, {
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  })
+    .then(function (response) {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.json();
+    })
+    .then(function (data) {
+      var values = (data && data.values) || [];
+      var projects = values
+        .map(function (project) { return project && project.key; })
+        .filter(function (key) { return typeof key === 'string' && key.length > 0; });
+      sendResponse({ ok: true, projects: projects });
+    })
+    .catch(function (error) {
+      sendResponse({ ok: false, reason: error && error.message ? error.message : 'Project list failed.' });
+    });
+}
+
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   if (!message) return;
 
@@ -780,6 +814,11 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       return false;
     }
     connectExtension(message, sendResponse);
+    return true;
+  }
+
+  if (message.type === 'jiratack-projects') {
+    loadProjects(message.jiraBaseUrl, sendResponse);
     return true;
   }
 

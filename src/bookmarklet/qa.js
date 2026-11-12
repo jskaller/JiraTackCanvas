@@ -643,6 +643,7 @@ export function createQaLauncher({
   decisions,
   canDecide,
   ticketUrl,
+  loadProjects,
 } = {}) {
   if (!host) return null;
 
@@ -779,7 +780,10 @@ export function createQaLauncher({
   let ignoredItems = [];
   let ignoredSet = new Set();
   let projects = [];
+  let projectsSnapshot = [];
+  let projectsLive = null;
   let defaultProject = null;
+  let projectsMintedAt = null;
   let raising = false;
   let epicKey = null;
   let updateExistingEl = null;
@@ -936,6 +940,32 @@ export function createQaLauncher({
       const noun = totals.kept === 1 ? 'finding' : 'findings';
       entryFootButton.textContent = `Add ${totals.kept} ${noun} to Jira`;
     }
+  }
+
+  /**
+   * The picker shows what Jira offers this user now when the extension can ask
+   * it, and the connection's snapshot otherwise. `projectsLive` being set is
+   * also what tells the dialog it no longer needs the reconnect hint.
+   */
+  function applyProjects() {
+    projects = projectsLive && projectsLive.length > 0 ? projectsLive.slice() : projectsSnapshot.slice();
+    if (!projects.includes(defaultProject)) defaultProject = projects[0] || null;
+  }
+
+  function refreshProjects() {
+    if (typeof loadProjects !== 'function') return;
+    loadProjects()
+      .then((list) => {
+        if (!Array.isArray(list) || list.length === 0) return;
+        projectsLive = list;
+        applyProjects();
+        // The bar may already be open; rebuild it with the live list.
+        if (!raiseBar.hidden) openRaiseBar();
+        console.log(`[JiraTack] QA projects (live): ${projects.join(', ')}`);
+      })
+      .catch(() => {
+        // Keep the snapshot; the dialog says where it came from.
+      });
   }
 
   function renderTicketLinks() {
@@ -1166,8 +1196,11 @@ export function createQaLauncher({
     // saying so beats silently omitting it.
     const projectHint = document.createElement('div');
     projectHint.dataset.qaProjectHint = 'true';
-    projectHint.textContent = 'Missing a project? Reconnect JiraTack to refresh this list.';
-    projectHint.title = 'Projects are the ones your JiraTack connection was issued with. A space created since then appears after reconnecting (dashboard: Connect this browser), or after pasting a freshly generated canvas link.';
+    const minted = projectsMintedAt
+      ? new Date(projectsMintedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : 'an earlier session';
+    projectHint.textContent = `Connection lists ${projects.length} project${projects.length === 1 ? '' : 's'} (from ${minted}). Missing one? Reconnect.`;
+    projectHint.title = `Projects this browser can raise into, as resolved when the JiraTack connection was made (${minted}): ${projects.join(', ')}. A space created or shared since then needs a reconnect (dashboard: Connect this browser) or a freshly generated canvas link.`;
     projectHint.style.cssText = 'font-size:10px;color:#6b778c;';
 
     const actions = document.createElement('div');
@@ -1202,7 +1235,7 @@ export function createQaLauncher({
     raiseBar.appendChild(title);
     raiseBar.appendChild(updateWrap);
     raiseBar.appendChild(field);
-    if (projects.length > 0) raiseBar.appendChild(projectHint);
+    if (projects.length > 0 && !projectsLive) raiseBar.appendChild(projectHint);
     raiseBar.appendChild(actions);
   }
 
@@ -2233,6 +2266,7 @@ export function createQaLauncher({
     if (open) {
       if (Number(panel.dataset.qaWidth) > maxWidth()) setWidth(maxWidth(), false);
       panel.style.width = `${Number(panel.dataset.qaWidth)}px`;
+      refreshProjects();
     }
     // Closing deliberately leaves an on-page preview running: the reviewer
     // closes the panel precisely so they can see the page.
@@ -2297,9 +2331,13 @@ export function createQaLauncher({
       }
       renderTicketLinks();
     },
-    setProjects(list, selected) {
-      projects = Array.isArray(list) ? list.filter((key) => typeof key === 'string' && key) : [];
-      defaultProject = selected || projects[0] || null;
+    setProjects(list, selected, mintedAt) {
+      projectsSnapshot = Array.isArray(list)
+        ? list.filter((key) => typeof key === 'string' && key)
+        : [];
+      defaultProject = selected || projectsSnapshot[0] || null;
+      projectsMintedAt = Number.isFinite(Number(mintedAt)) ? Number(mintedAt) : null;
+      applyProjects();
     },
     // The session identifies the reviewer; decisions are stamped with it.
     setAccount(accountId) {

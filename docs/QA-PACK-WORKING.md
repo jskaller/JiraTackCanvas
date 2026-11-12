@@ -543,12 +543,14 @@ from tranche 1 stay green, and the new surfaces sit behind the QA gate plus a pe
   issue type's create metadata (`schema.custom` ending `gh-epic-link`) rather than guessing —
   guessing rejects every create. When there is no Epic type at all, the container becomes a Task
   and the work items its sub-tasks, which is the one shape that works without the field.
-- **The project list is a snapshot from connection time.** `permittedProjects` is minted into the
-  session JWT from the user's browse list when the browser connects, and a webtrigger cannot
-  re-derive it (`asUser()` is unavailable). A Jira space created afterwards is therefore absent
-  from the raise dialog until the reviewer reconnects (dashboard: **Connect this browser**) or
-  pastes a freshly generated canvas link. The raise dialog says so rather than silently omitting
-  the project.
+- **The project picker reads Jira with the user's own session.** `permittedProjects` in the JWT is
+  a snapshot from connection time and a webtrigger cannot re-read the user's access
+  (`asUser()` is unavailable). So the extension asks Jira directly —
+  `/project/search?action=create` through the isolated-world bridge, with the user's cookies — and
+  the server checks create access live (`/permissions/check` with the account id), treating the
+  snapshot as a fast path. A `view` token is still held to its snapshot. A space created after the
+  browser connected therefore appears without any user action, which is the point: projects are
+  created all the time in a normal Jira.
 
 ## 9a. UI observations — capture, do not fix yet
 

@@ -15,6 +15,7 @@ import { collectAccessibilityIssues } from './qaAccessibility.js';
 import { collectGrammarIssues } from './qaGrammar.js';
 import { collectLargeAssetIssues } from './qaLargeAssets.js';
 import { collectCopyDiff } from './qaDiff.js';
+import { requestProjects } from './extensionProjects.js';
 import { collectSpellingIssues } from './qaSpelling.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
@@ -916,7 +917,7 @@ function renderPinsAndSidebar() {
     if (session) {
       const permitted = Array.isArray(session.permittedProjects) ? session.permittedProjects : [];
       const fallbackProject = computeDefaults().projectKey;
-      current.qaLauncher.setProjects(permitted, fallbackProject);
+      current.qaLauncher.setProjects(permitted, fallbackProject, session.mintedAt || null);
     }
   }
 
@@ -2154,6 +2155,12 @@ async function init(config) {
           pinPosition: payload.pinPosition,
           work: payload.work,
         });
+      },
+      // The project picker reads Jira with this user's session, so a space
+      // created after the connection appears without a reconnect.
+      loadProjects: async () => {
+        if (!current || !current.session || current.config.channel !== 'extension') return null;
+        return requestProjects(current.session.jiraBaseUrl || '');
       },
       // Ticket keys are only useful as links; the Jira base comes from the
       // session, never from the page.
