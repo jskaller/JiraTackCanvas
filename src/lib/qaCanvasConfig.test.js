@@ -15,6 +15,19 @@ test('a canvas starts with Custom Terms on and no packs', async () => {
   assert.equal(config.updatedBy, null);
 });
 
+test('the language defaults to auto and round-trips', async () => {
+  const initial = await readCanvasQaConfig('Canvas A');
+  assert.equal(initial.language, 'auto');
+
+  await writeCanvasQaConfig('Canvas A', { language: 'es' }, { by: 'acc-josh' });
+  const stored = await readCanvasQaConfig('Canvas A');
+  assert.equal(stored.language, 'es');
+
+  // Another field must not reset the language.
+  await writeCanvasQaConfig('Canvas A', { customTerms: false }, { by: 'acc-josh' });
+  assert.equal((await readCanvasQaConfig('Canvas A')).language, 'es');
+});
+
 test('the switch is per canvas and attributed', async () => {
   await writeCanvasQaConfig('Canvas A', { customTerms: false }, { by: 'acc-josh' });
 

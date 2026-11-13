@@ -1691,6 +1691,78 @@ async function main() {
           !qaRaise.tools.includes('spelling'),
           JSON.stringify(qaRaise),
         );
+        // Language follows the page: a Spanish page is checked with the Spanish
+        // dictionary, and accented letters are words rather than invisible.
+        await page.send('Page.navigate', { url: `${servers.pagesUrl}/es` });
+        await waitFor(async () => (await page.evaluate('document.readyState')) === 'complete');
+        // The harness injects explicitly for each fixture; a navigation needs it
+        // again, otherwise the new document has no SDK.
+        await ext.evaluate(`chrome.scripting.executeScript({
+          target: { tabId: ${tabId} },
+          files: ['bridge.js'],
+        })`);
+        await ext.evaluate(`chrome.scripting.executeScript({
+          target: { tabId: ${tabId} },
+          world: 'MAIN',
+          files: ['sdk.js'],
+        })`);
+        await ext.evaluate(`chrome.scripting.executeScript({
+          target: { tabId: ${tabId} },
+          world: 'MAIN',
+          func: function (cfg) {
+            if (typeof window.__jiratackInit !== 'function') return 'no-sdk';
+            window.__jiratackInit(cfg);
+            return 'called';
+          },
+          args: [${JSON.stringify(pageConfig)}],
+        })`);
+        const qaEs = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          let switchButton = null;
+          for (let attempt = 0; attempt < 200 && !switchButton; attempt += 1) {
+            switchButton = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
+            if (!switchButton) await wait(100);
+          }
+          if (!switchButton) return JSON.stringify({ ok: false, reason: 'no-qa-switch' });
+          const canvasButton = Array.from(document.querySelectorAll('.jiratack-canvas-button'))
+            .find((node) => /Fixture canvas/.test(node.textContent));
+          if (canvasButton) {
+            canvasButton.click();
+            await wait(1500);
+          }
+          const openSwitch = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
+          if (openSwitch) openSwitch.click();
+          await wait(200);
+          const run = document.querySelector('[data-qa-run="spelling"]');
+          if (!run) return JSON.stringify({ ok: false, reason: 'no-run' });
+          run.click();
+          for (let attempt = 0; attempt < 300; attempt += 1) {
+            const state = document.querySelector('[data-qa-state="spelling"]');
+            const kind = state ? state.dataset.qaKind : '';
+            if (kind === 'done' || kind === 'failed') {
+              const rows = document.querySelector('[data-qa-rows="spelling"]');
+              const label = document.querySelector('[data-qa-language]');
+              return JSON.stringify({
+                ok: true,
+                state: state.textContent,
+                kind,
+                language: label ? label.textContent : '',
+                text: rows ? rows.textContent : '',
+              });
+            }
+            await wait(100);
+          }
+          return JSON.stringify({ ok: false, reason: 'timeout' });
+        })()`));
+        record(
+          'qa: a Spanish page is checked in Spanish, accents included',
+          qaEs.ok === true
+            && /Language: Spanish/.test(String(qaEs.language))
+            && /"informacion"/i.test(String(qaEs.text))
+            // The sentence contains "España"; only the flagged message matters.
+            && !/"Espa/.test(String(qaEs.text)),
+          JSON.stringify(qaEs),
+        );
       }
 
       if (fixture.canvasId !== 'universal') {

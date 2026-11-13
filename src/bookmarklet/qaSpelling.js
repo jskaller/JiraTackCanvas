@@ -17,7 +17,7 @@ import { buildAnchor } from './textAnchor.js';
 
 export { collectTextBlocks };
 
-function requestScan(blocks, packs, timeoutMs = 30000) {
+function requestScan(blocks, packs, language, timeoutMs = 30000) {
   return new Promise((resolve) => {
     const requestId = `spell-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     let settled = false;
@@ -47,6 +47,8 @@ function requestScan(blocks, packs, timeoutMs = 30000) {
       blocks,
       // Pack words are checked before the dictionary; they are data, not code.
       packs: Array.isArray(packs) ? packs : [],
+      // Which base dictionary to check with. `auto` is resolved before this.
+      language: typeof language === 'string' ? language : 'en',
     }, '*');
   });
 }
@@ -115,7 +117,7 @@ export function buildFindings(blocks, scanned) {
   return findings;
 }
 
-export async function collectSpellingIssues(packWords) {
+export async function collectSpellingIssues(packWords, language) {
   if (typeof document === 'undefined') {
     return { ok: false, error: 'No document to scan' };
   }
@@ -128,7 +130,7 @@ export async function collectSpellingIssues(packWords) {
   // DOM nodes cannot be structured-cloned, so the scan payload is text only;
   // the elements stay here to anchor the findings that come back.
   const payload = blocks.map((block) => ({ label: block.label, text: block.text }));
-  const result = await requestScan(payload, packWords);
+  const result = await requestScan(payload, packWords, language);
   if (!result || result.ok !== true) return result;
 
   return {

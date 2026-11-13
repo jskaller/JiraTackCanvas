@@ -13,6 +13,7 @@ import {
   removeCanvasQaTerm,
   importCanvasQaTerms,
   setCanvasQaPacks,
+  setCanvasQaLanguage,
 } from '../api';
 import FieldPrefillEditor from './FieldPrefillEditor';
 import { toSafeHttpUrl } from '@shared/safeUrl';
@@ -58,6 +59,8 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
   const [importText, setImportText] = useState('');
   const [importReport, setImportReport] = useState(null);
   const [packs, setPacks] = useState([]);
+  const [language, setLanguageState] = useState('auto');
+  const [languages, setLanguages] = useState([]);
 
   useEffect(() => {
     setName(canvas.canvasName);
@@ -81,6 +84,8 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
           setTerms(result.data.words || []);
           setTermsEnabled(result.data.enabled !== false);
           setPacks(result.data.packs || []);
+          setLanguageState(result.data.language || 'auto');
+          setLanguages(result.data.languages || []);
         } else {
           setTermsError((result && result.error && result.error.message) || 'Custom Terms could not be loaded.');
         }
@@ -150,6 +155,27 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
       }
     } catch (e) {
       setTermsError(e && e.message ? e.message : 'Could not remove that word.');
+    }
+    setTermsBusy(false);
+  }
+
+  async function handleChangeLanguage(event) {
+    const next = event.target.value;
+    setTermsBusy(true);
+    setTermsError(null);
+    try {
+      const result = await setCanvasQaLanguage(canvas.canvasKey, next);
+      if (result && result.ok) {
+        setLanguageState(next);
+        const chosen = languages.find((item) => item.id === next);
+        setTermsNote(next === 'auto'
+          ? 'Language follows each page’s lang attribute.'
+          : `Spelling checks this canvas in ${chosen ? chosen.name : next}.`);
+      } else {
+        setTermsError(termError(result, 'Could not change the language.'));
+      }
+    } catch (e) {
+      setTermsError(e && e.message ? e.message : 'Could not change the language.');
     }
     setTermsBusy(false);
   }
@@ -556,6 +582,26 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
 
       {tab === 'terms' && (
         <div className="jt-tab-body">
+          <label className="jt-form-field">
+            <span>Language</span>
+            <select
+              value={language}
+              disabled={termsBusy}
+              onChange={handleChangeLanguage}
+            >
+              <option value="auto">Auto — follow each page&apos;s lang</option>
+              {languages.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {`${item.name} (${item.nativeName})`}
+                </option>
+              ))}
+            </select>
+            <p className="jt-muted">
+              Auto uses the page&apos;s <code>lang</code> attribute and falls back to English. A page in
+              a language with no dictionary is not checked, rather than checked as English.
+            </p>
+          </label>
+
           <div className="jt-preview-status">
             <strong>Custom Terms:</strong>{' '}
             {termsEnabled ? 'applied on this canvas' : 'off for this canvas'}

@@ -63,6 +63,18 @@ function pageServer() {
       return;
     }
 
+    if (url.pathname === '/es') {
+      // Spanish page: the canvas is auto, so the language comes from `lang`.
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Tratamiento</title></head>
+        <body>
+          <h1>Tratamiento</h1>
+          <p id="es-copy">La informacion sobre el tratamiento en España es clara y el niño está bien.</p>
+            <script nonce="abc" src="/page.js"></script>
+        </body></html>`);
+      return;
+    }
+
     if (url.pathname === '/inline') {
       // montefiore shape: inline allowed, no nonce, no default-src
       res.writeHead(200, {

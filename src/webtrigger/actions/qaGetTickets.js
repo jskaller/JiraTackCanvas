@@ -3,6 +3,7 @@ import { canAccessCanvas } from '../middleware/scope.js';
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { listTickets, listWorkItems, readContainer } from '../../lib/qaTickets.js';
+import { readCanvasQaConfig } from '../../lib/qaCanvasConfig.js';
 
 /**
  * What this page has already been raised to.
@@ -46,6 +47,7 @@ export async function qaGetTickets(payload, claims) {
   const canvasKey = (canvas && canvas.key) || request.canvasId;
 
   const container = await readContainer(canvasKey);
+  const qaConfig = await readCanvasQaConfig(canvasKey);
   const [tickets, work] = await Promise.all([
     listTickets(canvasKey, request.pageUrl),
     container ? listWorkItems(canvasKey, container.roundId, request.pageUrl) : Promise.resolve([]),
@@ -67,6 +69,7 @@ export async function qaGetTickets(payload, claims) {
         ? { key: container.epicKey, url: container.url, updatedAt: container.updatedAt }
         : null,
       container,
+      language: qaConfig.language,
       tickets: current,
       earlier,
       // Which findings are on each work item's ticket, so a reload can render

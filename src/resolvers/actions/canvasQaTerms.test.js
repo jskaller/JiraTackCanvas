@@ -12,6 +12,7 @@ import {
   importCanvasQaTerms,
   removeCanvasQaTerm,
   setCanvasQaPacks,
+  setCanvasQaLanguage,
   setCanvasQaTermsEnabled,
 } from './admin.js';
 
@@ -100,4 +101,21 @@ test('sector packs are listed with the switch and enabled per canvas', async () 
 
   const elsewhere = await getCanvasQaTerms(ADMIN_CONTEXT, { canvasKey: other.record.key });
   assert.equal(elsewhere.data.packs.some((pack) => pack.enabled), false);
+});
+
+test('the language is chosen per canvas and must exist', async () => {
+  const canvas = await seedCanvas();
+
+  const before = await getCanvasQaTerms(ADMIN_CONTEXT, { canvasKey: canvas.key });
+  assert.equal(before.data.language, 'auto');
+  assert.deepEqual(before.data.languages.map((item) => item.id), ['en', 'es']);
+
+  const set = await setCanvasQaLanguage(ADMIN_CONTEXT, { canvasKey: canvas.key, language: 'es' });
+  assert.equal(set.data.language, 'es');
+
+  const after = await getCanvasQaTerms(ADMIN_CONTEXT, { canvasKey: canvas.key });
+  assert.equal(after.data.language, 'es');
+
+  const bogus = await setCanvasQaLanguage(ADMIN_CONTEXT, { canvasKey: canvas.key, language: 'zz' });
+  assert.equal(bogus.error.code, 'BAD_REQUEST');
 });

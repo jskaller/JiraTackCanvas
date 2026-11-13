@@ -855,6 +855,7 @@ export function createQaLauncher({
   let dictionaryEntries = new Map();
   let dictionaryEnabled = true;
   let activePacks = [];
+  let pageLanguage = null;
   let reviewState = null;
   let updateExistingEl = null;
 
@@ -1779,6 +1780,18 @@ export function createQaLauncher({
     return decisionFor(entry.decisions, row.key);
   }
 
+  function setLanguage(info) {
+    pageLanguage = info && info.id
+      ? {
+        id: String(info.id),
+        name: String(info.name || info.id),
+        available: info.available !== false,
+        detected: info.detected === true,
+      }
+      : null;
+    Array.from(rows.values()).forEach((entry) => renderDecisionLine(entry));
+  }
+
   function setPacks(list) {
     activePacks = (Array.isArray(list) ? list : [])
       .map((pack) => ({
@@ -2259,6 +2272,17 @@ export function createQaLauncher({
         : 'Custom Terms is off for this canvas, so every flag is shown. Manage it on the canvas page in Jira.';
       words.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fafbfc;color:#42526e;font:inherit;font-size:10px;';
       entry.decisionLine.appendChild(words);
+
+      if (pageLanguage) {
+        const language = document.createElement('span');
+        language.dataset.qaLanguage = 'true';
+        language.textContent = `Language: ${pageLanguage.name}${pageLanguage.detected ? ' (detected)' : ''}${pageLanguage.available ? '' : ' \u00b7 no dictionary'}`;
+        language.title = pageLanguage.available
+          ? 'The base dictionary this page is checked with. Change it on the canvas page in Jira.'
+          : `No ${pageLanguage.name} dictionary is installed, so spelling cannot run. Choose another language on the canvas page in Jira.`;
+        language.style.cssText = `padding:0 6px;border:1px solid ${pageLanguage.available ? '#dfe1e6' : '#f5cd47'};border-radius:9px;background:${pageLanguage.available ? '#fafbfc' : '#fffae6'};color:${pageLanguage.available ? '#42526e' : '#974f0c'};font:inherit;font-size:10px;`;
+        entry.decisionLine.appendChild(language);
+      }
 
       if (activePacks.length > 0) {
         const packs = document.createElement('span');
@@ -3507,6 +3531,7 @@ export function createQaLauncher({
     // The site's spelling dictionary, loaded once by the host.
     setDictionary,
     setPacks,
+    setLanguage,
     // Links and the per-comparison ticket selector, from qaGetTickets.
     setTickets(data) {
       const nextContainer = (data && data.container) || null;

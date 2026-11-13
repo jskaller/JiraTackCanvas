@@ -10,7 +10,13 @@ import crypto from 'node:crypto';
 const PREFIX = 'qaCanvas:';
 const KEY = (canvasKey) => `${PREFIX}${crypto.createHash('sha256').update(String(canvasKey || '')).digest('hex').slice(0, 12)}`;
 
-const DEFAULTS = { customTerms: true, packs: [], updatedBy: null, updatedAt: null };
+const DEFAULTS = {
+  customTerms: true,
+  packs: [],
+  language: 'auto',
+  updatedBy: null,
+  updatedAt: null,
+};
 
 export async function readCanvasQaConfig(canvasKey) {
   let stored;
@@ -24,6 +30,7 @@ export async function readCanvasQaConfig(canvasKey) {
   return {
     customTerms: stored.customTerms !== false,
     packs: Array.isArray(stored.packs) ? stored.packs.filter((id) => typeof id === 'string') : [],
+    language: typeof stored.language === 'string' && stored.language ? stored.language : 'auto',
     updatedBy: typeof stored.updatedBy === 'string' ? stored.updatedBy : null,
     updatedAt: typeof stored.updatedAt === 'string' ? stored.updatedAt : null,
   };
@@ -34,6 +41,9 @@ export async function writeCanvasQaConfig(canvasKey, patch = {}, { by = null } =
   const next = {
     customTerms: patch.customTerms == null ? current.customTerms : Boolean(patch.customTerms),
     packs: Array.isArray(patch.packs) ? patch.packs.filter((id) => typeof id === 'string') : current.packs,
+    language: patch.language == null
+      ? current.language
+      : (String(patch.language).trim() || 'auto'),
     updatedBy: by || null,
     updatedAt: new Date().toISOString(),
   };

@@ -5,6 +5,7 @@ import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
 import { createQaLauncher } from './qa.js';
 import { filterSuppressedResult } from './qaFindings.js';
+import { languageOf, resolveLanguage } from '../shared/languages.js';
 import { collectNetworkFailures } from './qaNetwork.js';
 import { collectMissingAssets } from './qaAssets.js';
 import { collectPageLinks, checkLinks } from './qaLinks.js';
@@ -919,6 +920,20 @@ function renderPinsAndSidebar() {
       const fallbackProject = computeDefaults().projectKey;
       current.qaLauncher.setProjects(permitted, fallbackProject, session.mintedAt || null);
     }
+    if (current.qaLauncher) {
+      const detected = typeof document !== 'undefined' && document.documentElement
+        ? document.documentElement.lang
+        : '';
+      const resolved = resolveLanguage(current.qaCanvasLanguage, detected);
+      const language = languageOf(resolved);
+      current.qaResolvedLanguage = resolved;
+      current.qaLauncher.setLanguage({
+        id: resolved,
+        name: language ? language.name : resolved,
+        available: Boolean(language),
+        detected: !current.qaCanvasLanguage || current.qaCanvasLanguage === 'auto',
+      });
+    }
   }
 
   // The spelling dictionary is site-wide (D52), so it is loaded once when the
@@ -1013,7 +1028,10 @@ function renderPinsAndSidebar() {
       getQaTickets(config, session, { canvasId: canvasForTickets, pageUrl: window.location.href })
         .then((data) => {
           if (!current || current.canvasName !== canvasForTickets) return;
+          if (data && typeof data.language === 'string') current.qaCanvasLanguage = data.language;
           if (current.qaLauncher) current.qaLauncher.setTickets(data || { epic: null, tickets: [] });
+          // The language line follows the canvas setting, which just arrived.
+          renderPinsAndSidebar();
         })
         .catch(() => {
           // Links are a convenience; the panel still works without them.
@@ -2183,6 +2201,7 @@ async function init(config) {
       qaPackWords: [],
       qaPacks: [],
       qaPacksKey: null,
+      qaCanvasLanguage: 'auto',
       qaCount: 0,
     };
     current.layoutMode = applyLayoutMode(getStoredLayoutMode());
@@ -2200,7 +2219,19 @@ async function init(config) {
       if (id === 'assets') return collectLargeAssetIssues();
       if (id === 'copy-diff') return collectCopyDiff(input);
       if (id === 'spelling') {
-        return collectSpellingIssues(current && Array.isArray(current.qaPackWords) ? current.qaPackWords : []);
+        const language = current && current.qaResolvedLanguage
+          ? current.qaResolvedLanguage
+          : resolveLanguage(null, document.documentElement.lang);
+        if (!languageOf(language)) {
+          return {
+            ok: false,
+            error: `No ${language.toUpperCase()} dictionary is available. Choose another language on the canvas page.`,
+          };
+        }
+        return collectSpellingIssues(
+          current && Array.isArray(current.qaPackWords) ? current.qaPackWords : [],
+          language,
+        );
       }
       return { ok: false, error: 'Not built yet' };
     }

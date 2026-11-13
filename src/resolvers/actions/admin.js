@@ -40,6 +40,7 @@ import {
 } from '../../lib/qaDictionary.js';
 import { readCanvasQaConfig, writeCanvasQaConfig } from '../../lib/qaCanvasConfig.js';
 import { listPacks, resolvePackIds } from '../../lib/qaPacks.js';
+import { selectableLanguages } from '../../shared/languages.js';
 
 const CANVAS_TOKEN_TTL_SECONDS = 2592000;
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
@@ -99,6 +100,8 @@ export async function getCanvasQaTerms(context, payload) {
       updatedBy: config.updatedBy,
       updatedAt: config.updatedAt,
       words,
+      language: config.language,
+      languages: selectableLanguages(),
       packs: listPacks().map((pack) => ({ ...pack, enabled: enabledPacks.has(pack.id) })),
     },
   };
@@ -119,6 +122,29 @@ export async function setCanvasQaTermsEnabled(context, payload) {
   if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');
   await invalidateCanvasSummary(context && context.accountId);
   return { ok: true, data: { enabled: written.customTerms, updatedBy: written.updatedBy } };
+}
+
+export async function setCanvasQaLanguage(context, payload) {
+  const canvasKey = canvasKeyOf(payload);
+  if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
+
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can change the language.');
+  if (denied) return denied;
+
+  const requested = payload && typeof payload.language === 'string' ? payload.language.trim() : '';
+  const known = selectableLanguages().some((language) => language.id === requested);
+  if (requested !== 'auto' && !known) {
+    return errorResult('BAD_REQUEST', 'That language is not available.');
+  }
+
+  const written = await writeCanvasQaConfig(
+    canvasKey,
+    { language: requested || 'auto' },
+    { by: (context && (context.accountId || context.userId)) || null },
+  );
+  if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');
+  await invalidateCanvasSummary(context && context.accountId);
+  return { ok: true, data: { language: written.language } };
 }
 
 export async function setCanvasQaPacks(context, payload) {

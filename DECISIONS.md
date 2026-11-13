@@ -885,13 +885,19 @@ raise, and how does changing it behave?
    dictionary, so disabling one needs no re-parse. Packs are additive and never replace the base
    list. The first two are labelled samples; a release pack needs a licensed source and a review
    step, because a bad entry hides a defect for every canvas using it.
-9. **A dictionary entry is attributed and auditable.** The site dictionary stores who added each
+9. **Language is a canvas setting, defaulting to the page.** Spelling runs one base dictionary at a
+   time (a Hunspell pair). `Auto` reads the page's `lang` and falls back to English; an explicit
+   language can be chosen per canvas. A page whose language has no installed pack is not checked at
+   all, because checking Spanish with the English dictionary would flag every word. Language packs
+   are data and load on first use; accented Latin letters are tokenised, and non-Latin scripts are a
+   separate tokeniser project.
+10. **A dictionary entry is attributed and auditable.** The site dictionary stores who added each
    word and when; suppression is reported per run (`N skipped by the site dictionary`), can be
    inspected with a grey, non-red page mark, and undone from that audit in one click. The ticket
    records the skipped words, so a wrong entry is visible beyond the person who added it.
-10. **Tool-owned bodies are replaced, not archived.** An archive comment per click turns the ticket
+11. **Tool-owned bodies are replaced, not archived.** An archive comment per click turns the ticket
    into a log of the review rather than a request for work. Archive stays for human-edited bodies.
-11. **Runs are not gated**; writes are. Running is read-only, and the moment a reviewer most wants
+12. **Runs are not gated**; writes are. Running is read-only, and the moment a reviewer most wants
    to run is when they have not committed to a container yet. The first ticket click opens the
    container sheet, so the choice is made where it matters.
 

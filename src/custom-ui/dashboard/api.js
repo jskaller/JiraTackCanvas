@@ -71,6 +71,10 @@ export function setCanvasQaTermsEnabled(canvasKey, enabled) {
   return invoke('setCanvasQaTermsEnabled', { canvasKey, enabled });
 }
 
+export function setCanvasQaLanguage(canvasKey, language) {
+  return invoke('setCanvasQaLanguage', { canvasKey, language });
+}
+
 export function setCanvasQaPacks(canvasKey, packs) {
   return invoke('setCanvasQaPacks', { canvasKey, packs: packs || [] });
 }

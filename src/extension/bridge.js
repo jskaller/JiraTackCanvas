@@ -155,6 +155,7 @@ window.addEventListener('message', function (event) {
         blocks: data.blocks,
         // Enabled sector-pack words; capped so a bad sender cannot flood the worker.
         packs: Array.isArray(data.packs) ? data.packs.slice(0, 20000) : [],
+        language: typeof data.language === 'string' ? data.language.slice(0, 8) : 'en',
       }, function (response) {
         void chrome.runtime.lastError;
         window.postMessage({

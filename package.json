@@ -27,6 +27,7 @@
     "@forge/resolver": "^1",
     "axe-core": "^4.14.0",
     "dictionary-en": "^4.0.0",
+    "dictionary-es": "^4.0.0",
     "html2canvas": "^1.4",
     "jsonwebtoken": "^9",
     "nspell": "^2.1.5"

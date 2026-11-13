@@ -738,6 +738,7 @@ Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
 Success:  { ok: true, data: {
               epic: { key, url } | null,
               container: { mode, epicKey, projectKey, assigneeId, roundId, startedAt } | null,
+              language: "auto" | "en" | "es",
               tickets: [{ key, url, tool, label, roundId, updatedAt }],
               earlier: [ same shape ],
               work: [{ tool, key, findings: [findingKey], updatedAt }] } }
@@ -745,6 +746,8 @@ Success:  { ok: true, data: {
 
 - Returns what this **canvas+page** has already been raised to, so the panel can put a link on
   each work item and offer an existing ticket to attach a re-added comparison to.
+- `language` is the canvas language setting (`auto` by default); the panel resolves it against the
+  page's `lang` attribute and uses it for the spelling dictionary.
 - `tickets` is **this round only**; tickets from a previous round are in `earlier` and must not be
   offered for updating. `work` says which finding keys are already on each tool's ticket, so a
   reload renders the rows as they are rather than as if nothing had been filed.
