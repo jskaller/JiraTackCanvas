@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.149.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-13T14:20Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.150.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-13T15:10Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `30fbb526ae94` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `c81cc7ed204e` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-13.** Development runs the current tree as app **5.149.0**, SDK `30fbb526ae94`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-13.** Development runs the current tree as app **5.150.0**, SDK `c81cc7ed204e`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -137,6 +137,7 @@
 | Spelling marks survive a page re-render: when the stored node path no longer resolves, the mark is found from the sentence and then the word inside it, so findings are no longer lost from the page (the 'N of M could not be marked' note). Canvas-ignored terms appear in the same audit as dictionary words and can be un-ignored there. The hidden-block count stops shouting when a page has thousands of hidden nodes. | working tree (uncommitted) | **Deployed** 2026-11-12 as 5.147.0 |
 | The container form asks the decision first: a segmented Create a new epic / Join an existing epic with a 'File tasks without an epic' checkbox, then the project. The epic list and paste-a-key field exist only for Join (the inline-display bug that always showed an empty dropdown is fixed), and completed epics are excluded by JQL and by the panel. Noise pass: un-run tools no longer say 'Not run', the stale 'ignored by the canvas or dictionary' line is gone (the audit owns it), filter chips stay in one row, and the pixel readout is out of the header. | working tree (uncommitted) | **Deployed** 2026-11-13 as 5.148.0 |
 | Custom Terms replaces the site dictionary and the per-canvas ignore list: one installation-wide, attributed word list (definition, source, author) with a per-canvas on/off switch and CSV import (word,definition; single words only; dry-run preview; rejected rows reported). The audit and the ticket say 'Skipped by Custom Terms'. The dock shows 'Custom Terms (n) · off' and the switch; management belongs on the Jira canvas page. | working tree (uncommitted) | **Deployed** 2026-11-13 as 5.149.0 |
+| Custom Terms are managed on the Jira canvas page: a Words tab with the per-canvas switch, the word list (definition, author, source), one-at-a-time add/remove and CSV import with a preview report, open to Jira admins and QA-seat holders. The dock's chip is read-only and says where to manage them. Restores the review bar controls (an edit had swallowed them). | working tree (uncommitted) | **Deployed** 2026-11-13 as 5.150.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

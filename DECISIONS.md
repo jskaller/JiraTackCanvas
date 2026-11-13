@@ -876,13 +876,17 @@ raise, and how does changing it behave?
    the canvas carries only whether the list applies there. This retires the separate per-canvas
    ignore list, which had the same effect and would have been a second audit trail. A CSV import
    is a bulk add to the same list, not a second object.
-7. **A dictionary entry is attributed and auditable.** The site dictionary stores who added each
+7. **Configuration lives on the canvas page, not in the dock.** Custom Terms are read, added,
+   removed, imported and switched on the Jira canvas page (Words tab), by an admin or a holder of
+   a QA seat. The dock shows a read-only summary; the finding menu and the audit remain the places
+   to add or remove a term at the moment it is noticed.
+8. **A dictionary entry is attributed and auditable.** The site dictionary stores who added each
    word and when; suppression is reported per run (`N skipped by the site dictionary`), can be
    inspected with a grey, non-red page mark, and undone from that audit in one click. The ticket
    records the skipped words, so a wrong entry is visible beyond the person who added it.
-8. **Tool-owned bodies are replaced, not archived.** An archive comment per click turns the ticket
+9. **Tool-owned bodies are replaced, not archived.** An archive comment per click turns the ticket
    into a log of the review rather than a request for work. Archive stays for human-edited bodies.
-9. **Runs are not gated**; writes are. Running is read-only, and the moment a reviewer most wants
+10. **Runs are not gated**; writes are. Running is read-only, and the moment a reviewer most wants
    to run is when they have not committed to a container yet. The first ticket click opens the
    container sheet, so the choice is made where it matters.
 

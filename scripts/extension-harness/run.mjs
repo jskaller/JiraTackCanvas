@@ -1049,37 +1049,24 @@ async function main() {
             rowsAfter: document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-toggle]').length,
           });
         })()`));
-        // Custom Terms is installation-wide but switchable per canvas.
-        const qaTermsSwitch = JSON.parse(await page.evaluate(`(async () => {
-          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
-          const chip = document.querySelector('[data-qa-dictionary-count]');
-          if (!chip) return JSON.stringify({ ok: false, reason: 'no-chip' });
-          chip.click();
-          await wait(120);
+        // The dock reads Custom Terms; managing them belongs to the canvas page.
+        const qaTermsLabel = JSON.parse(await page.evaluate(`(() => {
+          const label = document.querySelector('[data-qa-dictionary-count]');
           const toggle = document.querySelector('[data-qa-dictionary-enabled]');
-          if (!toggle) return JSON.stringify({ ok: false, reason: 'no-toggle' });
-          toggle.click();
-          await wait(250);
-          const offLabel = (document.querySelector('[data-qa-dictionary-count]') || {}).textContent;
-          // Toggling re-renders the line, so the popover closes; reopen it.
-          const chipAgain = document.querySelector('[data-qa-dictionary-count]');
-          if (!chipAgain) return JSON.stringify({ ok: false, reason: 'no-chip-after', offLabel });
-          chipAgain.click();
-          await wait(150);
-          const toggleAgain = document.querySelector('[data-qa-dictionary-enabled]');
-          if (!toggleAgain) return JSON.stringify({ ok: false, reason: 'no-toggle-after', offLabel });
-          toggleAgain.click();
-          await wait(250);
-          const onLabel = (document.querySelector('[data-qa-dictionary-count]') || {}).textContent;
-          return JSON.stringify({ ok: true, offLabel, onLabel });
+          return JSON.stringify({
+            text: label ? label.textContent : '',
+            isButton: label ? label.tagName === 'BUTTON' : null,
+            toggleInDock: Boolean(toggle),
+          });
         })()`));
         record(
-          'qa: Custom Terms can be switched off for one canvas',
-          qaTermsSwitch.ok === true
-            && /off/.test(String(qaTermsSwitch.offLabel))
-            && !/off/.test(String(qaTermsSwitch.onLabel)),
-          JSON.stringify({ ...qaTermsSwitch, enabled: servers.state.qaCustomTerms }),
+          'qa: Custom Terms is read-only in the dock',
+          /Custom Terms \(\d+\)/.test(String(qaTermsLabel.text))
+            && qaTermsLabel.isButton === false
+            && qaTermsLabel.toggleInDock === false,
+          JSON.stringify(qaTermsLabel),
         );
+
         const auditSkipped = servers.state.lastQaToggle
           ? servers.state.lastQaToggle.skippedWords
           : null;
@@ -1178,7 +1165,15 @@ async function main() {
           target.click();
           await wait(150);
           const bar = () => document.querySelector('[data-qa-review-bar]');
-          if (!bar() || bar().hidden) return JSON.stringify({ ok: false, reason: 'no-bar' });
+          if (!bar() || bar().hidden) {
+            return JSON.stringify({
+              ok: false,
+              reason: 'no-bar',
+              rows: document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-key]').length,
+              toggles: document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-toggle]').length,
+              barHidden: bar() ? bar().hidden : 'missing',
+            });
+          }
           const first = (bar().querySelector('[data-qa-review-count]') || {}).textContent;
           panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
           await wait(150);

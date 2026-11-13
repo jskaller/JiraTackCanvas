@@ -7,6 +7,11 @@ import {
   assignCanvasFolder,
   clearCanvasPreview,
   setCanvasStyleGuide,
+  getCanvasQaTerms,
+  setCanvasQaTermsEnabled,
+  addCanvasQaTerm,
+  removeCanvasQaTerm,
+  importCanvasQaTerms,
 } from '../api';
 import FieldPrefillEditor from './FieldPrefillEditor';
 import { toSafeHttpUrl } from '@shared/safeUrl';
@@ -42,6 +47,16 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
   const [styleSaved, setStyleSaved] = useState(false);
   const [styleError, setStyleError] = useState(null);
 
+  const [terms, setTerms] = useState([]);
+  const [termsEnabled, setTermsEnabled] = useState(true);
+  const [termsBusy, setTermsBusy] = useState(false);
+  const [termsError, setTermsError] = useState(null);
+  const [termsNote, setTermsNote] = useState(null);
+  const [newWord, setNewWord] = useState('');
+  const [newDefinition, setNewDefinition] = useState('');
+  const [importText, setImportText] = useState('');
+  const [importReport, setImportReport] = useState(null);
+
   useEffect(() => {
     setName(canvas.canvasName);
     setFolderName(canvas.folder || '');
@@ -50,6 +65,125 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
   useEffect(() => {
     if (initialTab === 'fields') setTab('fields');
   }, [initialTab]);
+
+  // Custom Terms are installation-wide; this canvas only owns the switch.
+  useEffect(() => {
+    if (tab !== 'terms') return undefined;
+    let alive = true;
+    setTermsBusy(true);
+    setTermsError(null);
+    getCanvasQaTerms(canvas.canvasKey)
+      .then((result) => {
+        if (!alive) return;
+        if (result && result.ok && result.data) {
+          setTerms(result.data.words || []);
+          setTermsEnabled(result.data.enabled !== false);
+        } else {
+          setTermsError((result && result.error && result.error.message) || 'Custom Terms could not be loaded.');
+        }
+      })
+      .catch((e) => {
+        if (alive) setTermsError(e && e.message ? e.message : 'Custom Terms could not be loaded.');
+      })
+      .then(() => {
+        if (alive) setTermsBusy(false);
+      });
+    return () => { alive = false; };
+  }, [tab, canvas.canvasKey]);
+
+  function termError(result, fallback) {
+    return (result && result.error && result.error.message) || fallback;
+  }
+
+  async function handleToggleTerms(event) {
+    const next = event.target.checked;
+    setTermsBusy(true);
+    setTermsError(null);
+    try {
+      const result = await setCanvasQaTermsEnabled(canvas.canvasKey, next);
+      if (result && result.ok) {
+        setTermsEnabled(next);
+        setTermsNote(next ? 'Applied on this canvas.' : 'Off for this canvas: every flag is shown. The words are kept.');
+      } else {
+        setTermsError(termError(result, 'Could not change Custom Terms.'));
+      }
+    } catch (e) {
+      setTermsError(e && e.message ? e.message : 'Could not change Custom Terms.');
+    }
+    setTermsBusy(false);
+  }
+
+  async function handleAddTerm() {
+    const word = newWord.trim();
+    if (!word) return;
+    setTermsBusy(true);
+    setTermsError(null);
+    try {
+      const result = await addCanvasQaTerm(canvas.canvasKey, word, newDefinition.trim());
+      if (result && result.ok) {
+        setTerms((result.data && result.data.words) || []);
+        setNewWord('');
+        setNewDefinition('');
+        setTermsNote(`"${word}" is now treated as correct on this site.`);
+      } else {
+        setTermsError(termError(result, 'Could not add that word.'));
+      }
+    } catch (e) {
+      setTermsError(e && e.message ? e.message : 'Could not add that word.');
+    }
+    setTermsBusy(false);
+  }
+
+  async function handleRemoveTerm(word) {
+    setTermsBusy(true);
+    setTermsError(null);
+    try {
+      const result = await removeCanvasQaTerm(canvas.canvasKey, word);
+      if (result && result.ok) {
+        setTerms((result.data && result.data.words) || []);
+        setTermsNote(`"${word}" will be flagged again.`);
+      } else {
+        setTermsError(termError(result, 'Could not remove that word.'));
+      }
+    } catch (e) {
+      setTermsError(e && e.message ? e.message : 'Could not remove that word.');
+    }
+    setTermsBusy(false);
+  }
+
+  async function handleImport(dryRun) {
+    if (!importText.trim()) return;
+    setTermsBusy(true);
+    setTermsError(null);
+    setImportReport(null);
+    try {
+      const result = await importCanvasQaTerms(canvas.canvasKey, importText, dryRun);
+      if (result && result.ok && result.data) {
+        setImportReport(result.data);
+        if (!dryRun) {
+          setTerms(result.data.words || []);
+          setTermsNote(`${result.data.added} added.`);
+        }
+      } else {
+        setTermsError(termError(result, 'That file could not be imported.'));
+      }
+    } catch (e) {
+      setTermsError(e && e.message ? e.message : 'That file could not be imported.');
+    }
+    setTermsBusy(false);
+  }
+
+  async function handleImportFile(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setImportText(text);
+      setImportReport(null);
+    } catch (e) {
+      setTermsError('That file could not be read.');
+    }
+  }
 
   useEffect(() => {
     let alive = true;
@@ -243,6 +377,7 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
         {[
           ['pages', `Pages (${canvas.urlCount})`],
           ['fields', 'Fields'],
+          ['terms', 'Words'],
           ['access', 'Access'],
         ].map(([id, label]) => (
           <button
@@ -389,6 +524,118 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
           </div>
 
 
+        </div>
+      )}
+
+      {tab === 'terms' && (
+        <div className="jt-tab-body">
+          <div className="jt-preview-status">
+            <strong>Custom Terms:</strong>{' '}
+            {termsEnabled ? 'applied on this canvas' : 'off for this canvas'}
+            <label className="jt-inline-check">
+              <input
+                type="checkbox"
+                checked={termsEnabled}
+                disabled={termsBusy}
+                onChange={handleToggleTerms}
+              />
+              Apply on this canvas
+            </label>
+          </div>
+          <p className="jt-muted">
+            Shared by every canvas on this site: brand names, products, proper nouns. Switching it
+            off shows every flag and keeps the words.
+          </p>
+          {termsError && <div className="jt-banner jt-banner-error">{termsError}</div>}
+          {termsNote && <p className="jt-muted">{termsNote}</p>}
+
+          <div className="jt-rename-row">
+            <input
+              type="text"
+              placeholder="Word"
+              value={newWord}
+              maxLength={40}
+              onChange={(event) => setNewWord(event.target.value)}
+            />
+            <input
+              type="text"
+              placeholder="Definition (optional)"
+              value={newDefinition}
+              maxLength={280}
+              onChange={(event) => setNewDefinition(event.target.value)}
+            />
+            <button type="button" disabled={termsBusy || !newWord.trim()} onClick={handleAddTerm}>
+              Add
+            </button>
+          </div>
+
+          <div className="jt-term-list">
+            {terms.length === 0 ? (
+              <div className="jt-muted">No words yet.</div>
+            ) : (
+              terms.map((term) => (
+                <div className="jt-url-item" key={term.word}>
+                  <span>
+                    <strong>{term.word}</strong>
+                    {term.definition ? ` — ${term.definition}` : ''}
+                  </span>
+                  <span className="jt-url-count">
+                    {[term.addedBy || 'unknown', term.source || 'manual'].join(' · ')}
+                  </span>
+                  <button
+                    type="button"
+                    className="jt-link-button"
+                    disabled={termsBusy}
+                    onClick={() => handleRemoveTerm(term.word)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
+          <label className="jt-form-field">
+            <span>Import a glossary (CSV: word,definition)</span>
+            <input type="file" accept=".csv,text/csv" onChange={handleImportFile} />
+            <textarea
+              rows={4}
+              value={importText}
+              placeholder="word,definition"
+              onChange={(event) => {
+                setImportText(event.target.value);
+                setImportReport(null);
+              }}
+            />
+          </label>
+          <div className="jt-rename-row">
+            <button
+              type="button"
+              disabled={termsBusy || !importText.trim()}
+              onClick={() => handleImport(true)}
+            >
+              Preview
+            </button>
+            <button
+              type="button"
+              disabled={termsBusy || !importText.trim()}
+              onClick={() => handleImport(false)}
+            >
+              Import
+            </button>
+          </div>
+          {importReport && (
+            <p className="jt-muted">
+              {`${importReport.added} added · ${importReport.duplicates} already there`}
+              {importReport.rejected && importReport.rejected.length > 0
+                ? ` · ${importReport.rejected.length} rejected (${importReport.rejected
+                  .slice(0, 3)
+                  .map((row) => `row ${row.row}: ${row.reason}`)
+                  .join('; ')})`
+                : ''}
+              {importReport.preview ? ' — preview only' : ''}
+            </p>
+          )}
         </div>
       )}
 

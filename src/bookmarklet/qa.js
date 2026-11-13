@@ -1962,74 +1962,6 @@ export function createQaLauncher({
     }, 0);
   }
 
-  function toggleWordList(entry) {
-    const existing = entry.decisionLine.querySelector('[data-qa-dictionary-list]');
-    if (existing) {
-      existing.remove();
-      return;
-    }
-    const list = document.createElement('div');
-    list.dataset.qaDictionaryList = 'true';
-    list.style.cssText = 'flex:1 1 100%;display:flex;flex-wrap:wrap;gap:4px;padding:5px 0 0;font-size:10px;color:#6b778c;';
-
-    if (dictionary && typeof dictionary.setEnabled === 'function') {
-      const toggleWrap = document.createElement('label');
-      toggleWrap.style.cssText = 'flex:1 1 100%;display:flex;align-items:center;gap:6px;padding:0 0 3px;font-size:10px;color:#42526e;cursor:pointer;';
-      const toggle = document.createElement('input');
-      toggle.type = 'checkbox';
-      toggle.dataset.qaDictionaryEnabled = 'true';
-      toggle.checked = dictionaryEnabled;
-      toggle.addEventListener('change', async (event) => {
-        event.stopPropagation();
-        try {
-          dictionaryEnabled = await dictionary.setEnabled(toggle.checked);
-          renderDecisionLine(entry);
-        } catch (e) {
-          noteError(entry, 'Could not change Custom Terms for this canvas.');
-        }
-      });
-      toggleWrap.appendChild(toggle);
-      toggleWrap.appendChild(document.createTextNode('Apply Custom Terms on this canvas'));
-      list.appendChild(toggleWrap);
-    }
-
-    if (dictionaryWords.length === 0) {
-      const empty = document.createElement('div');
-      empty.textContent = 'No words yet. Add one from a finding\u2019s menu.';
-      list.appendChild(empty);
-    } else {
-      dictionaryWords.forEach((word) => {
-        const entry = dictionaryEntries.get(word) || {};
-        const chip = document.createElement('span');
-        chip.style.cssText = 'display:inline-flex;align-items:center;gap:2px;padding:1px 3px 1px 7px;border:1px solid #dfe1e6;border-radius:10px;background:#fff;color:#42526e;';
-        chip.title = [
-          entry.definition || '',
-          entry.addedBy ? `Added by ${entry.addedBy}` : '',
-        ].filter(Boolean).join(' \u00b7 ') || word;
-        chip.appendChild(document.createTextNode(word));
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.dataset.qaDictionaryRemove = word;
-        remove.textContent = '\u00d7';
-        remove.title = `Stop treating "${word}" as correct`;
-        remove.style.cssText = 'border:none;background:transparent;color:#6b778c;font:inherit;font-size:12px;line-height:1;cursor:pointer;padding:0 2px;';
-        remove.addEventListener('click', async (event) => {
-          event.stopPropagation();
-          if (!dictionary || typeof dictionary.remove !== 'function') return;
-          try {
-            setDictionary(await dictionary.remove(word));
-            renderDecisionLine(entry);
-          } catch (e) {
-            noteError(entry, `Could not remove "${word}".`);
-          }
-        });
-        chip.appendChild(remove);
-        list.appendChild(chip);
-      });
-    }
-    entry.decisionLine.appendChild(list);
-  }
-
   function reviewRows(entry) {
     // The filter is the reviewer's working set, so review walks it too.
     return previewableRows(entry);
@@ -2305,18 +2237,14 @@ export function createQaLauncher({
       });
       entry.decisionLine.appendChild(review);
 
-      const words = document.createElement('button');
-      words.type = 'button';
+      // Read-only: the list and its switch are managed on the Jira canvas page.
+      const words = document.createElement('span');
       words.dataset.qaDictionaryCount = 'true';
       words.textContent = `Custom Terms (${dictionaryWords.length})${dictionaryEnabled ? '' : ' \u00b7 off'}`;
       words.title = dictionaryEnabled
-        ? 'Words this site treats as correct; click to review or turn the list off for this canvas'
-        : 'Custom Terms is off for this canvas; flags it would hide are shown';
-      words.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
-      words.addEventListener('click', (event) => {
-        event.stopPropagation();
-        toggleWordList(entry);
-      });
+        ? 'Words this site treats as correct. Manage them on the canvas page in Jira.'
+        : 'Custom Terms is off for this canvas, so every flag is shown. Manage it on the canvas page in Jira.';
+      words.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fafbfc;color:#42526e;font:inherit;font-size:10px;';
       entry.decisionLine.appendChild(words);
       if (entry.saveNote) entry.saveNote.textContent = '';
       if (entry.reviewButton) entry.reviewButton.hidden = true;

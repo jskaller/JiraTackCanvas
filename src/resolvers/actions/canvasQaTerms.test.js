@@ -1,0 +1,84 @@
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { mutateInstallationConfig } from '../../lib/config.js';
+import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
+import { ADMIN_CONTEXT, USER_CONTEXT } from '../../../scripts/test-support/fixtures.mjs';
+import {
+  addCanvasQaTerm,
+  getCanvasQaTerms,
+  importCanvasQaTerms,
+  removeCanvasQaTerm,
+  setCanvasQaTermsEnabled,
+} from './admin.js';
+
+beforeEach(async () => {
+  resetKvs();
+  resetApi();
+});
+
+async function seedCanvas() {
+  const { record } = await ensureCanvasRecord({ name: 'Montefiore review' });
+  return record;
+}
+
+test('an admin sees the list and the canvas switch', async () => {
+  const canvas = await seedCanvas();
+  const empty = await getCanvasQaTerms(ADMIN_CONTEXT, { canvasKey: canvas.key });
+  assert.equal(empty.ok, true);
+  assert.equal(empty.data.enabled, true);
+  assert.deepEqual(empty.data.words, []);
+});
+
+test('a QA seat can edit terms; a plain user cannot', async () => {
+  const canvas = await seedCanvas();
+
+  const denied = await addCanvasQaTerm(USER_CONTEXT, { canvasKey: canvas.key, word: 'Montefiore' });
+  assert.equal(denied.error.code, 'INSUFFICIENT_SCOPE');
+
+  await mutateInstallationConfig((config) => ({ ...config, qaPackEnabled: true }));
+
+  const added = await addCanvasQaTerm(USER_CONTEXT, {
+    canvasKey: canvas.key,
+    word: 'Montefiore',
+    definition: 'Health system',
+  });
+  assert.equal(added.ok, true);
+  assert.equal(added.data.words[0].word, 'montefiore');
+  assert.equal(added.data.words[0].addedBy, 'acc-user');
+  assert.equal(added.data.words[0].definition, 'Health system');
+
+  const removed = await removeCanvasQaTerm(USER_CONTEXT, { canvasKey: canvas.key, word: 'Montefiore' });
+  assert.equal(removed.ok, true);
+  assert.deepEqual(removed.data.words, []);
+});
+
+test('the switch is per canvas and survives the list changing', async () => {
+  const canvas = await seedCanvas();
+  const other = await ensureCanvasRecord({ name: 'Other review' });
+
+  await setCanvasQaTermsEnabled(ADMIN_CONTEXT, { canvasKey: canvas.key, enabled: false });
+  await addCanvasQaTerm(ADMIN_CONTEXT, { canvasKey: canvas.key, word: 'Taxol' });
+
+  const thisOne = await getCanvasQaTerms(ADMIN_CONTEXT, { canvasKey: canvas.key });
+  assert.equal(thisOne.data.enabled, false);
+  assert.equal(thisOne.data.words.length, 1);
+
+  const elsewhere = await getCanvasQaTerms(ADMIN_CONTEXT, { canvasKey: other.record.key });
+  assert.equal(elsewhere.data.enabled, true);
+});
+
+test('a CSV import reports additions and rejections', async () => {
+  const canvas = await seedCanvas();
+  const result = await importCanvasQaTerms(ADMIN_CONTEXT, {
+    canvasKey: canvas.key,
+    csv: 'word,definition\nMontefiore,Health system\n"two words",Phrase\n',
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.added, 1);
+  assert.equal(result.data.rejected.length, 1);
+  assert.equal(result.data.words[0].word, 'montefiore');
+});

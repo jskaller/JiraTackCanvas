@@ -32,6 +32,13 @@ import { isJiraAdmin, requireAdmin } from '../../lib/access.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
 import { canvasIdsFromPayload, findCanvasKeyInMaps, resolveCanvas } from '../../lib/canvasIdentity.js';
 import { SDK_VERSION } from '../../lib/version.js';
+import {
+  addDictionaryWord,
+  importDictionaryCsv,
+  readDictionary,
+  removeDictionaryWord,
+} from '../../lib/qaDictionary.js';
+import { readCanvasQaConfig, writeCanvasQaConfig } from '../../lib/qaCanvasConfig.js';
 
 const CANVAS_TOKEN_TTL_SECONDS = 2592000;
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
@@ -48,6 +55,118 @@ const MANAGED_FIELD_IDS = new Set([
   'created', 'updated', 'resolution', 'resolutiondate', 'timetracking',
   'worklog', 'workratio', 'environment', 'security', 'issuelinks',
 ]);
+
+/**
+ * Custom Terms are shared by the whole site, so they may be edited by a Jira
+ * admin or by someone holding a QA seat — not by every dashboard visitor.
+ */
+async function requireQaOrAdmin(context, message) {
+  if (await isJiraAdmin(context)) return null;
+  let config = null;
+  try {
+    config = await getInstallationConfig();
+  } catch (e) {
+    config = null;
+  }
+  const seat = Boolean(context && context.userAccess && context.userAccess.hasAccess === true);
+  if (config && config.qaPackEnabled === true && seat) return null;
+  return errorResult('INSUFFICIENT_SCOPE', message);
+}
+
+function canvasKeyOf(payload) {
+  return payload && typeof payload.canvasKey === 'string' ? payload.canvasKey.trim() : '';
+}
+
+/** The canvas page's view of Custom Terms: the list plus this canvas's switch. */
+export async function getCanvasQaTerms(context, payload) {
+  const canvasKey = canvasKeyOf(payload);
+  if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
+
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can read Custom Terms.');
+  if (denied) return denied;
+
+  const [config, words] = await Promise.all([
+    readCanvasQaConfig(canvasKey),
+    readDictionary(),
+  ]);
+  return {
+    ok: true,
+    data: {
+      canvasKey,
+      enabled: config.customTerms,
+      updatedBy: config.updatedBy,
+      updatedAt: config.updatedAt,
+      words,
+    },
+  };
+}
+
+export async function setCanvasQaTermsEnabled(context, payload) {
+  const canvasKey = canvasKeyOf(payload);
+  if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
+
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can change Custom Terms.');
+  if (denied) return denied;
+
+  const written = await writeCanvasQaConfig(
+    canvasKey,
+    { customTerms: payload.enabled !== false },
+    { by: (context && (context.accountId || context.userId)) || null },
+  );
+  if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');
+  await invalidateCanvasSummary(context && context.accountId);
+  return { ok: true, data: { enabled: written.customTerms, updatedBy: written.updatedBy } };
+}
+
+export async function addCanvasQaTerm(context, payload) {
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can add a term.');
+  if (denied) return denied;
+
+  const word = payload && typeof payload.word === 'string' ? payload.word.trim() : '';
+  if (!word) return errorResult('BAD_REQUEST', 'A word is required.');
+
+  const words = await addDictionaryWord(word, {
+    by: (context && (context.accountId || context.userId)) || null,
+    definition: payload && typeof payload.definition === 'string' ? payload.definition : '',
+    source: 'manual',
+  });
+  return { ok: true, data: { words } };
+}
+
+export async function removeCanvasQaTerm(context, payload) {
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can remove a term.');
+  if (denied) return denied;
+
+  const word = payload && typeof payload.word === 'string' ? payload.word.trim() : '';
+  if (!word) return errorResult('BAD_REQUEST', 'A word is required.');
+
+  const words = await removeDictionaryWord(word);
+  return { ok: true, data: { words } };
+}
+
+export async function importCanvasQaTerms(context, payload) {
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can import terms.');
+  if (denied) return denied;
+
+  const csv = payload && typeof payload.csv === 'string' ? payload.csv : '';
+  if (!csv.trim()) return errorResult('BAD_REQUEST', 'A CSV file is required.');
+
+  const report = await importDictionaryCsv(csv, {
+    by: (context && (context.accountId || context.userId)) || null,
+    dryRun: Boolean(payload && payload.dryRun),
+  });
+  if (report.error) return errorResult('BAD_REQUEST', report.error);
+  return {
+    ok: true,
+    data: {
+      words: report.entries,
+      added: report.added,
+      duplicates: report.duplicates,
+      rejected: report.rejected,
+      preview: Boolean(payload && payload.dryRun),
+    },
+  };
+}
 
 /**
  * Text-compatible Jira fields for the canvas mapping dropdown (D41).
