@@ -123,6 +123,11 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'qaToggleFinding', payload, true);
   }
 
+  /** Sector word packs: catalogue, one pack's words, canvas switch. */
+  async function getQaWordPacks(config, session, payload) {
+    return postAction(config, session, 'qaWordPacks', payload || { op: 'list' }, true);
+  }
+
   /** The site's spelling dictionary (get, add, remove). */
   async function getQaDictionary(config, session, payload) {
     return postAction(config, session, 'qaDictionary', payload || { op: 'get' }, true);
@@ -238,6 +243,7 @@ export function createApiClient(options = {}) {
     setQaContainer,
     toggleQaFinding,
     getQaDictionary,
+    getQaWordPacks,
     getQaTickets,
     listCanvasesForUser,
     createCanvas,
@@ -267,6 +273,7 @@ export const raiseQa = browserClient.raiseQa;
 export const setQaContainer = browserClient.setQaContainer;
 export const toggleQaFinding = browserClient.toggleQaFinding;
 export const getQaDictionary = browserClient.getQaDictionary;
+export const getQaWordPacks = browserClient.getQaWordPacks;
 export const getQaTickets = browserClient.getQaTickets;
 export const listCanvasesForUser = browserClient.listCanvasesForUser;
 export const createCanvas = browserClient.createCanvas;

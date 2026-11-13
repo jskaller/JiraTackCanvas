@@ -17,6 +17,7 @@ import { qaRaise } from './actions/qaRaise.js';
 import { qaContainer } from './actions/qaContainer.js';
 import { qaToggleFinding } from './actions/qaToggleFinding.js';
 import { qaDictionary } from './actions/qaDictionary.js';
+import { qaWordPacks } from './actions/qaWordPacks.js';
 import { qaGetTickets } from './actions/qaGetTickets.js';
 import { listCanvasesForUser } from './actions/listCanvasesForUser.js';
 import { createCanvas } from './actions/createCanvas.js';
@@ -207,6 +208,13 @@ export const handler = async (req, context) => {
       const auth = await authenticate(req, context, ['create', 'view', 'universal']);
       if (!auth.ok) return envelope(auth);
       return envelope(await qaToggleFinding(payload, auth.claims), { okStatus: true });
+    }
+
+    // Sector word packs: the catalogue, one pack's words, and the canvas switch.
+    if (action === 'qaWordPacks') {
+      const auth = await authenticate(req, context, ['create', 'view', 'universal']);
+      if (!auth.ok) return envelope(auth);
+      return envelope(await qaWordPacks(payload, auth.claims), { okStatus: true });
     }
 
     // The site's spelling dictionary: correct words, shared by every canvas.

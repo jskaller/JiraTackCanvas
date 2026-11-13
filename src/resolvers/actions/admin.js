@@ -39,6 +39,7 @@ import {
   removeDictionaryWord,
 } from '../../lib/qaDictionary.js';
 import { readCanvasQaConfig, writeCanvasQaConfig } from '../../lib/qaCanvasConfig.js';
+import { listPacks, resolvePackIds } from '../../lib/qaPacks.js';
 
 const CANVAS_TOKEN_TTL_SECONDS = 2592000;
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
@@ -89,6 +90,7 @@ export async function getCanvasQaTerms(context, payload) {
     readCanvasQaConfig(canvasKey),
     readDictionary(),
   ]);
+  const enabledPacks = new Set(config.packs);
   return {
     ok: true,
     data: {
@@ -97,6 +99,7 @@ export async function getCanvasQaTerms(context, payload) {
       updatedBy: config.updatedBy,
       updatedAt: config.updatedAt,
       words,
+      packs: listPacks().map((pack) => ({ ...pack, enabled: enabledPacks.has(pack.id) })),
     },
   };
 }
@@ -116,6 +119,23 @@ export async function setCanvasQaTermsEnabled(context, payload) {
   if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');
   await invalidateCanvasSummary(context && context.accountId);
   return { ok: true, data: { enabled: written.customTerms, updatedBy: written.updatedBy } };
+}
+
+export async function setCanvasQaPacks(context, payload) {
+  const canvasKey = canvasKeyOf(payload);
+  if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
+
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can change word packs.');
+  if (denied) return denied;
+
+  const written = await writeCanvasQaConfig(
+    canvasKey,
+    { packs: resolvePackIds(payload && payload.packs) },
+    { by: (context && (context.accountId || context.userId)) || null },
+  );
+  if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');
+  await invalidateCanvasSummary(context && context.accountId);
+  return { ok: true, data: { packs: written.packs } };
 }
 
 export async function addCanvasQaTerm(context, payload) {

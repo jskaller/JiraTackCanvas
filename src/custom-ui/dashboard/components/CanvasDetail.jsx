@@ -12,6 +12,7 @@ import {
   addCanvasQaTerm,
   removeCanvasQaTerm,
   importCanvasQaTerms,
+  setCanvasQaPacks,
 } from '../api';
 import FieldPrefillEditor from './FieldPrefillEditor';
 import { toSafeHttpUrl } from '@shared/safeUrl';
@@ -56,6 +57,7 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
   const [newDefinition, setNewDefinition] = useState('');
   const [importText, setImportText] = useState('');
   const [importReport, setImportReport] = useState(null);
+  const [packs, setPacks] = useState([]);
 
   useEffect(() => {
     setName(canvas.canvasName);
@@ -78,6 +80,7 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
         if (result && result.ok && result.data) {
           setTerms(result.data.words || []);
           setTermsEnabled(result.data.enabled !== false);
+          setPacks(result.data.packs || []);
         } else {
           setTermsError((result && result.error && result.error.message) || 'Custom Terms could not be loaded.');
         }
@@ -147,6 +150,30 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
       }
     } catch (e) {
       setTermsError(e && e.message ? e.message : 'Could not remove that word.');
+    }
+    setTermsBusy(false);
+  }
+
+  async function handleTogglePack(packId, checked) {
+    const next = packs
+      .map((pack) => (pack.id === packId ? { ...pack, enabled: checked } : pack))
+      .filter((pack) => pack.enabled)
+      .map((pack) => pack.id);
+    setTermsBusy(true);
+    setTermsError(null);
+    try {
+      const result = await setCanvasQaPacks(canvas.canvasKey, next);
+      if (result && result.ok) {
+        setPacks((current) => current.map((pack) => {
+          if (pack.id !== packId) return pack;
+          return { ...pack, enabled: checked };
+        }));
+        setTermsNote(`${packId} ${checked ? 'enabled' : 'disabled'} for this canvas.`);
+      } else {
+        setTermsError(termError(result, 'Could not change the word packs.'));
+      }
+    } catch (e) {
+      setTermsError(e && e.message ? e.message : 'Could not change the word packs.');
     }
     setTermsBusy(false);
   }
@@ -592,6 +619,34 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
                   </button>
                 </div>
               ))
+            )}
+          </div>
+
+          <div className="jt-form-field">
+            <span>Sector packs</span>
+            {packs.length === 0 ? (
+              <div className="jt-muted">No packs available.</div>
+            ) : (
+              packs.map((pack) => (
+                <label className="jt-inline-check jt-pack-row" key={pack.id}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(pack.enabled)}
+                    disabled={termsBusy}
+                    onChange={(event) => handleTogglePack(pack.id, event.target.checked)}
+                  />
+                  <span>
+                    <strong>{pack.name}</strong>
+                    {` — ${pack.description} (${pack.wordCount} words)`}
+                  </span>
+                </label>
+              ))
+            )}
+            {packs.some((pack) => pack.sample) && (
+              <p className="jt-muted">
+                Sample packs prove the pipeline; they are not licensed dictionaries and must be
+                replaced before release.
+              </p>
             )}
           </div>
 

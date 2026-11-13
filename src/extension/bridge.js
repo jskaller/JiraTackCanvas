@@ -153,6 +153,8 @@ window.addEventListener('message', function (event) {
       chrome.runtime.sendMessage({
         type: 'jiratack-spelling-run',
         blocks: data.blocks,
+        // Enabled sector-pack words; capped so a bad sender cannot flood the worker.
+        packs: Array.isArray(data.packs) ? data.packs.slice(0, 20000) : [],
       }, function (response) {
         void chrome.runtime.lastError;
         window.postMessage({

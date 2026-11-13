@@ -895,6 +895,24 @@ async function main() {
           JSON.stringify(qaMarks),
         );
 
+        // A pack word is in the page but not in the rows: checked before the
+        // dictionary, and the panel says which pack is on.
+        const qaPack = JSON.parse(await page.evaluate(`(() => {
+          const rows = document.querySelector('[data-qa-rows="spelling"]');
+          const text = rows ? rows.textContent : '';
+          const label = document.querySelector('[data-qa-packs]');
+          return JSON.stringify({
+            label: label ? label.textContent : '',
+            flagged: /Paclitaxel/i.test(text),
+
+          });
+        })()`));
+        record(
+          'qa: an enabled sector pack stops its words being flagged',
+          /Packs: Medical/.test(String(qaPack.label)) && qaPack.flagged === false,
+          JSON.stringify(qaPack),
+        );
+
         // A re-render invalidates the stored node path. The mark must still be
         // found from its sentence rather than silently disappearing.
         const qaFallback = JSON.parse(await page.evaluate(`(async () => {

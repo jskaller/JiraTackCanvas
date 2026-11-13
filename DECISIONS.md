@@ -880,13 +880,18 @@ raise, and how does changing it behave?
    removed, imported and switched on the Jira canvas page (Words tab), by an admin or a holder of
    a QA seat. The dock shows a read-only summary; the finding menu and the audit remain the places
    to add or remove a term at the moment it is noticed.
-8. **A dictionary entry is attributed and auditable.** The site dictionary stores who added each
+8. **Sector packs are data, enabled per canvas.** A pack is a versioned word list served from the
+   server and enabled per canvas; the engine holds each active pack as a set consulted before the
+   dictionary, so disabling one needs no re-parse. Packs are additive and never replace the base
+   list. The first two are labelled samples; a release pack needs a licensed source and a review
+   step, because a bad entry hides a defect for every canvas using it.
+9. **A dictionary entry is attributed and auditable.** The site dictionary stores who added each
    word and when; suppression is reported per run (`N skipped by the site dictionary`), can be
    inspected with a grey, non-red page mark, and undone from that audit in one click. The ticket
    records the skipped words, so a wrong entry is visible beyond the person who added it.
-9. **Tool-owned bodies are replaced, not archived.** An archive comment per click turns the ticket
+10. **Tool-owned bodies are replaced, not archived.** An archive comment per click turns the ticket
    into a log of the review rather than a request for work. Archive stays for human-edited bodies.
-10. **Runs are not gated**; writes are. Running is read-only, and the moment a reviewer most wants
+11. **Runs are not gated**; writes are. Running is read-only, and the moment a reviewer most wants
    to run is when they have not committed to a container yet. The first ticket click opens the
    container sheet, so the choice is made where it matters.
 

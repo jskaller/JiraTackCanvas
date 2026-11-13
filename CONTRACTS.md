@@ -862,6 +862,33 @@ Success:  { ok: true, data: {
 - `op: "setEnabled"` requires a canvas and writes the per-canvas switch.
 - Guests never reach it; a missing `canvasId` on `setEnabled` → `BAD_REQUEST`.
 
+### 3.19 `qaWordPacks` (D52) — sector packs
+
+```text
+Request:  { action: "qaWordPacks", payload: {
+              op: "list" | "words" | "set", canvasId?, id?, packs?: [string] } }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success:  { ok: true, data: {
+              packs: [{ id, name, sector, description, language, version,
+                        licence, sample, wordCount, enabled }] } }
+          { ok: true, data: { id, name, version, words: [string] } }
+          { ok: true, data: { packs: [string] } }
+```
+
+- **Pack data is installation-wide, enabled per canvas.** `op: "list"` reports the catalogue with
+  `enabled` for the given canvas; `op: "set"` replaces that canvas's enabled ids; ids that no
+  longer exist are dropped rather than stored, so a retired pack cannot keep suppressing words.
+- `op: "words"` returns one pack's list and version. Words are **data**, not code: the extension
+  checks them before the dictionary, so MV3's remote-code rule is not involved.
+- The current catalogue is **two sample packs** (`sample: true`), used to prove the pipeline:
+  catalogue → per-canvas switch → delivery → pre-check. They are not licensed dictionaries and
+  must be replaced by a sourced, versioned list before release.
+- A pack word is accepted for that canvas only; so is a word from Custom Terms (§3.18). Disabling
+  a pack needs no re-parse: the engine holds each active list as a set consulted before the
+  dictionary.
+
+
 ---
 
 ## Part 4 — Resolver contracts

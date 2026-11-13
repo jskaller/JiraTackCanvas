@@ -22,7 +22,7 @@ const spell = nspell(aff, dic);
 const MAX_ISSUES_PER_BLOCK = 40;
 const WORD = /[A-Za-z][A-Za-z'-]{2,}/g;
 
-function checkBlock(block) {
+function checkBlock(block, packs) {
   const text = String((block && block.text) || '');
   const issues = [];
   const seen = new Set();
@@ -36,6 +36,9 @@ function checkBlock(block) {
 
     // Acronyms and technical identifiers are not spelling mistakes.
     if (/^[A-Z]{2,}$/.test(word) || /\d/.test(word)) continue;
+    // A sector pack is a statement that this word is correct here; checked
+    // before the dictionary so it can cover jargon the base list lacks.
+    if (packs && packs.has(key)) continue;
     if (spell.correct(word)) continue;
 
     issues.push({
@@ -50,8 +53,14 @@ function checkBlock(block) {
   };
 }
 
-window.__jiratackSpelling = function spellingScan(blocks) {
-  return (Array.isArray(blocks) ? blocks : []).slice(0, 80).map(checkBlock);
+window.__jiratackSpelling = function spellingScan(blocks, packWords) {
+  const packs = new Set(
+    (Array.isArray(packWords) ? packWords : [])
+      .map((word) => String(word || '').trim().toLowerCase())
+      .filter(Boolean),
+  );
+  return (Array.isArray(blocks) ? blocks : []).slice(0, 80)
+    .map((block) => checkBlock(block, packs));
 };
 
 // Tells the worker the dictionary is already parsed, so a second run does not

@@ -11,6 +11,7 @@ import {
   getCanvasQaTerms,
   importCanvasQaTerms,
   removeCanvasQaTerm,
+  setCanvasQaPacks,
   setCanvasQaTermsEnabled,
 } from './admin.js';
 
@@ -81,4 +82,22 @@ test('a CSV import reports additions and rejections', async () => {
   assert.equal(result.data.added, 1);
   assert.equal(result.data.rejected.length, 1);
   assert.equal(result.data.words[0].word, 'montefiore');
+});
+
+test('sector packs are listed with the switch and enabled per canvas', async () => {
+  const canvas = await seedCanvas();
+  const other = await ensureCanvasRecord({ name: 'Other review' });
+
+  const before = await getCanvasQaTerms(ADMIN_CONTEXT, { canvasKey: canvas.key });
+  assert.ok(before.data.packs.length >= 2);
+  assert.equal(before.data.packs.every((pack) => pack.enabled === false), true);
+
+  const set = await setCanvasQaPacks(ADMIN_CONTEXT, { canvasKey: canvas.key, packs: ['medical'] });
+  assert.deepEqual(set.data.packs, ['medical']);
+
+  const after = await getCanvasQaTerms(ADMIN_CONTEXT, { canvasKey: canvas.key });
+  assert.deepEqual(after.data.packs.filter((pack) => pack.enabled).map((pack) => pack.id), ['medical']);
+
+  const elsewhere = await getCanvasQaTerms(ADMIN_CONTEXT, { canvasKey: other.record.key });
+  assert.equal(elsewhere.data.packs.some((pack) => pack.enabled), false);
 });

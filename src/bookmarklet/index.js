@@ -1,5 +1,5 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, searchUsers } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, searchUsers } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
@@ -940,6 +940,44 @@ function renderPinsAndSidebar() {
       .catch(() => {
         // The scans still run; only the dictionary is missing.
       });
+  }
+
+  // Sector packs are enabled per canvas, so their words are loaded with the
+  // canvas. The scan checks them before the dictionary.
+  if (!qaGate) {
+    current.qaPackWords = [];
+    current.qaPacks = [];
+    current.qaPacksKey = null;
+    if (current.qaLauncher) current.qaLauncher.setPacks([]);
+  } else if (current.canvasName) {
+    const packsKey = current.canvasName;
+    if (current.qaPacksKey !== packsKey) {
+      current.qaPacksKey = packsKey;
+      const canvasForPacks = current.canvasName;
+      getQaWordPacks(config, session, { op: 'list', canvasId: canvasForPacks })
+        .then((list) => {
+          if (!current || current.canvasName !== canvasForPacks) return null;
+          const packs = ((list && list.packs) || []).filter((pack) => pack.enabled);
+          current.qaPacks = packs;
+          if (current.qaLauncher) current.qaLauncher.setPacks(packs);
+          return Promise.all(packs.map((pack) => getQaWordPacks(config, session, {
+            op: 'words',
+            id: pack.id,
+          })));
+        })
+        .then((results) => {
+          if (!current || current.canvasName !== canvasForPacks) return;
+          const words = [];
+          (results || []).forEach((result) => {
+            if (result && Array.isArray(result.words)) words.push(...result.words);
+          });
+          current.qaPackWords = words;
+          console.log(`[JiraTack] QA packs: ${current.qaPacks.map((pack) => pack.id).join(', ') || '(none)'} · ${words.length} words`);
+        })
+        .catch(() => {
+          // The scan still runs with the dictionary; packs are an improvement.
+        });
+    }
   }
 
   // Q17: the ignore list is shared per canvas, so load it once when the gate
@@ -2142,6 +2180,9 @@ async function init(config) {
       qaDictionary: [],
       qaCustomTermsEnabled: true,
       qaDictionaryLoaded: false,
+      qaPackWords: [],
+      qaPacks: [],
+      qaPacksKey: null,
       qaCount: 0,
     };
     current.layoutMode = applyLayoutMode(getStoredLayoutMode());
@@ -2158,7 +2199,9 @@ async function init(config) {
       if (id === 'grammar') return collectGrammarIssues();
       if (id === 'assets') return collectLargeAssetIssues();
       if (id === 'copy-diff') return collectCopyDiff(input);
-      if (id === 'spelling') return collectSpellingIssues();
+      if (id === 'spelling') {
+        return collectSpellingIssues(current && Array.isArray(current.qaPackWords) ? current.qaPackWords : []);
+      }
       return { ok: false, error: 'Not built yet' };
     }
 

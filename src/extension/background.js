@@ -481,17 +481,18 @@ async function checkAssets(urls, sendResponse) {
 // --- Spelling (D51) --------------------------------------------------------
 // Its own bundle, injected into the isolated world once per tab. The worker
 // checks the loaded flag first so the ~600 KB dictionary is parsed once.
-function runSpelling(tabId, blocks, sendResponse) {
+function runSpelling(tabId, blocks, packs, sendResponse) {
+  var packWords = Array.isArray(packs) ? packs : [];
   function call() {
     chrome.scripting.executeScript({
       target: { tabId: tabId },
-      func: function (input) {
+      func: function (input, words) {
         if (typeof window.__jiratackSpelling !== 'function') {
           return { ok: false, error: 'The spelling engine did not load.' };
         }
-        return { ok: true, blocks: window.__jiratackSpelling(input) };
+        return { ok: true, blocks: window.__jiratackSpelling(input, words) };
       },
-      args: [blocks],
+      args: [blocks, packWords],
     }, function (results) {
       var error = chrome.runtime.lastError;
       if (error) { sendResponse({ ok: false, error: error.message }); return; }
@@ -828,7 +829,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   if (message.type === 'jiratack-spelling-run' && sender && sender.tab) {
-    runSpelling(sender.tab.id, message.blocks, sendResponse);
+    runSpelling(sender.tab.id, message.blocks, message.packs, sendResponse);
     return true;
   }
 

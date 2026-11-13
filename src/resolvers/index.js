@@ -1,7 +1,7 @@
 import Resolver from '@forge/resolver';
 import { getInstallationConfig, mutateInstallationConfig } from '../lib/config.js';
 import { requireAdmin } from '../lib/access.js';
-import { generateCanvasToken, generateGuestToken, generateUserToken, createExtensionLogin, setCanvasStyleGuide, listCanvasTokens, revokeCanvasToken, createCanvas, deleteCanvas, archiveCanvas, listTextFields, getCanvasConfig, setCanvasConfig, renameCanvas, listAvailableTextFields, assignCanvasFolder, clearCanvasPreview, registryHealth, repairCanvasIndex, deleteStrayCanvasRecord, getCanvasQaTerms, setCanvasQaTermsEnabled, addCanvasQaTerm, removeCanvasQaTerm, importCanvasQaTerms } from './actions/admin.js';
+import { generateCanvasToken, generateGuestToken, generateUserToken, createExtensionLogin, setCanvasStyleGuide, listCanvasTokens, revokeCanvasToken, createCanvas, deleteCanvas, archiveCanvas, listTextFields, getCanvasConfig, setCanvasConfig, renameCanvas, listAvailableTextFields, assignCanvasFolder, clearCanvasPreview, registryHealth, repairCanvasIndex, deleteStrayCanvasRecord, getCanvasQaTerms, setCanvasQaTermsEnabled, addCanvasQaTerm, removeCanvasQaTerm, importCanvasQaTerms, setCanvasQaPacks } from './actions/admin.js';
 import { getProjectConfig, setProjectConfig, getProjectStatuses } from './actions/config.js';
 import { listGuestInvites, setGuestInviteActive, revokeGuestInvite, revokeGuestInvites, regenerateGuestInvite } from './actions/invites.js';
 import { dashboardAggregate } from './actions/dashboard.js';
@@ -166,6 +166,14 @@ resolver.define('getCanvasQaTerms', async (req) => {
 resolver.define('setCanvasQaTermsEnabled', async (req) => {
   try {
     return await setCanvasQaTermsEnabled(req.context, req.payload);
+  } catch (e) {
+    return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
+  }
+});
+
+resolver.define('setCanvasQaPacks', async (req) => {
+  try {
+    return await setCanvasQaPacks(req.context, req.payload);
   } catch (e) {
     return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
   }

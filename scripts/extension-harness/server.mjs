@@ -21,6 +21,7 @@ const PAGE = (title, body) => `<!doctype html>
   <button id="action">Do the thing</button>
   <p id="links"><a href="/plain">ok link</a> <a href="/broken-link">broken link</a></p>
   <p id="copy-typos">Please recieve the accomodation details seperately.</p>
+  <p id="pack-word">Paclitaxel is used in chemotherapy.</p>
   <div style="display:none"><p id="hidden-copy">Original headline text for the text-edit fixture.</p></div>
   ${body || ''}
   <script nonce="abc" src="/page.js"></script>
@@ -300,6 +301,56 @@ function apiServer(state) {
         return;
       }
 
+      if (action === 'qaWordPacks') {
+        const payload = body.payload || {};
+        state.qaPacks = state.qaPacks || [];
+        if (payload.op === 'words') {
+          send({
+            ok: true,
+            data: {
+              id: payload.id || 'medical',
+              name: 'Medical',
+              version: 1,
+              words: ['paclitaxel', 't-cell', 'immunotherapy'],
+            },
+          });
+          return;
+        }
+        if (payload.op === 'set') {
+          state.qaPacks = Array.isArray(payload.packs) ? payload.packs : [];
+          send({ ok: true, data: { packs: state.qaPacks } });
+          return;
+        }
+        send({
+          ok: true,
+          data: {
+            packs: [
+              {
+                id: 'medical',
+                name: 'Medical',
+                sector: 'Healthcare',
+                description: 'Clinical terminology.',
+                version: 1,
+                wordCount: 3,
+                sample: true,
+                enabled: state.qaPacks.includes('medical'),
+              },
+              {
+                id: 'legal',
+                name: 'Legal',
+                sector: 'Legal',
+                description: 'Contract terminology.',
+                version: 1,
+                wordCount: 3,
+                sample: true,
+                enabled: state.qaPacks.includes('legal'),
+              },
+            ],
+          },
+        });
+        return;
+      }
+
       if (action === 'qaDictionary') {
         const payload = body.payload || {};
         state.qaDictionary = state.qaDictionary || [];
@@ -539,6 +590,8 @@ export async function startServers({ sdkVersion, sdkUrl }) {
     qaKeysSeen: [],
     lastQaSave: null,
     lastQaRaise: null,
+    // The QA fixture has the Medical pack on, so a pack word is suppressed.
+    qaPacks: ['medical'],
   };
 
   const api = apiServer(state);

@@ -854,6 +854,7 @@ export function createQaLauncher({
   let dictionaryWords = [];
   let dictionaryEntries = new Map();
   let dictionaryEnabled = true;
+  let activePacks = [];
   let reviewState = null;
   let updateExistingEl = null;
 
@@ -1778,6 +1779,18 @@ export function createQaLauncher({
     return decisionFor(entry.decisions, row.key);
   }
 
+  function setPacks(list) {
+    activePacks = (Array.isArray(list) ? list : [])
+      .map((pack) => ({
+        id: String((pack && pack.id) || ''),
+        name: String((pack && pack.name) || (pack && pack.id) || ''),
+        version: Number.isFinite(Number(pack && pack.version)) ? Number(pack.version) : null,
+      }))
+      .filter((pack) => pack.id);
+    // The line lives in each tool's footer; paint it now the list is known.
+    Array.from(rows.values()).forEach((entry) => renderDecisionLine(entry));
+  }
+
   function setDictionary(list, enabled = true) {
     dictionaryEnabled = enabled !== false;
     dictionaryEntries = new Map();
@@ -2246,6 +2259,15 @@ export function createQaLauncher({
         : 'Custom Terms is off for this canvas, so every flag is shown. Manage it on the canvas page in Jira.';
       words.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fafbfc;color:#42526e;font:inherit;font-size:10px;';
       entry.decisionLine.appendChild(words);
+
+      if (activePacks.length > 0) {
+        const packs = document.createElement('span');
+        packs.dataset.qaPacks = 'true';
+        packs.textContent = `Packs: ${activePacks.map((pack) => pack.name).join(', ')}`;
+        packs.title = 'Sector word lists switched on for this canvas. Manage them on the canvas page in Jira.';
+        packs.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fafbfc;color:#42526e;font:inherit;font-size:10px;';
+        entry.decisionLine.appendChild(packs);
+      }
       if (entry.saveNote) entry.saveNote.textContent = '';
       if (entry.reviewButton) entry.reviewButton.hidden = true;
       renderMuted(entry);
@@ -3484,6 +3506,7 @@ export function createQaLauncher({
     setIgnored,
     // The site's spelling dictionary, loaded once by the host.
     setDictionary,
+    setPacks,
     // Links and the per-comparison ticket selector, from qaGetTickets.
     setTickets(data) {
       const nextContainer = (data && data.container) || null;
