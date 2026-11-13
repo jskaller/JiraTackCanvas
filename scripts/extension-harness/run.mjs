@@ -681,6 +681,71 @@ async function main() {
           String(qaSpelling),
         );
 
+        // The decision comes first, then the project; the epic fields exist
+        // only for "join", and completed epics are not offered.
+        const qaForm = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const toggle = document.querySelector('[data-qa-rows="spelling"] [data-qa-toggle]');
+          if (!toggle) return JSON.stringify({ ok: false, reason: 'no-toggle' });
+          toggle.click();
+          await wait(150);
+          const sheet = document.querySelector('[data-qa-container-sheet]');
+          if (!sheet || sheet.hidden) return JSON.stringify({ ok: false, reason: 'no-sheet' });
+          const epic = sheet.querySelector('[data-qa-container-epic]');
+          const epicWrap = epic ? epic.parentElement : null;
+          const project = sheet.querySelector('[data-qa-container-project]');
+          const projectWrap = project ? project.parentElement : null;
+          const order = Array.from(sheet.children)
+            .map((node) => (node.querySelector('[data-qa-container-segments]')
+              ? 'mode'
+              : (node === projectWrap ? 'project' : (node === epicWrap ? 'epic' : 'other'))));
+          const createHidden = epicWrap ? getComputedStyle(epicWrap).display === 'none' : null;
+
+          const projectOnly = sheet.querySelector('[data-qa-container-project-only]');
+          projectOnly.click();
+          await wait(80);
+          const disabled = Array.from(sheet.querySelectorAll('[data-qa-container-mode]')).every((b) => b.disabled);
+          const projectHidden = epicWrap ? getComputedStyle(epicWrap).display === 'none' : null;
+          projectOnly.click();
+          await wait(80);
+
+          const join = sheet.querySelector('[data-qa-container-mode="epic-join"]');
+          join.click();
+          let options = [];
+          for (let attempt = 0; attempt < 60; attempt += 1) {
+            await wait(100);
+            options = Array.from(epic.options).map((option) => option.value).filter(Boolean);
+            if (options.length > 0) break;
+          }
+          return JSON.stringify({
+            ok: true,
+            order,
+            createHidden,
+            disabled,
+            projectHidden,
+            options,
+            joinVisible: getComputedStyle(epicWrap).display !== 'none',
+          });
+        })()`));
+        record(
+          'qa: the container form asks the decision before the project, and only shows epic fields for join',
+          qaForm.ok === true
+            && qaForm.order[0] === 'mode'
+            && qaForm.order[1] === 'project'
+            && qaForm.createHidden === true
+            && qaForm.disabled === true
+            && qaForm.projectHidden === true
+            && qaForm.joinVisible === true,
+          JSON.stringify(qaForm),
+        );
+        record(
+          'qa: completed epics are not offered',
+          qaForm.ok === true
+            && qaForm.options.includes('TEST-EPIC')
+            && !qaForm.options.includes('TEST-OLD'),
+          JSON.stringify(qaForm.options),
+        );
+
         // D52: a container is chosen before a ticket is filed. With none, the
         // click asks where the ticket goes instead of inventing an epic.
         const qaNoContainer = JSON.parse(await page.evaluate(`(async () => {
@@ -940,10 +1005,15 @@ async function main() {
           }
           return JSON.stringify({ ok: false, reason: 'timeout' });
         })()`));
+        const qaSuppressed = JSON.parse(await page.evaluate(`(() => {
+          const line = document.querySelector('[data-qa-skipped-line]');
+          return JSON.stringify({ text: line ? line.textContent : '' });
+        })()`));
         record(
-          'qa: a dictionary word is not flagged again',
-          qaDictRerun.ok === true && /ignored by the canvas or dictionary/.test(String(qaDictRerun.note)),
-          JSON.stringify(qaDictRerun),
+          'qa: a dictionary word is not flagged again and the run says what it hid',
+          qaDictRerun.ok === true
+            && /1 skipped by the site dictionary/.test(String(qaSuppressed.text)),
+          JSON.stringify({ state: qaDictRerun.state, skipped: qaSuppressed.text }),
         );
 
         // What the dictionary hid is visible on demand, in grey, and can be

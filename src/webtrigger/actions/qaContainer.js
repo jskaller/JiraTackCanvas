@@ -96,7 +96,9 @@ async function listEpics(projectKey) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      jql: `project = "${projectKey.replace(/"/g, '')}" AND issuetype = Epic ORDER BY created DESC`,
+      // Completed epics are not a place to file new work, so they are not
+      // offered at all.
+      jql: `project = "${projectKey.replace(/"/g, '')}" AND issuetype = Epic AND statusCategory != Done ORDER BY created DESC`,
       fields: ['summary', 'status', 'assignee'],
       maxResults: MAX_EPICS,
     }),
@@ -110,6 +112,11 @@ async function listEpics(projectKey) {
       summary: String((issue.fields && issue.fields.summary) || '').slice(0, 160),
       status: String((issue.fields && issue.fields.status && issue.fields.status.name) || '').slice(0, 40),
       assigneeId: (issue.fields && issue.fields.assignee && issue.fields.assignee.accountId) || null,
+      statusCategory: (issue.fields
+        && issue.fields.status
+        && issue.fields.status.statusCategory
+        && (issue.fields.status.statusCategory.name || issue.fields.status.statusCategory.key))
+        || '',
     }));
   } catch (e) {
     return null;

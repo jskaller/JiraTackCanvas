@@ -744,7 +744,6 @@ export function createQaLauncher({
   close.setAttribute('aria-label', 'Close QA tools');
   close.style.cssText = 'border:none;background:transparent;color:#42526e;font:inherit;font-size:16px;line-height:1;cursor:pointer;';
 
-  head.appendChild(widthLabel);
   head.appendChild(wide);
   head.appendChild(close);
 
@@ -956,6 +955,9 @@ export function createQaLauncher({
     entry.kind = kind;
     entry.state.textContent = text;
     entry.state.dataset.qaKind = kind;
+    // "Not run" is what the Run button already says; the row reads cleaner
+    // with nothing there until there is something to say.
+    entry.state.hidden = kind === 'not-run';
     entry.state.style.color = kind === 'failed' ? '#bf2600'
       : kind === 'done' ? '#42526e'
         : '#6b778c';
@@ -1146,18 +1148,52 @@ export function createQaLauncher({
       return;
     }
 
-    const projectSelect = document.createElement('select');
-    projectSelect.dataset.qaContainerProject = 'true';
-    projectSelect.style.cssText = FIELD_STYLE;
-    if (projects.length > 0) {
-      projects.forEach((key) => {
-        const option = document.createElement('option');
-        option.value = key;
-        option.textContent = key;
-        if (key === (container && container.projectKey || defaultProject)) option.selected = true;
-        projectSelect.appendChild(option);
+    // The decision comes first: where the tickets go. Then the project that
+    // owns it. A single dropdown made three behaviours look like one setting.
+    const modeWrap = document.createElement('div');
+    modeWrap.style.cssText = 'display:flex;flex-direction:column;gap:3px;';
+
+    const modeCaption = document.createElement('span');
+    modeCaption.textContent = 'Tickets go to';
+    modeCaption.style.cssText = 'font-size:10px;color:#5e6c84;';
+
+    const segments = document.createElement('div');
+    segments.dataset.qaContainerSegments = 'true';
+    segments.style.cssText = 'display:flex;border:1px solid #dfe1e6;border-radius:4px;overflow:hidden;';
+
+    let mode = container && container.mode === 'project'
+      ? 'project'
+      : (container && container.epicKey ? 'epic-join' : 'epic-create');
+
+    const projectOnlyWrap = document.createElement('label');
+    projectOnlyWrap.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:4px;font-size:11px;color:#42526e;cursor:pointer;';
+    const projectOnly = document.createElement('input');
+    projectOnly.type = 'checkbox';
+    projectOnly.dataset.qaContainerProjectOnly = 'true';
+    projectOnly.checked = mode === 'project';
+    projectOnlyWrap.appendChild(projectOnly);
+    projectOnlyWrap.appendChild(document.createTextNode('File tasks without an epic'));
+
+    const segmentButtons = {};
+    [['epic-create', 'Create a new epic'], ['epic-join', 'Join an existing epic']].forEach(([id, label]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.qaContainerMode = id;
+      button.textContent = label;
+      button.style.cssText = 'flex:1 1 0;padding:4px 6px;border:none;background:#fff;color:#42526e;font:inherit;font-size:11px;font-weight:600;cursor:pointer;';
+      button.addEventListener('click', () => {
+        if (projectOnly.checked) return;
+        mode = id;
+        paintMode();
       });
-    }
+      segmentButtons[id] = button;
+      segments.appendChild(button);
+    });
+
+    modeWrap.appendChild(modeCaption);
+    modeWrap.appendChild(segments);
+    modeWrap.appendChild(projectOnlyWrap);
+
     const projectWrap = document.createElement('div');
     projectWrap.style.cssText = 'display:flex;flex-direction:column;gap:2px;';
     const projectCaption = document.createElement('span');
@@ -1165,8 +1201,19 @@ export function createQaLauncher({
     projectCaption.style.cssText = 'font-size:10px;color:#5e6c84;';
     projectWrap.appendChild(projectCaption);
     if (projects.length > 0) {
+      const projectSelect = document.createElement('select');
+      projectSelect.dataset.qaContainerProject = 'true';
+      projectSelect.style.cssText = FIELD_STYLE;
+      projects.forEach((key) => {
+        const option = document.createElement('option');
+        option.value = key;
+        option.textContent = key;
+        if (key === ((container && container.projectKey) || defaultProject)) option.selected = true;
+        projectSelect.appendChild(option);
+      });
       projectWrap.appendChild(projectSelect);
     } else {
+      // A bookmarklet has no live list; the server still authorises the key.
       const projectInput = document.createElement('input');
       projectInput.dataset.qaContainerProject = 'true';
       projectInput.placeholder = 'PROJECT';
@@ -1175,32 +1222,8 @@ export function createQaLauncher({
       projectWrap.appendChild(projectInput);
     }
 
-    const choice = document.createElement('select');
-    choice.dataset.qaContainerChoice = 'true';
-    choice.style.cssText = FIELD_STYLE;
-    [
-      ['epic-create', 'Create a new epic'],
-      ['epic-join', 'Join an existing epic'],
-      ['project', 'No epic \u2014 standalone tasks'],
-    ].forEach(([value, label]) => {
-      const option = document.createElement('option');
-      option.value = value;
-      option.textContent = label;
-      choice.appendChild(option);
-    });
-    choice.value = container
-      ? (container.mode === 'project' ? 'project' : 'epic-join')
-      : 'epic-create';
-    const choiceWrap = document.createElement('div');
-    choiceWrap.style.cssText = 'display:flex;flex-direction:column;gap:2px;';
-    const choiceCaption = document.createElement('span');
-    choiceCaption.textContent = 'Tickets go to';
-    choiceCaption.style.cssText = 'font-size:10px;color:#5e6c84;';
-    choiceWrap.appendChild(choiceCaption);
-    choiceWrap.appendChild(choice);
-
     const epicWrap = document.createElement('div');
-    epicWrap.style.cssText = 'display:flex;flex-direction:column;gap:3px;';
+    epicWrap.style.cssText = 'display:none;flex-direction:column;gap:3px;';
     const epicSelect = document.createElement('select');
     epicSelect.dataset.qaContainerEpic = 'true';
     epicSelect.style.cssText = FIELD_STYLE;
@@ -1371,66 +1394,93 @@ export function createQaLauncher({
       error.hidden = false;
     }
 
+    let epicRequest = 0;
     async function refreshEpics() {
-      epicWrap.hidden = choice.value !== 'epic-join';
-      if (epicWrap.hidden) return;
-      const projectKey = String(currentProject() || '').trim().toUpperCase();
+      // Always reset: a stale list from another project is worse than none.
+      epicRequest += 1;
+      const request = epicRequest;
       epicSelect.textContent = '';
+      const projectKey = String(currentProject() || '').trim().toUpperCase();
+      if (!projectKey) return;
       const loading = document.createElement('option');
       loading.value = '';
       loading.textContent = 'Loading epics\u2026';
       epicSelect.appendChild(loading);
-      if (typeof listEpics !== 'function' || !projectKey) return;
+      if (typeof listEpics !== 'function') return;
       try {
         const epics = await listEpics(projectKey);
+        if (request !== epicRequest) return;
+        // Completed epics are not a place to file new work, even if the query
+        // ever returns one.
+        const open = epics.filter((epic) => !/^done$/i.test(String(epic.statusCategory || '')));
         epicSelect.textContent = '';
         const placeholder = document.createElement('option');
         placeholder.value = '';
-        placeholder.textContent = epics.length > 0 ? 'Choose an epic' : 'No epics in this project';
+        placeholder.textContent = open.length > 0 ? 'Choose an epic' : `No open epics in ${projectKey}`;
         epicSelect.appendChild(placeholder);
-        epics.forEach((epic) => {
+        open.forEach((epic) => {
           const option = document.createElement('option');
           option.value = epic.key;
           option.textContent = `${epic.key} \u00b7 ${epic.summary || 'Epic'}`;
           epicSelect.appendChild(option);
         });
-        if (container && container.epicKey && epics.some((epic) => epic.key === container.epicKey)) {
+        if (container && container.epicKey && open.some((epic) => epic.key === container.epicKey)) {
           epicSelect.value = container.epicKey;
         }
       } catch (e) {
+        if (request !== epicRequest) return;
         epicSelect.textContent = '';
       }
     }
 
-    function currentProject() {
-      return projectWrap.querySelector('[data-qa-container-project]')
-        ? projectWrap.querySelector('[data-qa-container-project]').value
-        : '';
+    function paintMode() {
+      const project = projectOnly.checked;
+      if (project) mode = 'project';
+      else if (mode === 'project') mode = 'epic-create';
+      Object.entries(segmentButtons).forEach(([id, button]) => {
+        const on = !project && mode === id;
+        button.disabled = project;
+        button.setAttribute('aria-pressed', on ? 'true' : 'false');
+        button.style.background = on ? '#0c66e4' : '#fff';
+        button.style.color = on ? '#ffffff' : (project ? '#a5adba' : '#42526e');
+        button.style.fontWeight = on ? '700' : '600';
+      });
+      const joining = !project && mode === 'epic-join';
+      // Inline display, because `hidden` loses to an inline style.
+      epicWrap.style.display = joining ? 'flex' : 'none';
+      if (joining) refreshEpics();
     }
 
-    choice.addEventListener('change', () => {
-      refreshEpics();
-      renderContainer();
+    function currentProject() {
+      const control = projectWrap.querySelector('[data-qa-container-project]');
+      return control ? control.value : '';
+    }
+
+    projectOnly.addEventListener('change', paintMode);
+    projectWrap.addEventListener('change', () => {
+      if (mode === 'epic-join' && !projectOnly.checked) refreshEpics();
     });
-    projectWrap.addEventListener('change', () => refreshEpics());
 
     save.addEventListener('click', async (event) => {
       event.stopPropagation();
       error.hidden = true;
-      const mode = choice.value === 'project' ? 'project' : 'epic';
       const projectKey = String(currentProject() || '').trim().toUpperCase();
       if (!projectKey) {
         showError('Choose a project first.');
         return;
       }
-      const payload = { mode, projectKey };
-      if (choice.value === 'epic-create') payload.action = 'create';
-      if (choice.value === 'epic-join') {
-        payload.action = 'join';
-        payload.epicKey = String(epicSelect.value || epicInput.value || '').trim().toUpperCase();
-        if (!payload.epicKey) {
-          showError('Choose an epic, or paste its key.');
-          return;
+      const payload = { projectKey };
+      if (projectOnly.checked || mode === 'project') {
+        payload.mode = 'project';
+      } else {
+        payload.mode = 'epic';
+        payload.action = mode === 'epic-join' ? 'join' : 'create';
+        if (payload.action === 'join') {
+          payload.epicKey = String(epicSelect.value || epicInput.value || '').trim().toUpperCase();
+          if (!payload.epicKey) {
+            showError('Choose an epic, or paste its key.');
+            return;
+          }
         }
       }
       const assigneeText = String(assignee.value || '').trim();
@@ -1460,13 +1510,13 @@ export function createQaLauncher({
       }
     });
 
+    containerSheet.appendChild(modeWrap);
     containerSheet.appendChild(projectWrap);
-    containerSheet.appendChild(choiceWrap);
     containerSheet.appendChild(epicWrap);
     containerSheet.appendChild(assigneeWrap);
     containerSheet.appendChild(error);
     containerSheet.appendChild(actions);
-    refreshEpics();
+    paintMode();
   }
 
   containerButton.addEventListener('click', (event) => {
@@ -2416,7 +2466,7 @@ export function createQaLauncher({
       chipEl.textContent = chip.label;
       chipEl.title = chip.id === 'all' ? 'Show every finding' : `Show only: ${chip.label}`;
       const active = (entry.filter || 'all') === chip.id;
-      chipEl.style.cssText = `margin:0 4px 4px 0;padding:1px 7px;border:1px solid ${active ? '#0052cc' : '#dfe1e6'};border-radius:10px;background:${active ? '#deebff' : '#fff'};color:${active ? '#0747a6' : '#42526e'};font:inherit;font-size:10px;cursor:pointer;`;
+      chipEl.style.cssText = `flex:0 0 auto;margin:0 4px 0 0;padding:1px 7px;border:1px solid ${active ? '#0052cc' : '#dfe1e6'};border-radius:10px;background:${active ? '#deebff' : '#fff'};color:${active ? '#0747a6' : '#42526e'};font:inherit;font-size:10px;cursor:pointer;`;
       chipEl.addEventListener('click', (event) => {
         event.stopPropagation();
         entry.filter = chip.id;
@@ -3048,11 +3098,6 @@ export function createQaLauncher({
     entry.skipped = Array.isArray(result.skipped) ? result.skipped : [];
     entry.showSkipped = false;
     entry.note = viewResult.note || '';
-    if (Number(result.ignored) > 0) {
-      entry.note = [entry.note, `${result.ignored} ignored by the canvas or dictionary`]
-        .filter(Boolean)
-        .join(' \u00b7 ');
-    }
     entry.resultAt = new Date();
     entry.resultUrl = window.location.href;
 
@@ -3199,6 +3244,7 @@ export function createQaLauncher({
       state.dataset.qaState = tool.id;
       state.textContent = 'Not run';
       state.dataset.qaKind = 'not-run';
+      state.hidden = true;
       state.style.cssText = 'color:#6b778c;font-size:11px;';
       right.appendChild(state);
 
@@ -3303,7 +3349,7 @@ export function createQaLauncher({
       const filters = document.createElement('div');
       filters.dataset.qaFilters = tool.id;
       // A visible box, so the filter is not mistaken for another row.
-      filters.style.cssText = 'display:flex;flex-wrap:wrap;padding:6px;margin:2px 0 7px;border:1px solid #dfe1e6;border-radius:4px;background:#fafbfc;';
+      filters.style.cssText = 'display:flex;flex-wrap:nowrap;overflow-x:auto;padding:6px;margin:2px 0 7px;border:1px solid #dfe1e6;border-radius:4px;background:#fafbfc;';
       filters.hidden = true;
 
       const rowsEl = document.createElement('div');

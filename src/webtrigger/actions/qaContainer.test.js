@@ -226,7 +226,11 @@ test('the epic list names the epics a reviewer could join', async () => {
     () => jsonResponse(200, {
       issues: [{
         key: 'ET-4',
-        fields: { summary: 'Sprint 14', status: { name: 'In progress' }, assignee: null },
+        fields: {
+          summary: 'Sprint 14',
+          status: { name: 'In progress', statusCategory: { name: 'In Progress' } },
+          assignee: null,
+        },
       }],
     }),
   );
@@ -239,6 +243,7 @@ test('the epic list names the epics a reviewer could join', async () => {
 
   assert.equal(result.ok, true);
   assert.deepEqual(result.data.epics.map((epic) => epic.key), ['ET-4']);
+  assert.equal(result.data.epics[0].statusCategory, 'In Progress');
 });
 
 test('the pack gate applies to the container too', async () => {

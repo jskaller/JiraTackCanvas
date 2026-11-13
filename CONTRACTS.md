@@ -771,7 +771,7 @@ Success:  { ok: true, data: {
               container: { mode, epicKey, projectKey, assigneeId, assigneeName,
                            roundId, startedAt },
               created?: true, joined?: true } }
-          { ok: true, data: { projectKey, epics: [{ key, summary, status, assigneeId }] } }
+          { ok: true, data: { projectKey, epics: [{ key, summary, status, statusCategory, assigneeId }] } }
 ```
 
 - The container is the round: an **epic**, or a **project** when the reviewer wants standalone
@@ -787,8 +787,10 @@ Success:  { ok: true, data: {
   by the panel rather than silently meaning "unassigned".
 - A project with no epic type cannot create one → `VALIDATION_ERROR` naming the project-only
   option. A cross-project epic → `VALIDATION_ERROR`.
-- `op: "list"` returns up to 20 epics in the project (`project = X AND issuetype = Epic`, newest
-  first) so joining is a choice rather than a key to recall.
+- `op: "list"` returns up to 20 open epics in the project
+  (`project = X AND issuetype = Epic AND statusCategory != Done`, newest first) so joining is a
+  choice rather than a key to recall. Completed epics are not a place to file new work; the panel
+  filters on `statusCategory` as well, so a stale query cannot offer one.
 - Binding a **different** container starts a new round: `roundId` is derived from the container
   (`epic:ET-1` or `project:ET`). No ticket is written, moved, commented on or deleted — work item
   records are scoped to the round, so they stop matching, and the panel files new tickets.

@@ -326,7 +326,10 @@ function apiServer(state) {
             ok: true,
             data: {
               projectKey: payload.projectKey,
-              epics: [{ key: 'TEST-EPIC', summary: 'Round 1 QA', status: 'In progress', assigneeId: null }],
+              epics: [
+                { key: 'TEST-EPIC', summary: 'Round 1 QA', status: 'In progress', statusCategory: 'In Progress', assigneeId: null },
+                { key: 'TEST-OLD', summary: 'Round 0 QA', status: 'Done', statusCategory: 'Done', assigneeId: null },
+              ],
             },
           });
           return;
