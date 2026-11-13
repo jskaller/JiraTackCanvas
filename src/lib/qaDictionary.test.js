@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { resetKvs, seedKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import {
   addDictionaryWord,
+  importDictionaryCsv,
   normaliseWord,
+  parseCsvRows,
   readDictionary,
   removeDictionaryWord,
 } from './qaDictionary.js';
@@ -20,6 +22,49 @@ test('a word is normalised to what a scan compares', () => {
   assert.equal(normaliseWord(''), '');
   assert.equal(normaliseWord(null), '');
   assert.equal(normaliseWord('x'.repeat(80)).length, 40);
+});
+
+test('CSV rows survive quotes, commas and newlines', () => {
+  const rows = parseCsvRows(`word,definition\r\n"O'Brien","A name, with a comma"\r\n"multi","line\ndef"\n`);
+  assert.deepEqual(rows[0], ['word', 'definition']);
+  assert.deepEqual(rows[1], ["O'Brien", 'A name, with a comma']);
+  assert.deepEqual(rows[2], ['multi', 'line\ndef']);
+});
+
+test('a CSV import reports what it added, what it skipped and why', async () => {
+  const report = await importDictionaryCsv(
+    'word,definition\n'
+    + 'Montefiore,Health system\n'
+    + 'montefiore,Duplicate row\n'
+    + '"interventional pulmonologist",A phrase\n'
+    + '"T-Cell","A lymphocyte, hyphenated"\n'
+    + ',"Only a definition"\n',
+    { by: 'acc-josh' },
+  );
+
+  assert.equal(report.added, 2);
+  assert.equal(report.duplicates, 1);
+  assert.deepEqual(report.rejected.map((row) => row.reason), [
+    'Multi-word terms are not checked',
+    'No word in this row',
+  ]);
+  const words = report.entries.map((entry) => entry.word);
+  assert.deepEqual(words, ['montefiore', 't-cell']);
+  const montefiore = report.entries.find((entry) => entry.word === 'montefiore');
+  assert.equal(montefiore.definition, 'Duplicate row');
+  assert.equal(montefiore.addedBy, 'acc-josh');
+  assert.equal(montefiore.source, 'csv');
+});
+
+test('a header without a word column is refused', async () => {
+  const report = await importDictionaryCsv('name,notes\nMontefiore,x\n');
+  assert.match(String(report.error), /word/);
+});
+
+test('a dry run reports without writing', async () => {
+  const report = await importDictionaryCsv('word,definition\nTaxol, Drug\n', { dryRun: true });
+  assert.equal(report.added, 1);
+  assert.deepEqual(await readDictionary(), []);
 });
 
 test('the dictionary round-trips, is attributed, and does not duplicate', async () => {

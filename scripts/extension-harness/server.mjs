@@ -315,7 +315,15 @@ function apiServer(state) {
         if (payload.op === 'remove') {
           state.qaDictionary = state.qaDictionary.filter((entry) => (entry.word || entry) !== word);
         }
-        send({ ok: true, data: { words: state.qaDictionary } });
+        if (payload.op === 'setEnabled') {
+          state.qaCustomTerms = payload.enabled !== false;
+          send({ ok: true, data: { enabled: state.qaCustomTerms } });
+          return;
+        }
+        send({
+          ok: true,
+          data: { words: state.qaDictionary, enabled: state.qaCustomTerms !== false },
+        });
         return;
       }
 

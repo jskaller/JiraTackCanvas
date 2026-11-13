@@ -1012,7 +1012,7 @@ async function main() {
         record(
           'qa: a dictionary word is not flagged again and the run says what it hid',
           qaDictRerun.ok === true
-            && /1 skipped by the site dictionary/.test(String(qaSuppressed.text)),
+            && /1 skipped by Custom Terms/.test(String(qaSuppressed.text)),
           JSON.stringify({ state: qaDictRerun.state, skipped: qaSuppressed.text }),
         );
 
@@ -1049,13 +1049,44 @@ async function main() {
             rowsAfter: document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-toggle]').length,
           });
         })()`));
+        // Custom Terms is installation-wide but switchable per canvas.
+        const qaTermsSwitch = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const chip = document.querySelector('[data-qa-dictionary-count]');
+          if (!chip) return JSON.stringify({ ok: false, reason: 'no-chip' });
+          chip.click();
+          await wait(120);
+          const toggle = document.querySelector('[data-qa-dictionary-enabled]');
+          if (!toggle) return JSON.stringify({ ok: false, reason: 'no-toggle' });
+          toggle.click();
+          await wait(250);
+          const offLabel = (document.querySelector('[data-qa-dictionary-count]') || {}).textContent;
+          // Toggling re-renders the line, so the popover closes; reopen it.
+          const chipAgain = document.querySelector('[data-qa-dictionary-count]');
+          if (!chipAgain) return JSON.stringify({ ok: false, reason: 'no-chip-after', offLabel });
+          chipAgain.click();
+          await wait(150);
+          const toggleAgain = document.querySelector('[data-qa-dictionary-enabled]');
+          if (!toggleAgain) return JSON.stringify({ ok: false, reason: 'no-toggle-after', offLabel });
+          toggleAgain.click();
+          await wait(250);
+          const onLabel = (document.querySelector('[data-qa-dictionary-count]') || {}).textContent;
+          return JSON.stringify({ ok: true, offLabel, onLabel });
+        })()`));
+        record(
+          'qa: Custom Terms can be switched off for one canvas',
+          qaTermsSwitch.ok === true
+            && /off/.test(String(qaTermsSwitch.offLabel))
+            && !/off/.test(String(qaTermsSwitch.onLabel)),
+          JSON.stringify({ ...qaTermsSwitch, enabled: servers.state.qaCustomTerms }),
+        );
         const auditSkipped = servers.state.lastQaToggle
           ? servers.state.lastQaToggle.skippedWords
           : null;
         record(
           'qa: the audit lists what the dictionary hid, and removing it brings the finding back',
           qaAudit.ok === true
-            && /skipped by the site dictionary/.test(String(qaAudit.text))
+            && /skipped by Custom Terms/.test(String(qaAudit.text))
             && qaAudit.greyBefore === 0
             && qaAudit.greyAfter > 0
             && qaAudit.greyFinal === 0

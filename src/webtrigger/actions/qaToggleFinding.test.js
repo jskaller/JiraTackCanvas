@@ -245,7 +245,7 @@ test('the ticket records the dictionary words that were skipped', async () => {
 
   assert.equal(result.ok, true);
   const body = bodyText(createdFields[0].description);
-  assert.match(body, /Skipped by the site dictionary: /);
+  assert.match(body, /Skipped by Custom Terms: /);
   assert.match(body, /montefiore, taxol/);
 
   const work = await readWorkItem(canvasKey, 'epic:ET-1', PAGE, 'spelling');

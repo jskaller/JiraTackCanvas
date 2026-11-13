@@ -853,6 +853,7 @@ export function createQaLauncher({
   let container = null;
   let dictionaryWords = [];
   let dictionaryEntries = new Map();
+  let dictionaryEnabled = true;
   let reviewState = null;
   let updateExistingEl = null;
 
@@ -1777,7 +1778,8 @@ export function createQaLauncher({
     return decisionFor(entry.decisions, row.key);
   }
 
-  function setDictionary(list) {
+  function setDictionary(list, enabled = true) {
+    dictionaryEnabled = enabled !== false;
     dictionaryEntries = new Map();
     (Array.isArray(list) ? list : []).forEach((item) => {
       const word = String(item && typeof item === 'object' ? item.word : item || '')
@@ -1855,9 +1857,10 @@ export function createQaLauncher({
       ? (dictionaryEntries.get(item.term) || {}).addedBy
       : null;
     text.textContent = `${item.term} \u2014 ${message}${who ? ` \u00b7 ${who}` : ''}`;
+    const termEntry = item.source === 'dictionary' ? dictionaryEntries.get(item.term) : null;
     text.title = item.source === 'dictionary'
-      ? `The site dictionary lists "${item.term}" as correct${who ? ` (added by ${who})` : ''}. Remove it to flag the word again.`
-      : `Ignored on this canvas by a reviewer.`;
+      ? `Custom Terms lists "${item.term}" as correct${who ? ` (added by ${who})` : ''}${termEntry && termEntry.definition ? `: ${termEntry.definition}` : ''}. Remove it to flag the word again.`
+      : `Ignored on this canvas before Custom Terms existed. Remove it to flag the word again.`;
     row.appendChild(text);
 
     const canRemove = item.source === 'dictionary'
@@ -1968,12 +1971,41 @@ export function createQaLauncher({
     const list = document.createElement('div');
     list.dataset.qaDictionaryList = 'true';
     list.style.cssText = 'flex:1 1 100%;display:flex;flex-wrap:wrap;gap:4px;padding:5px 0 0;font-size:10px;color:#6b778c;';
+
+    if (dictionary && typeof dictionary.setEnabled === 'function') {
+      const toggleWrap = document.createElement('label');
+      toggleWrap.style.cssText = 'flex:1 1 100%;display:flex;align-items:center;gap:6px;padding:0 0 3px;font-size:10px;color:#42526e;cursor:pointer;';
+      const toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.dataset.qaDictionaryEnabled = 'true';
+      toggle.checked = dictionaryEnabled;
+      toggle.addEventListener('change', async (event) => {
+        event.stopPropagation();
+        try {
+          dictionaryEnabled = await dictionary.setEnabled(toggle.checked);
+          renderDecisionLine(entry);
+        } catch (e) {
+          noteError(entry, 'Could not change Custom Terms for this canvas.');
+        }
+      });
+      toggleWrap.appendChild(toggle);
+      toggleWrap.appendChild(document.createTextNode('Apply Custom Terms on this canvas'));
+      list.appendChild(toggleWrap);
+    }
+
     if (dictionaryWords.length === 0) {
-      list.textContent = 'No words yet. Add one from a finding.';
+      const empty = document.createElement('div');
+      empty.textContent = 'No words yet. Add one from a finding\u2019s menu.';
+      list.appendChild(empty);
     } else {
       dictionaryWords.forEach((word) => {
+        const entry = dictionaryEntries.get(word) || {};
         const chip = document.createElement('span');
         chip.style.cssText = 'display:inline-flex;align-items:center;gap:2px;padding:1px 3px 1px 7px;border:1px solid #dfe1e6;border-radius:10px;background:#fff;color:#42526e;';
+        chip.title = [
+          entry.definition || '',
+          entry.addedBy ? `Added by ${entry.addedBy}` : '',
+        ].filter(Boolean).join(' \u00b7 ') || word;
         chip.appendChild(document.createTextNode(word));
         const remove = document.createElement('button');
         remove.type = 'button';
@@ -2276,8 +2308,10 @@ export function createQaLauncher({
       const words = document.createElement('button');
       words.type = 'button';
       words.dataset.qaDictionaryCount = 'true';
-      words.textContent = `Words (${dictionaryWords.length})`;
-      words.title = 'Words this site treats as correct; click to manage';
+      words.textContent = `Custom Terms (${dictionaryWords.length})${dictionaryEnabled ? '' : ' \u00b7 off'}`;
+      words.title = dictionaryEnabled
+        ? 'Words this site treats as correct; click to review or turn the list off for this canvas'
+        : 'Custom Terms is off for this canvas; flags it would hide are shown';
       words.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
       words.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -2888,7 +2922,7 @@ export function createQaLauncher({
       line.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:5px;padding-top:4px;border-top:1px dashed #dfe1e6;color:#6b778c;font-size:10px;';
       const label = document.createElement('span');
       const parts = [];
-      if (dictionaryCount > 0) parts.push(`${dictionaryCount} skipped by the site dictionary`);
+      if (dictionaryCount > 0) parts.push(`${dictionaryCount} skipped by Custom Terms`);
       if (canvasCount > 0) parts.push(`${canvasCount} ignored on this canvas`);
       label.textContent = parts.join(' \u00b7 ');
       const toggle = document.createElement('button');

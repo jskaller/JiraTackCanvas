@@ -1,14 +1,26 @@
 import { errorResult } from '../../lib/errors.js';
-import { addDictionaryWord, readDictionary, removeDictionaryWord } from '../../lib/qaDictionary.js';
+import { canAccessCanvas } from '../middleware/scope.js';
+import {
+  addDictionaryWord,
+  importDictionaryCsv,
+  readDictionary,
+  removeDictionaryWord,
+} from '../../lib/qaDictionary.js';
+import { readCanvasQaConfig, writeCanvasQaConfig } from '../../lib/qaCanvasConfig.js';
 
 /**
- * The site's spelling dictionary.
+ * "Custom Terms": the words this site treats as correct.
  *
  * Reading is part of every spelling scan, so it carries the same gates as the
- * rest of the pack. Writing is a shared decision, like the canvas ignore list:
- * it changes what every reviewer on the installation sees, which is why the
- * panel says so before adding.
+ * rest of the pack. Writing is a shared decision — it changes what every
+ * reviewer sees — which is why entries carry their author.
+ *
+ * The list is installation-wide; a canvas carries only the switch that decides
+ * whether it applies there.
  */
+
+const OPS = new Set(['get', 'add', 'remove', 'import', 'setEnabled']);
+const MAX_CSV_BYTES = 1024 * 1024;
 
 function validate(payload, claims) {
   if (!claims || typeof claims.sub !== 'string' || claims.sub.length === 0) {
@@ -20,27 +32,99 @@ function validate(payload, claims) {
   if (claims.qaAvailable !== true) {
     return { error: errorResult('UPGRADE_REQUIRED', 'The QA pack is not enabled for this installation.') };
   }
-  const op = payload && (payload.op === 'add' || payload.op === 'remove') ? payload.op : 'get';
+
+  const op = payload && OPS.has(payload.op) ? payload.op : 'get';
+  const canvasId = typeof (payload && payload.canvasId) === 'string' ? payload.canvasId.trim() : '';
+  if (canvasId && !canAccessCanvas(claims, canvasId)) {
+    return { error: errorResult('INSUFFICIENT_SCOPE', 'This canvas is not available to you.') };
+  }
+
   const word = payload && typeof payload.word === 'string' ? payload.word.trim() : '';
-  if (op !== 'get' && !word) {
+  const definition = payload && typeof payload.definition === 'string'
+    ? payload.definition.slice(0, 600)
+    : '';
+  const csv = payload && typeof payload.csv === 'string' ? payload.csv : '';
+
+  if (op === 'setEnabled' && !canvasId) {
+    return { error: errorResult('BAD_REQUEST', 'canvasId is required to change this for a canvas.') };
+  }
+  if ((op === 'add' || op === 'remove') && !word) {
     return { error: errorResult('BAD_REQUEST', 'A word is required.') };
   }
-  return { op, word: word.slice(0, 80) };
+  if (op === 'import') {
+    if (!csv.trim()) return { error: errorResult('BAD_REQUEST', 'A CSV file is required.') };
+    if (csv.length > MAX_CSV_BYTES) {
+      return { error: errorResult('BAD_REQUEST', 'That file is larger than 1 MB.') };
+    }
+  }
+
+  return {
+    op,
+    canvasId,
+    word: word.slice(0, 80),
+    definition,
+    csv,
+    dryRun: Boolean(payload && payload.dryRun),
+    enabled: payload && payload.enabled !== false,
+  };
 }
 
 export async function qaDictionary(payload, claims) {
   const request = validate(payload, claims);
   if (request.error) return request.error;
 
+  if (request.op === 'setEnabled') {
+    const config = await writeCanvasQaConfig(
+      request.canvasId,
+      { customTerms: request.enabled },
+      { by: claims.sub },
+    );
+    if (!config) return errorResult('INTERNAL', 'That setting could not be stored.');
+    return { ok: true, data: { enabled: config.customTerms } };
+  }
+
   if (request.op === 'add') {
-    // Attributed, because one person's entry changes what everyone sees.
-    const words = await addDictionaryWord(request.word, { by: claims.sub });
+    const words = await addDictionaryWord(request.word, {
+      by: claims.sub,
+      definition: request.definition,
+      source: 'manual',
+    });
     return { ok: true, data: { words, added: request.word } };
   }
+
   if (request.op === 'remove') {
     const words = await removeDictionaryWord(request.word);
     return { ok: true, data: { words, removed: request.word } };
   }
-  const words = await readDictionary();
-  return { ok: true, data: { words } };
+
+  if (request.op === 'import') {
+    const report = await importDictionaryCsv(request.csv, {
+      by: claims.sub,
+      dryRun: request.dryRun,
+    });
+    if (report.error) return errorResult('BAD_REQUEST', report.error);
+    return {
+      ok: true,
+      data: {
+        words: report.entries,
+        added: report.added,
+        duplicates: report.duplicates,
+        rejected: report.rejected,
+        preview: request.dryRun,
+      },
+    };
+  }
+
+  const [words, config] = await Promise.all([
+    readDictionary(),
+    request.canvasId ? readCanvasQaConfig(request.canvasId) : Promise.resolve(null),
+  ]);
+  return {
+    ok: true,
+    data: {
+      words,
+      // No canvas means "the installation default", which is on.
+      enabled: config ? config.customTerms : true,
+    },
+  };
 }

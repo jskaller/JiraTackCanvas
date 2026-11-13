@@ -832,29 +832,35 @@ Success:  { ok: true, data: {
 - A storage failure after a successful write returns `ok` with a `warning`, rather than pretending
   the link was kept.
 
-### 3.18 `qaDictionary` (D52)
+### 3.18 `qaDictionary` (D52) — Custom Terms
 
 ```text
-Request:  { action: "qaDictionary", payload: { op: "get" | "add" | "remove", word? } }
+Request:  { action: "qaDictionary", payload: {
+              op: "get" | "add" | "remove" | "import" | "setEnabled",
+              canvasId?, word?, definition?, csv?, dryRun?, enabled? } }
 Auth:     Bearer, scope create | view | universal (guests excluded)
 Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
 Success:  { ok: true, data: {
-              words: [{ word, addedBy, addedAt }],
-              added?: string, removed?: string } }
+              words: [{ word, definition, addedBy, addedAt, source }],
+              enabled?: boolean,
+              added?, duplicates?, rejected?: [{ row, reason, value }],
+              preview?: boolean } }
 ```
 
-- One dictionary per **installation** (the site), not per canvas: a proper noun stays correct
-  across pages and rounds, while the canvas ignore list stays for one-offs.
-- Words are lowercased, punctuation-trimmed, de-duplicated, capped at 40 characters and 500
-  entries. An `add` with nothing left after normalisation → `BAD_REQUEST`.
-- Each entry records **who added it and when** (`addedBy` = the token's `sub`). The first version
-  stored bare strings; those are still read, with a null `addedBy`.
-- The list is applied when findings are built, so counts and page marks drop immediately. Removing
-  a word takes effect on the next run (the findings it hid are not resurrected).
-- Adding or removing is a shared decision: it changes what every reviewer on the installation sees.
-  The panel says so before adding, from a finding's row menu.
-
----
+- **Custom Terms are installation-wide** — a fact about the client's language, not about
+  one reviewer or one page. They are learned once; a per-canvas copy would re-teach every round.
+- The **canvas carries only the switch** (`customTerms: true|false`, default true), stored per canvas
+  and attributed. With it off, the list is still there and the canvas simply does not apply it.
+- Entries record `addedBy`, `addedAt`, an optional `definition` (≤ 280 chars; not used for checking,
+  shown in the audit) and `source` (`manual` | `csv` | `migrated` | `finding`). The first
+  string-only shape is still read.
+- `op: "import"` takes a `word,definition` CSV (header required; `term` accepted as a synonym);
+  quoted fields, doubled quotes, CRLF and BOM are handled. **Single words only** — multi-word rows
+  are rejected with a reason rather than silently split, because the checker works a token at a
+  time. The report says `added`, `duplicates` and `rejected[{row, reason, value}]`; `dryRun`
+  returns the same report without writing. Caps: 1 MB upload, 500 words, 40 chars per word.
+- `op: "setEnabled"` requires a canvas and writes the per-canvas switch.
+- Guests never reach it; a missing `canvasId` on `setEnabled` → `BAD_REQUEST`.
 
 ---
 

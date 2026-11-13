@@ -398,7 +398,7 @@ export function qaTaskBody({
     .slice(0, 20);
   if (skipped.length > 0) {
     content.push(para([
-      textNode('Skipped by the site dictionary: '),
+      textNode('Skipped by Custom Terms: '),
       textNode(skipped.join(', ')),
       textNode('.'),
     ]));

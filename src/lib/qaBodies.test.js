@@ -429,7 +429,7 @@ test('an emptied task says so in its body', () => {
   assert.ok(text.includes('no longer requires work or action'));
 });
 
-test('a task records the words the site dictionary excluded', () => {
+test('a task records the words Custom Terms excluded', () => {
   const body = qaTaskBody({
     toolId: 'spelling',
     toolName: 'Spelling',
@@ -444,7 +444,7 @@ test('a task records the words the site dictionary excluded', () => {
   });
   // ADF splits runs into separate text nodes, so assert on the parts.
   const text = JSON.stringify(body);
-  assert.match(text, /Skipped by the site dictionary: /);
+  assert.match(text, /Skipped by Custom Terms: /);
   assert.match(text, /montefiore, taxol/);
   assert.match(text, /Necrology/);
 });

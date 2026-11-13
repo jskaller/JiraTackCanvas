@@ -34,6 +34,48 @@ test('the dictionary is read, extended and pruned', async () => {
   assert.deepEqual(removed.data.words, []);
 });
 
+test('a canvas can turn Custom Terms off without changing the words', async () => {
+  await qaDictionary({ op: 'add', word: 'Montefiore' }, reviewer());
+
+  const on = await qaDictionary({ op: 'get', canvasId: 'Canvas A' }, reviewer());
+  assert.equal(on.data.enabled, true);
+  assert.equal(on.data.words.length, 1);
+
+  const off = await qaDictionary({ op: 'setEnabled', canvasId: 'Canvas A', enabled: false }, reviewer());
+  assert.equal(off.data.enabled, false);
+
+  const after = await qaDictionary({ op: 'get', canvasId: 'Canvas A' }, reviewer());
+  assert.equal(after.data.enabled, false);
+  // The words are installation-wide; only the switch is per canvas.
+  assert.equal(after.data.words.length, 1);
+
+  const other = await qaDictionary({ op: 'get', canvasId: 'Canvas B' }, reviewer());
+  assert.equal(other.data.enabled, true);
+});
+
+test('a CSV import reports what it did', async () => {
+  const result = await qaDictionary({
+    op: 'import',
+    csv: 'word,definition\nMontefiore,Health system\nTaxol,Drug\n"two words",Phrase\n',
+  }, reviewer());
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.added, 2);
+  assert.deepEqual(result.data.rejected.map((row) => row.reason), ['Multi-word terms are not checked']);
+  assert.deepEqual(result.data.words.map((entry) => entry.word), ['montefiore', 'taxol']);
+});
+
+test('changing the switch needs a canvas', async () => {
+  const missing = await qaDictionary({ op: 'setEnabled', enabled: false }, reviewer());
+  assert.equal(missing.error.code, 'BAD_REQUEST');
+
+  const guest = await qaDictionary(
+    { op: 'setEnabled', canvasId: 'Canvas A', enabled: false },
+    reviewer({ scope: 'guest_create' }),
+  );
+  assert.equal(guest.error.code, 'INSUFFICIENT_SCOPE');
+});
+
 test('the pack gate and the guest exclusion apply to the dictionary', async () => {
   const gated = await qaDictionary({ op: 'get' }, reviewer({ qaAvailable: false }));
   assert.equal(gated.error.code, 'UPGRADE_REQUIRED');

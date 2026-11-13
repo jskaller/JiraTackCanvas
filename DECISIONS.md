@@ -871,13 +871,18 @@ raise, and how does changing it behave?
 5. **Removing the last finding keeps the ticket** and rewrites it ("No spelling suggestions at
    this time"), because deleting breaks the key shown on the row, the link in the epic body and
    any notification, and needs a permission a reviewer may not hold.
-6. **A dictionary entry is attributed and auditable.** The site dictionary stores who added each
+6. **Custom Terms are installation-wide, with a per-canvas switch.** The word list is a fact about
+   the client's language (brand names, products, proper nouns), so it is learned once and shared;
+   the canvas carries only whether the list applies there. This retires the separate per-canvas
+   ignore list, which had the same effect and would have been a second audit trail. A CSV import
+   is a bulk add to the same list, not a second object.
+7. **A dictionary entry is attributed and auditable.** The site dictionary stores who added each
    word and when; suppression is reported per run (`N skipped by the site dictionary`), can be
    inspected with a grey, non-red page mark, and undone from that audit in one click. The ticket
    records the skipped words, so a wrong entry is visible beyond the person who added it.
-7. **Tool-owned bodies are replaced, not archived.** An archive comment per click turns the ticket
+8. **Tool-owned bodies are replaced, not archived.** An archive comment per click turns the ticket
    into a log of the review rather than a request for work. Archive stays for human-edited bodies.
-8. **Runs are not gated**; writes are. Running is read-only, and the moment a reviewer most wants
+9. **Runs are not gated**; writes are. Running is read-only, and the moment a reviewer most wants
    to run is when they have not committed to a container yet. The first ticket click opens the
    container sheet, so the choice is made where it matters.
 

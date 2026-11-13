@@ -1,20 +1,21 @@
 import { kvsGet, kvsSet } from './kvs.js';
 
 /**
- * Words that are correct on this site, whoever is reviewing.
+ * "Custom Terms": words this site treats as correct, whoever is reviewing.
  *
- * A canvas is one round; a proper noun does not stop being correct next round.
- * "Montefiore" on a Montefiore site would otherwise be flagged on every page of
- * every canvas for ever, which is how a spelling checker gets switched off.
+ * Installation-scoped, because these are facts about the client's language —
+ * brand names, products, proper nouns — not about one reviewer or one page.
+ * The value of a term is that it is learned once; a per-canvas copy would mean
+ * re-teaching every round.
  *
- * Installation-scoped on purpose: the app's storage is per installation, so one
- * key holds one site's dictionary. The canvas ignore list (Q17) stays for
- * one-offs; this is for words the site has decided about.
+ * Entries carry who added them, when, an optional definition and where they
+ * came from. A shared switch that hides defects has to be attributable.
  */
 
 const KEY = 'qaDictionary:words';
 const MAX_WORDS = 500;
 const MAX_WORD = 40;
+const MAX_DEFINITION = 280;
 
 /** Whole-word, case-insensitive, punctuation-trimmed. */
 export function normaliseWord(value) {
@@ -27,25 +28,25 @@ export function normaliseWord(value) {
   return word.length > MAX_WORD ? word.slice(0, MAX_WORD) : word;
 }
 
-/**
- * One entry, from either the current shape or the first one.
- *
- * The first version stored bare strings, which made a shared switch with no
- * record of who flipped it. Reading both means an installation that added words
- * before attribution keeps them.
- */
+function cleanDefinition(value) {
+  const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+  return text.length > MAX_DEFINITION ? `${text.slice(0, MAX_DEFINITION - 1)}\u2026` : text;
+}
+
 function entryOf(value) {
   if (typeof value === 'string') {
     const word = normaliseWord(value);
-    return word ? { word, addedBy: null, addedAt: null } : null;
+    return word ? { word, definition: '', addedBy: null, addedAt: null, source: 'manual' } : null;
   }
   if (!value || typeof value !== 'object') return null;
   const word = normaliseWord(value.word);
   if (!word) return null;
   return {
     word,
+    definition: cleanDefinition(value.definition),
     addedBy: typeof value.addedBy === 'string' && value.addedBy ? value.addedBy : null,
     addedAt: typeof value.addedAt === 'string' && value.addedAt ? value.addedAt : null,
+    source: typeof value.source === 'string' && value.source ? value.source : 'manual',
   };
 }
 
@@ -79,7 +80,7 @@ async function writeDictionary(entries) {
     unique.push(entry);
   });
   try {
-    await kvsSet(KEY, { version: 2, words: unique, updatedAt: new Date().toISOString() });
+    await kvsSet(KEY, { version: 3, words: unique, updatedAt: new Date().toISOString() });
     return unique;
   } catch (e) {
     console.error('[JiraTack] QA dictionary write failed:', e && e.message ? e.message : e);
@@ -87,15 +88,26 @@ async function writeDictionary(entries) {
   }
 }
 
-export async function addDictionaryWord(word, { by = null } = {}) {
+export async function addDictionaryWord(word, { by = null, definition = '', source = 'manual' } = {}) {
   const normalised = normaliseWord(word);
   if (!normalised) return readDictionary();
   const entries = await readDictionary();
-  if (entries.some((entry) => entry.word === normalised)) return entries;
+  const existing = entries.find((entry) => entry.word === normalised);
+  if (existing) {
+    const nextDefinition = cleanDefinition(definition) || existing.definition;
+    if (nextDefinition === existing.definition) return entries;
+    const next = entries.map((entry) => (
+      entry.word === normalised ? { ...entry, definition: nextDefinition } : entry
+    ));
+    const written = await writeDictionary(next);
+    return written === null ? entries : written;
+  }
   const next = entries.concat([{
     word: normalised,
+    definition: cleanDefinition(definition),
     addedBy: typeof by === 'string' && by ? by : null,
     addedAt: new Date().toISOString(),
+    source,
   }]);
   const written = await writeDictionary(next);
   return written === null ? entries : written;
@@ -108,4 +120,134 @@ export async function removeDictionaryWord(word) {
   if (next.length === entries.length) return entries;
   const written = await writeDictionary(next);
   return written === null ? entries : written;
+}
+
+/**
+ * Minimal RFC-4180 reader: quoted fields, doubled quotes, commas and newlines
+ * inside quotes, CRLF or LF, optional BOM. A CSV a client exports from
+ * anything should survive this.
+ */
+export function parseCsvRows(text) {
+  const source = String(text == null ? '' : text).replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (quoted) {
+      if (char === '"') {
+        if (source[index + 1] === '"') {
+          field += '"';
+          index += 1;
+        } else {
+          quoted = false;
+        }
+      } else {
+        field += char;
+      }
+      continue;
+    }
+    if (char === '"') {
+      quoted = true;
+    } else if (char === ',') {
+      row.push(field);
+      field = '';
+    } else if (char === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else if (char !== '\r') {
+      field += char;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/**
+ * `word,definition` (header required). Single words only: the checker works a
+ * token at a time, so a phrase would never match, and silently splitting it
+ * would hide that from the person who uploaded it.
+ */
+export async function importDictionaryCsv(text, { by = null, dryRun = false } = {}) {
+  const rows = parseCsvRows(text);
+  const empty = { added: 0, duplicates: 0, rejected: [], entries: await readDictionary() };
+  if (rows.length === 0) return empty;
+
+  const header = rows[0].map((cell) => String(cell || '').trim().toLowerCase());
+  const wordAt = header.indexOf('word') >= 0 ? header.indexOf('word') : header.indexOf('term');
+  const definitionAt = header.indexOf('definition');
+  if (wordAt < 0) {
+    return { ...empty, error: 'The first row must be a header with a "word" column.' };
+  }
+
+  const entries = await readDictionary();
+  const byWord = new Map(entries.map((entry) => [entry.word, entry]));
+  const rejected = [];
+  let added = 0;
+  let duplicates = 0;
+  const now = new Date().toISOString();
+
+  for (let index = 1; index < rows.length; index += 1) {
+    const rowNumber = index + 1;
+    const cells = rows[index] || [];
+    const rawWord = String(cells[wordAt] || '').trim();
+    const definition = cleanDefinition(cells[definitionAt]);
+    if (!rawWord && !definition) continue;
+
+    if (!rawWord) {
+      rejected.push({ row: rowNumber, reason: 'No word in this row', value: '' });
+      continue;
+    }
+    if (rawWord.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').length > MAX_WORD) {
+      rejected.push({ row: rowNumber, reason: `Longer than ${MAX_WORD} characters`, value: rawWord });
+      continue;
+    }
+    const word = normaliseWord(rawWord);
+    if (!word) {
+      rejected.push({ row: rowNumber, reason: 'No letters or digits', value: rawWord });
+      continue;
+    }
+    if (/\s/.test(word)) {
+      rejected.push({ row: rowNumber, reason: 'Multi-word terms are not checked', value: rawWord });
+      continue;
+    }
+
+    const existing = byWord.get(word);
+    if (existing) {
+      duplicates += 1;
+      // Last row wins for the definition, but not for who added the word.
+      if (definition) byWord.set(word, { ...existing, definition });
+      continue;
+    }
+    if (byWord.size >= MAX_WORDS) {
+      rejected.push({ row: rowNumber, reason: `The list is full (${MAX_WORDS} words)`, value: word });
+      continue;
+    }
+
+    byWord.set(word, {
+      word,
+      definition,
+      addedBy: by || null,
+      addedAt: now,
+      source: 'csv',
+    });
+    added += 1;
+  }
+
+  const next = [...byWord.values()];
+  // A preview is the same parse and the same rejections, without the write.
+  const written = dryRun ? next : await writeDictionary(next);
+  return {
+    added,
+    duplicates,
+    rejected,
+    entries: written === null ? entries : written,
+  };
 }

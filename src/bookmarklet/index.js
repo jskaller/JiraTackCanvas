@@ -928,11 +928,14 @@ function renderPinsAndSidebar() {
     current.qaDictionaryLoaded = false;
   } else if (!current.qaDictionaryLoaded) {
     current.qaDictionaryLoaded = true;
-    getQaDictionary(config, session, { op: 'get' })
+    getQaDictionary(config, session, { op: 'get', canvasId: current.canvasName || undefined })
       .then((data) => {
         if (!current) return;
         current.qaDictionary = (data && data.words) || [];
-        if (current.qaLauncher) current.qaLauncher.setDictionary(current.qaDictionary);
+        current.qaCustomTermsEnabled = !data || data.enabled !== false;
+        if (current.qaLauncher) {
+          current.qaLauncher.setDictionary(current.qaDictionary, current.qaCustomTermsEnabled);
+        }
       })
       .catch(() => {
         // The scans still run; only the dictionary is missing.
@@ -2137,6 +2140,7 @@ async function init(config) {
       qaIgnore: [],
       qaIgnoreCanvas: null,
       qaDictionary: [],
+      qaCustomTermsEnabled: true,
       qaDictionaryLoaded: false,
       qaCount: 0,
     };
@@ -2164,7 +2168,7 @@ async function init(config) {
         await runQaTool(id, input),
         {
           ignored: current ? current.qaIgnore : [],
-          dictionary: current ? current.qaDictionary : [],
+          dictionary: current && current.qaCustomTermsEnabled !== false ? current.qaDictionary : [],
         },
       ),
       onRaise: (payload) => raiseQaFinding(payload),
@@ -2192,17 +2196,36 @@ async function init(config) {
       },
       dictionary: {
         get: () => (current && Array.isArray(current.qaDictionary) ? current.qaDictionary : []),
-        add: async (word) => {
+        add: async (word, definition) => {
           if (!current || !current.session) throw new Error('No session.');
-          const data = await getQaDictionary(current.config, current.session, { op: 'add', word });
+          const data = await getQaDictionary(current.config, current.session, {
+            op: 'add',
+            word,
+            definition: definition || '',
+            canvasId: current.canvasName || undefined,
+          });
           if (current) current.qaDictionary = (data && data.words) || [];
           return current ? current.qaDictionary : [];
         },
         remove: async (word) => {
           if (!current || !current.session) throw new Error('No session.');
-          const data = await getQaDictionary(current.config, current.session, { op: 'remove', word });
+          const data = await getQaDictionary(current.config, current.session, {
+            op: 'remove',
+            word,
+            canvasId: current.canvasName || undefined,
+          });
           if (current) current.qaDictionary = (data && data.words) || [];
           return current ? current.qaDictionary : [];
+        },
+        setEnabled: async (enabled) => {
+          if (!current || !current.session || !current.canvasName) throw new Error('No canvas.');
+          const data = await getQaDictionary(current.config, current.session, {
+            op: 'setEnabled',
+            canvasId: current.canvasName,
+            enabled: Boolean(enabled),
+          });
+          if (current) current.qaCustomTermsEnabled = !data || data.enabled !== false;
+          return current ? current.qaCustomTermsEnabled : true;
         },
       },
       // D53: while the QA workspace is open it owns the right side; the ticket
