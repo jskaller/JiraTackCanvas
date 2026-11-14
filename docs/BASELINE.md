@@ -13,8 +13,8 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.156.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-14T11:30Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.157.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-14T12:40Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
 | SDK hash (deployed) | `a1f76023862e` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-14.** Development runs the current tree as app **5.156.0**, SDK `a1f76023862e`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-14.** Development runs the current tree as app **5.157.0**, SDK `a1f76023862e`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -144,6 +144,7 @@
 | Fix stacked chips in the Spelling footer: the language and pack labels were appended on every render without clearing (same defect as the duplicated Review button). The line is now cleared of all rebuilt chips before painting, and the harness asserts exactly one language chip. | working tree (uncommitted) | **Deployed** 2026-11-14 as 5.154.0 |
 | Two fixes: every spelling finding gets a mark attempt (a missing stored anchor no longer drops the mark; the sentence then the word locate it, so 'N could not be marked' drops), and the container sheet is actually hidden (inline display:flex was beating the hidden attribute and leaving an empty strip under the epic line). | working tree (uncommitted) | **Deployed** 2026-11-14 as 5.155.0 |
 | Uploaded language packs: Jira admins add a Hunspell .aff/.dic on the canvas page; it is validated structurally and by parsing, stored chunked with hard limits (2/6/6 MB, 20 packs), is selectable on every canvas, cannot be deleted while in use, and is fetched on first use with a phase label in the tool row. Baseline en/es stay bundled; qaLangPack serves only uploaded pairs. | working tree (uncommitted) | **Deployed** 2026-11-14 as 5.156.0 |
+| QA settings page in the dashboard for installation-wide objects: Custom Terms (list, add, CSV import), languages (baseline plus admin uploads/removal) and the sector-pack catalogue. The canvas Words tab is reduced to per-canvas choices (language, Custom Terms switch, pack ticks) with a link to QA settings. getQaSettings resolver; admins and QA-seat holders may open it, uploads admin-only. | working tree (uncommitted) | **Deployed** 2026-11-14 as 5.157.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

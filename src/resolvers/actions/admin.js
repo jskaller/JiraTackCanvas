@@ -81,6 +81,39 @@ function canvasKeyOf(payload) {
   return payload && typeof payload.canvasKey === 'string' ? payload.canvasKey.trim() : '';
 }
 
+/**
+ * QA settings: the installation-wide objects, with no canvas in the picture.
+ *
+ * Custom Terms, language packs and the sector catalogue are shared by every
+ * canvas, so they are edited here and only *applied* on a canvas.
+ */
+export async function getQaSettings(context) {
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can open QA settings.');
+  if (denied) return denied;
+
+  const [words, uploaded] = await Promise.all([readDictionary(), listLanguagePacks()]);
+  return {
+    ok: true,
+    data: {
+      words,
+      languages: [
+        ...selectableLanguages(),
+        ...uploaded.map((pack) => ({
+          id: pack.id,
+          name: pack.name,
+          nativeName: pack.name,
+          bundled: false,
+          version: pack.version,
+          licence: pack.licence,
+          bytes: pack.bytes,
+          uploadedBy: pack.uploadedBy,
+        })),
+      ],
+      packs: listPacks(),
+    },
+  };
+}
+
 /** The canvas page's view of Custom Terms: the list plus this canvas's switch. */
 export async function getCanvasQaTerms(context, payload) {
   const canvasKey = canvasKeyOf(payload);

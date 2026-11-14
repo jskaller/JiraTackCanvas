@@ -9,13 +9,8 @@ import {
   setCanvasStyleGuide,
   getCanvasQaTerms,
   setCanvasQaTermsEnabled,
-  addCanvasQaTerm,
-  removeCanvasQaTerm,
-  importCanvasQaTerms,
   setCanvasQaPacks,
   setCanvasQaLanguage,
-  uploadCanvasQaLanguage,
-  deleteCanvasQaLanguage,
 } from '../api';
 import FieldPrefillEditor from './FieldPrefillEditor';
 import { toSafeHttpUrl } from '@shared/safeUrl';
@@ -56,19 +51,9 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
   const [termsBusy, setTermsBusy] = useState(false);
   const [termsError, setTermsError] = useState(null);
   const [termsNote, setTermsNote] = useState(null);
-  const [newWord, setNewWord] = useState('');
-  const [newDefinition, setNewDefinition] = useState('');
-  const [importText, setImportText] = useState('');
-  const [importReport, setImportReport] = useState(null);
   const [packs, setPacks] = useState([]);
   const [language, setLanguageState] = useState('auto');
   const [languages, setLanguages] = useState([]);
-  const [langName, setLangName] = useState('');
-  const [langLicence, setLangLicence] = useState('');
-  const [langAff, setLangAff] = useState('');
-  const [langDic, setLangDic] = useState('');
-  const [langBusy, setLangBusy] = useState(false);
-  const [langNote, setLangNote] = useState(null);
 
   useEffect(() => {
     setName(canvas.canvasName);
@@ -129,110 +114,6 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
     setTermsBusy(false);
   }
 
-  async function handleAddTerm() {
-    const word = newWord.trim();
-    if (!word) return;
-    setTermsBusy(true);
-    setTermsError(null);
-    try {
-      const result = await addCanvasQaTerm(canvas.canvasKey, word, newDefinition.trim());
-      if (result && result.ok) {
-        setTerms((result.data && result.data.words) || []);
-        setNewWord('');
-        setNewDefinition('');
-        setTermsNote(`"${word}" is now treated as correct on this site.`);
-      } else {
-        setTermsError(termError(result, 'Could not add that word.'));
-      }
-    } catch (e) {
-      setTermsError(e && e.message ? e.message : 'Could not add that word.');
-    }
-    setTermsBusy(false);
-  }
-
-  async function handleRemoveTerm(word) {
-    setTermsBusy(true);
-    setTermsError(null);
-    try {
-      const result = await removeCanvasQaTerm(canvas.canvasKey, word);
-      if (result && result.ok) {
-        setTerms((result.data && result.data.words) || []);
-        setTermsNote(`"${word}" will be flagged again.`);
-      } else {
-        setTermsError(termError(result, 'Could not remove that word.'));
-      }
-    } catch (e) {
-      setTermsError(e && e.message ? e.message : 'Could not remove that word.');
-    }
-    setTermsBusy(false);
-  }
-
-  async function reloadTerms() {
-    const result = await getCanvasQaTerms(canvas.canvasKey);
-    if (result && result.ok && result.data) {
-      setTerms(result.data.words || []);
-      setTermsEnabled(result.data.enabled !== false);
-      setPacks(result.data.packs || []);
-      setLanguageState(result.data.language || 'auto');
-      setLanguages(result.data.languages || []);
-    }
-  }
-
-  async function handleLanguageFile(kind, event) {
-    const file = event.target.files && event.target.files[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      if (kind === 'aff') setLangAff(text);
-      else setLangDic(text);
-      setLangNote(`Read ${file.name} (${Math.round(file.size / 1024)} KB).`);
-    } catch (e) {
-      setLangNote('That file could not be read.');
-    }
-  }
-
-  async function handleUploadLanguage() {
-    if (!langName.trim() || !langAff || !langDic) {
-      setLangNote('A name and both files are required.');
-      return;
-    }
-    setLangBusy(true);
-    setLangNote(null);
-    try {
-      const result = await uploadCanvasQaLanguage(langName.trim(), langAff, langDic, langLicence.trim());
-      if (result && result.ok) {
-        setLangName('');
-        setLangLicence('');
-        setLangAff('');
-        setLangDic('');
-        setLangNote('Language added. It is available to every canvas; select it above.');
-        await reloadTerms();
-      } else {
-        setLangNote((result && result.error && result.error.message) || 'That dictionary could not be added.');
-      }
-    } catch (e) {
-      setLangNote(e && e.message ? e.message : 'That dictionary could not be added.');
-    }
-    setLangBusy(false);
-  }
-
-  async function handleDeleteLanguage(id) {
-    setLangBusy(true);
-    setLangNote(null);
-    try {
-      const result = await deleteCanvasQaLanguage(id);
-      if (result && result.ok) {
-        setLangNote('Language removed.');
-        await reloadTerms();
-      } else {
-        setLangNote((result && result.error && result.error.message) || 'That language could not be removed.');
-      }
-    } catch (e) {
-      setLangNote(e && e.message ? e.message : 'That language could not be removed.');
-    }
-    setLangBusy(false);
-  }
-
   async function handleChangeLanguage(event) {
     const next = event.target.value;
     setTermsBusy(true);
@@ -277,74 +158,6 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
     }
     setTermsBusy(false);
   }
-
-  async function handleImport(dryRun) {
-    if (!importText.trim()) return;
-    setTermsBusy(true);
-    setTermsError(null);
-    setImportReport(null);
-    try {
-      const result = await importCanvasQaTerms(canvas.canvasKey, importText, dryRun);
-      if (result && result.ok && result.data) {
-        setImportReport(result.data);
-        if (!dryRun) {
-          setTerms(result.data.words || []);
-          setTermsNote(`${result.data.added} added.`);
-        }
-      } else {
-        setTermsError(termError(result, 'That file could not be imported.'));
-      }
-    } catch (e) {
-      setTermsError(e && e.message ? e.message : 'That file could not be imported.');
-    }
-    setTermsBusy(false);
-  }
-
-  async function handleImportFile(event) {
-    const file = event.target.files && event.target.files[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      setImportText(text);
-      setImportReport(null);
-    } catch (e) {
-      setTermsError('That file could not be read.');
-    }
-  }
-
-  useEffect(() => {
-    let alive = true;
-    setFieldsLoading(true);
-    Promise.all([listAvailableTextFields(), getCanvasConfig(canvas.canvasKey)])
-      .then(([catalogue, stored]) => {
-        if (!alive) return;
-        const fields = catalogue && catalogue.ok && catalogue.data ? catalogue.data.fields || [] : [];
-        setAvailableFields(fields);
-        if (catalogue && !catalogue.ok) {
-          setFieldsError((catalogue.error && catalogue.error.message) || 'Fields could not be loaded.');
-        }
-        if (stored && stored.ok && stored.data) {
-          setPreviewCaptured(Boolean(stored.data.thumbnailCaptured));
-          setPreviewReason(stored.data.thumbnailNote || null);
-        }
-        const prefill = stored && stored.ok && stored.data ? stored.data.prefillFields || [] : [];
-        setRows(prefill.map((field, index) => ({
-          key: `stored-${index}`,
-          fieldId: field.fieldId || '',
-          value: field.value || '',
-        })));
-        const guide = stored && stored.ok && stored.data ? stored.data.styleGuide || {} : {};
-        setStyleColours((guide.colours || []).join('\n'));
-        setStyleFonts((guide.fonts || []).join('\n'));
-      })
-      .catch(() => {
-        if (alive) setFieldsError('Fields could not be loaded.');
-      })
-      .finally(() => {
-        if (alive) setFieldsLoading(false);
-      });
-    return () => { alive = false; };
-  }, [canvas.canvasKey]);
 
   async function handleRename() {
     const trimmed = name.trim();
@@ -663,7 +476,7 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
               disabled={termsBusy}
               onChange={handleChangeLanguage}
             >
-              <option value="auto">Auto — follow each page&apos;s lang</option>
+              <option value="auto">Auto \u2014 follow each page&apos;s lang</option>
               {languages.map((item) => (
                 <option key={item.id} value={item.id}>
                   {`${item.name} (${item.nativeName})`}
@@ -675,71 +488,6 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
               a language with no dictionary is not checked, rather than checked as English.
             </p>
           </label>
-
-          {languages.some((item) => item.bundled === false) && (
-            <div className="jt-form-field">
-              <span>Uploaded languages</span>
-              {languages.filter((item) => item.bundled === false).map((item) => (
-                <div className="jt-url-item" key={item.id}>
-                  <span>
-                    <strong>{item.name}</strong>
-                    {item.licence ? ` — ${item.licence}` : ''}
-                  </span>
-                  <span className="jt-url-count">
-                    {[`v${item.version}`, item.bytes ? `${Math.round(item.bytes / 1024)} KB` : '', item.uploadedBy || '']
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                  <button
-                    type="button"
-                    className="jt-link-button"
-                    disabled={langBusy}
-                    onClick={() => handleDeleteLanguage(item.id)}
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="jt-form-field">
-            <span>Add a language (Jira admins)</span>
-            <input
-              type="text"
-              placeholder="Language name (e.g. French)"
-              value={langName}
-              maxLength={60}
-              onChange={(event) => setLangName(event.target.value)}
-            />
-            <input
-              type="text"
-              placeholder="Source / licence note (optional)"
-              value={langLicence}
-              maxLength={200}
-              onChange={(event) => setLangLicence(event.target.value)}
-            />
-            <label className="jt-muted">
-              .aff file (up to 2 MB)
-              <input type="file" accept=".aff,text/plain" onChange={(event) => handleLanguageFile('aff', event)} />
-            </label>
-            <label className="jt-muted">
-              .dic file (up to 6 MB)
-              <input type="file" accept=".dic,text/plain" onChange={(event) => handleLanguageFile('dic', event)} />
-            </label>
-            <button
-              type="button"
-              disabled={langBusy || !langName.trim() || !langAff || !langDic}
-              onClick={handleUploadLanguage}
-            >
-              {langBusy ? 'Adding\u2026' : 'Add language'}
-            </button>
-            <p className="jt-muted">
-              Hunspell pairs only. The pair is parsed before it is stored; a file that does not load
-              is refused. A language cannot be removed while a canvas uses it.
-            </p>
-          </div>
-          {langNote && <p className="jt-muted">{langNote}</p>}
 
           <div className="jt-preview-status">
             <strong>Custom Terms:</strong>{' '}
@@ -753,59 +501,16 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
               />
               Apply on this canvas
             </label>
+            <a className="jt-link-button" href="#/qa">
+              Manage in QA settings
+            </a>
           </div>
           <p className="jt-muted">
-            Shared by every canvas on this site: brand names, products, proper nouns. Switching it
-            off shows every flag and keeps the words.
+            Custom Terms, languages and the pack catalogue are shared by every canvas and are
+            edited in QA settings. This canvas only chooses whether to apply them.
           </p>
           {termsError && <div className="jt-banner jt-banner-error">{termsError}</div>}
           {termsNote && <p className="jt-muted">{termsNote}</p>}
-
-          <div className="jt-rename-row">
-            <input
-              type="text"
-              placeholder="Word"
-              value={newWord}
-              maxLength={40}
-              onChange={(event) => setNewWord(event.target.value)}
-            />
-            <input
-              type="text"
-              placeholder="Definition (optional)"
-              value={newDefinition}
-              maxLength={280}
-              onChange={(event) => setNewDefinition(event.target.value)}
-            />
-            <button type="button" disabled={termsBusy || !newWord.trim()} onClick={handleAddTerm}>
-              Add
-            </button>
-          </div>
-
-          <div className="jt-term-list">
-            {terms.length === 0 ? (
-              <div className="jt-muted">No words yet.</div>
-            ) : (
-              terms.map((term) => (
-                <div className="jt-url-item" key={term.word}>
-                  <span>
-                    <strong>{term.word}</strong>
-                    {term.definition ? ` — ${term.definition}` : ''}
-                  </span>
-                  <span className="jt-url-count">
-                    {[term.addedBy || 'unknown', term.source || 'manual'].join(' · ')}
-                  </span>
-                  <button
-                    type="button"
-                    className="jt-link-button"
-                    disabled={termsBusy}
-                    onClick={() => handleRemoveTerm(term.word)}
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
 
           <div className="jt-form-field">
             <span>Sector packs</span>
@@ -822,7 +527,7 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
                   />
                   <span>
                     <strong>{pack.name}</strong>
-                    {` — ${pack.description} (${pack.wordCount} words)`}
+                    {` \u2014 ${pack.description} (${pack.wordCount} words)`}
                   </span>
                 </label>
               ))
@@ -834,48 +539,6 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
               </p>
             )}
           </div>
-
-          <label className="jt-form-field">
-            <span>Import a glossary (CSV: word,definition)</span>
-            <input type="file" accept=".csv,text/csv" onChange={handleImportFile} />
-            <textarea
-              rows={4}
-              value={importText}
-              placeholder="word,definition"
-              onChange={(event) => {
-                setImportText(event.target.value);
-                setImportReport(null);
-              }}
-            />
-          </label>
-          <div className="jt-rename-row">
-            <button
-              type="button"
-              disabled={termsBusy || !importText.trim()}
-              onClick={() => handleImport(true)}
-            >
-              Preview
-            </button>
-            <button
-              type="button"
-              disabled={termsBusy || !importText.trim()}
-              onClick={() => handleImport(false)}
-            >
-              Import
-            </button>
-          </div>
-          {importReport && (
-            <p className="jt-muted">
-              {`${importReport.added} added · ${importReport.duplicates} already there`}
-              {importReport.rejected && importReport.rejected.length > 0
-                ? ` · ${importReport.rejected.length} rejected (${importReport.rejected
-                  .slice(0, 3)
-                  .map((row) => `row ${row.row}: ${row.reason}`)
-                  .join('; ')})`
-                : ''}
-              {importReport.preview ? ' — preview only' : ''}
-            </p>
-          )}
         </div>
       )}
 

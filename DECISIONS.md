@@ -876,7 +876,12 @@ raise, and how does changing it behave?
    the canvas carries only whether the list applies there. This retires the separate per-canvas
    ignore list, which had the same effect and would have been a second audit trail. A CSV import
    is a bulk add to the same list, not a second object.
-7. **Configuration lives on the canvas page, not in the dock.** Custom Terms are read, added,
+7. **Site-level objects live in QA settings; the canvas only applies them.** Custom Terms, language
+   packs (including uploads) and the sector-pack catalogue are edited on a QA settings page in the
+   dashboard, visible to admins and QA-seat users, with language upload/delete admin-only. The
+   canvas Words tab holds only its own choices (language, Custom Terms switch, pack ticks) and links
+   to the settings page. This removes the earlier oddity of installing a global language from one
+   canvas page, where the controls would vanish if that canvas were deleted. Custom Terms are read, added,
    removed, imported and switched on the Jira canvas page (Words tab), by an admin or a holder of
    a QA seat. The dock shows a read-only summary; the finding menu and the audit remain the places
    to add or remove a term at the moment it is noticed.

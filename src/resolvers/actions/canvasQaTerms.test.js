@@ -9,6 +9,7 @@ import { ADMIN_CONTEXT, USER_CONTEXT } from '../../../scripts/test-support/fixtu
 import {
   addCanvasQaTerm,
   getCanvasQaTerms,
+  getQaSettings,
   importCanvasQaTerms,
   removeCanvasQaTerm,
   setCanvasQaPacks,
@@ -165,4 +166,21 @@ test('a QA user cannot add a language', async () => {
     dic: '1\nbonjour\n',
   });
   assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
+});
+
+test('QA settings list the shared objects without a canvas', async () => {
+  const result = await getQaSettings(ADMIN_CONTEXT);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.languages.slice(0, 2).map((item) => item.id), ['en', 'es']);
+  assert.ok(result.data.packs.length >= 2);
+  assert.ok(Array.isArray(result.data.words));
+});
+
+test('a plain user cannot open QA settings', async () => {
+  const denied = await getQaSettings(USER_CONTEXT);
+  assert.equal(denied.error.code, 'INSUFFICIENT_SCOPE');
+
+  await mutateInstallationConfig((config) => ({ ...config, qaPackEnabled: true }));
+  const allowed = await getQaSettings(USER_CONTEXT);
+  assert.equal(allowed.ok, true);
 });

@@ -63,6 +63,22 @@ export function setCanvasStyleGuide(canvasKey, colours, fonts) {
   return invoke('setCanvasStyleGuide', { canvasKey, colours, fonts });
 }
 
+export function getQaSettings() {
+  return invoke('getQaSettings');
+}
+
+export function addQaTerm(word, definition) {
+  return invoke('addCanvasQaTerm', { word, definition: definition || '' });
+}
+
+export function removeQaTerm(word) {
+  return invoke('removeCanvasQaTerm', { word });
+}
+
+export function importQaTerms(csv, dryRun) {
+  return invoke('importCanvasQaTerms', { csv, dryRun: Boolean(dryRun) });
+}
+
 export function getCanvasQaTerms(canvasKey) {
   return invoke('getCanvasQaTerms', { canvasKey });
 }

@@ -10,6 +10,7 @@ import {
 import CanvasTable from './components/CanvasTable';
 import CanvasCards from './components/CanvasCards';
 import CanvasDetail from './components/CanvasDetail';
+import QaSettings from './components/QaSettings';
 import CreateCanvasPanel from './components/CreateCanvasPanel';
 import BookmarkletModal from './components/BookmarkletModal';
 import ConfirmDialog from './components/ConfirmDialog';
@@ -30,15 +31,17 @@ function readView() {
 
 function readRouteKey() {
   const hash = String(window.location.hash || '');
+  // The installation-level QA settings are a route, not a canvas.
+  if (hash === '#/qa' || hash.startsWith('#/qa/')) return { key: null, tab: null, qa: true };
   const prefix = '#/canvas/';
-  if (!hash.startsWith(prefix)) return { key: null, tab: null };
+  if (!hash.startsWith(prefix)) return { key: null, tab: null, qa: false };
   const rest = hash.slice(prefix.length);
   const [rawKey, tab] = rest.split('/');
   try {
     const key = decodeURIComponent(rawKey) || null;
-    return { key, tab: key && tab === 'fields' ? 'fields' : null };
+    return { key, tab: key && tab === 'fields' ? 'fields' : null, qa: false };
   } catch (e) {
-    return { key: null, tab: null };
+    return { key: null, tab: null, qa: false };
   }
 }
 
@@ -369,6 +372,7 @@ export default function App() {
         <nav className="jt-anchors" aria-label="Sections">
           <a href="#install">Install</a>
           <a href="#canvases">Canvases</a>
+          <a href="#/qa">QA settings</a>
         </nav>
       </header>
 
@@ -460,7 +464,18 @@ export default function App() {
         </div>
       </section>
 
-      <section className="jt-section" id="canvases">
+      {route.qa && (
+        <section className="jt-section" id="qa">
+          <QaSettings
+            isAdmin={isAdmin}
+            onBack={() => {
+              window.location.hash = '';
+            }}
+          />
+        </section>
+      )}
+
+      <section className="jt-section" id="canvases" hidden={Boolean(route.qa)}>
         {routedCanvas ? (
           <CanvasDetail
             canvas={routedCanvas}
