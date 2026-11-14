@@ -1999,6 +1999,31 @@ export function createQaLauncher({
     return list.find((row) => row.key === reviewState.key) || list[0] || null;
   }
 
+  /**
+   * The reverse of a row click: the page badge brings the panel to that
+   * finding. It opens the workspace if it was collapsed to inspect the page.
+   */
+  function focusMark(entry, number) {
+    const row = (entry.rows || []).find((item) => Number(item.number) === Number(number));
+    if (!row) return;
+    if (!open) setOpen(true);
+    entry.details.hidden = false;
+    applyRowTint(entry, true);
+    beginReview(entry, row);
+    window.requestAnimationFrame(() => {
+      if (!row.el || !row.el.isConnected) return;
+      try {
+        row.el.scrollIntoView({ block: 'nearest' });
+      } catch (e) {
+        // A detached row cannot scroll; the review bar still names it.
+      }
+      row.el.classList.add('jiratack-qa-row-flash');
+      window.setTimeout(() => {
+        if (row.el) row.el.classList.remove('jiratack-qa-row-flash');
+      }, 1200);
+    });
+  }
+
   function beginReview(entry, row) {
     const list = reviewRows(entry);
     if (list.length === 0) {
@@ -2602,7 +2627,9 @@ export function createQaLauncher({
         })
         .filter(Boolean)
       : [];
-    const shown = preview.showMarks(specs.concat(muted));
+    const shown = preview.showMarks(specs.concat(muted), {
+      onSelect: (number) => focusMark(entry, number),
+    });
     const total = specs.length + muted.length;
     setPreviewNote(
       entry,
@@ -2681,6 +2708,7 @@ export function createQaLauncher({
     rowEl.dataset.qaStatus = row.status;
     rowEl.dataset.qaDecision = decision;
     rowEl.dataset.qaKey = row.key;
+    row.el = rowEl;
     if (entry.queue.currentKey === row.key) {
       rowEl.dataset.qaCurrent = 'true';
       rowEl.style.background = '#deebff';

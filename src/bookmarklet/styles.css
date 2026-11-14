@@ -2323,3 +2323,24 @@ body.jiratack-qa-docked #jiratack-sidebar {
   outline: 2px dotted #8993a4;
   outline-offset: 1px;
 }
+
+/* A badge is a control: it takes you to the row, like a row takes you here. */
+.jiratack-qa-mark-badge {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.jiratack-qa-mark-badge:hover,
+.jiratack-qa-mark-badge:focus-visible {
+  outline: 2px solid #172b4d;
+  outline-offset: 1px;
+}
+
+@keyframes jiratack-qa-row-flash {
+  0% { background: #deebff; }
+  100% { background: transparent; }
+}
+
+.jiratack-qa-row-flash {
+  animation: jiratack-qa-row-flash 1.2s ease-out;
+}

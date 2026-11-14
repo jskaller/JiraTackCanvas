@@ -350,13 +350,29 @@ export function createTextPreview() {
       badge.textContent = String(item.number || shown + 1);
       badge.style.left = `${Math.round(first.right)}px`;
       badge.style.top = `${Math.round(first.top) - 10}px`;
+      if (marks.onSelect) {
+        badge.dataset.qaMarkNumber = String(item.number || shown + 1);
+        badge.setAttribute('role', 'button');
+        badge.tabIndex = 0;
+        badge.title = 'Show this finding in the QA tools';
+        badge.setAttribute('aria-label', `Show finding ${item.number || shown + 1} in the QA tools`);
+        badge.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (marks && marks.onSelect) marks.onSelect(item.number || shown + 1);
+        });
+        badge.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          if (marks && marks.onSelect) marks.onSelect(item.number || shown + 1);
+        });
+      }
       layer.appendChild(badge);
       shown += 1;
     });
     marks.shown = shown;
   }
 
-  function showMarks(items) {
+  function showMarks(items, options = {}) {
     clearMarks();
     const list = (Array.isArray(items) ? items : []).filter(Boolean).slice(0, 300);
     if (list.length === 0) return 0;
@@ -365,7 +381,14 @@ export function createTextPreview() {
     layer.className = 'jiratack-text-preview-layer jiratack-qa-marks';
     host().appendChild(layer);
 
-    marks = { layer, items: list, shown: 0 };
+    marks = {
+      layer,
+      items: list,
+      shown: 0,
+      // A badge can be a control: clicking it selects that finding in the panel,
+      // the reverse of clicking a row to find its mark.
+      onSelect: typeof options.onSelect === 'function' ? options.onSelect : null,
+    };
     const redraw = () => {
       if (!marks || frame !== null) return;
       frame = window.requestAnimationFrame(() => {

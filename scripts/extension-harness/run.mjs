@@ -1223,6 +1223,36 @@ async function main() {
           JSON.stringify(qaReview),
         );
 
+        // A page badge is also a control: it brings the dock back and selects
+        // that finding, the reverse of clicking a row.
+        const qaBadge = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const tickets = document.querySelector('#jiratack-qa-panel [data-qa-switch-view="tickets"]');
+          if (!tickets) return JSON.stringify({ ok: false, reason: 'no-tickets-switch' });
+          tickets.click();
+          await wait(200);
+          const badge = document.querySelector('[data-qa-mark-number="2"]');
+          if (!badge) return JSON.stringify({ ok: false, reason: 'no-badge' });
+          badge.click();
+          await wait(300);
+          const panel = document.getElementById('jiratack-qa-panel');
+          const bar = document.querySelector('[data-qa-review-bar]');
+          return JSON.stringify({
+            ok: true,
+            open: panel ? getComputedStyle(panel).display !== 'none' : false,
+            barHidden: bar ? bar.hidden : true,
+            count: (document.querySelector('[data-qa-review-count]') || {}).textContent || '',
+          });
+        })()`));
+        record(
+          'qa: clicking a page number selects that finding in the dock',
+          qaBadge.ok === true
+            && qaBadge.open === true
+            && qaBadge.barHidden === false
+            && /^2 of /.test(String(qaBadge.count)),
+          JSON.stringify(qaBadge),
+        );
+
         // The batch flow is unchanged for the other tools: keep a readability
         // finding, then raise the kept set.
         const qaBatch = JSON.parse(await page.evaluate(`(async () => {
