@@ -1,5 +1,5 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, searchUsers } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getQaLangPack, searchUsers } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
@@ -926,11 +926,12 @@ function renderPinsAndSidebar() {
         : '';
       const resolved = resolveLanguage(current.qaCanvasLanguage, detected);
       const language = languageOf(resolved);
+      const uploaded = (current.qaLanguages || []).find((item) => item.id === resolved);
       current.qaResolvedLanguage = resolved;
       current.qaLauncher.setLanguage({
         id: resolved,
-        name: language ? language.name : resolved,
-        available: Boolean(language),
+        name: language ? language.name : (uploaded ? uploaded.name : resolved),
+        available: Boolean(language || uploaded),
         detected: !current.qaCanvasLanguage || current.qaCanvasLanguage === 'auto',
       });
     }
@@ -969,6 +970,14 @@ function renderPinsAndSidebar() {
     if (current.qaPacksKey !== packsKey) {
       current.qaPacksKey = packsKey;
       const canvasForPacks = current.canvasName;
+      getQaLangPack(config, session, { op: 'list' })
+        .then((data) => {
+          if (!current) return;
+          current.qaLanguages = (data && Array.isArray(data.languages)) ? data.languages : [];
+        })
+        .catch(() => {
+          // The bundled languages still resolve; uploaded ones report on use.
+        });
       getQaWordPacks(config, session, { op: 'list', canvasId: canvasForPacks })
         .then((list) => {
           if (!current || current.canvasName !== canvasForPacks) return null;
@@ -2202,6 +2211,8 @@ async function init(config) {
       qaPacks: [],
       qaPacksKey: null,
       qaCanvasLanguage: 'auto',
+      qaLanguages: [],
+      qaDictionaries: {},
       qaCount: 0,
     };
     current.layoutMode = applyLayoutMode(getStoredLayoutMode());
@@ -2222,16 +2233,34 @@ async function init(config) {
         const language = current && current.qaResolvedLanguage
           ? current.qaResolvedLanguage
           : resolveLanguage(null, document.documentElement.lang);
-        if (!languageOf(language)) {
+        const packsForScan = current && Array.isArray(current.qaPackWords) ? current.qaPackWords : [];
+        if (languageOf(language)) {
+          return collectSpellingIssues(packsForScan, language);
+        }
+
+        // An uploaded language: fetched once per session, then cached.
+        const cached = current && current.qaDictionaries ? current.qaDictionaries[language] : null;
+        if (cached) return collectSpellingIssues(packsForScan, language, cached);
+        try {
+          window.dispatchEvent(new CustomEvent('jiratack:qa-phase', {
+            detail: { tool: 'spelling', label: `Loading ${language} dictionary\u2026` },
+          }));
+          const data = await getQaLangPack(config, session, { op: 'get', id: language });
+          if (!data || typeof data.aff !== 'string' || typeof data.dic !== 'string') {
+            throw new Error('The dictionary response was empty.');
+          }
+          if (current) {
+            current.qaDictionaries = { ...(current.qaDictionaries || {}), [language]: data };
+          }
+          return collectSpellingIssues(packsForScan, language, data);
+        } catch (e) {
           return {
             ok: false,
-            error: `No ${language.toUpperCase()} dictionary is available. Choose another language on the canvas page.`,
+            error: e && e.code === 'NOT_FOUND'
+              ? `No ${language.toUpperCase()} dictionary is installed. Choose another language on the canvas page.`
+              : `The ${language.toUpperCase()} dictionary could not be loaded.`,
           };
         }
-        return collectSpellingIssues(
-          current && Array.isArray(current.qaPackWords) ? current.qaPackWords : [],
-          language,
-        );
       }
       return { ok: false, error: 'Not built yet' };
     }

@@ -14,6 +14,8 @@ import {
   setCanvasQaPacks,
   setCanvasQaLanguage,
   setCanvasQaTermsEnabled,
+  uploadCanvasQaLanguage,
+  deleteCanvasQaLanguage,
 } from './admin.js';
 
 beforeEach(async () => {
@@ -118,4 +120,49 @@ test('the language is chosen per canvas and must exist', async () => {
 
   const bogus = await setCanvasQaLanguage(ADMIN_CONTEXT, { canvasKey: canvas.key, language: 'zz' });
   assert.equal(bogus.error.code, 'BAD_REQUEST');
+});
+
+test('an admin can add a language and it becomes selectable', async () => {
+  const canvas = await seedCanvas();
+  const uploaded = await uploadCanvasQaLanguage(ADMIN_CONTEXT, {
+    name: 'French',
+    aff: 'SET UTF-8\n',
+    dic: '1\nbonjour\n',
+    licence: 'test pair',
+  });
+  assert.equal(uploaded.ok, true);
+
+  const data = await getCanvasQaTerms(ADMIN_CONTEXT, { canvasKey: canvas.key });
+  const french = data.data.languages.find((item) => item.bundled === false);
+  assert.ok(french);
+  assert.equal(french.name, 'French');
+
+  // It can be selected only while it exists.
+  const set = await setCanvasQaLanguage(ADMIN_CONTEXT, { canvasKey: canvas.key, language: french.id });
+  assert.equal(set.ok, true);
+
+  const blocked = await deleteCanvasQaLanguage(ADMIN_CONTEXT, { id: french.id });
+  assert.match(String(blocked.error.message), /1 canvas use this language/);
+
+  await setCanvasQaLanguage(ADMIN_CONTEXT, { canvasKey: canvas.key, language: 'auto' });
+  const removed = await deleteCanvasQaLanguage(ADMIN_CONTEXT, { id: french.id });
+  assert.equal(removed.ok, true);
+});
+
+test('a pair that does not parse is refused', async () => {
+  const result = await uploadCanvasQaLanguage(ADMIN_CONTEXT, {
+    name: 'Broken',
+    aff: 'not aff',
+    dic: 'not dic',
+  });
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+});
+
+test('a QA user cannot add a language', async () => {
+  const result = await uploadCanvasQaLanguage(USER_CONTEXT, {
+    name: 'French',
+    aff: 'SET UTF-8\n',
+    dic: '1\nbonjour\n',
+  });
+  assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
 });

@@ -3516,6 +3516,16 @@ export function createQaLauncher({
   panel.appendChild(grip);
   host.appendChild(panel);
 
+  // A dictionary fetch can take a moment; the row says what it is waiting for.
+  window.addEventListener('jiratack:qa-phase', (event) => {
+    const detail = (event && event.detail) || {};
+    const entry = rows.get(detail.tool);
+    if (!entry || !detail.label) return;
+    entry.state.hidden = false;
+    entry.state.textContent = detail.label;
+    entry.state.dataset.qaKind = 'running';
+  });
+
   let open = false;
   function setOpen(value) {
     open = Boolean(value);

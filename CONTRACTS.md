@@ -892,6 +892,29 @@ Success:  { ok: true, data: {
   dictionary.
 
 
+### 3.20 `qaLangPack` (D52) — uploaded language packs
+
+```text
+Request:  { action: "qaLangPack", payload: { op: "list" | "get", id? } }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success:  { ok: true, data: { languages: [{ id, name, version, bundled, bytes? }] } }
+          { ok: true, data: { id, name, version, aff, dic } }
+```
+
+- Baseline packs (`en`, `es`) are **bundled with the engine** and are listed for completeness; only
+  uploaded packs are served here, and only when a canvas selects one.
+- Packs are installation-wide (like Custom Terms), uploaded by a **Jira admin** from the canvas
+  page, and stored **chunked** because a dictionary exceeds one KVS value. The manifest carries
+  chunk counts, byte sizes, a SHA-256 and the uploader.
+- **Hard limits**: `.aff` ≤ 2 MB, `.dic` ≤ 6 MB, pair ≤ 6 MB, 20 packs per installation. Over the
+  limit is refused, not warned.
+- Validation is structural and real: the `.aff` must declare `SET`, the `.dic` must declare at least
+  one word, and the pair must parse with nspell and recognise its own first word. nspell parses
+  nonsense into an empty dictionary without throwing, so "it did not throw" is not validation.
+- Deleting a pack is refused while any canvas selects it (`N canvases use this language`).
+
+
 ---
 
 ## Part 4 — Resolver contracts

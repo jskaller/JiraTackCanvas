@@ -123,6 +123,11 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'qaToggleFinding', payload, true);
   }
 
+  /** Uploaded language packs: the list and one pair's text. */
+  async function getQaLangPack(config, session, payload) {
+    return postAction(config, session, 'qaLangPack', payload || { op: 'list' }, true);
+  }
+
   /** Sector word packs: catalogue, one pack's words, canvas switch. */
   async function getQaWordPacks(config, session, payload) {
     return postAction(config, session, 'qaWordPacks', payload || { op: 'list' }, true);
@@ -244,6 +249,7 @@ export function createApiClient(options = {}) {
     toggleQaFinding,
     getQaDictionary,
     getQaWordPacks,
+    getQaLangPack,
     getQaTickets,
     listCanvasesForUser,
     createCanvas,
@@ -274,6 +280,7 @@ export const setQaContainer = browserClient.setQaContainer;
 export const toggleQaFinding = browserClient.toggleQaFinding;
 export const getQaDictionary = browserClient.getQaDictionary;
 export const getQaWordPacks = browserClient.getQaWordPacks;
+export const getQaLangPack = browserClient.getQaLangPack;
 export const getQaTickets = browserClient.getQaTickets;
 export const listCanvasesForUser = browserClient.listCanvasesForUser;
 export const createCanvas = browserClient.createCanvas;

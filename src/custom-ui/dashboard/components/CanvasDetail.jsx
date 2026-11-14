@@ -14,6 +14,8 @@ import {
   importCanvasQaTerms,
   setCanvasQaPacks,
   setCanvasQaLanguage,
+  uploadCanvasQaLanguage,
+  deleteCanvasQaLanguage,
 } from '../api';
 import FieldPrefillEditor from './FieldPrefillEditor';
 import { toSafeHttpUrl } from '@shared/safeUrl';
@@ -61,6 +63,12 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
   const [packs, setPacks] = useState([]);
   const [language, setLanguageState] = useState('auto');
   const [languages, setLanguages] = useState([]);
+  const [langName, setLangName] = useState('');
+  const [langLicence, setLangLicence] = useState('');
+  const [langAff, setLangAff] = useState('');
+  const [langDic, setLangDic] = useState('');
+  const [langBusy, setLangBusy] = useState(false);
+  const [langNote, setLangNote] = useState(null);
 
   useEffect(() => {
     setName(canvas.canvasName);
@@ -157,6 +165,72 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
       setTermsError(e && e.message ? e.message : 'Could not remove that word.');
     }
     setTermsBusy(false);
+  }
+
+  async function reloadTerms() {
+    const result = await getCanvasQaTerms(canvas.canvasKey);
+    if (result && result.ok && result.data) {
+      setTerms(result.data.words || []);
+      setTermsEnabled(result.data.enabled !== false);
+      setPacks(result.data.packs || []);
+      setLanguageState(result.data.language || 'auto');
+      setLanguages(result.data.languages || []);
+    }
+  }
+
+  async function handleLanguageFile(kind, event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (kind === 'aff') setLangAff(text);
+      else setLangDic(text);
+      setLangNote(`Read ${file.name} (${Math.round(file.size / 1024)} KB).`);
+    } catch (e) {
+      setLangNote('That file could not be read.');
+    }
+  }
+
+  async function handleUploadLanguage() {
+    if (!langName.trim() || !langAff || !langDic) {
+      setLangNote('A name and both files are required.');
+      return;
+    }
+    setLangBusy(true);
+    setLangNote(null);
+    try {
+      const result = await uploadCanvasQaLanguage(langName.trim(), langAff, langDic, langLicence.trim());
+      if (result && result.ok) {
+        setLangName('');
+        setLangLicence('');
+        setLangAff('');
+        setLangDic('');
+        setLangNote('Language added. It is available to every canvas; select it above.');
+        await reloadTerms();
+      } else {
+        setLangNote((result && result.error && result.error.message) || 'That dictionary could not be added.');
+      }
+    } catch (e) {
+      setLangNote(e && e.message ? e.message : 'That dictionary could not be added.');
+    }
+    setLangBusy(false);
+  }
+
+  async function handleDeleteLanguage(id) {
+    setLangBusy(true);
+    setLangNote(null);
+    try {
+      const result = await deleteCanvasQaLanguage(id);
+      if (result && result.ok) {
+        setLangNote('Language removed.');
+        await reloadTerms();
+      } else {
+        setLangNote((result && result.error && result.error.message) || 'That language could not be removed.');
+      }
+    } catch (e) {
+      setLangNote(e && e.message ? e.message : 'That language could not be removed.');
+    }
+    setLangBusy(false);
   }
 
   async function handleChangeLanguage(event) {
@@ -601,6 +675,71 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
               a language with no dictionary is not checked, rather than checked as English.
             </p>
           </label>
+
+          {languages.some((item) => item.bundled === false) && (
+            <div className="jt-form-field">
+              <span>Uploaded languages</span>
+              {languages.filter((item) => item.bundled === false).map((item) => (
+                <div className="jt-url-item" key={item.id}>
+                  <span>
+                    <strong>{item.name}</strong>
+                    {item.licence ? ` — ${item.licence}` : ''}
+                  </span>
+                  <span className="jt-url-count">
+                    {[`v${item.version}`, item.bytes ? `${Math.round(item.bytes / 1024)} KB` : '', item.uploadedBy || '']
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                  <button
+                    type="button"
+                    className="jt-link-button"
+                    disabled={langBusy}
+                    onClick={() => handleDeleteLanguage(item.id)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="jt-form-field">
+            <span>Add a language (Jira admins)</span>
+            <input
+              type="text"
+              placeholder="Language name (e.g. French)"
+              value={langName}
+              maxLength={60}
+              onChange={(event) => setLangName(event.target.value)}
+            />
+            <input
+              type="text"
+              placeholder="Source / licence note (optional)"
+              value={langLicence}
+              maxLength={200}
+              onChange={(event) => setLangLicence(event.target.value)}
+            />
+            <label className="jt-muted">
+              .aff file (up to 2 MB)
+              <input type="file" accept=".aff,text/plain" onChange={(event) => handleLanguageFile('aff', event)} />
+            </label>
+            <label className="jt-muted">
+              .dic file (up to 6 MB)
+              <input type="file" accept=".dic,text/plain" onChange={(event) => handleLanguageFile('dic', event)} />
+            </label>
+            <button
+              type="button"
+              disabled={langBusy || !langName.trim() || !langAff || !langDic}
+              onClick={handleUploadLanguage}
+            >
+              {langBusy ? 'Adding\u2026' : 'Add language'}
+            </button>
+            <p className="jt-muted">
+              Hunspell pairs only. The pair is parsed before it is stored; a file that does not load
+              is refused. A language cannot be removed while a canvas uses it.
+            </p>
+          </div>
+          {langNote && <p className="jt-muted">{langNote}</p>}
 
           <div className="jt-preview-status">
             <strong>Custom Terms:</strong>{' '}

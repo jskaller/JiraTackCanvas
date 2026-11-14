@@ -891,13 +891,18 @@ raise, and how does changing it behave?
    all, because checking Spanish with the English dictionary would flag every word. Language packs
    are data and load on first use; accented Latin letters are tokenised, and non-Latin scripts are a
    separate tokeniser project.
-10. **A dictionary entry is attributed and auditable.** The site dictionary stores who added each
+10. **Languages can be uploaded, and are installation-wide.** A customer-supplied Hunspell pair is
+    added by a Jira admin, validated (structure, parse, self-recognition) and stored chunked with
+    hard limits (2 MB `.aff`, 6 MB `.dic`, 6 MB pair, 20 packs). It becomes selectable on every
+    canvas and cannot be deleted while a canvas selects it. Baseline packs stay bundled; uploaded
+    packs are fetched on first use and cached.
+11. **A dictionary entry is attributed and auditable.** The site dictionary stores who added each
    word and when; suppression is reported per run (`N skipped by the site dictionary`), can be
    inspected with a grey, non-red page mark, and undone from that audit in one click. The ticket
    records the skipped words, so a wrong entry is visible beyond the person who added it.
-11. **Tool-owned bodies are replaced, not archived.** An archive comment per click turns the ticket
+12. **Tool-owned bodies are replaced, not archived.** An archive comment per click turns the ticket
    into a log of the review rather than a request for work. Archive stays for human-edited bodies.
-12. **Runs are not gated**; writes are. Running is read-only, and the moment a reviewer most wants
+13. **Runs are not gated**; writes are. Running is read-only, and the moment a reviewer most wants
    to run is when they have not committed to a container yet. The first ticket click opens the
    container sheet, so the choice is made where it matters.
 

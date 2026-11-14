@@ -71,6 +71,14 @@ export function setCanvasQaTermsEnabled(canvasKey, enabled) {
   return invoke('setCanvasQaTermsEnabled', { canvasKey, enabled });
 }
 
+export function uploadCanvasQaLanguage(name, aff, dic, licence) {
+  return invoke('uploadCanvasQaLanguage', { name, aff, dic, licence: licence || '' });
+}
+
+export function deleteCanvasQaLanguage(id) {
+  return invoke('deleteCanvasQaLanguage', { id });
+}
+
 export function setCanvasQaLanguage(canvasKey, language) {
   return invoke('setCanvasQaLanguage', { canvasKey, language });
 }
