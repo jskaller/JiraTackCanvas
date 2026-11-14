@@ -2269,8 +2269,11 @@ export function createQaLauncher({
         ? `${count} ${noun} on ${entry.ticketKey}`
         : (count > 0 ? `${count} ${noun} to add` : 'Not on a ticket yet');
       entry.decisionLine.style.color = '#6b778c';
+      // Every one of these is rebuilt on each render; without this the line
+      // grows a duplicate per re-render (the Review button did, then Language).
       Array.from(entry.decisionLine.querySelectorAll(
-        '[data-qa-dictionary-count], [data-qa-dictionary-list], [data-qa-spell-review]',
+        '[data-qa-dictionary-count], [data-qa-dictionary-list], [data-qa-spell-review], '
+        + '[data-qa-language], [data-qa-packs]',
       )).forEach((node) => node.remove());
       const reviewing = Boolean(reviewState && reviewState.entry === entry);
       const review = document.createElement('button');

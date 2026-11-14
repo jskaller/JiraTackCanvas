@@ -1777,6 +1777,7 @@ async function main() {
                 state: state.textContent,
                 kind,
                 language: label ? label.textContent : '',
+                languageCount: document.querySelectorAll('[data-qa-language]').length,
                 text: rows ? rows.textContent : '',
               });
             }
@@ -1788,6 +1789,8 @@ async function main() {
           'qa: a Spanish page is checked in Spanish, accents included',
           qaEs.ok === true
             && /Language: Spanish/.test(String(qaEs.language))
+            // Re-renders must not stack a chip per render.
+            && qaEs.languageCount === 1
             && /"informacion"/i.test(String(qaEs.text))
             // The sentence contains "España"; only the flagged message matters.
             && !/"Espa/.test(String(qaEs.text)),
