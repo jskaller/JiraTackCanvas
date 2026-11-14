@@ -796,6 +796,7 @@ async function main() {
                 text: text.textContent,
                 line: line.textContent,
                 sheetHidden: document.querySelector('[data-qa-container-sheet]').hidden,
+                sheetDisplay: getComputedStyle(document.querySelector('[data-qa-container-sheet]')).display,
               });
             }
             await wait(100);
@@ -811,7 +812,11 @@ async function main() {
         );
         record(
           'qa: choosing the epic finishes the click that asked, and folds the form',
-          qaBind.ok === true && /Epic TEST-EPIC/.test(String(qaBind.text)) && qaBind.sheetHidden === true,
+          qaBind.ok === true
+            && /Epic TEST-EPIC/.test(String(qaBind.text))
+            && qaBind.sheetHidden === true
+            // No empty strip: the sheet must be gone, not just marked hidden.
+            && qaBind.sheetDisplay === 'none',
           JSON.stringify(qaBind),
         );
 

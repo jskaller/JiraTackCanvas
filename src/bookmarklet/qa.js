@@ -769,7 +769,7 @@ export function createQaLauncher({
   const containerSheet = document.createElement('div');
   containerSheet.dataset.qaContainerSheet = 'true';
   containerSheet.hidden = true;
-  containerSheet.style.cssText = 'display:flex;flex-direction:column;gap:6px;padding-top:7px;';
+  containerSheet.style.cssText = 'display:none;flex-direction:column;gap:6px;padding-top:7px;';
 
   containerRowEl.appendChild(containerText);
   containerRowEl.appendChild(containerButton);
@@ -1133,6 +1133,9 @@ export function createQaLauncher({
 
   function closeContainerSheet() {
     containerSheet.hidden = true;
+    // `hidden` loses to the inline display below, so the sheet collapsed to an
+    // empty strip instead of disappearing.
+    containerSheet.style.display = 'none';
     containerSheet.textContent = '';
     renderContainer();
   }
@@ -1140,6 +1143,7 @@ export function createQaLauncher({
   function openContainerSheet() {
     containerSheet.textContent = '';
     containerSheet.hidden = false;
+    containerSheet.style.display = 'flex';
     renderContainer();
     containerButton.textContent = 'Cancel \u25b4';
 
@@ -2601,12 +2605,13 @@ export function createQaLauncher({
         const evidence = (row.finding && row.finding.evidence) || {};
         return {
           text: evidence.word,
-          anchor: evidence.anchor,
-          // Used when the anchor has gone stale: find the sentence, then the
-          // word inside it.
+          // A finding without an anchor is still located: by its sentence, then
+          // by the word. Dropping it here is what produced "N could not be
+          // marked" for words the page plainly contained.
+          anchor: evidence.anchor || null,
           sentence: evidence.sentence || '',
           number: row.number,
-          found: Boolean(evidence.word && evidence.anchor),
+          found: Boolean(evidence.word),
         };
       })
       .filter((item) => item.found);
