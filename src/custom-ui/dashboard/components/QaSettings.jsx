@@ -11,6 +11,7 @@ import {
   uploadQaGlossary,
   deleteQaGlossary,
 } from '../api';
+import { validateLanguagePair } from '../../../lib/languageValidate.js';
 
 /**
  * QA settings: the things shared by every canvas.
@@ -166,6 +167,18 @@ export default function QaSettings({ isAdmin, onBack }) {
     setBusy(true);
     setError(null);
     try {
+      // Parse here, in the browser, with the same nspell build the checker
+      // uses. The server cannot do it inside a resolver call without timing
+      // out, and a file that does not load should fail before anything moves.
+      setNote('Checking the dictionary in this browser\u2026');
+      await new Promise((resolve) => window.setTimeout(resolve, 30));
+      const check = validateLanguagePair(langAff, langDic);
+      if (!check.ok) {
+        setError(`That pair does not load as a dictionary: ${check.reason}`);
+        setBusy(false);
+        return;
+      }
+
       const begun = await beginQaLanguage(langName.trim(), langLicence.trim());
       if (!begun || !begun.ok || !begun.data) {
         setError(messageOf(begun, 'The upload could not be started.'));

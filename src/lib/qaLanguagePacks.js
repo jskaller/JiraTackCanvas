@@ -94,15 +94,18 @@ export async function readLanguagePack(id) {
 
   const parts = { aff: [], dic: [] };
   for (const kind of ['aff', 'dic']) {
-    const count = meta.chunks && meta.chunks[kind];
-    for (let index = 0; index < Number(count || 0); index += 1) {
-      try {
-        const chunk = await kvsGet(chunkKey(id, kind, index));
-        if (typeof chunk !== 'string') return null;
-        parts[kind].push(chunk);
-      } catch (e) {
-        return null;
-      }
+    const count = Number((meta.chunks && meta.chunks[kind]) || 0);
+    try {
+      parts[kind] = await mapLimit(
+        Array.from({ length: count }, (_, index) => index),
+        6,
+        (index) => kvsGet(chunkKey(id, kind, index)),
+      );
+    } catch (e) {
+      return null;
+    }
+    if (parts[kind].length !== count || parts[kind].some((chunk) => typeof chunk !== 'string')) {
+      return null;
     }
   }
   return {
@@ -181,11 +184,20 @@ export async function appendLanguageChunk({ id, kind, index, text }) {
   }
   const counts = { ...(meta.chunks || { aff: 0, dic: 0 }) };
   counts[kind] = Math.max(Number(counts[kind]) || 0, at + 1);
-  await kvsSet(metaKey(id), { ...meta, chunks: counts });
+  const bytes = (Number(meta.bytes) || 0) + Buffer.byteLength(text, 'utf8');
+  await kvsSet(metaKey(id), { ...meta, chunks: counts, bytes });
   return { received: counts[kind], kind };
 }
 
-export async function finishLanguageUpload(id, { validate } = {}) {
+/**
+ * Finish an upload without reassembling it.
+ *
+ * Reading every chunk and parsing a 2.5 MB dictionary inside the resolver is
+ * what timed out. The browser has already parsed the pair (the same nspell
+ * build the checker uses); the server only needs the first chunk of each file
+ * for structural checks and the byte totals it accumulated along the way.
+ */
+export async function finishLanguageUpload(id) {
   if (!/^[a-z0-9-]{1,48}$/.test(String(id || ''))) return { error: 'Unknown upload.' };
   let meta;
   try {
@@ -199,37 +211,33 @@ export async function finishLanguageUpload(id, { validate } = {}) {
   if (!Number(counts.aff) || !Number(counts.dic)) {
     return { error: 'Both the .aff and .dic files are required.' };
   }
-  const readAll = async (kind) => {
-    const parts = [];
-    for (let index = 0; index < Number(counts[kind] || 0); index += 1) {
-      const chunk = await kvsGet(chunkKey(id, kind, index));
-      if (typeof chunk !== 'string') return null;
-      parts.push(chunk);
-    }
-    return parts.join('');
-  };
-  const [aff, dic] = await Promise.all([readAll('aff'), readAll('dic')]);
-  if (aff === null || dic === null) {
+
+  const [affHead, dicHead] = await Promise.all([
+    kvsGet(chunkKey(id, 'aff', 0)),
+    kvsGet(chunkKey(id, 'dic', 0)),
+  ]);
+  if (typeof affHead !== 'string' || typeof dicHead !== 'string') {
     return { error: 'The upload was incomplete.' };
   }
 
-  const affBytes = Buffer.byteLength(aff, 'utf8');
-  const dicBytes = Buffer.byteLength(dic, 'utf8');
-  if (affBytes > LIMITS.affBytes) return { error: `The .aff file is larger than ${LIMITS.affBytes / 1024 / 1024} MB.` };
-  if (dicBytes > LIMITS.dicBytes) return { error: `The .dic file is larger than ${LIMITS.dicBytes / 1024 / 1024} MB.` };
-  if (affBytes + dicBytes > LIMITS.totalBytes) return { error: `The pair is larger than ${LIMITS.totalBytes / 1024 / 1024} MB.` };
-
-  if (typeof validate === 'function') {
-    const check = validate(aff, dic);
-    if (!check.ok) return { error: `That pair does not load as a dictionary: ${check.reason}` };
+  // Structural checks, from the heads only.
+  if (!/^\s*SET\s+\S+/m.test(affHead.slice(0, 20000))) {
+    return { error: 'That .aff file has no SET directive, so it is not a Hunspell affix file.' };
+  }
+  const firstLine = String(dicHead.split(/\r?\n/)[0] || '').trim();
+  if (!Number.isFinite(Number(firstLine)) || Number(firstLine) <= 0) {
+    return { error: 'That .dic file does not declare any words.' };
   }
 
-  const digest = sha256(`${aff}\u0000${dic}`);
+  const bytes = Number(meta.bytes) || 0;
+  if (bytes > LIMITS.totalBytes) {
+    return { error: `The pair is larger than ${LIMITS.totalBytes / 1024 / 1024} MB.` };
+  }
+
   const finalMeta = {
     ...meta,
     status: 'ready',
-    bytes: affBytes + dicBytes,
-    sha256: digest,
+    bytes,
     version: 1,
   };
   try {

@@ -1,7 +1,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
+import { kvsStats, resetKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import { writeCanvasQaConfig } from './qaCanvasConfig.js';
 import {
   LIMITS,
@@ -102,9 +102,12 @@ test('a chunked upload assembles and validates at the end', async () => {
   await appendLanguageChunk({ id: begun.id, kind: 'dic', index: 0, text: DIC.slice(0, 5) });
   await appendLanguageChunk({ id: begun.id, kind: 'dic', index: 1, text: DIC.slice(5) });
 
-  const finished = await finishLanguageUpload(begun.id, { validate: () => ({ ok: true }) });
+  const beforeFinishing = kvsStats().gets;
+  const finished = await finishLanguageUpload(begun.id);
   assert.ok(finished.pack);
   assert.equal(finished.pack.status, 'ready');
+  // Finishing must not reassemble the dictionary: that is what timed out.
+  assert.ok(kvsStats().gets - beforeFinishing <= 4, 'finish reads only the manifest and the heads');
 
   const pack = await readLanguagePack(begun.id);
   assert.equal(pack.aff, AFF);
@@ -116,7 +119,7 @@ test('an incomplete or invalid chunked upload is refused', async () => {
   const begun = await beginLanguageUpload({ name: 'Broken' });
   await appendLanguageChunk({ id: begun.id, kind: 'aff', index: 0, text: AFF });
   // The .dic was never sent.
-  const incomplete = await finishLanguageUpload(begun.id, { validate: () => ({ ok: true }) });
+  const incomplete = await finishLanguageUpload(begun.id);
   assert.match(String(incomplete.error), /Both the \.aff and \.dic/);
 });
 
@@ -124,8 +127,16 @@ test('chunks are only accepted while an upload is open', async () => {
   const begun = await beginLanguageUpload({ name: 'Closed' });
   await appendLanguageChunk({ id: begun.id, kind: 'aff', index: 0, text: AFF });
   await appendLanguageChunk({ id: begun.id, kind: 'dic', index: 0, text: DIC });
-  await finishLanguageUpload(begun.id, { validate: () => ({ ok: true }) });
+  await finishLanguageUpload(begun.id);
 
   const late = await appendLanguageChunk({ id: begun.id, kind: 'dic', index: 1, text: 'x' });
   assert.match(String(late.error), /No upload/);
+});
+
+test('a dictionary without a SET directive is refused at finish', async () => {
+  const begun = await beginLanguageUpload({ name: 'NoSet' });
+  await appendLanguageChunk({ id: begun.id, kind: 'aff', index: 0, text: 'this is not an affix file\n' });
+  await appendLanguageChunk({ id: begun.id, kind: 'dic', index: 0, text: '1\nbonjour\n' });
+  const finished = await finishLanguageUpload(begun.id);
+  assert.match(String(finished.error), /SET directive/);
 });

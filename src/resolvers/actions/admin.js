@@ -239,9 +239,9 @@ export async function finishCanvasQaLanguage(context, payload) {
   const denied = await requireAdmin(context, 'Only Jira admins can add a language.');
   if (denied) return denied;
 
-  const finished = await finishLanguageUpload(payload && payload.id, {
-    validate: validateLanguagePair,
-  });
+  // The browser has already parsed the pair; the server checks structure only,
+  // so the call cannot hit the function timeout.
+  const finished = await finishLanguageUpload(payload && payload.id);
   if (finished.error) return errorResult('VALIDATION_ERROR', finished.error);
   await invalidateCanvasSummary(context && context.accountId);
   return { ok: true, data: { pack: finished.pack } };
