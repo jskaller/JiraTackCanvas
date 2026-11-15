@@ -13,8 +13,8 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.158.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-15T09:55Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.159.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-15T10:40Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
 | SDK hash (deployed) | `2fefdcbe554b` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-15.** Development runs the current tree as app **5.158.0**, SDK `2fefdcbe554b`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-15.** Development runs the current tree as app **5.159.0**, SDK `2fefdcbe554b`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -146,6 +146,7 @@
 | Uploaded language packs: Jira admins add a Hunspell .aff/.dic on the canvas page; it is validated structurally and by parsing, stored chunked with hard limits (2/6/6 MB, 20 packs), is selectable on every canvas, cannot be deleted while in use, and is fetched on first use with a phase label in the tool row. Baseline en/es stay bundled; qaLangPack serves only uploaded pairs. | working tree (uncommitted) | **Deployed** 2026-11-14 as 5.156.0 |
 | QA settings page in the dashboard for installation-wide objects: Custom Terms (list, add, CSV import), languages (baseline plus admin uploads/removal) and the sector-pack catalogue. The canvas Words tab is reduced to per-canvas choices (language, Custom Terms switch, pack ticks) with a link to QA settings. getQaSettings resolver; admins and QA-seat holders may open it, uploads admin-only. | working tree (uncommitted) | **Deployed** 2026-11-14 as 5.157.0 |
 | Language upload no longer times out: dictionary chunks are written six-at-a-time instead of sequentially (a 2.5 MB French pair is ~25 writes; sequential hit the resolver's 25 s limit). Sector packs are renamed Glossaries and can now be uploaded as custom glossaries in QA settings (one word per line or a word/definition CSV, 5,000 words/1 MB, delete blocked while a canvas enables it); they are enabled per canvas like the provided packs and checked before the dictionary. | working tree (uncommitted) | **Deployed** 2026-11-15 as 5.158.0 |
+| Language upload is chunked end to end: begin, one call per ~180k characters, then finish (assemble, validate with nspell, publish). A single call carrying a 2.5 MB pair exceeded the resolver's 25 s function limit; the pieces make each invocation small. The UI shows 'Uploading 3 of 10…' and 'Checking the dictionary…'. Glossaries (provided + custom) were added in 5.158.0. | working tree (uncommitted) | **Deployed** 2026-11-15 as 5.159.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

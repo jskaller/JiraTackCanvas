@@ -119,6 +119,129 @@ export async function readLanguagePack(id) {
  * Store a validated pair. `validate` is passed in by the caller so the storage
  * module stays free of the parser (and the parser out of the webtrigger bundle).
  */
+/**
+ * Chunked upload: begin, append pieces, finish.
+ *
+ * A single call carrying a 2.5 MB pair both transfers megabytes and writes 25
+ * KVS values, which is what took the resolver past its 25 s limit. Each call
+ * here is small, so the total can take as long as it needs without any one
+ * invocation timing out.
+ */
+export async function beginLanguageUpload({ name, licence = '', uploadedBy = null }) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName) return { error: 'A language name is required.' };
+
+  const existing = await listLanguagePacks();
+  if (existing.length >= LIMITS.packs) {
+    return { error: `This installation already has ${LIMITS.packs} language packs.` };
+  }
+  const uploaded = await kvsQueryAll(META_PREFIX, { max: 200 });
+  const pending = uploaded.filter((entry) => entry && entry.value && entry.value.status === 'uploading');
+  if (pending.length >= 3) {
+    return { error: 'Another language upload is still in progress.' };
+  }
+
+  const id = `${slug(cleanName)}-${crypto.randomBytes(3).toString('hex')}`;
+  try {
+    await kvsSet(metaKey(id), {
+      id,
+      name: cleanName.slice(0, 60),
+      licence: String(licence || '').slice(0, 200),
+      status: 'uploading',
+      chunks: { aff: 0, dic: 0 },
+      uploadedBy: uploadedBy || null,
+      uploadedAt: new Date().toISOString(),
+    });
+  } catch (e) {
+    return { error: 'The upload could not be started.' };
+  }
+  return { id };
+}
+
+export async function appendLanguageChunk({ id, kind, index, text }) {
+  if (!/^[a-z0-9-]{1,48}$/.test(String(id || ''))) return { error: 'Unknown upload.' };
+  if (kind !== 'aff' && kind !== 'dic') return { error: 'Unknown file.' };
+  if (typeof text !== 'string' || text.length === 0) return { error: 'Empty chunk.' };
+  if (text.length > 200000) return { error: 'Chunk too large.' };
+  const at = Number(index);
+  if (!Number.isInteger(at) || at < 0 || at > 200) return { error: 'Bad chunk index.' };
+
+  let meta;
+  try {
+    meta = await kvsGet(metaKey(id));
+  } catch (e) {
+    return { error: 'The upload could not be read.' };
+  }
+  if (!meta || meta.status !== 'uploading') return { error: 'No upload is in progress.' };
+
+  try {
+    await kvsSet(chunkKey(id, kind, at), text);
+  } catch (e) {
+    return { error: 'That piece could not be stored.' };
+  }
+  const counts = { ...(meta.chunks || { aff: 0, dic: 0 }) };
+  counts[kind] = Math.max(Number(counts[kind]) || 0, at + 1);
+  await kvsSet(metaKey(id), { ...meta, chunks: counts });
+  return { received: counts[kind], kind };
+}
+
+export async function finishLanguageUpload(id, { validate } = {}) {
+  if (!/^[a-z0-9-]{1,48}$/.test(String(id || ''))) return { error: 'Unknown upload.' };
+  let meta;
+  try {
+    meta = await kvsGet(metaKey(id));
+  } catch (e) {
+    return { error: 'The upload could not be read.' };
+  }
+  if (!meta || meta.status !== 'uploading') return { error: 'No upload is in progress.' };
+
+  const counts = meta.chunks || {};
+  if (!Number(counts.aff) || !Number(counts.dic)) {
+    return { error: 'Both the .aff and .dic files are required.' };
+  }
+  const readAll = async (kind) => {
+    const parts = [];
+    for (let index = 0; index < Number(counts[kind] || 0); index += 1) {
+      const chunk = await kvsGet(chunkKey(id, kind, index));
+      if (typeof chunk !== 'string') return null;
+      parts.push(chunk);
+    }
+    return parts.join('');
+  };
+  const [aff, dic] = await Promise.all([readAll('aff'), readAll('dic')]);
+  if (aff === null || dic === null) {
+    return { error: 'The upload was incomplete.' };
+  }
+
+  const affBytes = Buffer.byteLength(aff, 'utf8');
+  const dicBytes = Buffer.byteLength(dic, 'utf8');
+  if (affBytes > LIMITS.affBytes) return { error: `The .aff file is larger than ${LIMITS.affBytes / 1024 / 1024} MB.` };
+  if (dicBytes > LIMITS.dicBytes) return { error: `The .dic file is larger than ${LIMITS.dicBytes / 1024 / 1024} MB.` };
+  if (affBytes + dicBytes > LIMITS.totalBytes) return { error: `The pair is larger than ${LIMITS.totalBytes / 1024 / 1024} MB.` };
+
+  if (typeof validate === 'function') {
+    const check = validate(aff, dic);
+    if (!check.ok) return { error: `That pair does not load as a dictionary: ${check.reason}` };
+  }
+
+  const digest = sha256(`${aff}\u0000${dic}`);
+  const finalMeta = {
+    ...meta,
+    status: 'ready',
+    bytes: affBytes + dicBytes,
+    sha256: digest,
+    version: 1,
+  };
+  try {
+    await kvsSet(metaKey(id), finalMeta);
+  } catch (e) {
+    return { error: 'The dictionary manifest could not be stored.' };
+  }
+  const ids = await readIndex();
+  await writeIndex([...ids, id]);
+  return { pack: finalMeta };
+}
+
 export async function saveLanguagePack({
   name,
   aff,

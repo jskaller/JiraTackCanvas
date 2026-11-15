@@ -41,7 +41,14 @@ import {
 import { readCanvasQaConfig, writeCanvasQaConfig } from '../../lib/qaCanvasConfig.js';
 import { listAllPacks, deleteGlossary, saveGlossary } from '../../lib/qaGlossaries.js';
 import { selectableLanguages } from '../../shared/languages.js';
-import { deleteLanguagePack, listLanguagePacks, saveLanguagePack } from '../../lib/qaLanguagePacks.js';
+import {
+  appendLanguageChunk,
+  beginLanguageUpload,
+  deleteLanguagePack,
+  finishLanguageUpload,
+  listLanguagePacks,
+  saveLanguagePack,
+} from '../../lib/qaLanguagePacks.js';
 import { validateLanguagePair } from '../../lib/languageValidate.js';
 
 const CANVAS_TOKEN_TTL_SECONDS = 2592000;
@@ -199,6 +206,45 @@ export async function setCanvasQaLanguage(context, payload) {
   if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');
   await invalidateCanvasSummary(context && context.accountId);
   return { ok: true, data: { language: written.language } };
+}
+
+export async function beginCanvasQaLanguage(context, payload) {
+  const denied = await requireAdmin(context, 'Only Jira admins can add a language.');
+  if (denied) return denied;
+
+  const begun = await beginLanguageUpload({
+    name: payload && payload.name,
+    licence: payload && payload.licence,
+    uploadedBy: (context && (context.accountId || context.userId)) || null,
+  });
+  if (begun.error) return errorResult('VALIDATION_ERROR', begun.error);
+  return { ok: true, data: { id: begun.id } };
+}
+
+export async function uploadCanvasQaLanguageChunk(context, payload) {
+  const denied = await requireAdmin(context, 'Only Jira admins can add a language.');
+  if (denied) return denied;
+
+  const result = await appendLanguageChunk({
+    id: payload && payload.id,
+    kind: payload && payload.kind,
+    index: payload && payload.index,
+    text: payload && payload.text,
+  });
+  if (result.error) return errorResult('VALIDATION_ERROR', result.error);
+  return { ok: true, data: result };
+}
+
+export async function finishCanvasQaLanguage(context, payload) {
+  const denied = await requireAdmin(context, 'Only Jira admins can add a language.');
+  if (denied) return denied;
+
+  const finished = await finishLanguageUpload(payload && payload.id, {
+    validate: validateLanguagePair,
+  });
+  if (finished.error) return errorResult('VALIDATION_ERROR', finished.error);
+  await invalidateCanvasSummary(context && context.accountId);
+  return { ok: true, data: { pack: finished.pack } };
 }
 
 export async function uploadCanvasQaLanguage(context, payload) {

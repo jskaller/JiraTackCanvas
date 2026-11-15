@@ -4,7 +4,9 @@ import {
   addQaTerm,
   removeQaTerm,
   importQaTerms,
-  uploadCanvasQaLanguage,
+  beginQaLanguage,
+  uploadQaLanguageChunk,
+  finishQaLanguage,
   deleteCanvasQaLanguage,
   uploadQaGlossary,
   deleteQaGlossary,
@@ -149,9 +151,41 @@ export default function QaSettings({ isAdmin, onBack }) {
       setError('A name and both files are required.');
       return;
     }
-    await withBusy(async () => {
-      const result = await uploadCanvasQaLanguage(langName.trim(), langAff, langDic, langLicence.trim());
-      if (result && result.ok) {
+    // A dictionary is megabytes; sending it in one resolver call exceeded the
+    // function timeout. It goes up in pieces, then the server assembles it.
+    const CHUNK = 180000;
+    const pieces = [];
+    for (const [kind, text] of [['aff', langAff], ['dic', langDic]]) {
+      let index = 0;
+      for (let at = 0; at < text.length; at += CHUNK) {
+        pieces.push({ kind, index, text: text.slice(at, at + CHUNK) });
+        index += 1;
+      }
+    }
+
+    setBusy(true);
+    setError(null);
+    try {
+      const begun = await beginQaLanguage(langName.trim(), langLicence.trim());
+      if (!begun || !begun.ok || !begun.data) {
+        setError(messageOf(begun, 'The upload could not be started.'));
+        setBusy(false);
+        return;
+      }
+      const id = begun.data.id;
+      for (let index = 0; index < pieces.length; index += 1) {
+        const piece = pieces[index];
+        setNote(`Uploading ${index + 1} of ${pieces.length}\u2026`);
+        const sent = await uploadQaLanguageChunk(id, piece.kind, piece.index, piece.text);
+        if (!sent || !sent.ok) {
+          setError(messageOf(sent, 'The upload stopped part-way.'));
+          setBusy(false);
+          return;
+        }
+      }
+      setNote('Checking the dictionary\u2026');
+      const finished = await finishQaLanguage(id);
+      if (finished && finished.ok) {
         setLangName('');
         setLangLicence('');
         setLangAff('');
@@ -159,9 +193,12 @@ export default function QaSettings({ isAdmin, onBack }) {
         setNote('Language added. It is available to every canvas.');
         await load();
       } else {
-        setError(messageOf(result, 'That dictionary could not be added.'));
+        setError(messageOf(finished, 'That dictionary could not be validated.'));
       }
-    }, 'That dictionary could not be added.');
+    } catch (e) {
+      setError(e && e.message ? e.message : 'That dictionary could not be added.');
+    }
+    setBusy(false);
   }
 
   async function handleGlossaryFile(event) {

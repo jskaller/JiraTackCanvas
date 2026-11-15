@@ -5,7 +5,10 @@ import { resetKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import { writeCanvasQaConfig } from './qaCanvasConfig.js';
 import {
   LIMITS,
+  appendLanguageChunk,
+  beginLanguageUpload,
   deleteLanguagePack,
+  finishLanguageUpload,
   listLanguagePacks,
   readLanguagePack,
   saveLanguagePack,
@@ -89,4 +92,40 @@ test('a language in use cannot be deleted', async () => {
   const removed = await deleteLanguagePack(saved.pack.id);
   assert.equal(removed.deleted, saved.pack.id);
   assert.deepEqual(await listLanguagePacks(), []);
+});
+
+test('a chunked upload assembles and validates at the end', async () => {
+  const begun = await beginLanguageUpload({ name: 'Chunked', licence: 'test', uploadedBy: 'acc' });
+  assert.ok(begun.id);
+
+  await appendLanguageChunk({ id: begun.id, kind: 'aff', index: 0, text: AFF });
+  await appendLanguageChunk({ id: begun.id, kind: 'dic', index: 0, text: DIC.slice(0, 5) });
+  await appendLanguageChunk({ id: begun.id, kind: 'dic', index: 1, text: DIC.slice(5) });
+
+  const finished = await finishLanguageUpload(begun.id, { validate: () => ({ ok: true }) });
+  assert.ok(finished.pack);
+  assert.equal(finished.pack.status, 'ready');
+
+  const pack = await readLanguagePack(begun.id);
+  assert.equal(pack.aff, AFF);
+  assert.equal(pack.dic, DIC);
+  assert.deepEqual((await listLanguagePacks()).map((item) => item.id), [begun.id]);
+});
+
+test('an incomplete or invalid chunked upload is refused', async () => {
+  const begun = await beginLanguageUpload({ name: 'Broken' });
+  await appendLanguageChunk({ id: begun.id, kind: 'aff', index: 0, text: AFF });
+  // The .dic was never sent.
+  const incomplete = await finishLanguageUpload(begun.id, { validate: () => ({ ok: true }) });
+  assert.match(String(incomplete.error), /Both the \.aff and \.dic/);
+});
+
+test('chunks are only accepted while an upload is open', async () => {
+  const begun = await beginLanguageUpload({ name: 'Closed' });
+  await appendLanguageChunk({ id: begun.id, kind: 'aff', index: 0, text: AFF });
+  await appendLanguageChunk({ id: begun.id, kind: 'dic', index: 0, text: DIC });
+  await finishLanguageUpload(begun.id, { validate: () => ({ ok: true }) });
+
+  const late = await appendLanguageChunk({ id: begun.id, kind: 'dic', index: 1, text: 'x' });
+  assert.match(String(late.error), /No upload/);
 });

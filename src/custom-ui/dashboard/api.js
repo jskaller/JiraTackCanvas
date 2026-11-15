@@ -91,6 +91,18 @@ export function uploadCanvasQaLanguage(name, aff, dic, licence) {
   return invoke('uploadCanvasQaLanguage', { name, aff, dic, licence: licence || '' });
 }
 
+export function beginQaLanguage(name, licence) {
+  return invoke('beginCanvasQaLanguage', { name, licence: licence || '' });
+}
+
+export function uploadQaLanguageChunk(id, kind, index, text) {
+  return invoke('uploadCanvasQaLanguageChunk', { id, kind, index, text });
+}
+
+export function finishQaLanguage(id) {
+  return invoke('finishCanvasQaLanguage', { id });
+}
+
 export function deleteCanvasQaLanguage(id) {
   return invoke('deleteCanvasQaLanguage', { id });
 }

@@ -907,9 +907,14 @@ Success:  { ok: true, data: { languages: [{ id, name, version, bundled, bytes? }
 
 - Baseline packs (`en`, `es`) are **bundled with the engine** and are listed for completeness; only
   uploaded packs are served here, and only when a canvas selects one.
-- Packs are installation-wide (like Custom Terms), uploaded by a **Jira admin** from the canvas
-  page, and stored **chunked** because a dictionary exceeds one KVS value. The manifest carries
-  chunk counts, byte sizes, a SHA-256 and the uploader.
+- Packs are installation-wide (like Custom Terms), uploaded by a **Jira admin** from QA settings,
+  and stored **chunked** because a dictionary exceeds one KVS value. The manifest carries chunk
+  counts, byte sizes, a SHA-256 and the uploader.
+- **Uploads are chunked calls**: `beginCanvasQaLanguage` → `uploadCanvasQaLanguageChunk` (≤ 200k
+  characters each) → `finishCanvasQaLanguage`, which assembles, validates and publishes. A single
+  call carrying a 2.5 MB pair transfers megabytes and writes ~25 KVS values, which exceeds the
+  resolver's 25 s limit; the chunked path has no such call. `uploadCanvasQaLanguage` remains for
+  small pairs and tests.
 - **Hard limits**: `.aff` ≤ 2 MB, `.dic` ≤ 6 MB, pair ≤ 6 MB, 20 packs per installation. Over the
   limit is refused, not warned.
 - Validation is structural and real: the `.aff` must declare `SET`, the `.dic` must declare at least
