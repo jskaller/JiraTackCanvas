@@ -2251,13 +2251,26 @@ async function init(config) {
           }
           if (current) {
             current.qaDictionaries = { ...(current.qaDictionaries || {}), [language]: data };
+            // A pack uploaded after this canvas loaded is still usable; keep the
+            // chip honest rather than saying "no dictionary" beside a result.
+            if (!current.qaLanguages.some((item) => item.id === language)) {
+              current.qaLanguages = [...current.qaLanguages, { id: language, name: data.name || language }];
+            }
+            if (current.qaLauncher) {
+              current.qaLauncher.setLanguage({
+                id: language,
+                name: data.name || language,
+                available: true,
+                detected: !current.qaCanvasLanguage || current.qaCanvasLanguage === 'auto',
+              });
+            }
           }
           return collectSpellingIssues(packsForScan, language, data);
         } catch (e) {
           return {
             ok: false,
             error: e && e.code === 'NOT_FOUND'
-              ? `No ${language.toUpperCase()} dictionary is installed. Choose another language on the canvas page.`
+              ? `No ${language.toUpperCase()} dictionary is installed. Add one in QA settings, or choose another language on the canvas page.`
               : `The ${language.toUpperCase()} dictionary could not be loaded.`,
           };
         }

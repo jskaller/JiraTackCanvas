@@ -130,13 +130,31 @@ export async function readLanguagePack(id) {
  * here is small, so the total can take as long as it needs without any one
  * invocation timing out.
  */
-export async function beginLanguageUpload({ name, licence = '', uploadedBy = null }) {
+export async function beginLanguageUpload({ name, code, licence = '', uploadedBy = null }) {
   const cleanName = String(name || '').trim();
   if (!cleanName) return { error: 'A language name is required.' };
+
+  // The id is the language code, so a page with lang="fr" finds this pack with
+  // no configuration at all. One pack per code; replace by removing first.
+  const cleanCode = String(code || '').trim().toLowerCase();
+  if (!/^[a-z]{2,3}$/.test(cleanCode)) {
+    return { error: 'A two- or three-letter language code is required (e.g. fr).' };
+  }
 
   const existing = await listLanguagePacks();
   if (existing.length >= LIMITS.packs) {
     return { error: `This installation already has ${LIMITS.packs} language packs.` };
+  }
+  if (existing.some((pack) => pack.id === cleanCode || pack.code === cleanCode)) {
+    return { error: `A dictionary for "${cleanCode}" is already installed. Remove it first.` };
+  }
+  // An upload that never finished is still occupying the code.
+  try {
+    if (await kvsGet(metaKey(cleanCode))) {
+      return { error: `A dictionary for "${cleanCode}" is already installed. Remove it first.` };
+    }
+  } catch (e) {
+    // Fall through; the write below will surface a real storage problem.
   }
   const uploaded = await kvsQueryAll(META_PREFIX, { max: 200 });
   const pending = uploaded.filter((entry) => entry && entry.value && entry.value.status === 'uploading');
@@ -144,10 +162,11 @@ export async function beginLanguageUpload({ name, licence = '', uploadedBy = nul
     return { error: 'Another language upload is still in progress.' };
   }
 
-  const id = `${slug(cleanName)}-${crypto.randomBytes(3).toString('hex')}`;
+  const id = cleanCode;
   try {
     await kvsSet(metaKey(id), {
       id,
+      code: cleanCode,
       name: cleanName.slice(0, 60),
       licence: String(licence || '').slice(0, 200),
       status: 'uploading',

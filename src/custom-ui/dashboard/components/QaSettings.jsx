@@ -34,6 +34,7 @@ export default function QaSettings({ isAdmin, onBack }) {
   const [importReport, setImportReport] = useState(null);
 
   const [langName, setLangName] = useState('');
+  const [langCode, setLangCode] = useState('');
   const [langLicence, setLangLicence] = useState('');
   const [langAff, setLangAff] = useState('');
   const [langDic, setLangDic] = useState('');
@@ -179,7 +180,13 @@ export default function QaSettings({ isAdmin, onBack }) {
         return;
       }
 
-      const begun = await beginQaLanguage(langName.trim(), langLicence.trim());
+      const code = langCode.trim().toLowerCase();
+      if (!/^[a-z]{2,3}$/.test(code)) {
+        setError('A two- or three-letter language code is required (e.g. fr).');
+        setBusy(false);
+        return;
+      }
+      const begun = await beginQaLanguage(langName.trim(), code, langLicence.trim());
       if (!begun || !begun.ok || !begun.data) {
         setError(messageOf(begun, 'The upload could not be started.'));
         setBusy(false);
@@ -200,6 +207,7 @@ export default function QaSettings({ isAdmin, onBack }) {
       const finished = await finishQaLanguage(id);
       if (finished && finished.ok) {
         setLangName('');
+        setLangCode('');
         setLangLicence('');
         setLangAff('');
         setLangDic('');
@@ -389,7 +397,7 @@ export default function QaSettings({ isAdmin, onBack }) {
                   {language.licence ? ` \u2014 ${language.licence}` : ''}
                 </span>
                 <span className="jt-url-count">
-                  {[`v${language.version}`, language.bytes ? `${Math.round(language.bytes / 1024)} KB` : '', language.uploadedBy || '']
+                  {[language.id, `v${language.version}`, language.bytes ? `${Math.round(language.bytes / 1024)} KB` : '', language.uploadedBy || '']
                     .filter(Boolean)
                     .join(' \u00b7 ')}
                 </span>
@@ -420,6 +428,13 @@ export default function QaSettings({ isAdmin, onBack }) {
               />
               <input
                 type="text"
+                placeholder="Code (e.g. fr)"
+                value={langCode}
+                maxLength={3}
+                onChange={(event) => setLangCode(event.target.value)}
+              />
+              <input
+                type="text"
                 placeholder="Source / licence note (optional)"
                 value={langLicence}
                 maxLength={200}
@@ -442,8 +457,10 @@ export default function QaSettings({ isAdmin, onBack }) {
               {busy ? 'Adding\u2026' : 'Add language'}
             </button>
             <p className="jt-muted">
-              The pair is parsed before it is stored; a file that does not load is refused. A
-              language cannot be removed while a canvas uses it.
+              The <strong>code</strong> is what a page&apos;s <code>lang</code> attribute matches, so a
+              French pack added as <code>fr</code> needs no canvas configuration. The pair is parsed in
+              this browser before it is uploaded; a file that does not load is refused. A language
+              cannot be removed while a canvas uses it.
             </p>
           </>
         ) : (

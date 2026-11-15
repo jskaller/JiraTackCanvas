@@ -95,7 +95,7 @@ test('a language in use cannot be deleted', async () => {
 });
 
 test('a chunked upload assembles and validates at the end', async () => {
-  const begun = await beginLanguageUpload({ name: 'Chunked', licence: 'test', uploadedBy: 'acc' });
+  const begun = await beginLanguageUpload({ name: 'Chunked', code: 'fr', licence: 'test', uploadedBy: 'acc' });
   assert.ok(begun.id);
 
   await appendLanguageChunk({ id: begun.id, kind: 'aff', index: 0, text: AFF });
@@ -116,7 +116,7 @@ test('a chunked upload assembles and validates at the end', async () => {
 });
 
 test('an incomplete or invalid chunked upload is refused', async () => {
-  const begun = await beginLanguageUpload({ name: 'Broken' });
+  const begun = await beginLanguageUpload({ name: 'Broken', code: 'de' });
   await appendLanguageChunk({ id: begun.id, kind: 'aff', index: 0, text: AFF });
   // The .dic was never sent.
   const incomplete = await finishLanguageUpload(begun.id);
@@ -124,7 +124,7 @@ test('an incomplete or invalid chunked upload is refused', async () => {
 });
 
 test('chunks are only accepted while an upload is open', async () => {
-  const begun = await beginLanguageUpload({ name: 'Closed' });
+  const begun = await beginLanguageUpload({ name: 'Closed', code: 'nl' });
   await appendLanguageChunk({ id: begun.id, kind: 'aff', index: 0, text: AFF });
   await appendLanguageChunk({ id: begun.id, kind: 'dic', index: 0, text: DIC });
   await finishLanguageUpload(begun.id);
@@ -134,9 +134,20 @@ test('chunks are only accepted while an upload is open', async () => {
 });
 
 test('a dictionary without a SET directive is refused at finish', async () => {
-  const begun = await beginLanguageUpload({ name: 'NoSet' });
+  const begun = await beginLanguageUpload({ name: 'NoSet', code: 'it' });
   await appendLanguageChunk({ id: begun.id, kind: 'aff', index: 0, text: 'this is not an affix file\n' });
   await appendLanguageChunk({ id: begun.id, kind: 'dic', index: 0, text: '1\nbonjour\n' });
   const finished = await finishLanguageUpload(begun.id);
   assert.match(String(finished.error), /SET directive/);
+});
+
+test('the id is the language code, and a second pack for it is refused', async () => {
+  const first = await beginLanguageUpload({ name: 'French', code: 'fr' });
+  assert.equal(first.id, 'fr');
+
+  const second = await beginLanguageUpload({ name: 'French (again)', code: 'fr' });
+  assert.match(String(second.error), /already installed/);
+
+  const bad = await beginLanguageUpload({ name: 'Nope', code: 'fr-FR' });
+  assert.match(String(bad.error), /two- or three-letter/);
 });

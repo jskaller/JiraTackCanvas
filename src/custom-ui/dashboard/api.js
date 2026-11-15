@@ -91,8 +91,8 @@ export function uploadCanvasQaLanguage(name, aff, dic, licence) {
   return invoke('uploadCanvasQaLanguage', { name, aff, dic, licence: licence || '' });
 }
 
-export function beginQaLanguage(name, licence) {
-  return invoke('beginCanvasQaLanguage', { name, licence: licence || '' });
+export function beginQaLanguage(name, code, licence) {
+  return invoke('beginCanvasQaLanguage', { name, code, licence: licence || '' });
 }
 
 export function uploadQaLanguageChunk(id, kind, index, text) {

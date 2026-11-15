@@ -910,8 +910,10 @@ Success:  { ok: true, data: { languages: [{ id, name, version, bundled, bytes? }
 - Packs are installation-wide (like Custom Terms), uploaded by a **Jira admin** from QA settings,
   and stored **chunked** because a dictionary exceeds one KVS value. The manifest carries chunk
   counts, byte sizes, a SHA-256 and the uploader.
-- **Uploads are chunked calls**: `beginCanvasQaLanguage` → `uploadCanvasQaLanguageChunk` (≤ 200k
-  characters each) → `finishCanvasQaLanguage`, which publishes. The **browser parses the pair**
+- **Uploads are chunked calls**: `beginCanvasQaLanguage` (with the language `code`, e.g. `fr`) →
+  `uploadCanvasQaLanguageChunk` (≤ 200k characters each) → `finishCanvasQaLanguage`, which
+  publishes. The pack's id **is** the code, so a page with `lang="fr"` uses it with no canvas
+  configuration; one pack per code (remove first to replace). The **browser parses the pair**
   with the same nspell build the checker uses before the first chunk is sent; the server then
   checks structure from the first chunk of each file (`SET`, a declared word count) and never
   reassembles the dictionary. Reading ~25 chunks and parsing 2.5 MB inside one resolver call

@@ -214,6 +214,7 @@ export async function beginCanvasQaLanguage(context, payload) {
 
   const begun = await beginLanguageUpload({
     name: payload && payload.name,
+    code: payload && payload.code,
     licence: payload && payload.licence,
     uploadedBy: (context && (context.accountId || context.userId)) || null,
   });
