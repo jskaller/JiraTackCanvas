@@ -17,6 +17,8 @@ import {
   setCanvasQaTermsEnabled,
   uploadCanvasQaLanguage,
   deleteCanvasQaLanguage,
+  uploadQaGlossary,
+  deleteQaGlossary,
 } from './admin.js';
 
 beforeEach(async () => {
@@ -183,4 +185,30 @@ test('a plain user cannot open QA settings', async () => {
   await mutateInstallationConfig((config) => ({ ...config, qaPackEnabled: true }));
   const allowed = await getQaSettings(USER_CONTEXT);
   assert.equal(allowed.ok, true);
+});
+
+test('a QA user can add a glossary, and it appears in QA settings and on a canvas', async () => {
+  await mutateInstallationConfig((config) => ({ ...config, qaPackEnabled: true }));
+  const canvas = await seedCanvas();
+
+  const saved = await uploadQaGlossary(USER_CONTEXT, {
+    name: 'Service lines',
+    csv: 'word\nMontefiore\npaclitaxel\n',
+  });
+  assert.equal(saved.ok, true);
+  const glossaryId = saved.data.glossary.id;
+
+  const settings = await getQaSettings(USER_CONTEXT);
+  const custom = settings.data.packs.find((pack) => pack.custom);
+  assert.equal(custom.name, 'Service lines');
+  assert.equal(custom.wordCount, 2);
+
+  const canvasData = await getCanvasQaTerms(USER_CONTEXT, { canvasKey: canvas.key });
+  assert.ok(canvasData.data.packs.some((pack) => pack.id === glossaryId && pack.custom));
+
+  const set = await setCanvasQaPacks(USER_CONTEXT, { canvasKey: canvas.key, packs: [glossaryId] });
+  assert.deepEqual(set.data.packs, [glossaryId]);
+
+  const blocked = await deleteQaGlossary(USER_CONTEXT, { id: glossaryId });
+  assert.match(String(blocked.error.message), /1 canvas use this glossary/);
 });

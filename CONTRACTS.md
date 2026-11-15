@@ -874,7 +874,7 @@ Auth:     Bearer, scope create | view | universal (guests excluded)
 Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
 Success:  { ok: true, data: {
               packs: [{ id, name, sector, description, language, version,
-                        licence, sample, wordCount, enabled }] } }
+                        licence, sample, custom, wordCount, enabled }] } }
           { ok: true, data: { id, name, version, words: [string] } }
           { ok: true, data: { packs: [string] } }
 ```
@@ -884,7 +884,10 @@ Success:  { ok: true, data: {
   longer exist are dropped rather than stored, so a retired pack cannot keep suppressing words.
 - `op: "words"` returns one pack's list and version. Words are **data**, not code: the extension
   checks them before the dictionary, so MV3's remote-code rule is not involved.
-- The current catalogue is **two sample packs** (`sample: true`), used to prove the pipeline:
+- The catalogue is the **provided packs** plus the installation's **custom glossaries** (`custom: true`,
+  uploaded through the resolver as a word list). Both are installation-wide and enabled per canvas;
+  a glossary can be removed only while no canvas enables it.
+- The current provided catalogue is **two sample packs** (`sample: true`), used to prove the pipeline:
   catalogue → per-canvas switch → delivery → pre-check. They are not licensed dictionaries and
   must be replaced by a sourced, versioned list before release.
 - A pack word is accepted for that canvas only; so is a word from Custom Terms (§3.18). Disabling

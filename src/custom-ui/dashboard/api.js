@@ -99,6 +99,14 @@ export function setCanvasQaLanguage(canvasKey, language) {
   return invoke('setCanvasQaLanguage', { canvasKey, language });
 }
 
+export function uploadQaGlossary(name, csv) {
+  return invoke('uploadQaGlossary', { name, csv });
+}
+
+export function deleteQaGlossary(id) {
+  return invoke('deleteQaGlossary', { id });
+}
+
 export function setCanvasQaPacks(canvasKey, packs) {
   return invoke('setCanvasQaPacks', { canvasKey, packs: packs || [] });
 }

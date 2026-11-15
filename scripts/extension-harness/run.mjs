@@ -914,7 +914,7 @@ async function main() {
         })()`));
         record(
           'qa: an enabled sector pack stops its words being flagged',
-          /Packs: Medical/.test(String(qaPack.label)) && qaPack.flagged === false,
+          /Glossaries: Medical/.test(String(qaPack.label)) && qaPack.flagged === false,
           JSON.stringify(qaPack),
         );
 

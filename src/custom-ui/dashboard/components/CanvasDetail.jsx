@@ -506,14 +506,14 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
             </a>
           </div>
           <p className="jt-muted">
-            Custom Terms, languages and the pack catalogue are shared by every canvas and are
+            Custom Terms, languages and glossaries are shared by every canvas and are
             edited in QA settings. This canvas only chooses whether to apply them.
           </p>
           {termsError && <div className="jt-banner jt-banner-error">{termsError}</div>}
           {termsNote && <p className="jt-muted">{termsNote}</p>}
 
           <div className="jt-form-field">
-            <span>Sector packs</span>
+            <span>Glossaries</span>
             {packs.length === 0 ? (
               <div className="jt-muted">No packs available.</div>
             ) : (

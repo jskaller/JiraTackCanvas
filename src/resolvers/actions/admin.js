@@ -39,7 +39,7 @@ import {
   removeDictionaryWord,
 } from '../../lib/qaDictionary.js';
 import { readCanvasQaConfig, writeCanvasQaConfig } from '../../lib/qaCanvasConfig.js';
-import { listPacks, resolvePackIds } from '../../lib/qaPacks.js';
+import { listAllPacks, deleteGlossary, saveGlossary } from '../../lib/qaGlossaries.js';
 import { selectableLanguages } from '../../shared/languages.js';
 import { deleteLanguagePack, listLanguagePacks, saveLanguagePack } from '../../lib/qaLanguagePacks.js';
 import { validateLanguagePair } from '../../lib/languageValidate.js';
@@ -91,7 +91,11 @@ export async function getQaSettings(context) {
   const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can open QA settings.');
   if (denied) return denied;
 
-  const [words, uploaded] = await Promise.all([readDictionary(), listLanguagePacks()]);
+  const [words, uploaded, allPacks] = await Promise.all([
+    readDictionary(),
+    listLanguagePacks(),
+    listAllPacks(),
+  ]);
   return {
     ok: true,
     data: {
@@ -109,7 +113,7 @@ export async function getQaSettings(context) {
           uploadedBy: pack.uploadedBy,
         })),
       ],
-      packs: listPacks(),
+      packs: allPacks,
     },
   };
 }
@@ -150,7 +154,7 @@ export async function getCanvasQaTerms(context, payload) {
           uploadedBy: pack.uploadedBy,
         })),
       ],
-      packs: listPacks().map((pack) => ({ ...pack, enabled: enabledPacks.has(pack.id) })),
+      packs: (await listAllPacks()).map((pack) => ({ ...pack, enabled: enabledPacks.has(pack.id) })),
     },
   };
 }
@@ -233,6 +237,35 @@ export async function deleteCanvasQaLanguage(context, payload) {
   return { ok: true, data: { id: removed.deleted } };
 }
 
+export async function uploadQaGlossary(context, payload) {
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can add a glossary.');
+  if (denied) return denied;
+
+  const name = payload && typeof payload.name === 'string' ? payload.name.trim() : '';
+  const text = payload && typeof payload.csv === 'string' ? payload.csv : '';
+  if (!name) return errorResult('BAD_REQUEST', 'A glossary name is required.');
+
+  const saved = await saveGlossary({
+    name,
+    text,
+    uploadedBy: (context && (context.accountId || context.userId)) || null,
+  });
+  if (saved.error) return errorResult('VALIDATION_ERROR', saved.error);
+  return { ok: true, data: saved };
+}
+
+export async function deleteQaGlossary(context, payload) {
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can remove a glossary.');
+  if (denied) return denied;
+
+  const id = payload && typeof payload.id === 'string' ? payload.id.trim() : '';
+  if (!id) return errorResult('BAD_REQUEST', 'A glossary id is required.');
+
+  const removed = await deleteGlossary(id);
+  if (removed.error) return errorResult('VALIDATION_ERROR', removed.error);
+  return { ok: true, data: { id: removed.deleted } };
+}
+
 export async function setCanvasQaPacks(context, payload) {
   const canvasKey = canvasKeyOf(payload);
   if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
@@ -242,7 +275,7 @@ export async function setCanvasQaPacks(context, payload) {
 
   const written = await writeCanvasQaConfig(
     canvasKey,
-    { packs: resolvePackIds(payload && payload.packs) },
+    { packs: payload && Array.isArray(payload.packs) ? payload.packs : [] },
     { by: (context && (context.accountId || context.userId)) || null },
   );
   if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');

@@ -6,6 +6,8 @@ import {
   importQaTerms,
   uploadCanvasQaLanguage,
   deleteCanvasQaLanguage,
+  uploadQaGlossary,
+  deleteQaGlossary,
 } from '../api';
 
 /**
@@ -32,6 +34,9 @@ export default function QaSettings({ isAdmin, onBack }) {
   const [langLicence, setLangLicence] = useState('');
   const [langAff, setLangAff] = useState('');
   const [langDic, setLangDic] = useState('');
+  const [glossName, setGlossName] = useState('');
+  const [glossText, setGlossText] = useState('');
+  const [glossReport, setGlossReport] = useState(null);
 
   function messageOf(result, fallback) {
     return (result && result.error && result.error.message) || fallback;
@@ -157,6 +162,49 @@ export default function QaSettings({ isAdmin, onBack }) {
         setError(messageOf(result, 'That dictionary could not be added.'));
       }
     }, 'That dictionary could not be added.');
+  }
+
+  async function handleGlossaryFile(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    try {
+      setGlossText(await file.text());
+      setGlossReport(null);
+    } catch (e) {
+      setError('That file could not be read.');
+    }
+  }
+
+  async function handleUploadGlossary() {
+    if (!glossName.trim() || !glossText.trim()) {
+      setError('A name and a word list are required.');
+      return;
+    }
+    await withBusy(async () => {
+      setGlossReport(null);
+      const result = await uploadQaGlossary(glossName.trim(), glossText);
+      if (result && result.ok) {
+        setGlossName('');
+        setGlossText('');
+        setGlossReport(result.data || null);
+        setNote('Glossary added. Enable it on each canvas that needs it.');
+        await load();
+      } else {
+        setError(messageOf(result, 'That glossary could not be added.'));
+      }
+    }, 'That glossary could not be added.');
+  }
+
+  async function handleDeleteGlossary(id) {
+    await withBusy(async () => {
+      const result = await deleteQaGlossary(id);
+      if (result && result.ok) {
+        setNote('Glossary removed.');
+        await load();
+      } else {
+        setError(messageOf(result, 'That glossary could not be removed.'));
+      }
+    }, 'That glossary could not be removed.');
   }
 
   async function handleDeleteLanguage(id) {
@@ -354,12 +402,15 @@ export default function QaSettings({ isAdmin, onBack }) {
       </section>
 
       <section className="jt-section">
-        <h3>Sector packs</h3>
+        <h3>Glossaries</h3>
         <p className="jt-muted">
-          Word lists shipped with JiraTack. A canvas enables the ones it needs on its Words tab.
+          Word lists that are correct for this client: brand names, service lines, product
+          vocabulary. Enable the ones each canvas needs on its Words tab.
         </p>
+
+        <h4>Provided</h4>
         <div className="jt-term-list">
-          {packs.map((pack) => (
+          {packs.filter((pack) => !pack.custom).map((pack) => (
             <div className="jt-url-item" key={pack.id}>
               <span>
                 <strong>{pack.name}</strong>
@@ -371,6 +422,73 @@ export default function QaSettings({ isAdmin, onBack }) {
             </div>
           ))}
         </div>
+
+        <h4>Custom</h4>
+        {packs.filter((pack) => pack.custom).length === 0 ? (
+          <div className="jt-muted">No custom glossaries yet.</div>
+        ) : (
+          <div className="jt-term-list">
+            {packs.filter((pack) => pack.custom).map((pack) => (
+              <div className="jt-url-item" key={pack.id}>
+                <span>
+                  <strong>{pack.name}</strong>
+                  {` \u2014 ${pack.wordCount} words`}
+                </span>
+                <button
+                  type="button"
+                  className="jt-link-button"
+                  disabled={busy}
+                  onClick={() => handleDeleteGlossary(pack.id)}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="jt-rename-row">
+          <input
+            type="text"
+            placeholder="Glossary name (e.g. Service lines)"
+            value={glossName}
+            maxLength={60}
+            onChange={(event) => setGlossName(event.target.value)}
+          />
+          <label className="jt-muted">
+            CSV file (or paste below)
+            <input type="file" accept=".csv,.txt,text/csv,text/plain" onChange={handleGlossaryFile} />
+          </label>
+          <button
+            type="button"
+            disabled={busy || !glossName.trim() || !glossText.trim()}
+            onClick={handleUploadGlossary}
+          >
+            Add glossary
+          </button>
+        </div>
+        <textarea
+          rows={4}
+          value={glossText}
+          placeholder="word&#10;Montefiore&#10;paclitaxel&#10;&#10;or: word,definition"
+          onChange={(event) => {
+            setGlossText(event.target.value);
+            setGlossReport(null);
+          }}
+        />
+        <p className="jt-muted">
+          One word per line, or a CSV with a <code>word</code> column. Single words only; 5,000
+          words and 1 MB per glossary. A glossary cannot be removed while a canvas uses it.
+        </p>
+        {glossReport && (
+          <p className="jt-muted">
+            {`${glossReport.glossary ? glossReport.glossary.wordCount : 0} words added`}
+            {glossReport.duplicates ? ` \u00b7 ${glossReport.duplicates} duplicates` : ''}
+            {glossReport.rejected && glossReport.rejected.length > 0
+              ? ` \u00b7 ${glossReport.rejected.length} rejected (row ${glossReport.rejected[0].row}: ${glossReport.rejected[0].reason})`
+              : ''}
+          </p>
+        )}
       </section>
     </div>
   );

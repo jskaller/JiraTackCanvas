@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { kvsDelete, kvsGet, kvsQueryAll, kvsSet } from './kvs.js';
+import { mapLimit } from './concurrency.js';
 
 /**
  * Customer-supplied language packs (Hunspell `.aff` + `.dic`).
@@ -166,12 +167,13 @@ export async function saveLanguagePack({
       parts.push(text.slice(index, index + LIMITS.chunkChars));
     }
     chunks[kind] = parts.length;
-    for (let index = 0; index < parts.length; index += 1) {
-      try {
-        await kvsSet(chunkKey(id, kind, index), parts[index]);
-      } catch (e) {
-        return { error: 'The dictionary could not be stored.' };
-      }
+    // A 2.5 MB dictionary is ~25 chunks; one sequential write each is what
+    // pushed the upload past the resolver's 25 s limit. Six at a time keeps the
+    // write under a second or two without hammering KVS.
+    try {
+      await mapLimit(parts, 6, (part, index) => kvsSet(chunkKey(id, kind, index), part));
+    } catch (e) {
+      return { error: 'The dictionary could not be stored.' };
     }
   }
 

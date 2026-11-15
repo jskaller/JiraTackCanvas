@@ -2319,8 +2319,8 @@ export function createQaLauncher({
       if (activePacks.length > 0) {
         const packs = document.createElement('span');
         packs.dataset.qaPacks = 'true';
-        packs.textContent = `Packs: ${activePacks.map((pack) => pack.name).join(', ')}`;
-        packs.title = 'Sector word lists switched on for this canvas. Manage them on the canvas page in Jira.';
+        packs.textContent = `Glossaries: ${activePacks.map((pack) => pack.name).join(', ')}`;
+        packs.title = 'Word lists switched on for this canvas. Manage them in QA settings.';
         packs.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fafbfc;color:#42526e;font:inherit;font-size:10px;';
         entry.decisionLine.appendChild(packs);
       }

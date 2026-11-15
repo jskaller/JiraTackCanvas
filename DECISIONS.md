@@ -885,7 +885,9 @@ raise, and how does changing it behave?
    removed, imported and switched on the Jira canvas page (Words tab), by an admin or a holder of
    a QA seat. The dock shows a read-only summary; the finding menu and the audit remain the places
    to add or remove a term at the moment it is noticed.
-8. **Sector packs are data, enabled per canvas.** A pack is a versioned word list served from the
+8. **Glossaries are data, enabled per canvas.** Provided packs and customer-uploaded glossaries are
+   the same object: a named word list, installation-wide, enabled per canvas, checked before the
+   dictionary. The customer-uploaded form is a "custom glossary". A pack is a versioned word list served from the
    server and enabled per canvas; the engine holds each active pack as a set consulted before the
    dictionary, so disabling one needs no re-parse. Packs are additive and never replace the base
    list. The first two are labelled samples; a release pack needs a licensed source and a review

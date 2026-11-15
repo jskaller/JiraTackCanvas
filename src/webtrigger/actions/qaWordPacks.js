@@ -1,6 +1,6 @@
 import { errorResult } from '../../lib/errors.js';
 import { canAccessCanvas } from '../middleware/scope.js';
-import { listPacks, packWords, resolvePackIds } from '../../lib/qaPacks.js';
+import { listAllPacks, readAnyPackWords, resolveAnyPackIds } from '../../lib/qaGlossaries.js';
 import { readCanvasQaConfig, writeCanvasQaConfig } from '../../lib/qaCanvasConfig.js';
 
 /**
@@ -37,7 +37,7 @@ function validate(payload, claims) {
     op,
     canvasId,
     id,
-    packs: resolvePackIds(payload && payload.packs),
+    packs: payload && Array.isArray(payload.packs) ? payload.packs : [],
   };
 }
 
@@ -46,7 +46,7 @@ export async function qaWordPacks(payload, claims) {
   if (request.error) return request.error;
 
   if (request.op === 'words') {
-    const pack = packWords(request.id);
+    const pack = await readAnyPackWords(request.id);
     if (!pack) return errorResult('NOT_FOUND', 'That pack does not exist.');
     return { ok: true, data: pack };
   }
@@ -54,7 +54,7 @@ export async function qaWordPacks(payload, claims) {
   if (request.op === 'set') {
     const config = await writeCanvasQaConfig(
       request.canvasId,
-      { packs: request.packs },
+      { packs: await resolveAnyPackIds(request.packs) },
       { by: claims.sub },
     );
     if (!config) return errorResult('INTERNAL', 'That setting could not be stored.');
@@ -66,7 +66,7 @@ export async function qaWordPacks(payload, claims) {
   return {
     ok: true,
     data: {
-      packs: listPacks().map((pack) => ({ ...pack, enabled: enabled.has(pack.id) })),
+      packs: (await listAllPacks()).map((pack) => ({ ...pack, enabled: enabled.has(pack.id) })),
     },
   };
 }
