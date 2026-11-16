@@ -68,7 +68,7 @@ function pageServer() {
       // result as if the whole page had been read. The typo is deliberately
       // past block 60, so finding it proves the page was scanned to the end.
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      const filler = Array.from({ length: 140 }, (_, index) => (
+      const filler = Array.from({ length: 600 }, (_, index) => (
         `<p>Filler paragraph ${index} about unrelated matters and nothing in particular.</p>`
       )).join('');
       res.end(PAGE('Long fixture', `<div id="long">${filler}<p id="long-target">This sentense sits near the end of a long page.</p></div>`));
@@ -77,12 +77,28 @@ function pageServer() {
 
     if (url.pathname === '/fr') {
       // Every word here is in the fixture French pack below, so a finding other
-      // than "bonjor" means the English words were used instead.
+      // than "bonjor" means the English words were used instead. "Bart De
+      // Wever" is mid-sentence: names are reported as skipped, not flagged.
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Bonjour</title></head>
         <body>
           <h1>Bonjour</h1>
-          <p id="fr-copy">bonjour, les informations que le patient a sont justes et claires; tandis que bonjor arrive.</p>
+          <p id="fr-copy">bonjour, les informations que le patient a sont justes et claires; tandis que bonjor arrive chez Bart De Wever.</p>
+          <script nonce="abc" src="/page.js"></script>
+        </body></html>`);
+      return;
+    }
+
+    if (url.pathname === '/mismatch') {
+      // French prose on a page that declares English. A dictionary that cannot
+      // match the page must say so, not flag every word.
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Mismatch</title></head>
+        <body>
+          <h1>Mismatch</h1>
+          <p id="mismatch-copy">Les informations sur le traitement sont claires et le patient va bien, tandis que les resultats arrivent demain matin avec les documents signes par le medecin du service.</p>
+          <p>Le personnel du service confirme que les horaires restent les memes pour toute la semaine et que les rendez vous sont deja pris par les equipes.</p>
+          <p>Nous avons recu les nouvelles listes de medicaments et les consignes pour chaque patient, avec les numeros de telephone et les adresses des centres.</p>
           <script nonce="abc" src="/page.js"></script>
         </body></html>`);
       return;
@@ -364,7 +380,7 @@ function apiServer(state) {
                 name: 'French',
                 version: 1,
                 aff: 'SET UTF-8\n',
-                dic: '13\nbonjour\nles\ninformations\nque\nle\npatient\na\nsont\njustes\net\nclaires\ntandis\narrive\n',
+                dic: '14\nbonjour\nles\ninformations\nque\nle\npatient\na\nsont\njustes\net\nclaires\ntandis\narrive\nchez\n',
               },
             });
             return;

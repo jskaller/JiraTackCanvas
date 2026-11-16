@@ -83,7 +83,7 @@ const DECISION_COLOURS = {
 // Rendering cap, not a scan cap: every finding is marked and in the review
 // queue, this only bounds how many row elements exist at once. 50 was low
 // enough that a full-page run looked truncated.
-const MAX_ROWS = 250;
+const MAX_ROWS = 500;
 const SAVE_DELAY = 600;
 
 function severityOf(finding) {
@@ -3362,10 +3362,15 @@ export function createQaLauncher({
     if (entry.reviewButton) entry.reviewButton.hidden = true;
 
     setState(entry, 'running', 'Running\u2026 0s');
+    entry.phase = '';
     entry.timer = window.setInterval(() => {
       if (!entry.running) return;
       const seconds = Math.floor((Date.now() - startedAt) / 1000);
-      entry.state.textContent = `Running\u2026 ${seconds}s`;
+      // The phase used to be overwritten by this timer every half second,
+      // which made long scans look stuck on "Running… 47s".
+      entry.state.textContent = entry.phase
+        ? `Running\u2026 ${entry.phase} \u00b7 ${seconds}s`
+        : `Running\u2026 ${seconds}s`;
     }, 500);
 
     try {
@@ -3671,8 +3676,11 @@ export function createQaLauncher({
     const detail = (event && event.detail) || {};
     const entry = rows.get(detail.tool);
     if (!entry || !detail.label) return;
+    // A late phase from a cancelled run must not revive the row.
+    if (!entry.running) return;
+    entry.phase = detail.label;
     entry.state.hidden = false;
-    entry.state.textContent = detail.label;
+    entry.state.textContent = `Running\u2026 ${detail.label}`;
     entry.state.dataset.qaKind = 'running';
   });
 

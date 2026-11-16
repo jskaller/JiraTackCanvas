@@ -602,7 +602,14 @@ function runSpellingInTab(tabId, blocks, packs, language, dictionary, sendRespon
         if (typeof window.__jiratackSpelling !== 'function') {
           return { ok: false, error: 'The spelling engine did not load.' };
         }
-        return { ok: true, blocks: window.__jiratackSpelling(input, words, languageId, uploaded) };
+        var answer = window.__jiratackSpelling(input, words, languageId, uploaded);
+        return {
+          ok: true,
+          blocks: answer.blocks,
+          checked: answer.checked,
+          unknown: answer.unknown,
+          names: answer.names,
+        };
       },
       args: [blocks, packWords, lang, pair],
     }, function (results) {

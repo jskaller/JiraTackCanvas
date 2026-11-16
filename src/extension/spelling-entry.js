@@ -62,19 +62,72 @@ window.__jiratackRegisterDictionary = function registerDictionary(language, aff,
 };
 
 const MAX_ISSUES_PER_BLOCK = 40;
+// `suggest` walks a large dictionary and is orders of magnitude slower than
+// `correct`. A page repeats its words, so both answers are cached per engine,
+// and a scan stops suggesting after this many distinct words: past that the
+// list is already unusable, and the time is better spent finishing the page.
+const SUGGEST_BUDGET = 500;
 // Unicode letters, so `niño`, `España` and `pingüino` are words rather than
 // invisible to the checker. Latin accents only for now; non-Latin scripts need
 // their own tokeniser.
 const WORD = /\p{L}[\p{L}'-]{2,}/gu;
 
-function checkBlock(block, packs, spell) {
+const caches = new WeakMap();
+function cacheFor(spell) {
+  let entry = caches.get(spell);
+  if (!entry) {
+    entry = { correct: new Map(), suggest: new Map() };
+    caches.set(spell, entry);
+  }
+  return entry;
+}
+
+function isCorrect(spell, cache, word) {
+  if (cache.correct.has(word)) return cache.correct.get(word);
+  const answer = spell.correct(word);
+  cache.correct.set(word, answer);
+  return answer;
+}
+
+function suggestionsFor(spell, cache, word, budget) {
+  if (cache.suggest.has(word)) return cache.suggest.get(word);
+  if (budget.left <= 0) return [];
+  budget.left -= 1;
+  const list = spell.suggest(word).slice(0, 3);
+  cache.suggest.set(word, list);
+  return list;
+}
+
+/** Is this position the start of a sentence (or block)? */
+function atSentenceStart(text, index) {
+  const before = text.slice(0, index).trimEnd();
+  if (!before) return true;
+  return /[.!?\u2026;:]["'\u201d\u2019)\]]?$/.test(before);
+}
+
+/**
+ * One block in, issues out.
+ *
+ * A capital letter mid-sentence is a name, not a misspelling: "Bart De Wever"
+ * is exactly the shape a dictionary cannot know, and flagging every name on a
+ * news page buries the real defects. A capitalised word at the start of a
+ * sentence is still checked, because that is where a typo hides ("Teh cat").
+ */
+function checkBlock(block, packs, spell, cache, budget) {
   const text = String((block && block.text) || '');
   const issues = [];
   const seen = new Set();
+  let checked = 0;
+  let unknown = 0;
+  let names = 0;
 
-  const words = text.match(WORD) || [];
-  for (const word of words) {
-    if (issues.length >= MAX_ISSUES_PER_BLOCK) break;
+  WORD.lastIndex = 0;
+  let match = WORD.exec(text);
+  while (match && issues.length < MAX_ISSUES_PER_BLOCK) {
+    const word = match[0];
+    const at = match.index;
+    match = WORD.exec(text);
+
     const key = word.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -84,17 +137,28 @@ function checkBlock(block, packs, spell) {
     // A sector pack is a statement that this word is correct here; checked
     // before the dictionary so it can cover jargon the base list lacks.
     if (packs && packs.has(key)) continue;
-    if (spell.correct(word)) continue;
+    checked += 1;
+    if (isCorrect(spell, cache, word)) continue;
 
+    // Unknown, and capitalised mid-sentence: it is a name.
+    if (/^\p{Lu}/u.test(word) && !atSentenceStart(text, at)) {
+      names += 1;
+      continue;
+    }
+
+    unknown += 1;
     issues.push({
       word,
-      suggestions: spell.suggest(word).slice(0, 3),
+      suggestions: suggestionsFor(spell, cache, word, budget),
     });
   }
 
   return {
     label: (block && block.label) || 'text',
     issues,
+    checked,
+    unknown,
+    names,
   };
 }
 
@@ -108,8 +172,17 @@ window.__jiratackSpelling = function spellingScan(blocks, packWords, language, u
   if (!spell) {
     throw new Error(`No ${String(language || '').toUpperCase()} dictionary is loaded.`);
   }
-  return (Array.isArray(blocks) ? blocks : [])
-    .map((block) => checkBlock(block, packs, spell));
+  const cache = cacheFor(spell);
+  const budget = { left: SUGGEST_BUDGET };
+  const result = { blocks: [], checked: 0, unknown: 0, names: 0 };
+  (Array.isArray(blocks) ? blocks : []).forEach((block) => {
+    const checked = checkBlock(block, packs, spell, cache, budget);
+    result.blocks.push({ label: checked.label, issues: checked.issues });
+    result.checked += checked.checked;
+    result.unknown += checked.unknown;
+    result.names += checked.names;
+  });
+  return result;
 };
 
 // Tells the worker the dictionary is already parsed, so a second run does not

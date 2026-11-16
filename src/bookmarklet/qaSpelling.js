@@ -13,7 +13,7 @@
  */
 
 import { makeFinding, sentenceAround, textFindingParts } from './qaFindings.js';
-import { collectTextBlocks, wordRange } from './qaText.js';
+import { collectTextBlocks, pagePositionOf, wordRange } from './qaText.js';
 import { buildAnchor } from './textAnchor.js';
 
 export { collectTextBlocks };
@@ -22,7 +22,19 @@ export { collectTextBlocks };
 // message small and lets the panel say how far it has got, and 2000 blocks is
 // the whole of any page worth reviewing rather than the first screenful.
 const BATCH_BLOCKS = 150;
-const MAX_BLOCKS = 2000;
+const MAX_BLOCKS = 10000;
+// After one batch, this share of unrecognised words means the dictionary does
+// not match the page. Continuing produces thousands of false findings and
+// takes a minute; saying so is the useful answer.
+// A French page checked with English still recognises about a quarter of its
+// distinct words, so the alarm sits at 40%: well above a jargon-heavy page in
+// the right language, well below a page in the wrong one.
+const MISMATCH_SHARE = 0.4;
+const MISMATCH_MIN_WORDS = 40;
+// A backstop for the marking work, not a scan cap: 2,000 marks is already
+// unusable, and past this the run is reporting a dictionary problem, not
+// typos. The summary says it stopped.
+const MAX_FINDINGS = 2000;
 
 function requestScan(blocks, packs, language, timeoutMs = 30000) {
   return new Promise((resolve) => {
@@ -107,16 +119,15 @@ export function registerDictionary(language, aff, dic, timeoutMs = 60000) {
   });
 }
 
-/** Say what the scan is doing; a long page takes several requests now. */
-function announce(done, total) {
+/** Say what the scan is doing; the panel prefixes "Running…" and its timer. */
+function announce(done, total, words) {
   if (typeof window === 'undefined' || !window.dispatchEvent) return;
-  // Stays in the "Running" shape the panel and the harness use to mean "not
-  // finished yet"; a bare count would read as a result.
+  const count = words > 0 ? ` \u00b7 ${words.toLocaleString('en-US')} words` : '';
   const label = done <= 0
-    ? `Running\u2026 scanning ${total} ${total === 1 ? 'block' : 'blocks'}`
-    : `Running\u2026 ${done} of ${total} blocks`;
+    ? `scanning ${total} ${total === 1 ? 'block' : 'blocks'}`
+    : `${done} of ${total} blocks${count}`;
   window.dispatchEvent(new CustomEvent('jiratack:qa-phase', {
-    detail: { tool: 'spelling', label, done, total },
+    detail: { tool: 'spelling', label, done, total, words: words || 0 },
   }));
 }
 
@@ -162,7 +173,10 @@ export function buildFindings(blocks, scanned) {
         }
       }
 
-      const percent = Number.isFinite(block.position) ? block.position : null;
+      // Measured here, for findings only. Measuring every block during
+      // extraction forces a layout per block, which on a long page is the
+      // difference between a second and a minute.
+      const percent = block.element ? pagePositionOf(block.element) : null;
       findings.push(makeFinding('spelling', {
         rule: 'dictionary',
         severity: 'warning',
@@ -184,10 +198,12 @@ export function buildFindings(blocks, scanned) {
   return findings;
 }
 
-export async function collectSpellingIssues(packWords, language) {
+export async function collectSpellingIssues(packWords, language, options = {}) {
   if (typeof document === 'undefined') {
     return { ok: false, error: 'No document to scan' };
   }
+  const languageName = String(options.name || language || '').trim()
+    || String(language || '').toUpperCase();
 
   // The page, not the top of it. The old 60-block cap is why a long page was
   // checked only as far as the fold and then reported as if it were complete.
@@ -199,8 +215,13 @@ export async function collectSpellingIssues(packWords, language) {
   }
 
   const total = blocks.length;
-  const scanned = [];
-  announce(0, total);
+  const findings = [];
+  let checked = 0;
+  let unknown = 0;
+  let names = 0;
+  let covered = 0;
+  let capped = false;
+  announce(0, total, 0);
 
   for (let start = 0; start < total; start += BATCH_BLOCKS) {
     const slice = blocks.slice(start, start + BATCH_BLOCKS);
@@ -215,22 +236,52 @@ export async function collectSpellingIssues(packWords, language) {
         blocks: total,
         // Say how far it got; a short result must not look like a whole page.
         error: total > BATCH_BLOCKS
-          ? `${error} (checked ${scanned.length} of ${total} blocks)`
+          ? `${error} (checked ${Math.min(start, total)} of ${total} blocks)`
           : error,
       };
     }
-    scanned.push(...(Array.isArray(result.blocks) ? result.blocks : []));
-    announce(scanned.length, total);
+    findings.push(...buildFindings(slice, result));
+    // One dense batch can pass the cap on its own; trim before it reaches the
+    // page, because every finding costs a mark.
+    if (findings.length > MAX_FINDINGS) findings.length = MAX_FINDINGS;
+    checked += Number(result.checked) || 0;
+    unknown += Number(result.unknown) || 0;
+    names += Number(result.names) || 0;
+    covered = Math.min(start + slice.length, total);
+    announce(covered, total, checked);
+
+    // A wrong dictionary is visible in the first batch. Stop rather than
+    // flagging every word on a long page; a page that starts clean but is
+    // mostly unknown further down is the same problem.
+    if (checked >= MISMATCH_MIN_WORDS && unknown / checked > MISMATCH_SHARE) {
+      return {
+        ok: false,
+        error: `This page does not look like it is written in ${languageName}: `
+          + `${Math.round((unknown / checked) * 100)}% of its words are not in the `
+          + `${languageName} dictionary. If it is in another language, choose the right one `
+          + 'with Dictionaries\u2026, or check that the uploaded pack is the language it says.',
+      };
+    }
+
+    if (findings.length >= MAX_FINDINGS) {
+      capped = true;
+      break;
+    }
   }
 
   return {
     ok: true,
-    blocks: total,
+    blocks: covered,
+    capped,
+    truncated: blocks.truncated === true,
+    checked,
+    unknown,
+    names,
     // `hidden` is blocks nobody can see; `skipped` on a result means findings
     // the dictionary or canvas ignore list suppressed. Different facts.
     hidden,
     selection,
-    findings: buildFindings(blocks, { blocks: scanned }),
+    findings,
   };
 }
 
@@ -247,12 +298,20 @@ export function summariseSpelling(result) {
   // Say how much of the page was read once it is more than a screenful: "no
   // misspellings" over 12 blocks and over 800 are different claims.
   const coverage = Number.isFinite(result.blocks) && result.blocks > 60
-    ? ` \u00b7 ${result.blocks} blocks`
+    ? ` \u00b7 ${result.blocks} blocks${result.truncated ? ' (rest of page not checked)' : ''}`
+    : '';
+  const capped = result.capped === true
+    ? ` \u00b7 stopped at ${Number(result.findings.length).toLocaleString('en-US')} findings`
+    : '';
+  // Names are skipped on purpose; saying how many keeps that visible rather
+  // than looking like words the checker silently missed.
+  const names = Number.isFinite(result.names) && result.names > 0
+    ? ` \u00b7 ${result.names} name${result.names === 1 ? '' : 's'} skipped`
     : '';
   if (!result.findings || result.findings.length === 0) {
-    return `No misspellings${coverage}${hidden}`;
+    return `No misspellings${coverage}${names}${hidden}`;
   }
   const prefix = result.selection ? 'Selection: ' : '';
   const count = result.findings.length === 1 ? 'misspelling' : 'misspellings';
-  return `${prefix}${result.findings.length} ${count}${coverage}${hidden}`;
+  return `${prefix}${result.findings.length} ${count}${coverage}${capped}${names}${hidden}`;
 }

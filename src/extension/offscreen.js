@@ -229,13 +229,21 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       sendResponse({ ok: false, error: 'The spelling engine did not load.' });
       return false;
     }
-    var blocks = window.__jiratackSpelling(
+    var result = window.__jiratackSpelling(
       message.blocks,
       message.packs,
       message.language,
       message.dictionary,
     );
-    sendResponse({ ok: true, blocks: blocks });
+    // Counts as well as findings: the page uses them to tell "no typos" from
+    // "this dictionary does not match the page".
+    sendResponse({
+      ok: true,
+      blocks: result.blocks,
+      checked: result.checked,
+      unknown: result.unknown,
+      names: result.names,
+    });
   } catch (e) {
     sendResponse({ ok: false, error: (e && e.message) || 'The spelling engine failed.' });
   }

@@ -133,6 +133,9 @@ async function main() {
       tabScreenshot: false,
     };
     await ext.evaluate(`chrome.storage.local.set({ jiratackConfig: ${JSON.stringify(config)} })`);
+    // The QA-pack switch is a browser preference the background reads when it
+    // (re)injects the overlay itself, e.g. after the carry-over below.
+    await ext.evaluate('chrome.storage.local.set({ jiratackQaTools: true })');
 
     const stored = await ext.evaluate('chrome.storage.local.get(["jiratackConfig"]).then((r) => Boolean(r.jiratackConfig))');
     record('config persists', stored === true, String(stored));
@@ -1774,26 +1777,35 @@ async function main() {
         await page.send('Page.navigate', { url: `${servers.pagesUrl}/es` });
         await waitFor(async () => (await page.evaluate('document.readyState')) === 'complete');
         // The harness injects explicitly for each fixture; a navigation needs it
-        // again, otherwise the new document has no SDK.
-        await ext.evaluate(`chrome.scripting.executeScript({
-          target: { tabId: ${tabId} },
-          files: ['bridge.js'],
-        })`);
-        await ext.evaluate(`chrome.scripting.executeScript({
-          target: { tabId: ${tabId} },
-          world: 'MAIN',
-          files: ['sdk.js'],
-        })`);
-        await ext.evaluate(`chrome.scripting.executeScript({
-          target: { tabId: ${tabId} },
-          world: 'MAIN',
-          func: function (cfg) {
-            if (typeof window.__jiratackInit !== 'function') return 'no-sdk';
-            window.__jiratackInit(cfg);
-            return 'called';
-          },
-          args: [${JSON.stringify(pageConfig)}],
-        })`);
+        // again, otherwise the new document has no SDK. Unless the extension's
+        // carry-over already reopened the overlay: calling init again is a
+        // documented toggle and would close it.
+        let carried = false;
+        for (let attempt = 0; attempt < 30 && !carried; attempt += 1) {
+          carried = await page.evaluate(`Boolean(document.querySelector('#jiratack-sidebar'))`);
+          if (!carried) await sleep(100);
+        }
+        if (!carried) {
+          await ext.evaluate(`chrome.scripting.executeScript({
+            target: { tabId: ${tabId} },
+            files: ['bridge.js'],
+          })`);
+          await ext.evaluate(`chrome.scripting.executeScript({
+            target: { tabId: ${tabId} },
+            world: 'MAIN',
+            files: ['sdk.js'],
+          })`);
+          await ext.evaluate(`chrome.scripting.executeScript({
+            target: { tabId: ${tabId} },
+            world: 'MAIN',
+            func: function (cfg) {
+              if (typeof window.__jiratackInit !== 'function') return 'no-sdk';
+              window.__jiratackInit(cfg);
+              return 'called';
+            },
+            args: [${JSON.stringify(pageConfig)}],
+          })`);
+        }
         const qaEs = JSON.parse(await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
           let switchButton = null;
@@ -1851,16 +1863,24 @@ async function main() {
           servers.state.pins = [];
           await page.send('Page.navigate', { url: `${servers.pagesUrl}${path}` });
           await waitFor(async () => (await page.evaluate('document.readyState')) === 'complete');
-          await ext.evaluate(`chrome.scripting.executeScript({
+          let carried = false;
+          for (let attempt = 0; attempt < 30 && !carried; attempt += 1) {
+            carried = await page.evaluate(`Boolean(document.querySelector('#jiratack-sidebar'))`);
+            if (!carried) await sleep(100);
+          }
+          if (carried) {
+            // The extension reopened the overlay itself; init would toggle it.
+          }
+          if (!carried) await ext.evaluate(`chrome.scripting.executeScript({
             target: { tabId: ${tabId} },
             files: ['bridge.js'],
           })`);
-          await ext.evaluate(`chrome.scripting.executeScript({
+          if (!carried) await ext.evaluate(`chrome.scripting.executeScript({
             target: { tabId: ${tabId} },
             world: 'MAIN',
             files: ['sdk.js'],
           })`);
-          await ext.evaluate(`chrome.scripting.executeScript({
+          if (!carried) await ext.evaluate(`chrome.scripting.executeScript({
             target: { tabId: ${tabId} },
             world: 'MAIN',
             func: function (cfg) {
@@ -1870,7 +1890,8 @@ async function main() {
             },
             args: [${JSON.stringify(pageConfig)}],
           })`);
-          return JSON.parse(await page.evaluate(`(async () => {
+          const startedMs = Date.now();
+          const outcome = JSON.parse(await page.evaluate(`(async () => {
             const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
             let switchButton = null;
             for (let attempt = 0; attempt < 200 && !switchButton; attempt += 1) {
@@ -1901,6 +1922,7 @@ async function main() {
             }
             return JSON.stringify({ ok: false, reason: 'timeout' });
           })()`));
+          return { ...outcome, ms: Date.now() - startedMs };
         };
 
         // The whole page, not the first 60 blocks: the only typo is past block
@@ -1913,7 +1935,10 @@ async function main() {
             && /"sentense"/.test(String(qaLong.text))
             // The summary says how much was read, so "clean" cannot hide a
             // partial scan.
-            && /· 1[0-9]{2} blocks/.test(String(qaLong.state)),
+            && /· 6[0-9]{2} blocks/.test(String(qaLong.state))
+            // A long page must not take a minute: the cost that made it do so
+            // was per-block measurement and an uncached suggestion pass.
+            && qaLong.ms < 20000,
           JSON.stringify(qaLong),
         );
 
@@ -1928,10 +1953,27 @@ async function main() {
             && /Language: French/.test(String(qaFr.language))
             // The word count proves the pair went through the registration
             // path rather than disappearing somewhere between page and engine.
-            && /13 words/.test(String(qaFr.language))
+            && /14 words/.test(String(qaFr.language))
             && /"bonjor"/.test(String(qaFr.text))
-            && !/"(que|les|des|tandis)"/.test(String(qaFr.text)),
+            && !/"(que|les|des|tandis|chez)"/.test(String(qaFr.text))
+            // A mid-sentence capital is a name, not a misspelling.
+            && !/"(Bart|De|Wever)"/.test(String(qaFr.text))
+            // Two, not three: the tokeniser needs three letters, so "De" is
+            // not a word it examines in the first place.
+            && /2 names skipped/.test(String(qaFr.state)),
           JSON.stringify(qaFr),
+        );
+
+        // A dictionary that does not match the page is said out loud after the
+        // first batch, instead of flagging every word on the page.
+        const qaMismatch = await spellingOn('/mismatch');
+        record(
+          'qa: a page whose language does not match the dictionary is refused',
+          qaMismatch.ok === true
+            && qaMismatch.kind === 'failed'
+            && /does not look like it is written in English/.test(String(qaMismatch.state))
+            && /Dictionaries/.test(String(qaMismatch.state)),
+          JSON.stringify(qaMismatch),
         );
 
         // Fail loud: a page in a language with no pack must say so rather than

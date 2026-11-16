@@ -2131,6 +2131,11 @@ function teardown(clearStoredSession) {
   restoreConsoleProxy();
   clearConsoleBuffer();
 
+  if (overlayCarryListener) {
+    window.removeEventListener('pagehide', overlayCarryListener);
+    overlayCarryListener = null;
+  }
+
   current = null;
   window.__jiratackActiveCanvas = null;
 }
@@ -2148,6 +2153,28 @@ function friendlyAuthError(error) {
   }
   if (code === 'BAD_EXCHANGE_RESPONSE') return message;
   return message;
+}
+
+// A reload takes the overlay with it — the site's own refresh, a live blog, or
+// Chrome recovering from "Page Unresponsive". The extension already re-opens
+// after a navigation it was told about; saying so on the way out means an open
+// review survives a reload instead of silently vanishing.
+let overlayCarryListener = null;
+
+function carryOverlayOnReload(config) {
+  if (overlayCarryListener) {
+    window.removeEventListener('pagehide', overlayCarryListener);
+    overlayCarryListener = null;
+  }
+  if (!config || config.channel !== 'extension') return;
+  overlayCarryListener = () => {
+    try {
+      window.postMessage({ source: 'jiratack', type: 'carry-overlay', url: window.location.href }, '*');
+    } catch (e) {
+      // No bridge (the bookmarklet path); nothing to carry.
+    }
+  };
+  window.addEventListener('pagehide', overlayCarryListener);
 }
 
 function close() {
@@ -2185,6 +2212,7 @@ async function init(config) {
   installConsoleProxy();
   window.__jiratackActiveCanvas = config.canvasId || 'universal';
   injectStyles();
+  carryOverlayOnReload(config);
 
   const deepParams = new URLSearchParams(window.location.search);
   const deepCanvas = deepParams.get('jiratack_canvas');
@@ -2283,10 +2311,19 @@ async function init(config) {
         const packsForScan = current && Array.isArray(current.qaEffectivePackWords)
           ? current.qaEffectivePackWords
           : [];
+        // How the run names the language when it has to say "this page does
+        // not look Dutch": the bundled name, the uploaded pack's name, or the
+        // code as a last resort.
+        const uploadedLanguage = (current && Array.isArray(current.qaLanguages) ? current.qaLanguages : [])
+          .find((item) => item.id === language);
+        const languageName = (languageOf(language) || {}).name
+          || (uploadedLanguage && uploadedLanguage.name)
+          || String(language || '').toUpperCase();
+
         // Bundled languages run straight away; an uploaded one is fetched
         // once, parsed in the extension once, and then scanned by name.
         if (languageOf(language)) {
-          return collectSpellingIssues(packsForScan, language);
+          return collectSpellingIssues(packsForScan, language, { name: languageName });
         }
 
         const cached = current && current.qaDictionaries ? current.qaDictionaries[language] : null;
@@ -2294,7 +2331,7 @@ async function init(config) {
         if (!pair) {
           try {
             window.dispatchEvent(new CustomEvent('jiratack:qa-phase', {
-              detail: { tool: 'spelling', label: `Loading ${language} dictionary\u2026` },
+              detail: { tool: 'spelling', label: `loading the ${languageName} dictionary` },
             }));
             const data = await getQaLangPack(config, session, { op: 'get', id: language });
             if (!data || typeof data.aff !== 'string' || typeof data.dic !== 'string') {
@@ -2346,7 +2383,7 @@ async function init(config) {
           }
         }
 
-        let result = await collectSpellingIssues(packsForScan, language);
+        let result = await collectSpellingIssues(packsForScan, language, { name: languageName });
         if (result && result.ok === false && /dictionary is loaded/i.test(result.error || '')) {
           // The extension was reloaded and lost the parsed pair; send it once
           // more rather than failing a reviewer over a service-worker restart.
@@ -2358,7 +2395,7 @@ async function init(config) {
                 [language]: Number(again.words) || 0,
               };
             }
-            result = await collectSpellingIssues(packsForScan, language);
+            result = await collectSpellingIssues(packsForScan, language, { name: languageName });
           }
         }
         return result;

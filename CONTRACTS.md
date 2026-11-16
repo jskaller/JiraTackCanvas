@@ -1298,14 +1298,18 @@ The body is the bundle with `__JIRATACK_SDK_VERSION__` already replaced (D13). C
   ← runtime: { ok, language, words } → page: dictionary-result
 { source: "jiratack", type: "spelling-request", requestId, blocks, packs, language }
   → runtime: jiratack-spelling-run { blocks, packs, language }
-  ← runtime: { ok, blocks: [{ label, issues: [{ word, suggestions }] }] } → page: spelling-result
+  ← runtime: { ok, blocks: [{ label, issues: [{ word, suggestions }] }],
+               checked, unknown, names } → page: spelling-result
 ```
 
 **Spelling transport (D51).** A language is registered once, before any text is checked: the page
 sends the pair in `dictionary-request` (`.aff` < 2.1 MB, `.dic` < 6.3 MB), the worker parses it in
 the offscreen document and keeps the pair in memory. A scan then names only `language`, in batches
 of ≤ 150 blocks, with a 30 s timeout per batch; findings from all batches are attributed to the
-block they came from. The worker re-primes an evicted offscreen document from its copy rather than
+block they came from. Each batch also reports `checked` (words looked up), `unknown` (looked up and
+not found) and `names` (unknown, capitalised mid-sentence, skipped as proper nouns). The page uses
+`unknown / checked` after the first batch: over 0.4 with at least 40 words stops the run with a
+language-mismatch message rather than flagging the page. The worker re-primes an evicted offscreen document from its copy rather than
 asking the page for megabytes again, and a scan for a language with no registered pair **fails** —
 it is never checked with English. Firefox has no offscreen document and receives the pair with the
 injected engine; `window.__jiratackSpelling` must not exist on the page in Chrome.

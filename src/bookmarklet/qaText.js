@@ -23,15 +23,26 @@ const MIN_SELECTION = 8;
  * visible, and it changes with the site's build. "Fees and charges" is what the
  * page itself calls that area.
  */
+// A heading is found by walking up and searching each ancestor for a heading,
+// which is a subtree query per level. A page has thousands of blocks and only
+// dozens of shared ancestors, so the answer is remembered per ancestor; that
+// is the difference between seconds and a minute on a long news page.
+const headingCache = new WeakMap();
+
+function headingInScope(scope) {
+  if (headingCache.has(scope)) return headingCache.get(scope);
+  const heading = scope.querySelector('h1, h2, h3, h4, h5, h6');
+  const text = heading ? String(heading.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+  headingCache.set(scope, text);
+  return text;
+}
+
 export function nearestHeading(element) {
   let scope = element && element.parentElement;
   let depth = 0;
   while (scope && scope !== document.body && depth < 6) {
-    const heading = scope.querySelector('h1, h2, h3, h4, h5, h6');
-    if (heading) {
-      const text = String(heading.textContent || '').replace(/\s+/g, ' ').trim();
-      if (text) return text.slice(0, 60);
-    }
+    const text = headingInScope(scope);
+    if (text) return text;
     scope = scope.parentElement;
     depth += 1;
   }
@@ -66,10 +77,6 @@ export function isReviewable(element) {
   if (style && style.display === 'contents') return true;
   const rects = typeof element.getClientRects === 'function' ? element.getClientRects() : null;
   if (rects && rects.length === 0) return false;
-  const rect = typeof element.getBoundingClientRect === 'function'
-    ? element.getBoundingClientRect()
-    : null;
-  if (rect && rect.width === 0 && rect.height === 0) return false;
   return true;
 }
 
@@ -160,7 +167,7 @@ export function collectTextBlocks(options = {}) {
   // A page is checked whole. The old default of 60 was a guard from the
   // single-request era and silently hid everything below the fold; a tool that
   // stops early is indistinguishable from a page with nothing wrong.
-  const maxBlocks = Number.isFinite(options.maxBlocks) ? options.maxBlocks : 2000;
+  const maxBlocks = Number.isFinite(options.maxBlocks) ? options.maxBlocks : 10000;
   const textLimit = Number.isFinite(options.textLimit) ? options.textLimit : MAX_BLOCK_TEXT;
   const visibleOnly = options.visibleOnly !== false;
 
@@ -178,8 +185,10 @@ export function collectTextBlocks(options = {}) {
 
   const blocks = [];
   let skipped = 0;
+  let scanned = 0;
   const nodes = document.body ? document.body.querySelectorAll(selector) : [];
   for (let index = 0; index < nodes.length && blocks.length < maxBlocks; index += 1) {
+    scanned = index + 1;
     if (isOwnNode(nodes[index])) continue;
     if (visibleOnly && !isReviewable(nodes[index])) {
       skipped += 1;
@@ -191,9 +200,11 @@ export function collectTextBlocks(options = {}) {
       label: labelOf(nodes[index]),
       text: text.slice(0, textLimit),
       element: nodes[index],
-      position: pagePositionOf(nodes[index]),
     });
   }
   blocks.skipped = skipped;
+  // The page had more text than the cap; a summary that does not say so reads
+  // as "the whole page was checked".
+  blocks.truncated = scanned < nodes.length;
   return blocks;
 }

@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.164.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-16T13:05Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.165.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-16T14:20Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `032c3f321931` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `7a79455813e9` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-16.** Development runs the current tree as app **5.164.0**, SDK `032c3f321931`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-16.** Development runs the current tree as app **5.165.0**, SDK `7a79455813e9`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -152,6 +152,7 @@
 | Language codes are guided on upload (ISO 639-1 datalist, suggested from the name, with a note that regional variants fall back to the base). The dock gains a Dictionaries control: per-page language and glossary override, marked (manual), reset by Canvas defaults and discarded on navigation, without changing the canvas. | working tree (uncommitted) | **Deployed** 2026-11-16 as 5.162.0 |
 | Spelling runs in the offscreen document, not the page: parsing a 2.5 MB uploaded dictionary on the page's main thread made the tab unresponsive and timed the scan out. The engine is injected into offscreen.html, the service worker forwards scans there, and Firefox (no offscreen API) keeps the page-injected path. Harness asserts the page no longer defines the engine. | working tree (uncommitted) | **Deployed** 2026-11-16 as 5.163.0 |
 | Spelling is a service, not a payload: an uploaded dictionary is registered with the offscreen engine once (per language) and scans name only the language, batched 150 blocks at a time with progress and a per-batch timeout. Extraction rises from 60 blocks to 2000 (rows 50 to 250), so a long page is checked to the end; the summary states the block count and the row states the dictionary and word count. Unknown languages fail loudly instead of falling back to English, and upload validates a canary word for the claimed code (fr must know 'que'). | working tree (uncommitted) | **Deployed** 2026-11-16 as 5.164.0 |
+| Spelling stops drowning in names and mismatched dictionaries: mid-sentence capitalised words are treated as proper nouns (counted as skipped, not flagged), a page whose distinct words are >40% missing from the selected dictionary is refused after a batch with a named-language message instead of producing hundreds of findings, and extraction has no 2,000-block ceiling (10,000, with an honest summary). Performance: headings cached per ancestor, no per-block layout measurement, dictionary and suggestion caches, and progress that is no longer overwritten by the running timer. Marking is capped at 2,000 findings with a stated stop. The overlay asks the extension to reopen it after a page reload. | working tree (uncommitted) | **Deployed** 2026-11-16 as 5.165.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
