@@ -924,10 +924,15 @@ Success:  { ok: true, data: { languages: [{ id, name, version, bundled, bytes? }
 - Validation is structural and real: the `.aff` must declare `SET`, the `.dic` must declare at least
   one word, and the pair must parse with nspell and recognise its own first word. nspell parses
   nonsense into an empty dictionary without throwing, so "it did not throw" is not validation.
-  With a known `code`, one **canary word** must also be known (`fr` → `que` or `les`, `de` → `der`
-  or `und`; the list is in `src/lib/languageValidate.js`), so a German dictionary uploaded as
-  French is refused at upload instead of flagging a French page with English suggestions. Codes
-  with no canary fall back to the structural checks.
+  With a known `code`, the pair must also know at least 40% of a dozen **everyday words** for that
+  language (`fr`: `que`, `les`, `des`, `une`, `est`, `pour`…; the list is in
+  `src/lib/languageValidate.js`), so a German dictionary uploaded as French — or a truncated one —
+  is refused at upload with how many common words it knew. Codes with no list fall back to the
+  structural checks.
+- **Encoding.** The browser reads the uploaded files as bytes, decodes both with the encoding the
+  `.aff` declares (`SET ISO8859-1`, `SET windows-1252`, …) and rewrites the header to `SET UTF-8`
+  before storing, because the stored text is Unicode. Reading an ISO-8859-1 pack as UTF-8 corrupts
+  every accented word, and the result is indistinguishable from a bad dictionary at check time.
 - Deleting a pack is refused while any canvas selects it (`N canvases use this language`).
 
 

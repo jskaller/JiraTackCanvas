@@ -20,15 +20,20 @@ test('garbage is refused with a reason', () => {
 test('a pair that is not the language it claims is refused', () => {
   // Structural checks pass: it loads and answers. But it is English, and the
   // upload says French. This is the bug that read as a broken checker.
-  const english = validateLanguagePair(AFF, '4\nthe\nand\nof\nto\n', { code: 'en' });
+  const english = validateLanguagePair(AFF, '6\nthe\nand\nthat\nfor\nwith\nwas\n', { code: 'en' });
   assert.equal(english.ok, true);
 
-  const mislabelled = validateLanguagePair(AFF, '4\nthe\nand\nof\nto\n', { code: 'fr' });
+  const mislabelled = validateLanguagePair(AFF, '6\nthe\nand\nthat\nfor\nwith\nwas\n', { code: 'fr' });
   assert.equal(mislabelled.ok, false);
   assert.match(mislabelled.reason, /French dictionary/);
-  assert.match(mislabelled.reason, /"que"/);
+  assert.match(mislabelled.reason, /knows only/);
 
-  const french = validateLanguagePair(AFF, '3\nque\nles\nbonjour\n', { code: 'fr' });
+  // A dozen everyday words; a real French pack knows nearly all of them.
+  const french = validateLanguagePair(
+    AFF,
+    '8\nque\nles\ndes\nune\nest\npour\ndans\nbonjour\n',
+    { code: 'fr' },
+  );
   assert.equal(french.ok, true);
 });
 

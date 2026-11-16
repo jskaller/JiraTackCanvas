@@ -39,6 +39,9 @@ export default function QaSettings({ isAdmin, onBack }) {
   const [langLicence, setLangLicence] = useState('');
   const [langAff, setLangAff] = useState('');
   const [langDic, setLangDic] = useState('');
+  // The files as bytes, so the pair can be decoded with the encoding the .aff
+  // declares rather than assumed UTF-8. Kept as a ref-like state object.
+  const [langBytes, setLangBytes] = useState({ aff: null, dic: null });
   const [glossName, setGlossName] = useState('');
   const [glossText, setGlossText] = useState('');
   const [glossReport, setGlossReport] = useState(null);
@@ -140,10 +143,13 @@ export default function QaSettings({ isAdmin, onBack }) {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
     try {
-      const text = await file.text();
-      if (kind === 'aff') setLangAff(text);
-      else setLangDic(text);
-      setNote(`Read ${file.name} (${Math.round(file.size / 1024)} KB).`);
+      const bytes = await file.arrayBuffer();
+      const next = { ...langBytes, [kind]: bytes };
+      const decoded = decodePair(next, langAff, langDic);
+      setLangBytes(next);
+      setLangAff(decoded.aff);
+      setLangDic(decoded.dic);
+      setNote(`Read ${file.name} (${Math.round(file.size / 1024)} KB)${decoded.encoding && decoded.encoding !== 'utf-8' ? `, ${decoded.encoding.toUpperCase()} decoded as text` : ''}.`);
     } catch (e) {
       setError('That file could not be read.');
     }

@@ -1910,12 +1910,19 @@ async function main() {
               if (kind === 'done' || kind === 'failed') {
                 const rows = document.querySelector('[data-qa-rows="spelling"]');
                 const label = document.querySelector('[data-qa-language]');
+                const meta = document.querySelector('[data-qa-meta="spelling"]');
                 return JSON.stringify({
                   ok: true,
                   state: state.textContent,
                   kind,
                   language: label ? label.textContent : '',
                   text: rows ? rows.textContent : '',
+                  // The row's own record of what ran: dictionary, coverage,
+                  // share unrecognised. Nothing else in the UI survives a run.
+                  meta: meta ? meta.textContent : '',
+                  note: (document.querySelector('[data-qa-note="spelling"]') || { textContent: '', hidden: true }).hidden
+                    ? ''
+                    : (document.querySelector('[data-qa-note="spelling"]') || {}).textContent || '',
                 });
               }
               await wait(100);
@@ -1933,6 +1940,9 @@ async function main() {
           qaLong.ok === true
             && qaLong.kind === 'done'
             && /"sentense"/.test(String(qaLong.text))
+            // Headline links (a news page's teasers) are prose too when they
+            // are long and outside navigation.
+            && /"wrod"/.test(String(qaLong.text))
             // The summary says how much was read, so "clean" cannot hide a
             // partial scan.
             && /· 6[0-9]{2} blocks/.test(String(qaLong.state))
@@ -1953,15 +1963,36 @@ async function main() {
             && /Language: French/.test(String(qaFr.language))
             // The word count proves the pair went through the registration
             // path rather than disappearing somewhere between page and engine.
-            && /14 words/.test(String(qaFr.language))
+            && /21 words/.test(String(qaFr.language))
             && /"bonjor"/.test(String(qaFr.text))
             && !/"(que|les|des|tandis|chez)"/.test(String(qaFr.text))
+            // Elisions and compounds are several words to a dictionary; the
+            // whole token is not a misspelling.
+            && !/"(l'une|n'est|France-Turquie)"/.test(String(qaFr.text))
             // A mid-sentence capital is a name, not a misspelling.
             && !/"(Bart|De|Wever)"/.test(String(qaFr.text))
             // Two, not three: the tokeniser needs three letters, so "De" is
             // not a word it examines in the first place.
-            && /2 names skipped/.test(String(qaFr.state)),
+            && /2 names skipped/.test(String(qaFr.state))
+            // The dictionary facts survive the run, so "checked with what" is
+            // answerable without a console.
+            && /French \u00b7 21 words/.test(String(qaFr.meta))
+            && /% unrecognised/.test(String(qaFr.meta)),
           JSON.stringify(qaFr),
+        );
+
+        // A pack that declares a non-UTF-8 encoding was stored with an older
+        // upload path; accented words may be corrupted, so say so rather than
+        // reporting a bad dictionary.
+        const qaLegacy = await spellingOn('/it');
+        record(
+          'qa: a legacy-encoded pack is flagged by name',
+          qaLegacy.ok === true
+            && qaLegacy.kind === 'done'
+            && /declares ISO8859-1/.test(String(qaLegacy.note))
+            && /Re-upload/.test(String(qaLegacy.note))
+            && /ISO8859-1/.test(String(qaLegacy.meta)),
+          JSON.stringify(qaLegacy),
         );
 
         // A dictionary that does not match the page is said out loud after the

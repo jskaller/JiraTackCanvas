@@ -12,7 +12,11 @@
 
 import { isOwnNode } from './qaDom.js';
 
-export const DEFAULT_BLOCK_SELECTOR = 'p, li, blockquote, dd, figcaption, td, h1, h2, h3, h4, h5, h6';
+// `a` is here for the headline links a news page uses instead of paragraphs
+// ("ÉLECTION PRÉSIDENTIELLE 2027 >" teasers). Menu links are short, so only a
+// long anchor that is not already inside a paragraph is a block: see the loop.
+export const DEFAULT_BLOCK_SELECTOR = 'p, li, blockquote, dd, figcaption, td, h1, h2, h3, h4, h5, h6, a';
+const ANCHOR_MIN_LENGTH = 40;
 export const MAX_BLOCK_TEXT = 4000;
 const MIN_SELECTION = 8;
 
@@ -190,6 +194,13 @@ export function collectTextBlocks(options = {}) {
   for (let index = 0; index < nodes.length && blocks.length < maxBlocks; index += 1) {
     scanned = index + 1;
     if (isOwnNode(nodes[index])) continue;
+    // A link is prose only when it is a long headline that no paragraph
+    // already covers, and not part of site navigation.
+    if (nodes[index].tagName === 'A') {
+      if (nodes[index].closest('p, li, blockquote, dd, figcaption, td, h1, h2, h3, h4, h5, h6')) continue;
+      if (nodes[index].closest('nav, header, footer, [role="navigation"]')) continue;
+      if ((nodes[index].textContent || '').trim().length < ANCHOR_MIN_LENGTH) continue;
+    }
     if (visibleOnly && !isReviewable(nodes[index])) {
       skipped += 1;
       continue;

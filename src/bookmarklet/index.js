@@ -2316,14 +2316,17 @@ async function init(config) {
         // code as a last resort.
         const uploadedLanguage = (current && Array.isArray(current.qaLanguages) ? current.qaLanguages : [])
           .find((item) => item.id === language);
-        const languageName = (languageOf(language) || {}).name
+        let languageName = (languageOf(language) || {}).name
           || (uploadedLanguage && uploadedLanguage.name)
           || String(language || '').toUpperCase();
 
         // Bundled languages run straight away; an uploaded one is fetched
         // once, parsed in the extension once, and then scanned by name.
         if (languageOf(language)) {
-          return collectSpellingIssues(packsForScan, language, { name: languageName });
+          return collectSpellingIssues(packsForScan, language, {
+            name: languageName,
+            words: current && current.qaDictionaryWords ? current.qaDictionaryWords[language] : null,
+          });
         }
 
         const cached = current && current.qaDictionaries ? current.qaDictionaries[language] : null;
@@ -2338,6 +2341,9 @@ async function init(config) {
               throw new Error('The dictionary response was empty.');
             }
             pair = data;
+            // Name the dictionary by what it calls itself, not by its code: the
+            // run's row says "French · 84,172 words", which is the diagnosis.
+            languageName = data.name || languageName;
             if (current) {
               current.qaDictionaries = { ...(current.qaDictionaries || {}), [language]: data };
               // A pack uploaded after this canvas loaded is still usable; keep
@@ -2359,6 +2365,12 @@ async function init(config) {
             };
           }
         }
+
+        // A pack uploaded before encodings were handled may have been read as
+        // UTF-8 while declaring something else, which corrupts accented words.
+        // Say so; it looks exactly like a dictionary that does not know French.
+        const setMatch = /^\s*SET\s+(\S+)/m.exec(String(pair.aff || ''));
+        const packEncoding = setMatch && !/^utf-?8$/i.test(setMatch[1]) ? setMatch[1] : '';
 
         // A dictionary is registered with the extension before any text is
         // checked. Checking French with the English words is worse than saying
@@ -2383,7 +2395,11 @@ async function init(config) {
           }
         }
 
-        let result = await collectSpellingIssues(packsForScan, language, { name: languageName });
+        let result = await collectSpellingIssues(packsForScan, language, {
+          name: languageName,
+          words: current && current.qaDictionaryWords ? current.qaDictionaryWords[language] : null,
+        });
+        if (result && packEncoding) result.packEncoding = packEncoding;
         if (result && result.ok === false && /dictionary is loaded/i.test(result.error || '')) {
           // The extension was reloaded and lost the parsed pair; send it once
           // more rather than failing a reviewer over a service-worker restart.
@@ -2395,7 +2411,11 @@ async function init(config) {
                 [language]: Number(again.words) || 0,
               };
             }
-            result = await collectSpellingIssues(packsForScan, language, { name: languageName });
+            result = await collectSpellingIssues(packsForScan, language, {
+              name: languageName,
+              words: current && current.qaDictionaryWords ? current.qaDictionaryWords[language] : null,
+            });
+            if (result && packEncoding) result.packEncoding = packEncoding;
           }
         }
         return result;

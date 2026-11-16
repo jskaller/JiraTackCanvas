@@ -84,6 +84,10 @@ const DECISION_COLOURS = {
 // queue, this only bounds how many row elements exist at once. 50 was low
 // enough that a full-page run looked truncated.
 const MAX_ROWS = 500;
+// Every mark is a DOM node and a range. A page with thousands of findings is
+// a dictionary problem, not a typo problem; mark a large sample and say so
+// rather than freezing the page.
+const MAX_MARKS = 800;
 const SAVE_DELAY = 600;
 
 function severityOf(finding) {
@@ -612,7 +616,8 @@ const VIEWS = {
   },
   spelling: (result) => ({
     summary: summariseSpelling(result),
-    note: (result && result.note) || '',
+    note: spellingWarning(result) || (result && result.note) || '',
+    detail: spellingDetail(result),
     rows: ((result && result.findings) || []).map((finding, index) => {
       const evidence = (finding && finding.evidence) || {};
       const sentence = String(evidence.sentence || '').replace(/\s+/g, ' ').trim();
@@ -631,6 +636,47 @@ const VIEWS = {
     }),
   }),
 };
+
+/**
+ * The dictionary facts behind a spelling run, on one line.
+ *
+ * The user's question after a run is not "how many" but "checked with what":
+ * "84,172 words" next to "17% unrecognised" is the whole diagnosis.
+ */
+function spellingDetail(result) {
+  if (!result) return '';
+  const parts = [];
+  if (result.dictionaryName) {
+    const words = Number(result.dictionaryWords) > 0
+      ? ` \u00b7 ${Number(result.dictionaryWords).toLocaleString('en-US')} words`
+      : '';
+    parts.push(`${result.dictionaryName}${words}${result.packEncoding ? ` (${result.packEncoding})` : ''}`);
+  }
+  const plural = (count, one, many) => `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
+  if (Number(result.blocks) > 0) parts.push(plural(Number(result.blocks), 'block', 'blocks'));
+  if (Number(result.checked) > 0) parts.push(`${Number(result.checked).toLocaleString('en-US')} words checked`);
+  if (Number(result.names) > 0) parts.push(plural(Number(result.names), 'name', 'names'));
+  if (Number(result.checked) > 0) {
+    parts.push(`${Math.round((Number(result.unknown) || 0) / result.checked * 100)}% unrecognised`);
+  }
+  return parts.join(' \u00b7 ');
+}
+
+/**
+ * Say it when the dictionary is not covering the page. Under the hard stop
+ * (a wrong language) this is the quiet version: still useful, still actionable.
+ */
+function spellingWarning(result) {
+  if (result && result.packEncoding) {
+    return `This dictionary declares ${result.packEncoding}, but the stored copy may have been read as UTF-8 when it was uploaded. Accented words are the ones affected. Re-upload the pack in QA settings.`;
+  }
+  const checked = Number(result && result.checked) || 0;
+  const unknown = Number(result && result.unknown) || 0;
+  if (checked < 40 || unknown / checked <= 0.15) return '';
+  const share = Math.round((unknown / checked) * 100);
+  const name = (result && result.dictionaryName) || 'selected';
+  return `${share}% of the words on this page are not in the ${name} dictionary. Check the language with Dictionaries\u2026, or the pack may be too small for this page.`;
+}
 
 const defaultView = (result) => {
   const count = Array.isArray(result && result.findings) ? result.findings.length : 0;
@@ -989,7 +1035,8 @@ export function createQaLauncher({
     const path = pagePath(entry.resultUrl);
     const stale = Boolean(entry.resultUrl)
       && normalizeUrl(entry.resultUrl) !== normalizeUrl(window.location.href);
-    entry.meta.textContent = `${clockTime(entry.resultAt)} \u00b7 ${path}${stale ? ' \u00b7 another page' : ''}`;
+    const detail = entry.detail ? ` \u00b7 ${entry.detail}` : '';
+    entry.meta.textContent = `${clockTime(entry.resultAt)} \u00b7 ${path}${detail}${stale ? ' \u00b7 another page' : ''}`;
     entry.meta.title = stale ? `These results belong to ${entry.resultUrl}` : (entry.resultUrl || '');
     entry.meta.style.color = stale ? '#974f0c' : '#6b778c';
   }
@@ -2768,7 +2815,8 @@ export function createQaLauncher({
   }
 
   function showMarksPreview(entry) {
-    const specs = markSpecs(entry);
+    const all = markSpecs(entry);
+    const specs = all.slice(0, MAX_MARKS);
     if (specs.length === 0) {
       preview.hideMarks();
       setPreviewNote(entry, 'Nothing to mark on the page.');
@@ -2788,10 +2836,14 @@ export function createQaLauncher({
     const shown = preview.showMarks(specs.concat(muted), {
       onSelect: (number) => focusMark(entry, number),
     });
-    const total = specs.length + muted.length;
+    const total = all.length + muted.length;
+    // "Could not be marked" means the page moved under us; a cap is different
+    // and must not read as a failure.
     setPreviewNote(
       entry,
-      shown < total ? `${total - shown} of ${total} could not be marked on the page.` : '',
+      all.length > MAX_MARKS
+        ? `Showing the first ${MAX_MARKS.toLocaleString('en-US')} of ${all.length.toLocaleString('en-US')} marks.`
+        : (shown < total ? `${total - shown} of ${total} could not be marked on the page.` : ''),
     );
     return shown > 0;
   }
@@ -3292,6 +3344,7 @@ export function createQaLauncher({
     entry.skipped = Array.isArray(result.skipped) ? result.skipped : [];
     entry.showSkipped = false;
     entry.note = viewResult.note || '';
+    entry.detail = viewResult.detail || '';
     entry.resultAt = new Date();
     entry.resultUrl = window.location.href;
 
@@ -3359,6 +3412,7 @@ export function createQaLauncher({
     entry.rowsEl.textContent = '';
     entry.rowsEl.hidden = true;
     entry.meta.textContent = '';
+    entry.detail = '';
     if (entry.reviewButton) entry.reviewButton.hidden = true;
 
     setState(entry, 'running', 'Running\u2026 0s');

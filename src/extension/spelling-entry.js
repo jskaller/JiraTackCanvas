@@ -106,27 +106,51 @@ function atSentenceStart(text, index) {
 }
 
 /**
+ * Is this token spelled correctly?
+ *
+ * `l'une`, `n'est`, `s'impose` and `France-Turquie` are one token to the
+ * tokeniser but several words to a dictionary. Checking each part is the
+ * difference between a French page with four findings and one with four
+ * hundred. A part that is capitalised and unknown makes the whole token a
+ * name (`d'Olechky`), not a misspelling.
+ */
+function checkToken(spell, cache, word) {
+  if (isCorrect(spell, cache, word)) return 'ok';
+  const parts = word.split(/['\u2019-]+/).filter(Boolean);
+  if (parts.length < 2) return 'unknown';
+
+  let named = false;
+  for (const part of parts) {
+    // A single letter (`l`, `n`, `d`, `s`) is an elision, not a word.
+    if (part.length < 2) continue;
+    if (isCorrect(spell, cache, part)) continue;
+    if (/^\p{Lu}/u.test(part)) named = true;
+    else return 'unknown';
+  }
+  return named ? 'name' : 'ok';
+}
+
+/**
  * One block in, issues out.
  *
- * A capital letter mid-sentence is a name, not a misspelling: "Bart De Wever"
- * is exactly the shape a dictionary cannot know, and flagging every name on a
- * news page buries the real defects. A capitalised word at the start of a
- * sentence is still checked, because that is where a typo hides ("Teh cat").
+ * A capitalised word is a name far more often than it is a typo: "Bart De
+ * Wever", "Gérard Depardieu", "Édouard Philippe". Mid-sentence capitals are
+ * always names; a sentence-initial capital is a name when the next word is
+ * capitalised too (a name phrase). A lone sentence-initial capital ("Teh cat")
+ * is still checked, because that is where typos hide.
  */
 function checkBlock(block, packs, spell, cache, budget) {
   const text = String((block && block.text) || '');
   const issues = [];
   const seen = new Set();
+  const tokens = Array.from(text.matchAll(WORD));
   let checked = 0;
   let unknown = 0;
   let names = 0;
 
-  WORD.lastIndex = 0;
-  let match = WORD.exec(text);
-  while (match && issues.length < MAX_ISSUES_PER_BLOCK) {
-    const word = match[0];
-    const at = match.index;
-    match = WORD.exec(text);
+  for (let index = 0; index < tokens.length && issues.length < MAX_ISSUES_PER_BLOCK; index += 1) {
+    const word = tokens[index][0];
+    const at = tokens[index].index;
 
     const key = word.toLowerCase();
     if (seen.has(key)) continue;
@@ -137,11 +161,16 @@ function checkBlock(block, packs, spell, cache, budget) {
     // A sector pack is a statement that this word is correct here; checked
     // before the dictionary so it can cover jargon the base list lacks.
     if (packs && packs.has(key)) continue;
-    checked += 1;
-    if (isCorrect(spell, cache, word)) continue;
 
-    // Unknown, and capitalised mid-sentence: it is a name.
-    if (/^\p{Lu}/u.test(word) && !atSentenceStart(text, at)) {
+    checked += 1;
+    const status = checkToken(spell, cache, word);
+    if (status === 'ok') continue;
+
+    const capitalised = /^\p{Lu}/u.test(word);
+    const next = tokens[index + 1] ? tokens[index + 1][0] : '';
+    const namePhrase = capitalised
+      && (!atSentenceStart(text, at) || /^\p{Lu}/u.test(next));
+    if (status === 'name' || namePhrase) {
       names += 1;
       continue;
     }

@@ -71,7 +71,7 @@ function pageServer() {
       const filler = Array.from({ length: 600 }, (_, index) => (
         `<p>Filler paragraph ${index} about unrelated matters and nothing in particular.</p>`
       )).join('');
-      res.end(PAGE('Long fixture', `<div id="long">${filler}<p id="long-target">This sentense sits near the end of a long page.</p></div>`));
+      res.end(PAGE('Long fixture', `<div id="long">${filler}<p id="long-target">This sentense sits near the end of a long page.</p><a id="long-link" href="/plain">A long headline link near the bottom of the page carries a misspelled wrod inside it.</a></div>`));
       return;
     }
 
@@ -83,7 +83,20 @@ function pageServer() {
       res.end(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Bonjour</title></head>
         <body>
           <h1>Bonjour</h1>
-          <p id="fr-copy">bonjour, les informations que le patient a sont justes et claires; tandis que bonjor arrive chez Bart De Wever.</p>
+          <p id="fr-copy">bonjour, les informations que le patient a sont justes et claires; tandis que bonjor arrive chez Bart De Wever. l'une des informations n'est pas juste, France-Turquie arrive.</p>
+          <script nonce="abc" src="/page.js"></script>
+        </body></html>`);
+      return;
+    }
+
+    if (url.pathname === '/it') {
+      // Same words as /fr, but the pack declares ISO8859-1: a legacy upload
+      // whose accented words may have been corrupted at upload time.
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Legacy</title></head>
+        <body>
+          <h1>Legacy</h1>
+          <p id="it-copy">bonjour, les informations que le patient a sont justes et claires; tandis que bonjor arrive.</p>
           <script nonce="abc" src="/page.js"></script>
         </body></html>`);
       return;
@@ -372,6 +385,19 @@ function apiServer(state) {
           // One installed upload, so the dictionary transport and the "which
           // dictionary ran" chip can be exercised. Every word in the /fr
           // fixture is here; "bonjor" deliberately is not.
+          if (payload.id === 'it') {
+            send({
+              ok: true,
+              data: {
+                id: 'it',
+                name: 'Legacy Italian',
+                version: 1,
+                aff: 'SET ISO8859-1\n',
+                dic: '21\nbonjour\nles\ninformations\nque\nle\npatient\na\nsont\njustes\net\nclaires\ntandis\narrive\nchez\nune\ndes\nest\npas\njuste\nFrance\nTurquie\n',
+              },
+            });
+            return;
+          }
           if (payload.id === 'fr') {
             send({
               ok: true,
@@ -380,7 +406,7 @@ function apiServer(state) {
                 name: 'French',
                 version: 1,
                 aff: 'SET UTF-8\n',
-                dic: '14\nbonjour\nles\ninformations\nque\nle\npatient\na\nsont\njustes\net\nclaires\ntandis\narrive\nchez\n',
+                dic: '21\nbonjour\nles\ninformations\nque\nle\npatient\na\nsont\njustes\net\nclaires\ntandis\narrive\nchez\nune\ndes\nest\npas\njuste\nFrance\nTurquie\n',
               },
             });
             return;

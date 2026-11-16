@@ -31,10 +31,10 @@ const MAX_BLOCKS = 10000;
 // the right language, well below a page in the wrong one.
 const MISMATCH_SHARE = 0.4;
 const MISMATCH_MIN_WORDS = 40;
-// A backstop for the marking work, not a scan cap: 2,000 marks is already
-// unusable, and past this the run is reporting a dictionary problem, not
-// typos. The summary says it stopped.
-const MAX_FINDINGS = 2000;
+// A list backstop for memory, not a scan cap: the page is always read to the
+// end, and the summary says how many findings were listed. Marking is capped
+// separately in the panel, because every mark is DOM work.
+const MAX_FINDINGS = 5000;
 
 function requestScan(blocks, packs, language, timeoutMs = 30000) {
   return new Promise((resolve) => {
@@ -204,6 +204,7 @@ export async function collectSpellingIssues(packWords, language, options = {}) {
   }
   const languageName = String(options.name || language || '').trim()
     || String(language || '').toUpperCase();
+  const languageWords = Number(options.words) > 0 ? Number(options.words) : null;
 
   // The page, not the top of it. The old 60-block cap is why a long page was
   // checked only as far as the fold and then reported as if it were complete.
@@ -240,10 +241,10 @@ export async function collectSpellingIssues(packWords, language, options = {}) {
           : error,
       };
     }
-    findings.push(...buildFindings(slice, result));
-    // One dense batch can pass the cap on its own; trim before it reaches the
-    // page, because every finding costs a mark.
-    if (findings.length > MAX_FINDINGS) findings.length = MAX_FINDINGS;
+    for (const finding of buildFindings(slice, result)) {
+      if (findings.length >= MAX_FINDINGS) { capped = true; break; }
+      findings.push(finding);
+    }
     checked += Number(result.checked) || 0;
     unknown += Number(result.unknown) || 0;
     names += Number(result.names) || 0;
@@ -262,17 +263,14 @@ export async function collectSpellingIssues(packWords, language, options = {}) {
           + 'with Dictionaries\u2026, or check that the uploaded pack is the language it says.',
       };
     }
-
-    if (findings.length >= MAX_FINDINGS) {
-      capped = true;
-      break;
-    }
   }
 
   return {
     ok: true,
-    blocks: covered,
+    blocks: total,
     capped,
+    dictionaryName: languageName,
+    dictionaryWords: languageWords,
     truncated: blocks.truncated === true,
     checked,
     unknown,
