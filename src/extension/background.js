@@ -482,6 +482,36 @@ async function checkAssets(urls, sendResponse) {
 // Its own bundle, injected into the isolated world once per tab. The worker
 // checks the loaded flag first so the ~600 KB dictionary is parsed once.
 function runSpelling(tabId, blocks, packs, language, dictionary, sendResponse) {
+  // A large dictionary parsed in the page freezes the tab (Chrome shows
+  // "Page Unresponsive"). The offscreen document has its own thread; Firefox
+  // has no offscreen API and keeps the injected-script path.
+  if (chrome.offscreen) {
+    ensureOffscreen(function (ready) {
+      if (!ready) {
+        runSpellingInTab(tabId, blocks, packs, language, dictionary, sendResponse);
+        return;
+      }
+      try {
+        chrome.runtime.sendMessage({
+          type: 'jiratack-offscreen-spelling',
+          blocks: blocks,
+          packs: packs,
+          language: language,
+          dictionary: dictionary,
+        }, function (response) {
+          void chrome.runtime.lastError;
+          sendResponse(response || { ok: false, error: 'No result from the spelling engine.' });
+        });
+      } catch (e) {
+        sendResponse({ ok: false, error: (e && e.message) || 'The spelling engine failed.' });
+      }
+    });
+    return;
+  }
+  runSpellingInTab(tabId, blocks, packs, language, dictionary, sendResponse);
+}
+
+function runSpellingInTab(tabId, blocks, packs, language, dictionary, sendResponse) {
   var packWords = Array.isArray(packs) ? packs : [];
   var lang = typeof language === 'string' ? language : 'en';
   var pair = dictionary
@@ -525,7 +555,6 @@ function runSpelling(tabId, blocks, packs, language, dictionary, sendResponse) {
     });
   });
 }
-
 async function checkLinks(payload, sendResponse) {
   var urls = (payload && Array.isArray(payload.urls) ? payload.urls : [])
     .filter(function (url) { return typeof url === 'string' && /^https?:\/\//i.test(url); })
@@ -591,6 +620,8 @@ async function checkLinks(payload, sendResponse) {
     results: results,
   });
 }
+
+
 
 function installRelayIntoOpenTabs() {
   if (!chrome.scripting || !chrome.tabs) return;

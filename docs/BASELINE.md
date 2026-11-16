@@ -13,8 +13,8 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.162.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-16T10:05Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.163.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-16T11:20Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
 | SDK hash (deployed) | `df20c9076d26` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-16.** Development runs the current tree as app **5.162.0**, SDK `df20c9076d26`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-16.** Development runs the current tree as app **5.163.0**, SDK `df20c9076d26`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -150,6 +150,7 @@
 | Language upload no longer times out at the finish step: the browser parses the pair with the same nspell build before uploading, the server checks structure from the first chunk of each file and publishes without reassembling, and chunk reads elsewhere are parallel. Verified end to end with the 2.9 MB French pair: 19 calls, finish uses 4 KVS reads, read-back byte-identical. | working tree (uncommitted) | **Deployed** 2026-11-15 as 5.160.0 |
 | Uploaded language packs take the language code as their id: a pack added as fr is used by any page with lang=fr with no canvas configuration, and a second pack for the same code is refused. QA settings asks for the code. The dock updates its language chip when a pack uploaded after page load is fetched. Verified end to end with the 2.9 MB French pair: validation passes, finish uses 4 KVS reads, the webtrigger serves it by id fr. | working tree (uncommitted) | **Deployed** 2026-11-15 as 5.161.0 |
 | Language codes are guided on upload (ISO 639-1 datalist, suggested from the name, with a note that regional variants fall back to the base). The dock gains a Dictionaries control: per-page language and glossary override, marked (manual), reset by Canvas defaults and discarded on navigation, without changing the canvas. | working tree (uncommitted) | **Deployed** 2026-11-16 as 5.162.0 |
+| Spelling runs in the offscreen document, not the page: parsing a 2.5 MB uploaded dictionary on the page's main thread made the tab unresponsive and timed the scan out. The engine is injected into offscreen.html, the service worker forwards scans there, and Firefox (no offscreen API) keeps the page-injected path. Harness asserts the page no longer defines the engine. | working tree (uncommitted) | **Deployed** 2026-11-16 as 5.163.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

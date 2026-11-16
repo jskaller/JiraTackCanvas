@@ -673,6 +673,16 @@ async function main() {
           qaSpelling !== 'no-button' && qaSpelling !== 'timeout',
           String(qaSpelling),
         );
+        const qaSpellingWhere = JSON.parse(await page.evaluate(`JSON.stringify({
+          pageEngine: typeof window.__jiratackSpelling,
+        })`));
+        record(
+          'qa: spelling runs off the page thread',
+          // A large dictionary parsed in the page freezes the tab; the engine
+          // lives in the offscreen document instead.
+          qaSpellingWhere.pageEngine === 'undefined',
+          JSON.stringify(qaSpellingWhere),
+        );
         // Hidden text is not content to review, and the count says so rather
         // than silently scanning less of the page.
         record(

@@ -201,3 +201,26 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     sendResponse({ ok: true });
   }
 });
+
+// Spelling runs here, not in the page: parsing a 2.5 MB dictionary on the
+// page's main thread freezes the tab (and Chrome shows "Page Unresponsive").
+// The offscreen document has its own thread and persists between scans.
+chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
+  if (!message || message.type !== 'jiratack-offscreen-spelling') return;
+  try {
+    if (typeof window.__jiratackSpelling !== 'function') {
+      sendResponse({ ok: false, error: 'The spelling engine did not load.' });
+      return false;
+    }
+    var blocks = window.__jiratackSpelling(
+      message.blocks,
+      message.packs,
+      message.language,
+      message.dictionary,
+    );
+    sendResponse({ ok: true, blocks: blocks });
+  } catch (e) {
+    sendResponse({ ok: false, error: (e && e.message) || 'The spelling engine failed.' });
+  }
+  return false;
+});
