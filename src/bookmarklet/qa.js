@@ -678,6 +678,7 @@ export function createQaLauncher({
   ticketUrl,
   loadProjects,
   onToggleFinding,
+  onApplyDictionaries,
   dictionary,
   bindContainer,
   onOpenChange,
@@ -856,6 +857,14 @@ export function createQaLauncher({
   let dictionaryEnabled = true;
   let activePacks = [];
   let pageLanguage = null;
+  let dictionaryOptions = {
+    languages: [],
+    packs: [],
+    languageId: null,
+    packIds: [],
+    manualLanguage: false,
+    manualPacks: false,
+  };
   let reviewState = null;
   let updateExistingEl = null;
 
@@ -1784,6 +1793,124 @@ export function createQaLauncher({
     return decisionFor(entry.decisions, row.key);
   }
 
+  function setDictionaries(info) {
+    const next = info && typeof info === 'object' ? info : {};
+    dictionaryOptions = {
+      languages: Array.isArray(next.languages) ? next.languages : [],
+      packs: Array.isArray(next.packs) ? next.packs : [],
+      languageId: next.languageId ? String(next.languageId) : null,
+      packIds: Array.isArray(next.packIds) ? next.packIds.map(String) : [],
+      manualLanguage: next.manualLanguage === true,
+      manualPacks: next.manualPacks === true,
+    };
+    activePacks = dictionaryOptions.packs
+      .filter((pack) => dictionaryOptions.packIds.includes(pack.id));
+    Array.from(rows.values()).forEach((entry) => renderDecisionLine(entry));
+  }
+
+  function closeDictionaryMenu() {
+    Array.from(document.querySelectorAll('[data-qa-dict-menu]')).forEach((node) => node.remove());
+  }
+
+  function openDictionaryMenu(entry, anchor) {
+    closeDictionaryMenu();
+    const menu = document.createElement('div');
+    menu.dataset.qaDictMenu = 'true';
+    menu.style.cssText = 'position:absolute;right:0;top:100%;z-index:40;width:280px;padding:8px;border:1px solid #dfe1e6;border-radius:6px;background:#fff;box-shadow:0 8px 20px rgba(9,30,66,.22);font-size:11px;color:#172b4d;';
+    menu.addEventListener('click', (event) => event.stopPropagation());
+
+    const langLabel = document.createElement('div');
+    langLabel.textContent = 'Language for this page';
+    langLabel.style.cssText = 'font-weight:700;margin-bottom:3px;';
+    const language = document.createElement('select');
+    language.dataset.qaDictLanguage = 'true';
+    language.style.cssText = 'width:100%;padding:3px 4px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;font:inherit;';
+    const auto = document.createElement('option');
+    auto.value = '';
+    auto.textContent = 'Canvas default';
+    language.appendChild(auto);
+    dictionaryOptions.languages.forEach((item) => {
+      const option = document.createElement('option');
+      option.value = item.id;
+      option.textContent = item.name;
+      language.appendChild(option);
+    });
+    language.value = dictionaryOptions.manualLanguage
+      ? (dictionaryOptions.languageId || '')
+      : '';
+
+    const packsLabel = document.createElement('div');
+    packsLabel.textContent = 'Glossaries for this page';
+    packsLabel.style.cssText = 'font-weight:700;margin:8px 0 3px;';
+    const packBox = document.createElement('div');
+    packBox.style.cssText = 'display:flex;flex-direction:column;gap:3px;max-height:150px;overflow:auto;';
+    dictionaryOptions.packs.forEach((pack) => {
+      const row = document.createElement('label');
+      row.style.cssText = 'display:flex;align-items:center;gap:6px;color:#42526e;';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.dataset.qaDictPack = pack.id;
+      box.checked = dictionaryOptions.packIds.includes(pack.id);
+      row.appendChild(box);
+      row.appendChild(document.createTextNode(pack.name));
+      packBox.appendChild(row);
+    });
+
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:6px;margin-top:9px;';
+    const apply = document.createElement('button');
+    apply.type = 'button';
+    apply.dataset.qaDictApply = 'true';
+    apply.textContent = 'Apply';
+    apply.style.cssText = 'padding:2px 9px;border:1px solid #0052cc;border-radius:3px;background:#0052cc;color:#fff;font:inherit;font-weight:600;cursor:pointer;';
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.dataset.qaDictReset = 'true';
+    reset.textContent = 'Canvas defaults';
+    reset.style.cssText = 'padding:2px 9px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;cursor:pointer;';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = 'Close';
+    close.style.cssText = 'padding:2px 9px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;cursor:pointer;';
+    close.addEventListener('click', () => closeDictionaryMenu());
+    apply.addEventListener('click', () => {
+      const chosenLanguage = language.value || null;
+      const chosenPacks = Array.from(packBox.querySelectorAll('[data-qa-dict-pack]'))
+        .filter((box) => box.checked)
+        .map((box) => box.dataset.qaDictPack);
+      closeDictionaryMenu();
+      if (typeof onApplyDictionaries === 'function') {
+        onApplyDictionaries({ language: chosenLanguage, glossaries: chosenPacks });
+      }
+    });
+    reset.addEventListener('click', () => {
+      closeDictionaryMenu();
+      if (typeof onApplyDictionaries === 'function') {
+        onApplyDictionaries({ language: null, glossaries: null });
+      }
+    });
+    actions.appendChild(apply);
+    actions.appendChild(reset);
+    actions.appendChild(close);
+
+    menu.appendChild(langLabel);
+    menu.appendChild(language);
+    menu.appendChild(packsLabel);
+    menu.appendChild(packBox);
+    menu.appendChild(actions);
+
+    anchor.style.position = 'relative';
+    anchor.appendChild(menu);
+    window.setTimeout(() => {
+      const onDocument = (event) => {
+        if (menu.contains(event.target)) return;
+        document.removeEventListener('click', onDocument, true);
+        closeDictionaryMenu();
+      };
+      document.addEventListener('click', onDocument, true);
+    }, 0);
+  }
+
   function setLanguage(info) {
     pageLanguage = info && info.id
       ? {
@@ -2277,7 +2404,7 @@ export function createQaLauncher({
       // grows a duplicate per re-render (the Review button did, then Language).
       Array.from(entry.decisionLine.querySelectorAll(
         '[data-qa-dictionary-count], [data-qa-dictionary-list], [data-qa-spell-review], '
-        + '[data-qa-language], [data-qa-packs]',
+        + '[data-qa-language], [data-qa-packs], [data-qa-dicts]',
       )).forEach((node) => node.remove());
       const reviewing = Boolean(reviewState && reviewState.entry === entry);
       const review = document.createElement('button');
@@ -2308,10 +2435,10 @@ export function createQaLauncher({
       if (pageLanguage) {
         const language = document.createElement('span');
         language.dataset.qaLanguage = 'true';
-        language.textContent = `Language: ${pageLanguage.name}${pageLanguage.detected ? ' (detected)' : ''}${pageLanguage.available ? '' : ' \u00b7 no dictionary'}`;
+        language.textContent = `Language: ${pageLanguage.name}${dictionaryOptions.manualLanguage ? ' (manual)' : (pageLanguage.detected ? ' (detected)' : '')}${pageLanguage.available ? '' : ' \u00b7 no dictionary'}`;
         language.title = pageLanguage.available
-          ? 'The base dictionary this page is checked with. Change it on the canvas page in Jira.'
-          : `No ${pageLanguage.name} dictionary is installed, so spelling cannot run. Choose another language on the canvas page in Jira.`;
+          ? 'The base dictionary this page is checked with.'
+          : `No ${pageLanguage.name} dictionary is installed. Add one in QA settings.`;
         language.style.cssText = `padding:0 6px;border:1px solid ${pageLanguage.available ? '#dfe1e6' : '#f5cd47'};border-radius:9px;background:${pageLanguage.available ? '#fafbfc' : '#fffae6'};color:${pageLanguage.available ? '#42526e' : '#974f0c'};font:inherit;font-size:10px;`;
         entry.decisionLine.appendChild(language);
       }
@@ -2320,9 +2447,23 @@ export function createQaLauncher({
         const packs = document.createElement('span');
         packs.dataset.qaPacks = 'true';
         packs.textContent = `Glossaries: ${activePacks.map((pack) => pack.name).join(', ')}`;
-        packs.title = 'Word lists switched on for this canvas. Manage them in QA settings.';
+        packs.title = 'Word lists switched on for this page.';
         packs.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fafbfc;color:#42526e;font:inherit;font-size:10px;';
         entry.decisionLine.appendChild(packs);
+      }
+
+      if (pageLanguage) {
+        const choose = document.createElement('button');
+        choose.type = 'button';
+        choose.dataset.qaDicts = 'true';
+        choose.textContent = 'Dictionaries\u2026';
+        choose.title = 'Choose the language and glossaries for this page; the canvas default is unchanged';
+        choose.style.cssText = 'padding:0 7px;border:1px solid #dfe1e6;border-radius:9px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+        choose.addEventListener('click', (event) => {
+          event.stopPropagation();
+          openDictionaryMenu(entry, entry.decisionLine);
+        });
+        entry.decisionLine.appendChild(choose);
       }
       if (entry.saveNote) entry.saveNote.textContent = '';
       if (entry.reviewButton) entry.reviewButton.hidden = true;
@@ -3578,6 +3719,7 @@ export function createQaLauncher({
     setDictionary,
     setPacks,
     setLanguage,
+    setDictionaries,
     // Links and the per-comparison ticket selector, from qaGetTickets.
     setTickets(data) {
       const nextContainer = (data && data.container) || null;

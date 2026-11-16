@@ -886,6 +886,60 @@ function handleTextChangeToggle(pin) {
   }
 }
 
+/** Fetch and cache a set of packs' words; returns the cache. */
+async function ensurePackWords(ids) {
+  if (!current) return;
+  const cache = current.qaPackWordCache || {};
+  const wanted = Array.from(new Set(Array.isArray(ids) ? ids : []));
+  await Promise.all(wanted.map(async (id) => {
+    if (Array.isArray(cache[id])) return;
+    try {
+      const data = await getQaWordPacks(current.config, current.session, { op: 'words', id });
+      cache[id] = data && Array.isArray(data.words) ? data.words : [];
+    } catch (e) {
+      cache[id] = [];
+    }
+  }));
+  current.qaPackWordCache = cache;
+  const words = [];
+  wanted.forEach((id) => { words.push(...(cache[id] || [])); });
+  current.qaPackWords = words;
+  current.qaEffectivePackWords = words;
+}
+
+function effectiveLanguage() {
+  return current && current.qaPageLanguage
+    ? current.qaPageLanguage
+    : resolveLanguage(current ? current.qaCanvasLanguage : 'auto', document.documentElement.lang);
+}
+
+/** Push the current language and glossary choices into the panel. */
+function pushDictionaries() {
+  if (!current || !current.qaLauncher) return;
+  const languages = (current.qaLanguages || []).map((item) => ({ id: item.id, name: item.name }));
+  const selectedPacks = current.qaPageGlossaries || current.qaCanvasPacks || [];
+  const packs = (current.qaPackCatalogue || []).map((pack) => ({ id: pack.id, name: pack.name }));
+  const resolved = effectiveLanguage();
+  const language = languageOf(resolved);
+  const uploaded = (current.qaLanguages || []).find((item) => item.id === resolved);
+  current.qaResolvedLanguage = resolved;
+  current.qaLauncher.setDictionaries({
+    languages,
+    packs,
+    languageId: resolved,
+    packIds: selectedPacks,
+    manualLanguage: Boolean(current.qaPageLanguage),
+    manualPacks: Array.isArray(current.qaPageGlossaries),
+  });
+  current.qaLauncher.setLanguage({
+    id: resolved,
+    name: language ? language.name : (uploaded ? uploaded.name : resolved),
+    available: Boolean(language || uploaded || current.qaPackWordCache[resolved]),
+    detected: !current.qaPageLanguage && (!current.qaCanvasLanguage || current.qaCanvasLanguage === 'auto'),
+  });
+}
+
+
 function renderPinsAndSidebar() {
   if (!current) return;
   const { overlay, config, session } = current;
@@ -920,21 +974,12 @@ function renderPinsAndSidebar() {
       const fallbackProject = computeDefaults().projectKey;
       current.qaLauncher.setProjects(permitted, fallbackProject, session.mintedAt || null);
     }
-    if (current.qaLauncher) {
-      const detected = typeof document !== 'undefined' && document.documentElement
-        ? document.documentElement.lang
-        : '';
-      const resolved = resolveLanguage(current.qaCanvasLanguage, detected);
-      const language = languageOf(resolved);
-      const uploaded = (current.qaLanguages || []).find((item) => item.id === resolved);
-      current.qaResolvedLanguage = resolved;
-      current.qaLauncher.setLanguage({
-        id: resolved,
-        name: language ? language.name : (uploaded ? uploaded.name : resolved),
-        available: Boolean(language || uploaded),
-        detected: !current.qaCanvasLanguage || current.qaCanvasLanguage === 'auto',
-      });
+    if (current.qaOverrideUrl !== window.location.href) {
+      current.qaOverrideUrl = window.location.href;
+      current.qaPageLanguage = null;
+      current.qaPageGlossaries = null;
     }
+    if (current.qaLauncher) pushDictionaries();
   }
 
   // The spelling dictionary is site-wide (D52), so it is loaded once when the
@@ -981,25 +1026,19 @@ function renderPinsAndSidebar() {
       getQaWordPacks(config, session, { op: 'list', canvasId: canvasForPacks })
         .then((list) => {
           if (!current || current.canvasName !== canvasForPacks) return null;
-          const packs = ((list && list.packs) || []).filter((pack) => pack.enabled);
-          current.qaPacks = packs;
-          if (current.qaLauncher) current.qaLauncher.setPacks(packs);
-          return Promise.all(packs.map((pack) => getQaWordPacks(config, session, {
-            op: 'words',
-            id: pack.id,
-          })));
+          const catalogue = (list && list.packs) || [];
+          current.qaPackCatalogue = catalogue;
+          current.qaCanvasPacks = catalogue.filter((pack) => pack.enabled).map((pack) => pack.id);
+          return ensurePackWords(current.qaCanvasPacks);
         })
-        .then((results) => {
+        .then(() => {
           if (!current || current.canvasName !== canvasForPacks) return;
-          const words = [];
-          (results || []).forEach((result) => {
-            if (result && Array.isArray(result.words)) words.push(...result.words);
-          });
-          current.qaPackWords = words;
-          console.log(`[JiraTack] QA packs: ${current.qaPacks.map((pack) => pack.id).join(', ') || '(none)'} · ${words.length} words`);
+          current.qaEffectivePackWords = current.qaPackWords.slice();
+          pushDictionaries();
+          console.log(`[JiraTack] QA glossaries: ${current.qaCanvasPacks.join(', ') || '(none)'} · ${current.qaEffectivePackWords.length} words`);
         })
         .catch(() => {
-          // The scan still runs with the dictionary; packs are an improvement.
+          // The scan still runs with the dictionary; glossaries are an improvement.
         });
     }
   }
@@ -2213,6 +2252,14 @@ async function init(config) {
       qaCanvasLanguage: 'auto',
       qaLanguages: [],
       qaDictionaries: {},
+      qaPackCatalogue: [],
+      qaCanvasPacks: [],
+      qaPackWordCache: {},
+      qaPackWords: [],
+      qaPageLanguage: null,
+      qaPageGlossaries: null,
+      qaOverrideUrl: null,
+      qaEffectivePackWords: [],
       qaCount: 0,
     };
     current.layoutMode = applyLayoutMode(getStoredLayoutMode());
@@ -2230,10 +2277,10 @@ async function init(config) {
       if (id === 'assets') return collectLargeAssetIssues();
       if (id === 'copy-diff') return collectCopyDiff(input);
       if (id === 'spelling') {
-        const language = current && current.qaResolvedLanguage
-          ? current.qaResolvedLanguage
-          : resolveLanguage(null, document.documentElement.lang);
-        const packsForScan = current && Array.isArray(current.qaPackWords) ? current.qaPackWords : [];
+        const language = effectiveLanguage();
+        const packsForScan = current && Array.isArray(current.qaEffectivePackWords)
+          ? current.qaEffectivePackWords
+          : [];
         if (languageOf(language)) {
           return collectSpellingIssues(packsForScan, language);
         }
@@ -2343,6 +2390,16 @@ async function init(config) {
           if (current) current.qaCustomTermsEnabled = !data || data.enabled !== false;
           return current ? current.qaCustomTermsEnabled : true;
         },
+      },
+      // Per-page overrides: the canvas default is unchanged; this only affects
+      // the page being reviewed, and resets when you move to another page.
+      onApplyDictionaries: async ({ language, glossaries }) => {
+        if (!current) return;
+        current.qaPageLanguage = language || null;
+        current.qaPageGlossaries = Array.isArray(glossaries) ? glossaries : null;
+        const ids = current.qaPageGlossaries || current.qaCanvasPacks || [];
+        await ensurePackWords(ids);
+        pushDictionaries();
       },
       // D53: while the QA workspace is open it owns the right side; the ticket
       // sidebar returns when it closes.

@@ -876,7 +876,8 @@ raise, and how does changing it behave?
    the canvas carries only whether the list applies there. This retires the separate per-canvas
    ignore list, which had the same effect and would have been a second audit trail. A CSV import
    is a bulk add to the same list, not a second object.
-7. **Site-level objects live in QA settings; the canvas only applies them.** Custom Terms, language
+7. **Per-page dictionaries are a reviewing act.** The dock's *Dictionaries…* control overrides the language and glossaries for the page being reviewed, marked `(manual)`, reset by *Canvas defaults*, and discarded on navigation. It never writes to the canvas; a page in another language is a property of the page, not something to reconfigure the canvas for.
+8. **Site-level objects live in QA settings; the canvas only applies them.** Custom Terms, language
    packs (including uploads) and the sector-pack catalogue are edited on a QA settings page in the
    dashboard, visible to admins and QA-seat users, with language upload/delete admin-only. The
    canvas Words tab holds only its own choices (language, Custom Terms switch, pack ticks) and links
@@ -885,31 +886,31 @@ raise, and how does changing it behave?
    removed, imported and switched on the Jira canvas page (Words tab), by an admin or a holder of
    a QA seat. The dock shows a read-only summary; the finding menu and the audit remain the places
    to add or remove a term at the moment it is noticed.
-8. **Glossaries are data, enabled per canvas.** Provided packs and customer-uploaded glossaries are
+9. **Glossaries are data, enabled per canvas.** Provided packs and customer-uploaded glossaries are
    the same object: a named word list, installation-wide, enabled per canvas, checked before the
    dictionary. The customer-uploaded form is a "custom glossary". A pack is a versioned word list served from the
    server and enabled per canvas; the engine holds each active pack as a set consulted before the
    dictionary, so disabling one needs no re-parse. Packs are additive and never replace the base
    list. The first two are labelled samples; a release pack needs a licensed source and a review
    step, because a bad entry hides a defect for every canvas using it.
-9. **Language is a canvas setting, defaulting to the page.** Spelling runs one base dictionary at a
+10. **Language is a canvas setting, defaulting to the page.** Spelling runs one base dictionary at a
    time (a Hunspell pair). `Auto` reads the page's `lang` and falls back to English; an explicit
    language can be chosen per canvas. A page whose language has no installed pack is not checked at
    all, because checking Spanish with the English dictionary would flag every word. Language packs
    are data and load on first use; accented Latin letters are tokenised, and non-Latin scripts are a
    separate tokeniser project.
-10. **Languages can be uploaded, and are installation-wide.** A customer-supplied Hunspell pair is
+11. **Languages can be uploaded, and are installation-wide.** A customer-supplied Hunspell pair is
     added by a Jira admin, validated (structure, parse, self-recognition) and stored chunked with
     hard limits (2 MB `.aff`, 6 MB `.dic`, 6 MB pair, 20 packs). It becomes selectable on every
     canvas and cannot be deleted while a canvas selects it. Baseline packs stay bundled; uploaded
     packs are fetched on first use and cached.
-11. **A dictionary entry is attributed and auditable.** The site dictionary stores who added each
+12. **A dictionary entry is attributed and auditable.** The site dictionary stores who added each
    word and when; suppression is reported per run (`N skipped by the site dictionary`), can be
    inspected with a grey, non-red page mark, and undone from that audit in one click. The ticket
    records the skipped words, so a wrong entry is visible beyond the person who added it.
-12. **Tool-owned bodies are replaced, not archived.** An archive comment per click turns the ticket
+13. **Tool-owned bodies are replaced, not archived.** An archive comment per click turns the ticket
    into a log of the review rather than a request for work. Archive stays for human-edited bodies.
-13. **Runs are not gated**; writes are. Running is read-only, and the moment a reviewer most wants
+14. **Runs are not gated**; writes are. Running is read-only, and the moment a reviewer most wants
    to run is when they have not committed to a container yet. The first ticket click opens the
    container sheet, so the choice is made where it matters.
 

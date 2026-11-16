@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import {
   LANGUAGES,
+  LANGUAGE_CODES,
+  codeForName,
   normaliseLanguage,
   resolveLanguage,
   selectableLanguages,
@@ -32,4 +34,14 @@ test('the selector offers the packs this build actually has', () => {
   const ids = selectableLanguages().map((language) => language.id);
   assert.deepEqual(ids, ['en', 'es']);
   assert.ok(LANGUAGES.every((language) => language.name && language.licence));
+});
+
+test('a language name suggests its ISO code, and the list is complete enough', () => {
+  assert.equal(codeForName('French'), 'fr');
+  assert.equal(codeForName(' french '), 'fr');
+  assert.equal(codeForName('Brazilian Portuguese'), 'pt');
+  assert.equal(codeForName('Klingon'), '');
+  assert.equal(codeForName(''), '');
+  assert.ok(LANGUAGE_CODES.length >= 30);
+  assert.ok(LANGUAGE_CODES.every(([code, label]) => /^[a-z]{2}$/.test(code) && label));
 });

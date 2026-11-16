@@ -11,6 +11,7 @@ import {
   uploadQaGlossary,
   deleteQaGlossary,
 } from '../api';
+import { LANGUAGE_CODES, codeForName } from '../../../shared/languages.js';
 import { validateLanguagePair } from '../../../lib/languageValidate.js';
 
 /**
@@ -431,8 +432,17 @@ export default function QaSettings({ isAdmin, onBack }) {
                 placeholder="Code (e.g. fr)"
                 value={langCode}
                 maxLength={3}
+                list="qa-language-codes"
                 onChange={(event) => setLangCode(event.target.value)}
+                onBlur={() => {
+                  if (!langCode.trim() && langName.trim()) setLangCode(codeForName(langName));
+                }}
               />
+              <datalist id="qa-language-codes">
+                {LANGUAGE_CODES.map(([code, label]) => (
+                  <option key={code} value={code}>{label}</option>
+                ))}
+              </datalist>
               <input
                 type="text"
                 placeholder="Source / licence note (optional)"
@@ -457,8 +467,10 @@ export default function QaSettings({ isAdmin, onBack }) {
               {busy ? 'Adding\u2026' : 'Add language'}
             </button>
             <p className="jt-muted">
-              The <strong>code</strong> is what a page&apos;s <code>lang</code> attribute matches, so a
-              French pack added as <code>fr</code> needs no canvas configuration. The pair is parsed in
+              The <strong>code</strong> is the two-letter ISO 639-1 code a page&apos;s
+              <code>lang</code> attribute uses — <code>fr</code>, not <code>fr-CA</code>; regional
+              variants fall back to the base. A pack added as <code>fr</code> needs no canvas
+              configuration. The pair is parsed in
               this browser before it is uploaded; a file that does not load is refused. A language
               cannot be removed while a canvas uses it.
             </p>

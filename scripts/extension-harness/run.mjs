@@ -918,6 +918,39 @@ async function main() {
           JSON.stringify(qaPack),
         );
 
+        // The reviewer can override the language and glossaries for this page
+        // without changing the canvas default.
+        const qaDicts = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const open = () => document.querySelector('[data-qa-dicts]');
+          if (!open()) return JSON.stringify({ ok: false, reason: 'no-button' });
+          open().click();
+          await wait(120);
+          const menu = document.querySelector('[data-qa-dict-menu]');
+          const select = document.querySelector('[data-qa-dict-language]');
+          const boxes = Array.from(document.querySelectorAll('[data-qa-dict-pack]'))
+            .map((box) => box.dataset.qaDictPack);
+          if (!menu || !select) return JSON.stringify({ ok: false, reason: 'no-menu' });
+          select.value = 'es';
+          document.querySelector('[data-qa-dict-apply]').click();
+          await wait(350);
+          const manual = (document.querySelector('[data-qa-language]') || {}).textContent || '';
+          open().click();
+          await wait(120);
+          document.querySelector('[data-qa-dict-reset]').click();
+          await wait(350);
+          const reset = (document.querySelector('[data-qa-language]') || {}).textContent || '';
+          return JSON.stringify({ ok: true, boxes, manual, reset });
+        })()`));
+        record(
+          'qa: language and glossaries can be overridden for one page',
+          qaDicts.ok === true
+            && qaDicts.boxes.includes('medical')
+            && /Spanish \(manual\)/.test(String(qaDicts.manual))
+            && !/manual/.test(String(qaDicts.reset)),
+          JSON.stringify(qaDicts),
+        );
+
         // A re-render invalidates the stored node path. The mark must still be
         // found from its sentence rather than silently disappearing.
         const qaFallback = JSON.parse(await page.evaluate(`(async () => {

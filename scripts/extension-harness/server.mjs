@@ -313,6 +313,34 @@ function apiServer(state) {
         return;
       }
 
+      if (action === 'qaLangPack') {
+        const payload = body.payload || {};
+        if (payload.op === 'get') {
+          // Not used by the current assertions; present so the path is real.
+          send({
+            ok: true,
+            data: {
+              id: payload.id || 'en',
+              name: 'Fixture',
+              version: 1,
+              aff: 'SET UTF-8\n',
+              dic: '1\nhello\n',
+            },
+          });
+          return;
+        }
+        send({
+          ok: true,
+          data: {
+            languages: [
+              { id: 'en', name: 'English', version: 4, bundled: true },
+              { id: 'es', name: 'Spanish', version: 4, bundled: true },
+            ],
+          },
+        });
+        return;
+      }
+
       if (action === 'qaWordPacks') {
         const payload = body.payload || {};
         state.qaPacks = state.qaPacks || [];
