@@ -924,6 +924,10 @@ Success:  { ok: true, data: { languages: [{ id, name, version, bundled, bytes? }
 - Validation is structural and real: the `.aff` must declare `SET`, the `.dic` must declare at least
   one word, and the pair must parse with nspell and recognise its own first word. nspell parses
   nonsense into an empty dictionary without throwing, so "it did not throw" is not validation.
+  With a known `code`, one **canary word** must also be known (`fr` → `que` or `les`, `de` → `der`
+  or `und`; the list is in `src/lib/languageValidate.js`), so a German dictionary uploaded as
+  French is refused at upload instead of flagging a French page with English suggestions. Codes
+  with no canary fall back to the structural checks.
 - Deleting a pack is refused while any canvas selects it (`N canvases use this language`).
 
 
@@ -1289,7 +1293,22 @@ The body is the bundle with `__JIRATACK_SDK_VERSION__` already replaced (D13). C
   ← runtime: jiratack-api-result { ok, status, body, text, contentType, error } → page: api-result
 { source: "jiratack", type: "record-start"|"record-stop"|"capture-tab", requestId }
   → runtime equivalents, answers via jiratack-record-* / jiratack-capture-tab-result
+{ source: "jiratack", type: "dictionary-request", requestId, language, aff, dic }
+  → runtime: jiratack-dictionary { language, aff, dic }
+  ← runtime: { ok, language, words } → page: dictionary-result
+{ source: "jiratack", type: "spelling-request", requestId, blocks, packs, language }
+  → runtime: jiratack-spelling-run { blocks, packs, language }
+  ← runtime: { ok, blocks: [{ label, issues: [{ word, suggestions }] }] } → page: spelling-result
 ```
+
+**Spelling transport (D51).** A language is registered once, before any text is checked: the page
+sends the pair in `dictionary-request` (`.aff` < 2.1 MB, `.dic` < 6.3 MB), the worker parses it in
+the offscreen document and keeps the pair in memory. A scan then names only `language`, in batches
+of ≤ 150 blocks, with a 30 s timeout per batch; findings from all batches are attributed to the
+block they came from. The worker re-primes an evicted offscreen document from its copy rather than
+asking the page for megabytes again, and a scan for a language with no registered pair **fails** —
+it is never checked with English. Firefox has no offscreen document and receives the pair with the
+injected engine; `window.__jiratackSpelling` must not exist on the page in Chrome.
 
 The extension manifest requires `host_permissions: ["<all_urls>"]` so the background can re-inject after a navigation (D40); `activeTab` alone is revoked by any navigation.
 

@@ -1,9 +1,12 @@
 /**
- * Spelling engine (QA pack, tool 1), injected into the isolated world.
+ * Spelling engine (QA pack, tool 1).
  *
- * Ships in its own bundle because the dictionary is ~600 KB and MV3 forbids
- * fetching code at runtime. The page never sees it: the SDK sends text blocks
- * through the bridge, this returns the misspelled words and suggestions.
+ * Ships in its own bundle because the dictionaries are megabytes and MV3
+ * forbids fetching code at runtime. It loads in the offscreen document, whose
+ * own thread keeps a large parse from freezing the page; Firefox, which has no
+ * offscreen document, injects it into the isolated world instead. Either way
+ * the page world never sees it: the SDK sends text through the bridge and gets
+ * back misspelled words and suggestions.
  */
 /**
  * The dictionary is copied from `dictionary-en@4.0.0` into this folder.
@@ -24,19 +27,39 @@ import dicEs from './dictionary/es.dic?raw';
 // versa. `nspell` has no destroy; dropping the reference lets GC take it.
 const engines = new Map();
 function engineFor(language, uploaded) {
+  const id = String(language || 'en').toLowerCase();
+  const uploadKey = `upload:${id}`;
+
   if (uploaded && typeof uploaded.aff === 'string' && typeof uploaded.dic === 'string') {
-    const key = `upload:${language}`;
-    if (engines.has(key)) return engines.get(key);
+    if (engines.has(uploadKey)) return engines.get(uploadKey);
     const spell = nspell(uploaded.aff, uploaded.dic);
-    engines.set(key, spell);
+    engines.set(uploadKey, spell);
     return spell;
   }
-  const id = language === 'es' ? 'es' : 'en';
-  if (engines.has(id)) return engines.get(id);
-  const spell = id === 'es' ? nspell(affEs, dicEs) : nspell(affEn, dicEn);
-  engines.set(id, spell);
-  return spell;
+  if (engines.has(uploadKey)) return engines.get(uploadKey);
+
+  // Bundled languages only. Anything else must have been registered; a silent
+  // fall back to English flags every word of a foreign page and looks like a
+  // broken checker, so it is an error instead.
+  if (id === 'en' || id === 'es') {
+    if (engines.has(id)) return engines.get(id);
+    const spell = id === 'es' ? nspell(affEs, dicEs) : nspell(affEn, dicEn);
+    engines.set(id, spell);
+    return spell;
+  }
+  return null;
 }
+
+/** Parse a fetched dictionary now, on the offscreen thread. */
+window.__jiratackRegisterDictionary = function registerDictionary(language, aff, dic) {
+  const id = String(language || '').toLowerCase();
+  if (!id || typeof aff !== 'string' || typeof dic !== 'string') {
+    return { ok: false, error: 'A language and both files are required.' };
+  }
+  const key = `upload:${id}`;
+  if (!engines.has(key)) engines.set(key, nspell(aff, dic));
+  return { ok: true, language: id, bytes: aff.length + dic.length };
+};
 
 const MAX_ISSUES_PER_BLOCK = 40;
 // Unicode letters, so `niño`, `España` and `pingüino` are words rather than
@@ -82,7 +105,10 @@ window.__jiratackSpelling = function spellingScan(blocks, packWords, language, u
       .filter(Boolean),
   );
   const spell = engineFor(String(language || 'en').toLowerCase(), uploaded);
-  return (Array.isArray(blocks) ? blocks : []).slice(0, 80)
+  if (!spell) {
+    throw new Error(`No ${String(language || '').toUpperCase()} dictionary is loaded.`);
+  }
+  return (Array.isArray(blocks) ? blocks : [])
     .map((block) => checkBlock(block, packs, spell));
 };
 

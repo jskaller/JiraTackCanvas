@@ -1844,6 +1844,106 @@ async function main() {
             && !/"Espa/.test(String(qaEs.text)),
           JSON.stringify(qaEs),
         );
+
+        // Navigating away drops the SDK; re-inject it the same way the harness
+        // does for every fixture, then run one spelling pass and report.
+        const spellingOn = async (path) => {
+          servers.state.pins = [];
+          await page.send('Page.navigate', { url: `${servers.pagesUrl}${path}` });
+          await waitFor(async () => (await page.evaluate('document.readyState')) === 'complete');
+          await ext.evaluate(`chrome.scripting.executeScript({
+            target: { tabId: ${tabId} },
+            files: ['bridge.js'],
+          })`);
+          await ext.evaluate(`chrome.scripting.executeScript({
+            target: { tabId: ${tabId} },
+            world: 'MAIN',
+            files: ['sdk.js'],
+          })`);
+          await ext.evaluate(`chrome.scripting.executeScript({
+            target: { tabId: ${tabId} },
+            world: 'MAIN',
+            func: function (cfg) {
+              if (typeof window.__jiratackInit !== 'function') return 'no-sdk';
+              window.__jiratackInit(cfg);
+              return 'called';
+            },
+            args: [${JSON.stringify(pageConfig)}],
+          })`);
+          return JSON.parse(await page.evaluate(`(async () => {
+            const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+            let switchButton = null;
+            for (let attempt = 0; attempt < 200 && !switchButton; attempt += 1) {
+              switchButton = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
+              if (!switchButton) await wait(100);
+            }
+            if (!switchButton) return JSON.stringify({ ok: false, reason: 'no-qa-switch' });
+            switchButton.click();
+            await wait(300);
+            const run = document.querySelector('[data-qa-run="spelling"]');
+            if (!run) return JSON.stringify({ ok: false, reason: 'no-run' });
+            run.click();
+            for (let attempt = 0; attempt < 400; attempt += 1) {
+              const state = document.querySelector('[data-qa-state="spelling"]');
+              const kind = state ? state.dataset.qaKind : '';
+              if (kind === 'done' || kind === 'failed') {
+                const rows = document.querySelector('[data-qa-rows="spelling"]');
+                const label = document.querySelector('[data-qa-language]');
+                return JSON.stringify({
+                  ok: true,
+                  state: state.textContent,
+                  kind,
+                  language: label ? label.textContent : '',
+                  text: rows ? rows.textContent : '',
+                });
+              }
+              await wait(100);
+            }
+            return JSON.stringify({ ok: false, reason: 'timeout' });
+          })()`));
+        };
+
+        // The whole page, not the first 60 blocks: the only typo is past block
+        // 60, so a short scan reports nothing and this fails.
+        const qaLong = await spellingOn('/long');
+        record(
+          'qa: a typo past the first sixty blocks is still found',
+          qaLong.ok === true
+            && qaLong.kind === 'done'
+            && /"sentense"/.test(String(qaLong.text))
+            // The summary says how much was read, so "clean" cannot hide a
+            // partial scan.
+            && /· 1[0-9]{2} blocks/.test(String(qaLong.state)),
+          JSON.stringify(qaLong),
+        );
+
+        // The uploaded French pack, fetched and parsed by the extension: every
+        // other word on this page is French, so an English fallback would flag
+        // them all. This is the bug that read as a broken checker.
+        const qaFr = await spellingOn('/fr');
+        record(
+          'qa: an uploaded dictionary is registered and used by name',
+          qaFr.ok === true
+            && qaFr.kind === 'done'
+            && /Language: French/.test(String(qaFr.language))
+            // The word count proves the pair went through the registration
+            // path rather than disappearing somewhere between page and engine.
+            && /13 words/.test(String(qaFr.language))
+            && /"bonjor"/.test(String(qaFr.text))
+            && !/"(que|les|des|tandis)"/.test(String(qaFr.text)),
+          JSON.stringify(qaFr),
+        );
+
+        // Fail loud: a page in a language with no pack must say so rather than
+        // be checked with the English words.
+        const qaDe = await spellingOn('/de');
+        record(
+          'qa: a language with no dictionary fails instead of checking English',
+          qaDe.ok === true
+            && qaDe.kind === 'failed'
+            && /No DE dictionary is installed/.test(String(qaDe.state)),
+          JSON.stringify(qaDe),
+        );
       }
 
       if (fixture.canvasId !== 'universal') {

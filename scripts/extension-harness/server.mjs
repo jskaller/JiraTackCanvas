@@ -63,6 +63,43 @@ function pageServer() {
       return;
     }
 
+    if (url.pathname === '/long') {
+      // The old 60-block cap checked only the top of a page and reported a
+      // result as if the whole page had been read. The typo is deliberately
+      // past block 60, so finding it proves the page was scanned to the end.
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      const filler = Array.from({ length: 140 }, (_, index) => (
+        `<p>Filler paragraph ${index} about unrelated matters and nothing in particular.</p>`
+      )).join('');
+      res.end(PAGE('Long fixture', `<div id="long">${filler}<p id="long-target">This sentense sits near the end of a long page.</p></div>`));
+      return;
+    }
+
+    if (url.pathname === '/fr') {
+      // Every word here is in the fixture French pack below, so a finding other
+      // than "bonjor" means the English words were used instead.
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Bonjour</title></head>
+        <body>
+          <h1>Bonjour</h1>
+          <p id="fr-copy">bonjour, les informations que le patient a sont justes et claires; tandis que bonjor arrive.</p>
+          <script nonce="abc" src="/page.js"></script>
+        </body></html>`);
+      return;
+    }
+
+    if (url.pathname === '/de') {
+      // A language with no pack: the run must say so, not check it in English.
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Deutsch</title></head>
+        <body>
+          <h1>Deutsch</h1>
+          <p id="de-copy">Der Bericht ist klar und die Ergebnisse sind gut.</p>
+          <script nonce="abc" src="/page.js"></script>
+        </body></html>`);
+      return;
+    }
+
     if (url.pathname === '/es') {
       // Spanish page: the canvas is auto, so the language comes from `lang`.
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -316,16 +353,25 @@ function apiServer(state) {
       if (action === 'qaLangPack') {
         const payload = body.payload || {};
         if (payload.op === 'get') {
-          // Not used by the current assertions; present so the path is real.
+          // One installed upload, so the dictionary transport and the "which
+          // dictionary ran" chip can be exercised. Every word in the /fr
+          // fixture is here; "bonjor" deliberately is not.
+          if (payload.id === 'fr') {
+            send({
+              ok: true,
+              data: {
+                id: 'fr',
+                name: 'French',
+                version: 1,
+                aff: 'SET UTF-8\n',
+                dic: '13\nbonjour\nles\ninformations\nque\nle\npatient\na\nsont\njustes\net\nclaires\ntandis\narrive\n',
+              },
+            });
+            return;
+          }
           send({
-            ok: true,
-            data: {
-              id: payload.id || 'en',
-              name: 'Fixture',
-              version: 1,
-              aff: 'SET UTF-8\n',
-              dic: '1\nhello\n',
-            },
+            ok: false,
+            error: { code: 'NOT_FOUND', message: `No ${payload.id || 'such'} dictionary is installed.` },
           });
           return;
         }

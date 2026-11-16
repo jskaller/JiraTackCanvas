@@ -80,7 +80,10 @@ const DECISION_COLOURS = {
   stet: '#6b778c',
 };
 
-const MAX_ROWS = 50;
+// Rendering cap, not a scan cap: every finding is marked and in the review
+// queue, this only bounds how many row elements exist at once. 50 was low
+// enough that a full-page run looked truncated.
+const MAX_ROWS = 250;
 const SAVE_DELAY = 600;
 
 function severityOf(finding) {
@@ -1918,6 +1921,9 @@ export function createQaLauncher({
         name: String(info.name || info.id),
         available: info.available !== false,
         detected: info.detected === true,
+        // Which dictionary actually ran. Without it, a wrong language and a
+        // wrong dictionary look identical from the row.
+        words: Number(info.words) > 0 ? Number(info.words) : null,
       }
       : null;
     Array.from(rows.values()).forEach((entry) => renderDecisionLine(entry));
@@ -2435,7 +2441,10 @@ export function createQaLauncher({
       if (pageLanguage) {
         const language = document.createElement('span');
         language.dataset.qaLanguage = 'true';
-        language.textContent = `Language: ${pageLanguage.name}${dictionaryOptions.manualLanguage ? ' (manual)' : (pageLanguage.detected ? ' (detected)' : '')}${pageLanguage.available ? '' : ' \u00b7 no dictionary'}`;
+        const count = pageLanguage.words
+          ? ` \u00b7 ${pageLanguage.words.toLocaleString('en-US')} words`
+          : '';
+        language.textContent = `Language: ${pageLanguage.name}${dictionaryOptions.manualLanguage ? ' (manual)' : (pageLanguage.detected ? ' (detected)' : '')}${count}${pageLanguage.available ? '' : ' \u00b7 no dictionary'}`;
         language.title = pageLanguage.available
           ? 'The base dictionary this page is checked with.'
           : `No ${pageLanguage.name} dictionary is installed. Add one in QA settings.`;

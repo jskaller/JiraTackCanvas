@@ -17,7 +17,7 @@ import { collectGrammarIssues } from './qaGrammar.js';
 import { collectLargeAssetIssues } from './qaLargeAssets.js';
 import { collectCopyDiff } from './qaDiff.js';
 import { requestProjects } from './extensionProjects.js';
-import { collectSpellingIssues } from './qaSpelling.js';
+import { collectSpellingIssues, registerDictionary } from './qaSpelling.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
 import { installTextSuggest } from './textSuggest.js';
@@ -935,6 +935,7 @@ function pushDictionaries() {
     id: resolved,
     name: language ? language.name : (uploaded ? uploaded.name : resolved),
     available: Boolean(language || uploaded || current.qaPackWordCache[resolved]),
+    words: (current.qaDictionaryWords || {})[resolved] || null,
     detected: !current.qaPageLanguage && (!current.qaCanvasLanguage || current.qaCanvasLanguage === 'auto'),
   });
 }
@@ -2252,6 +2253,7 @@ async function init(config) {
       qaCanvasLanguage: 'auto',
       qaLanguages: [],
       qaDictionaries: {},
+      qaDictionaryWords: {},
       qaPackCatalogue: [],
       qaCanvasPacks: [],
       qaPackWordCache: {},
@@ -2281,46 +2283,85 @@ async function init(config) {
         const packsForScan = current && Array.isArray(current.qaEffectivePackWords)
           ? current.qaEffectivePackWords
           : [];
+        // Bundled languages run straight away; an uploaded one is fetched
+        // once, parsed in the extension once, and then scanned by name.
         if (languageOf(language)) {
           return collectSpellingIssues(packsForScan, language);
         }
 
-        // An uploaded language: fetched once per session, then cached.
         const cached = current && current.qaDictionaries ? current.qaDictionaries[language] : null;
-        if (cached) return collectSpellingIssues(packsForScan, language, cached);
-        try {
-          window.dispatchEvent(new CustomEvent('jiratack:qa-phase', {
-            detail: { tool: 'spelling', label: `Loading ${language} dictionary\u2026` },
-          }));
-          const data = await getQaLangPack(config, session, { op: 'get', id: language });
-          if (!data || typeof data.aff !== 'string' || typeof data.dic !== 'string') {
-            throw new Error('The dictionary response was empty.');
+        let pair = cached;
+        if (!pair) {
+          try {
+            window.dispatchEvent(new CustomEvent('jiratack:qa-phase', {
+              detail: { tool: 'spelling', label: `Loading ${language} dictionary\u2026` },
+            }));
+            const data = await getQaLangPack(config, session, { op: 'get', id: language });
+            if (!data || typeof data.aff !== 'string' || typeof data.dic !== 'string') {
+              throw new Error('The dictionary response was empty.');
+            }
+            pair = data;
+            if (current) {
+              current.qaDictionaries = { ...(current.qaDictionaries || {}), [language]: data };
+              // A pack uploaded after this canvas loaded is still usable; keep
+              // the chip honest rather than saying "no dictionary" beside a
+              // result.
+              if (!current.qaLanguages.some((item) => item.id === language)) {
+                current.qaLanguages = [...current.qaLanguages, {
+                  id: language,
+                  name: data.name || language,
+                }];
+              }
+            }
+          } catch (e) {
+            return {
+              ok: false,
+              error: e && e.code === 'NOT_FOUND'
+                ? `No ${language.toUpperCase()} dictionary is installed. Add one in QA settings, or choose another language on the canvas page.`
+                : `The ${language.toUpperCase()} dictionary could not be loaded.`,
+            };
+          }
+        }
+
+        // A dictionary is registered with the extension before any text is
+        // checked. Checking French with the English words is worse than saying
+        // there is no French dictionary, so a failure here stops the run.
+        const knownWords = current && current.qaDictionaryWords
+          ? current.qaDictionaryWords[language]
+          : null;
+        if (!knownWords) {
+          const registered = await registerDictionary(language, pair.aff, pair.dic);
+          if (!registered || registered.ok !== true) {
+            return {
+              ok: false,
+              error: `The ${language.toUpperCase()} dictionary was fetched but the checker could not load it: ${(registered && registered.error) || 'no answer'}.`,
+            };
           }
           if (current) {
-            current.qaDictionaries = { ...(current.qaDictionaries || {}), [language]: data };
-            // A pack uploaded after this canvas loaded is still usable; keep the
-            // chip honest rather than saying "no dictionary" beside a result.
-            if (!current.qaLanguages.some((item) => item.id === language)) {
-              current.qaLanguages = [...current.qaLanguages, { id: language, name: data.name || language }];
-            }
-            if (current.qaLauncher) {
-              current.qaLauncher.setLanguage({
-                id: language,
-                name: data.name || language,
-                available: true,
-                detected: !current.qaCanvasLanguage || current.qaCanvasLanguage === 'auto',
-              });
-            }
+            current.qaDictionaryWords = {
+              ...(current.qaDictionaryWords || {}),
+              [language]: Number(registered.words) || 0,
+            };
+            pushDictionaries();
           }
-          return collectSpellingIssues(packsForScan, language, data);
-        } catch (e) {
-          return {
-            ok: false,
-            error: e && e.code === 'NOT_FOUND'
-              ? `No ${language.toUpperCase()} dictionary is installed. Add one in QA settings, or choose another language on the canvas page.`
-              : `The ${language.toUpperCase()} dictionary could not be loaded.`,
-          };
         }
+
+        let result = await collectSpellingIssues(packsForScan, language);
+        if (result && result.ok === false && /dictionary is loaded/i.test(result.error || '')) {
+          // The extension was reloaded and lost the parsed pair; send it once
+          // more rather than failing a reviewer over a service-worker restart.
+          const again = await registerDictionary(language, pair.aff, pair.dic);
+          if (again && again.ok === true) {
+            if (current && again.words) {
+              current.qaDictionaryWords = {
+                ...(current.qaDictionaryWords || {}),
+                [language]: Number(again.words) || 0,
+              };
+            }
+            result = await collectSpellingIssues(packsForScan, language);
+          }
+        }
+        return result;
       }
       return { ok: false, error: 'Not built yet' };
     }

@@ -273,6 +273,7 @@ export async function saveLanguagePack({
   name,
   aff,
   dic,
+  code = '',
   licence = '',
   uploadedBy = null,
   validate,
@@ -300,7 +301,7 @@ export async function saveLanguagePack({
   }
 
   if (typeof validate === 'function') {
-    const check = validate(affText, dicText);
+    const check = validate(affText, dicText, { code: String(code || '').toLowerCase() });
     if (!check.ok) return { error: `That pair does not load as a dictionary: ${check.reason}` };
   }
 

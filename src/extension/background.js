@@ -479,16 +479,82 @@ async function checkAssets(urls, sendResponse) {
 }
 
 // --- Spelling (D51) --------------------------------------------------------
-// Its own bundle, injected into the isolated world once per tab. The worker
-// checks the loaded flag first so the ~600 KB dictionary is parsed once.
+// The engine runs in the offscreen document, which has its own thread: parsing
+// a 2.5 MB dictionary on the page's main thread freezes the tab.
+//
+// A dictionary is registered with that engine once, keyed by language. Scans
+// carry a language id, never megabytes, and the worker keeps the pair so an
+// offscreen document Chrome evicted can be re-primed without the page sending
+// the files again.
+var spellingDictionaries = {};
+
+/** The .dic format declares its word count on the first line. */
+function countDictionaryWords(dic) {
+  var match = /^\s*(\d+)/.exec(String(dic || ''));
+  return match ? Number(match[1]) : 0;
+}
+
+function registerSpellingDictionary(language, aff, dic, cb) {
+  var id = String(language || '').toLowerCase();
+  if (!id || typeof aff !== 'string' || typeof dic !== 'string') {
+    cb({ ok: false, error: 'A language and both dictionary files are required.' });
+    return;
+  }
+  var entry = { aff: aff, dic: dic, words: countDictionaryWords(dic) };
+  spellingDictionaries[id] = entry;
+  if (!chrome.offscreen) {
+    // Firefox has no offscreen document; the injected engine is handed the
+    // pair from this cache with each scan.
+    cb({ ok: true, language: id, words: entry.words });
+    return;
+  }
+  ensureOffscreen(function (ready) {
+    if (!ready) {
+      cb({ ok: false, error: 'The spelling engine could not start.' });
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage({
+        type: 'jiratack-offscreen-dictionary',
+        language: id,
+        aff: aff,
+        dic: dic,
+      }, function (response) {
+        void chrome.runtime.lastError;
+        var answer = response || { ok: false, error: 'The dictionary did not load.' };
+        if (answer.ok === true) answer.words = entry.words;
+        cb(answer);
+      });
+    } catch (e) {
+      cb({ ok: false, error: (e && e.message) || 'The dictionary did not load.' });
+    }
+  });
+}
+
 function runSpelling(tabId, blocks, packs, language, dictionary, sendResponse) {
-  // A large dictionary parsed in the page freezes the tab (Chrome shows
-  // "Page Unresponsive"). The offscreen document has its own thread; Firefox
-  // has no offscreen API and keeps the injected-script path.
-  if (chrome.offscreen) {
+  var languageId = typeof language === 'string' && language ? language : 'en';
+  var key = languageId.toLowerCase();
+
+  // An older page (or the first run after an upgrade) may still carry the pair
+  // on the scan. Treat it as a registration so it is parsed once, not per scan.
+  if (dictionary && typeof dictionary.aff === 'string' && typeof dictionary.dic === 'string') {
+    spellingDictionaries[key] = {
+      aff: dictionary.aff,
+      dic: dictionary.dic,
+      words: countDictionaryWords(dictionary.dic),
+    };
+  }
+  var pair = spellingDictionaries[key] || null;
+
+  if (!chrome.offscreen) {
+    runSpellingInTab(tabId, blocks, packs, languageId, pair, sendResponse);
+    return;
+  }
+
+  function attempt(retried) {
     ensureOffscreen(function (ready) {
       if (!ready) {
-        runSpellingInTab(tabId, blocks, packs, language, dictionary, sendResponse);
+        runSpellingInTab(tabId, blocks, packs, languageId, pair, sendResponse);
         return;
       }
       try {
@@ -496,19 +562,29 @@ function runSpelling(tabId, blocks, packs, language, dictionary, sendResponse) {
           type: 'jiratack-offscreen-spelling',
           blocks: blocks,
           packs: packs,
-          language: language,
-          dictionary: dictionary,
+          language: languageId,
         }, function (response) {
           void chrome.runtime.lastError;
-          sendResponse(response || { ok: false, error: 'No result from the spelling engine.' });
+          var answer = response || { ok: false, error: 'No result from the spelling engine.' };
+          // Chrome evicts the offscreen document; when it is recreated the
+          // parsed dictionary is gone. Re-prime from the worker's copy, once.
+          if (!retried && answer.ok === false
+            && /dictionary is loaded/i.test(String(answer.error || '')) && pair) {
+            registerSpellingDictionary(languageId, pair.aff, pair.dic, function (registered) {
+              if (registered && registered.ok === true) { attempt(true); return; }
+              sendResponse(answer);
+            });
+            return;
+          }
+          sendResponse(answer);
         });
       } catch (e) {
         sendResponse({ ok: false, error: (e && e.message) || 'The spelling engine failed.' });
       }
     });
-    return;
   }
-  runSpellingInTab(tabId, blocks, packs, language, dictionary, sendResponse);
+
+  attempt(false);
 }
 
 function runSpellingInTab(tabId, blocks, packs, language, dictionary, sendResponse) {
@@ -867,6 +943,11 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 
   if (message.type === 'jiratack-spelling-run' && sender && sender.tab) {
     runSpelling(sender.tab.id, message.blocks, message.packs, message.language, message.dictionary, sendResponse);
+    return true;
+  }
+
+  if (message.type === 'jiratack-dictionary') {
+    registerSpellingDictionary(message.language, message.aff, message.dic, sendResponse);
     return true;
   }
 

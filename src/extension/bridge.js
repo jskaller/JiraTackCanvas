@@ -145,6 +145,40 @@ window.addEventListener('message', function (event) {
     return;
   }
 
+  if (data.type === 'dictionary-request') {
+    // An uploaded dictionary is parsed by the offscreen engine once, not on
+    // every scan: the page sends the pair here, this forwards it, and scans
+    // afterwards name only the language.
+    if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
+    if (!/^[a-z]{2,3}$/.test(String(data.language || ''))) return;
+    if (typeof data.aff !== 'string' || typeof data.dic !== 'string') return;
+    if (data.aff.length >= 2_100_000 || data.dic.length >= 6_300_000) return;
+    try {
+      chrome.runtime.sendMessage({
+        type: 'jiratack-dictionary',
+        language: String(data.language).toLowerCase(),
+        aff: data.aff,
+        dic: data.dic,
+      }, function (response) {
+        void chrome.runtime.lastError;
+        window.postMessage({
+          source: 'jiratack',
+          type: 'dictionary-result',
+          requestId: data.requestId,
+          result: response || { ok: false, error: 'The extension did not answer.' },
+        }, '*');
+      });
+    } catch (e) {
+      window.postMessage({
+        source: 'jiratack',
+        type: 'dictionary-result',
+        requestId: data.requestId,
+        result: { ok: false, error: 'The extension was reloaded.' },
+      }, '*');
+    }
+    return;
+  }
+
   if (data.type === 'spelling-request') {
     // Spelling runs in the isolated world from its own bundle (D51).
     if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
@@ -156,7 +190,8 @@ window.addEventListener('message', function (event) {
         // Enabled sector-pack words; capped so a bad sender cannot flood the worker.
         packs: Array.isArray(data.packs) ? data.packs.slice(0, 20000) : [],
         language: typeof data.language === 'string' ? data.language.slice(0, 40) : 'en',
-        // An uploaded pair; capped so a bad sender cannot push megabytes through.
+        // An older page may still send the pair; the worker treats it as a
+        // registration. Current pages register once and send only the id.
         dictionary: data.dictionary
           && typeof data.dictionary.aff === 'string'
           && typeof data.dictionary.dic === 'string'

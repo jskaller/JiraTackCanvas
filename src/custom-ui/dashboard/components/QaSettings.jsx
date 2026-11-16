@@ -169,21 +169,25 @@ export default function QaSettings({ isAdmin, onBack }) {
     setBusy(true);
     setError(null);
     try {
-      // Parse here, in the browser, with the same nspell build the checker
-      // uses. The server cannot do it inside a resolver call without timing
-      // out, and a file that does not load should fail before anything moves.
-      setNote('Checking the dictionary in this browser\u2026');
-      await new Promise((resolve) => window.setTimeout(resolve, 30));
-      const check = validateLanguagePair(langAff, langDic);
-      if (!check.ok) {
-        setError(`That pair does not load as a dictionary: ${check.reason}`);
+      // The code decides which dictionary a page is checked with, so it is
+      // checked before anything is parsed or uploaded.
+      const code = langCode.trim().toLowerCase();
+      if (!/^[a-z]{2,3}$/.test(code)) {
+        setError('A two- or three-letter language code is required (e.g. fr).');
         setBusy(false);
         return;
       }
 
-      const code = langCode.trim().toLowerCase();
-      if (!/^[a-z]{2,3}$/.test(code)) {
-        setError('A two- or three-letter language code is required (e.g. fr).');
+      // Parse here, in the browser, with the same nspell build the checker
+      // uses. The server cannot do it inside a resolver call without timing
+      // out, and a file that does not load should fail before anything moves.
+      // The code is passed through so a mislabelled pair is refused now rather
+      // than showing English suggestions on a French page later.
+      setNote('Checking the dictionary in this browser\u2026');
+      await new Promise((resolve) => window.setTimeout(resolve, 30));
+      const check = validateLanguagePair(langAff, langDic, { code });
+      if (!check.ok) {
+        setError(`That pair does not load as a dictionary: ${check.reason}.`);
         setBusy(false);
         return;
       }

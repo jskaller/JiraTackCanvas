@@ -157,7 +157,10 @@ export function selectedText() {
 export function collectTextBlocks(options = {}) {
   const selector = options.selector || DEFAULT_BLOCK_SELECTOR;
   const minLength = Number.isFinite(options.minLength) ? options.minLength : 12;
-  const maxBlocks = Number.isFinite(options.maxBlocks) ? options.maxBlocks : 60;
+  // A page is checked whole. The old default of 60 was a guard from the
+  // single-request era and silently hid everything below the fold; a tool that
+  // stops early is indistinguishable from a page with nothing wrong.
+  const maxBlocks = Number.isFinite(options.maxBlocks) ? options.maxBlocks : 2000;
   const textLimit = Number.isFinite(options.textLimit) ? options.textLimit : MAX_BLOCK_TEXT;
   const visibleOnly = options.visibleOnly !== false;
 

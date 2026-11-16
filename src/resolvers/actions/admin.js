@@ -256,12 +256,14 @@ export async function uploadCanvasQaLanguage(context, payload) {
   const aff = payload && typeof payload.aff === 'string' ? payload.aff : '';
   const dic = payload && typeof payload.dic === 'string' ? payload.dic : '';
   const licence = payload && typeof payload.licence === 'string' ? payload.licence : '';
+  const code = payload && typeof payload.code === 'string' ? payload.code.trim().toLowerCase() : '';
   if (!name) return errorResult('BAD_REQUEST', 'A language name is required.');
 
   const saved = await saveLanguagePack({
     name,
     aff,
     dic,
+    code,
     licence,
     uploadedBy: (context && (context.accountId || context.userId)) || null,
     validate: validateLanguagePair,
