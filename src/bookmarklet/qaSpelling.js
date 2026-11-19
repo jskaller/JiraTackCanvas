@@ -198,6 +198,46 @@ export function buildFindings(blocks, scanned) {
   return findings;
 }
 
+/**
+ * One row per misspelled word, with every place it appears.
+ *
+ * A news page repeats "des" in fifty blocks. Fifty rows, fifty badges and
+ * fifty identical tickets is noise; one row saying "des · 57 places" is the
+ * finding. Marks still cover every occurrence, because seeing where matters.
+ */
+function groupByWord(findings) {
+  const byWord = new Map();
+  findings.forEach((finding) => {
+    const evidence = finding.evidence || {};
+    const word = String(evidence.word || '').toLowerCase();
+    const key = word || finding.key;
+    const occurrence = {
+      sentence: evidence.sentence || '',
+      percent: evidence.percent || null,
+      anchor: evidence.anchor || null,
+    };
+    const existing = byWord.get(key);
+    if (!existing) {
+      byWord.set(key, {
+        ...finding,
+        count: 1,
+        evidence: { ...evidence, occurrences: [occurrence] },
+      });
+      return;
+    }
+    existing.count += 1;
+    if (Array.isArray(existing.evidence.occurrences)) {
+      existing.evidence.occurrences.push(occurrence);
+    }
+  });
+
+  return Array.from(byWord.values()).map((finding) => (
+    finding.count > 1
+      ? { ...finding, message: `${finding.message} \u00b7 ${finding.count} places` }
+      : finding
+  ));
+}
+
 export async function collectSpellingIssues(packWords, language, options = {}) {
   if (typeof document === 'undefined') {
     return { ok: false, error: 'No document to scan' };
@@ -279,7 +319,9 @@ export async function collectSpellingIssues(packWords, language, options = {}) {
     // the dictionary or canvas ignore list suppressed. Different facts.
     hidden,
     selection,
-    findings,
+    // One row per word; `places` is how many occurrences those rows cover.
+    findings: groupByWord(findings),
+    places: findings.reduce((sum, finding) => sum + (finding.count || 1), 0),
   };
 }
 
@@ -311,5 +353,10 @@ export function summariseSpelling(result) {
   }
   const prefix = result.selection ? 'Selection: ' : '';
   const count = result.findings.length === 1 ? 'misspelling' : 'misspellings';
-  return `${prefix}${result.findings.length} ${count}${coverage}${capped}${names}${hidden}`;
+  // Grouped rows: say how many places those words occupy, or "des" looks like
+  // one typo when the page has fifty.
+  const places = Number(result.places) > result.findings.length
+    ? ` \u00b7 ${Number(result.places).toLocaleString('en-US')} places`
+    : '';
+  return `${prefix}${result.findings.length} ${count}${places}${coverage}${capped}${names}${hidden}`;
 }

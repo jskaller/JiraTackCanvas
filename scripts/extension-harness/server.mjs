@@ -96,7 +96,38 @@ function pageServer() {
       res.end(`<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Legacy</title></head>
         <body>
           <h1>Legacy</h1>
-          <p id="it-copy">bonjour, les informations que le patient a sont justes et claires; tandis que bonjor arrive.</p>
+          <p id="it-copy">che di la per una con non sono più anche come questo.</p>
+          <script nonce="abc" src="/page.js"></script>
+        </body></html>`);
+      return;
+    }
+
+    if (url.pathname === '/many') {
+      // 320 distinct misspellings: more than the preview's old hidden 300 cap,
+      // so every one must still be marked and numbered.
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      const lines = Array.from({ length: 320 }, (_, index) => {
+        const word = `wrod${String.fromCharCode(97 + Math.floor(index / 26))}${String.fromCharCode(97 + (index % 26))}`;
+        return `<p>The quick brown fox ${word} jumps over the lazy dog.</p>`;
+      }).join('');
+      res.end(PAGE('Many fixture', `<div id="many">${lines}</div>`));
+      return;
+    }
+
+    if (url.pathname === '/split') {
+      // One word, two text nodes: a mark has to span inline elements.
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(PAGE('Split fixture', '<p id="split">Le mot reci<span>eve</span> est coupé par une balise.</p>'));
+      return;
+    }
+
+    if (url.pathname === '/pt') {
+      // A pair that parses but is not Portuguese: the run must refuse it.
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>Não</title></head>
+        <body>
+          <h1>Teste</h1>
+          <p id="pt-copy">Este texto existe apenas para pedir uma verificacao.</p>
           <script nonce="abc" src="/page.js"></script>
         </body></html>`);
       return;
@@ -385,6 +416,19 @@ function apiServer(state) {
           // One installed upload, so the dictionary transport and the "which
           // dictionary ran" chip can be exercised. Every word in the /fr
           // fixture is here; "bonjor" deliberately is not.
+          if (payload.id === 'pt') {
+            send({
+              ok: true,
+              data: {
+                id: 'pt',
+                name: 'Portuguese',
+                version: 1,
+                aff: 'SET UTF-8\n',
+                dic: '2\nola\nmundo\n',
+              },
+            });
+            return;
+          }
           if (payload.id === 'it') {
             send({
               ok: true,
@@ -393,7 +437,7 @@ function apiServer(state) {
                 name: 'Legacy Italian',
                 version: 1,
                 aff: 'SET ISO8859-1\n',
-                dic: '21\nbonjour\nles\ninformations\nque\nle\npatient\na\nsont\njustes\net\nclaires\ntandis\narrive\nchez\nune\ndes\nest\npas\njuste\nFrance\nTurquie\n',
+                dic: '12\nche\ndi\nla\nper\nuna\ncon\nnon\nsono\npiù\nanche\ncome\nquesto\n',
               },
             });
             return;
@@ -406,7 +450,7 @@ function apiServer(state) {
                 name: 'French',
                 version: 1,
                 aff: 'SET UTF-8\n',
-                dic: '21\nbonjour\nles\ninformations\nque\nle\npatient\na\nsont\njustes\net\nclaires\ntandis\narrive\nchez\nune\ndes\nest\npas\njuste\nFrance\nTurquie\n',
+                dic: '27\nbonjour\nles\ninformations\nque\nle\npatient\na\nsont\njustes\net\nclaires\ntandis\narrive\nchez\nune\ndes\nest\npas\njuste\nFrance\nTurquie\npour\ndans\navec\nplus\nsur\npar\n',
               },
             });
             return;

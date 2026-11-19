@@ -1300,7 +1300,8 @@ The body is the bundle with `__JIRATACK_SDK_VERSION__` already replaced (D13). C
   → runtime equivalents, answers via jiratack-record-* / jiratack-capture-tab-result
 { source: "jiratack", type: "dictionary-request", requestId, language, aff, dic }
   → runtime: jiratack-dictionary { language, aff, dic }
-  ← runtime: { ok, language, words } → page: dictionary-result
+  ← runtime: { ok, language, words, missing? } | { ok: false, error, missing }
+              → page: dictionary-result
 { source: "jiratack", type: "spelling-request", requestId, blocks, packs, language }
   → runtime: jiratack-spelling-run { blocks, packs, language }
   ← runtime: { ok, blocks: [{ label, issues: [{ word, suggestions }] }],
@@ -1314,7 +1315,14 @@ of ≤ 150 blocks, with a 30 s timeout per batch; findings from all batches are 
 block they came from. Each batch also reports `checked` (words looked up), `unknown` (looked up and
 not found) and `names` (unknown, capitalised mid-sentence, skipped as proper nouns). The page uses
 `unknown / checked` after the first batch: over 0.4 with at least 40 words stops the run with a
-language-mismatch message rather than flagging the page. The worker re-primes an evicted offscreen document from its copy rather than
+language-mismatch message rather than flagging the page.
+
+**Dictionary gate.** Registration parses the pair and then checks it against the twelve everyday
+words for its code (`src/shared/languageWords.js`). Fewer than 75% known is a registration failure:
+`{ ok: false, error, missing }` with the missing words named, and the run does not start. This is
+what separates a mismatched `.aff`/`.dic` pair — which parses perfectly — from a page with
+hundreds of typos. Findings are grouped by lowercase word before they reach the page; each
+carries `evidence.occurrences[]` (sentence, percent, anchor) so every place is marked. The worker re-primes an evicted offscreen document from its copy rather than
 asking the page for megabytes again, and a scan for a language with no registered pair **fails** —
 it is never checked with English. Firefox has no offscreen document and receives the pair with the
 injected engine; `window.__jiratackSpelling` must not exist on the page in Chrome.

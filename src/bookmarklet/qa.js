@@ -667,6 +667,10 @@ function spellingDetail(result) {
  * (a wrong language) this is the quiet version: still useful, still actionable.
  */
 function spellingWarning(result) {
+  if (result && Array.isArray(result.packMissing) && result.packMissing.length > 0) {
+    const missed = result.packMissing.slice(0, 4).map((word) => `"${word}"`).join(', ');
+    return `This dictionary does not know ${missed} — it may be incomplete.`;
+  }
   if (result && result.packEncoding) {
     return `This dictionary declares ${result.packEncoding}, but the stored copy may have been read as UTF-8 when it was uploaded. Accented words are the ones affected. Re-upload the pack in QA settings.`;
   }
@@ -2797,21 +2801,28 @@ export function createQaLauncher({
   function markSpecs(entry) {
     // Marks follow the filter, but the numbers are the run's, so a hidden row
     // leaves a gap on the page rather than renumbering what is left.
+    //
+    // A row can cover several places (one per occurrence of the word); each is
+    // marked with the row's number, so grouping the list does not hide where
+    // the word actually is.
     return previewableRows(entry)
-      .map((row) => {
+      .flatMap((row) => {
         const evidence = (row.finding && row.finding.evidence) || {};
-        return {
+        if (!evidence.word) return [];
+        const places = Array.isArray(evidence.occurrences) && evidence.occurrences.length > 0
+          ? evidence.occurrences
+          : [{ sentence: evidence.sentence, anchor: evidence.anchor }];
+        return places.map((place) => ({
           text: evidence.word,
           // A finding without an anchor is still located: by its sentence, then
           // by the word. Dropping it here is what produced "N could not be
           // marked" for words the page plainly contained.
-          anchor: evidence.anchor || null,
-          sentence: evidence.sentence || '',
+          anchor: (place && place.anchor) || null,
+          sentence: (place && place.sentence) || '',
           number: row.number,
-          found: Boolean(evidence.word),
-        };
-      })
-      .filter((item) => item.found);
+          found: true,
+        }));
+      });
   }
 
   function showMarksPreview(entry) {
@@ -2834,6 +2845,7 @@ export function createQaLauncher({
         .filter(Boolean)
       : [];
     const shown = preview.showMarks(specs.concat(muted), {
+      limit: MAX_MARKS,
       onSelect: (number) => focusMark(entry, number),
     });
     const total = all.length + muted.length;

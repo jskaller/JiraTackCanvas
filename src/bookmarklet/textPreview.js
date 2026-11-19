@@ -314,6 +314,7 @@ export function createTextPreview() {
       .forEach((node) => node.remove());
 
     let shown = 0;
+    let unresolved = 0;
     // The mark under review is drawn last, so nothing overlaps it.
     const rank = (item) => {
       if (item.muted) return 0;
@@ -324,7 +325,10 @@ export function createTextPreview() {
       const current = Boolean(marks.current) && Number(item.number) === marks.current;
       const muted = item.muted === true;
       const range = resolveItem(item);
-      if (!range) return;
+      if (!range) {
+        unresolved += 1;
+        return;
+      }
       const rects = Array.from(range.getClientRects())
         .filter((rect) => rect.width > 1 && rect.height > 1);
       if (rects.length === 0) return;
@@ -370,11 +374,19 @@ export function createTextPreview() {
       shown += 1;
     });
     marks.shown = shown;
+    // Instrument, don't guess: a mark that cannot be located is either a stale
+    // node path or text split in a way the resolver does not understand.
+    if (unresolved > 0) {
+      console.warn(`[JiraTack] ${unresolved} of ${ordered.length} page marks could not be located.`);
+    }
   }
 
   function showMarks(items, options = {}) {
     clearMarks();
-    const list = (Array.isArray(items) ? items : []).filter(Boolean).slice(0, 300);
+    // The caller owns the cap. A hidden 300 here made the last mark on a long
+    // run stop at #300 with no explanation.
+    const limit = Number.isFinite(options.limit) ? options.limit : 800;
+    const list = (Array.isArray(items) ? items : []).filter(Boolean).slice(0, limit);
     if (list.length === 0) return 0;
 
     const layer = document.createElement('div');
@@ -497,7 +509,10 @@ export function createTextPreview() {
       const replacement = typeof item.replacement === 'string' ? item.replacement.trim() : '';
       if (!replacement) return;
       const range = resolveItem(item);
-      if (!range) return;
+      if (!range) {
+        unresolved += 1;
+        return;
+      }
       if (!firstRange) firstRange = range;
 
       if (canInline(range)) {

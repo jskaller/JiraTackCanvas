@@ -120,6 +120,75 @@ function findMatches(root, needle) {
   return matches;
 }
 
+/**
+ * Find a phrase that is split across inline elements.
+ *
+ * A word broken by `<span>` (`reci` + `eve`) exists on screen but not in any
+ * single text node, so `indexOf` per node never sees it. The search joins the
+ * text of one block at a time, so it cannot match across paragraphs.
+ */
+const BLOCK_SCOPE = 'p, li, td, th, blockquote, dd, dt, figcaption, h1, h2, h3, h4, h5, h6, a';
+
+function rangeAcrossNodes(root, needle) {
+  const lowered = String(needle || '').toLowerCase();
+  if (!root || !lowered || typeof document === 'undefined') return null;
+
+  let walker;
+  try {
+    walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+  } catch (e) {
+    return null;
+  }
+
+  let parts = [];
+  let owner = null;
+
+  const locate = (index) => {
+    let consumed = 0;
+    for (const part of parts) {
+      if (index <= consumed + part.text.length) {
+        return { node: part.node, offset: part.offset + (index - consumed) };
+      }
+      consumed += part.text.length;
+    }
+    const last = parts[parts.length - 1];
+    return { node: last.node, offset: last.offset + last.text.length };
+  };
+
+  const search = () => {
+    if (parts.length === 0) return null;
+    const all = parts.map((part) => part.text).join('');
+    const at = all.toLowerCase().indexOf(lowered);
+    if (at < 0) return null;
+    try {
+      const range = document.createRange();
+      const from = locate(at);
+      const to = locate(at + lowered.length);
+      range.setStart(from.node, from.offset);
+      range.setEnd(to.node, to.offset);
+      return range;
+    } catch (e) {
+      return null;
+    }
+  };
+
+  let node = walker.nextNode();
+  while (node) {
+    if (!inOwnUi(node)) {
+      const block = node.parentElement ? node.parentElement.closest(BLOCK_SCOPE) : null;
+      if (parts.length > 0 && block !== owner) {
+        const found = search();
+        if (found) return found;
+        parts = [];
+      }
+      owner = block;
+      parts.push({ node, offset: 0, text: node.nodeValue || '' });
+    }
+    node = walker.nextNode();
+  }
+  return search();
+}
+
 function rangeForMatch(match, needle) {
   try {
     const range = document.createRange();
@@ -138,6 +207,8 @@ function findBestText(anchor, needle) {
       if (scopedRoot) {
         const scoped = findMatches(scopedRoot, needle);
         if (scoped.length > 0) return rangeForMatch(scoped[0], needle);
+        const across = rangeAcrossNodes(scopedRoot, needle);
+        if (across) return across;
       }
     } catch (e) {
       // Fall through to the document.
@@ -145,7 +216,9 @@ function findBestText(anchor, needle) {
   }
 
   const global = findMatches(document.documentElement, needle);
-  return global.length > 0 ? rangeForMatch(global[0], needle) : null;
+  if (global.length > 0) return rangeForMatch(global[0], needle);
+  // Split by inline markup: one word on screen, several text nodes in the DOM.
+  return rangeAcrossNodes(document.body || document.documentElement, needle);
 }
 
 /** A text-only resolution that ignores the stored node paths (D35 follow-up). */

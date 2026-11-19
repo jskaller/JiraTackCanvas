@@ -2282,6 +2282,7 @@ async function init(config) {
       qaLanguages: [],
       qaDictionaries: {},
       qaDictionaryWords: {},
+      qaDictionaryMissing: {},
       qaPackCatalogue: [],
       qaCanvasPacks: [],
       qaPackWordCache: {},
@@ -2378,21 +2379,33 @@ async function init(config) {
         const knownWords = current && current.qaDictionaryWords
           ? current.qaDictionaryWords[language]
           : null;
+        let missingCommon = [];
         if (!knownWords) {
           const registered = await registerDictionary(language, pair.aff, pair.dic);
           if (!registered || registered.ok !== true) {
+            // The engine's message names the words it does not know, which is
+            // the difference between a bad dictionary and a bad page.
             return {
               ok: false,
-              error: `The ${language.toUpperCase()} dictionary was fetched but the checker could not load it: ${(registered && registered.error) || 'no answer'}.`,
+              error: (registered && registered.error)
+                || `The ${languageName} dictionary could not be loaded by the checker.`,
             };
           }
+          missingCommon = Array.isArray(registered.missing) ? registered.missing : [];
           if (current) {
+            current.qaDictionaryMissing = {
+              ...(current.qaDictionaryMissing || {}),
+              [language]: missingCommon,
+            };
             current.qaDictionaryWords = {
               ...(current.qaDictionaryWords || {}),
               [language]: Number(registered.words) || 0,
             };
             pushDictionaries();
           }
+        } else {
+          missingCommon = (current && current.qaDictionaryMissing
+            && current.qaDictionaryMissing[language]) || [];
         }
 
         let result = await collectSpellingIssues(packsForScan, language, {
@@ -2400,6 +2413,7 @@ async function init(config) {
           words: current && current.qaDictionaryWords ? current.qaDictionaryWords[language] : null,
         });
         if (result && packEncoding) result.packEncoding = packEncoding;
+        if (result && missingCommon.length > 0) result.packMissing = missingCommon;
         if (result && result.ok === false && /dictionary is loaded/i.test(result.error || '')) {
           // The extension was reloaded and lost the parsed pair; send it once
           // more rather than failing a reviewer over a service-worker restart.
@@ -2416,6 +2430,7 @@ async function init(config) {
               words: current && current.qaDictionaryWords ? current.qaDictionaryWords[language] : null,
             });
             if (result && packEncoding) result.packEncoding = packEncoding;
+        if (result && missingCommon.length > 0) result.packMissing = missingCommon;
           }
         }
         return result;

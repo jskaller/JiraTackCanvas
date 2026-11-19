@@ -21,6 +21,7 @@ import affEn from './dictionary/en.aff?raw';
 import dicEn from './dictionary/en.dic?raw';
 import affEs from './dictionary/es.aff?raw';
 import dicEs from './dictionary/es.dic?raw';
+import { RUN_ENOUGH, commonWordReport, languageLabel } from '../shared/languageWords.js';
 
 // One instance per language, built the first time that language is used: a
 // reviewer checking English never pays for the Spanish dictionary, and vice
@@ -57,8 +58,36 @@ window.__jiratackRegisterDictionary = function registerDictionary(language, aff,
     return { ok: false, error: 'A language and both files are required.' };
   }
   const key = `upload:${id}`;
-  if (!engines.has(key)) engines.set(key, nspell(aff, dic));
-  return { ok: true, language: id, bytes: aff.length + dic.length };
+  if (engines.has(key)) {
+    return { ok: true, language: id, bytes: aff.length + dic.length };
+  }
+
+  const spell = nspell(aff, dic);
+  // A pair that parses is not a dictionary for this language. This is the
+  // check that separates "the page is wrong" from "the pack is wrong": an
+  // .aff from one dictionary with the .dic from another loads happily and then
+  // rejects "les", "des" and "pour".
+  const report = commonWordReport(spell, id);
+  if (report && report.known / report.total < RUN_ENOUGH) {
+    const label = languageLabel(id);
+    const missed = report.missing.slice(0, 4).map((word) => `"${word}"`).join(', ');
+    return {
+      ok: false,
+      language: id,
+      missing: report.missing,
+      error: `This ${label} dictionary does not know ${missed}`
+        + `${report.missing.length > 4 ? ' and others' : ''} — it looks incomplete or mismatched. `
+        + `Re-upload a full ${label} dictionary in QA settings.`,
+    };
+  }
+
+  engines.set(key, spell);
+  return {
+    ok: true,
+    language: id,
+    bytes: aff.length + dic.length,
+    missing: report ? report.missing : [],
+  };
 };
 
 const MAX_ISSUES_PER_BLOCK = 40;

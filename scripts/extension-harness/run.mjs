@@ -1920,6 +1920,7 @@ async function main() {
                   // The row's own record of what ran: dictionary, coverage,
                   // share unrecognised. Nothing else in the UI survives a run.
                   meta: meta ? meta.textContent : '',
+                  marks: document.querySelectorAll('.jiratack-qa-mark').length,
                   note: (document.querySelector('[data-qa-note="spelling"]') || { textContent: '', hidden: true }).hidden
                     ? ''
                     : (document.querySelector('[data-qa-note="spelling"]') || {}).textContent || '',
@@ -1963,7 +1964,7 @@ async function main() {
             && /Language: French/.test(String(qaFr.language))
             // The word count proves the pair went through the registration
             // path rather than disappearing somewhere between page and engine.
-            && /21 words/.test(String(qaFr.language))
+            && /27 words/.test(String(qaFr.language))
             && /"bonjor"/.test(String(qaFr.text))
             && !/"(que|les|des|tandis|chez)"/.test(String(qaFr.text))
             // Elisions and compounds are several words to a dictionary; the
@@ -1976,7 +1977,7 @@ async function main() {
             && /2 names skipped/.test(String(qaFr.state))
             // The dictionary facts survive the run, so "checked with what" is
             // answerable without a console.
-            && /French \u00b7 21 words/.test(String(qaFr.meta))
+            && /French \u00b7 27 words/.test(String(qaFr.meta))
             && /% unrecognised/.test(String(qaFr.meta)),
           JSON.stringify(qaFr),
         );
@@ -1993,6 +1994,43 @@ async function main() {
             && /Re-upload/.test(String(qaLegacy.note))
             && /ISO8859-1/.test(String(qaLegacy.meta)),
           JSON.stringify(qaLegacy),
+        );
+
+        // More findings than the preview's old hidden 300 cap: every one is
+        // still marked, which is what "the last highlight was #300" meant.
+        const qaMany = await spellingOn('/many');
+        record(
+          'qa: more than 300 findings are all marked and numbered',
+          qaMany.ok === true
+            && qaMany.kind === 'done'
+            && qaMany.marks >= 320
+            && /32[0-9] misspellings/.test(String(qaMany.state))
+            && !/could not be marked/.test(String(qaMany.note)),
+          JSON.stringify(qaMany),
+        );
+
+        // A word split by inline markup is one word on screen.
+        const qaSplit = await spellingOn('/split');
+        record(
+          'qa: a word split across inline elements is marked',
+          qaSplit.ok === true
+            && qaSplit.kind === 'done'
+            && /"recieve"/.test(String(qaSplit.text))
+            && qaSplit.marks >= 1
+            && !/could not be marked/.test(String(qaSplit.note)),
+          JSON.stringify(qaSplit),
+        );
+
+        // A pack that parses but is not the language is refused by name, not
+        // used to flag a whole page. This is the newspaper case, reproduced.
+        const qaPt = await spellingOn('/pt');
+        record(
+          'qa: a dictionary that is not the language is refused by name',
+          qaPt.ok === true
+            && qaPt.kind === 'failed'
+            && /This Portuguese dictionary does not know/.test(String(qaPt.state))
+            && /Re-upload a full Portuguese dictionary/.test(String(qaPt.state)),
+          JSON.stringify(qaPt),
         );
 
         // A dictionary that does not match the page is said out loud after the
