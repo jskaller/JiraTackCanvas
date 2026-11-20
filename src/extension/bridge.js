@@ -265,6 +265,53 @@ window.addEventListener('message', function (event) {
     return;
   }
 
+  if (data.type === 'overlay-state') {
+    // A statement about this tab, not a one-shot: the worker re-injects the
+    // overlay after every navigation while it is set, and stops when the
+    // reviewer closes it.
+    try {
+      chrome.runtime.sendMessage({
+        type: 'jiratack-overlay-state',
+        open: data.open === true,
+      }, function () {
+        void chrome.runtime.lastError;
+      });
+    } catch (e) {
+      // The extension was reloaded; nothing to remember.
+    }
+    return;
+  }
+
+  if (data.type === 'panel-state-request') {
+    // The dock's own state (open, and the last result for this URL) is kept by
+    // the worker, keyed by tab, so it survives a page reload.
+    if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
+    var operation = data.op === 'set' ? 'set' : 'get';
+    try {
+      chrome.runtime.sendMessage({
+        type: 'jiratack-panel-state',
+        op: operation,
+        value: operation === 'set' ? data.value || null : null,
+      }, function (response) {
+        void chrome.runtime.lastError;
+        window.postMessage({
+          source: 'jiratack',
+          type: 'panel-state-result',
+          requestId: data.requestId,
+          value: response && response.ok ? response.value : null,
+        }, '*');
+      });
+    } catch (e) {
+      window.postMessage({
+        source: 'jiratack',
+        type: 'panel-state-result',
+        requestId: data.requestId,
+        value: null,
+      }, '*');
+    }
+    return;
+  }
+
   if (data.type !== 'resize') return;
 
   var width = data.width === null ? null : Number(data.width);

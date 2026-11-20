@@ -860,31 +860,77 @@ var previousWidths = {};
 // Tabs where the reviewer asked the overlay to survive one navigation (D40).
 // Cleared as soon as it is used, so normal browsing never carries it along.
 var carryOverlay = {};
+// Tabs where the reviewer has the overlay open. Unlike the one-shot carry
+// above, this is a statement of intent: after every navigation the overlay is
+// put back, until it is closed. A flag set during `pagehide` raced the
+// document teardown and was consumed by the first redirect.
+//
+// It is kept in session storage, not in this worker: MV3 terminates the worker
+// after half a minute idle, and an in-memory flag would silently forget that
+// the reviewer was mid-review.
+
+function overlayKey(tabId) {
+  return 'overlay:' + tabId;
+}
+
+function setOverlayOpen(tabId, open, cb) {
+  if (!chrome.storage || !chrome.storage.session) {
+    if (cb) cb();
+    return;
+  }
+  var key = overlayKey(tabId);
+  var done = function () { void chrome.runtime.lastError; if (cb) cb(); };
+  if (open) {
+    var payload = {};
+    payload[key] = true;
+    chrome.storage.session.set(payload, done);
+  } else {
+    chrome.storage.session.remove(key, done);
+  }
+}
+
+function isOverlayOpen(tabId, cb) {
+  if (!chrome.storage || !chrome.storage.session) {
+    cb(false);
+    return;
+  }
+  chrome.storage.session.get([overlayKey(tabId)], function (stored) {
+    void chrome.runtime.lastError;
+    cb(Boolean(stored && stored[overlayKey(tabId)]));
+  });
+}
 
 chrome.tabs.onRemoved.addListener(function (tabId) {
   delete carryOverlay[tabId];
   delete previousWidths[tabId];
+  if (chrome.storage && chrome.storage.session) {
+    chrome.storage.session.remove(['qaPanel:' + tabId, overlayKey(tabId)], function () {
+      void chrome.runtime.lastError;
+    });
+  }
 });
 
 chrome.tabs.onUpdated.addListener(function (tabId, changeInfo) {
   if (!changeInfo || changeInfo.status !== 'complete') return;
-  if (!carryOverlay[tabId]) return;
-  var carry = carryOverlay[tabId];
-  delete carryOverlay[tabId];
+  var carried = Boolean(carryOverlay[tabId]);
+  if (carried) delete carryOverlay[tabId];
 
-  chrome.tabs.get(tabId, function (tab) {
-    if (chrome.runtime.lastError || !tab) return;
-    var url = String(tab.url || '');
-    if (!/^https?:\/\//i.test(url)) return;
-    // A page the extension cannot touch (chrome://, the Web Store, a PDF).
-    if (/^(chrome|edge|about|view-source|devtools):/i.test(url) || url.indexOf('chrome-extension://') === 0) return;
+  isOverlayOpen(tabId, function (open) {
+    if (!open && !carried) return;
+    chrome.tabs.get(tabId, function (tab) {
+      if (chrome.runtime.lastError || !tab) return;
+      var url = String(tab.url || '');
+      if (!/^https?:\/\//i.test(url)) return;
+      // A page the extension cannot touch (chrome://, the Web Store, a PDF).
+      if (/^(chrome|edge|about|view-source|devtools):/i.test(url) || url.indexOf('chrome-extension://') === 0) return;
 
-    withConfig(function (config) {
-      if (!config) return;
-      // Never re-inject into a tab whose overlay survived (an in-page router).
-      isActive(tabId, function (active, error) {
-        if (error || active) return;
-        startOverlay(tabId, config);
+      withConfig(function (config) {
+        if (!config) return;
+        // Never re-inject into a tab whose overlay survived (an in-page router).
+        isActive(tabId, function (active, error) {
+          if (error || active) return;
+          startOverlay(tabId, config);
+        });
       });
     });
   });
@@ -955,6 +1001,39 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 
   if (message.type === 'jiratack-dictionary') {
     registerSpellingDictionary(message.language, message.aff, message.dic, sendResponse);
+    return true;
+  }
+
+  if (message.type === 'jiratack-overlay-state' && sender && sender.tab) {
+    setOverlayOpen(sender.tab.id, message.open === true, function () {
+      sendResponse({ ok: true });
+    });
+    return true;
+  }
+
+  if (message.type === 'jiratack-panel-state' && sender && sender.tab) {
+    // Keyed by the sender's tab, which the page cannot name itself. Session
+    // storage is per browser session and survives navigations and origins.
+    var panelKey = 'qaPanel:' + sender.tab.id;
+    if (!chrome.storage || !chrome.storage.session) {
+      sendResponse({ ok: false, value: null });
+      return false;
+    }
+    if (message.op === 'set') {
+      var payload = {};
+      payload[panelKey] = message.value && typeof message.value === 'object'
+        ? message.value
+        : null;
+      chrome.storage.session.set(payload, function () {
+        void chrome.runtime.lastError;
+        sendResponse({ ok: true, value: null });
+      });
+      return true;
+    }
+    chrome.storage.session.get([panelKey], function (stored) {
+      void chrome.runtime.lastError;
+      sendResponse({ ok: true, value: (stored && stored[panelKey]) || null });
+    });
     return true;
   }
 

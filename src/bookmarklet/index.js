@@ -18,6 +18,7 @@ import { collectLargeAssetIssues } from './qaLargeAssets.js';
 import { collectCopyDiff } from './qaDiff.js';
 import { requestProjects } from './extensionProjects.js';
 import { collectSpellingIssues, registerDictionary } from './qaSpelling.js';
+import { compactPanelState, readPanelState, writePanelState } from './panelState.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
 import { installTextSuggest } from './textSuggest.js';
@@ -2131,11 +2132,7 @@ function teardown(clearStoredSession) {
   restoreConsoleProxy();
   clearConsoleBuffer();
 
-  if (overlayCarryListener) {
-    window.removeEventListener('pagehide', overlayCarryListener);
-    overlayCarryListener = null;
-  }
-
+  overlayChannel = null;
   current = null;
   window.__jiratackActiveCanvas = null;
 }
@@ -2155,29 +2152,24 @@ function friendlyAuthError(error) {
   return message;
 }
 
-// A reload takes the overlay with it — the site's own refresh, a live blog, or
-// Chrome recovering from "Page Unresponsive". The extension already re-opens
-// after a navigation it was told about; saying so on the way out means an open
-// review survives a reload instead of silently vanishing.
-let overlayCarryListener = null;
+// The extension re-injects the overlay after a navigation when it knows this
+// tab had one open. That is a statement of intent, not a farewell: setting it
+// on `pagehide` raced the document teardown, and a one-shot flag was consumed
+// by a redirect. It is set while the overlay is up and cleared when the
+// reviewer closes it.
+let overlayChannel = null;
 
-function carryOverlayOnReload(config) {
-  if (overlayCarryListener) {
-    window.removeEventListener('pagehide', overlayCarryListener);
-    overlayCarryListener = null;
+function notifyOverlayState(open) {
+  if (overlayChannel !== 'extension') return;
+  try {
+    window.postMessage({ source: 'jiratack', type: 'overlay-state', open: Boolean(open) }, '*');
+  } catch (e) {
+    // No bridge (the bookmarklet path); nothing to remember.
   }
-  if (!config || config.channel !== 'extension') return;
-  overlayCarryListener = () => {
-    try {
-      window.postMessage({ source: 'jiratack', type: 'carry-overlay', url: window.location.href }, '*');
-    } catch (e) {
-      // No bridge (the bookmarklet path); nothing to carry.
-    }
-  };
-  window.addEventListener('pagehide', overlayCarryListener);
 }
 
 function close() {
+  notifyOverlayState(false);
   teardown(true);
   console.log(`${LOG_PREFIX} Close called`);
 }
@@ -2212,7 +2204,8 @@ async function init(config) {
   installConsoleProxy();
   window.__jiratackActiveCanvas = config.canvasId || 'universal';
   injectStyles();
-  carryOverlayOnReload(config);
+  overlayChannel = config.channel === 'extension' ? 'extension' : null;
+  notifyOverlayState(true);
 
   const deepParams = new URLSearchParams(window.location.search);
   const deepCanvas = deepParams.get('jiratack_canvas');
@@ -2292,9 +2285,18 @@ async function init(config) {
       qaOverrideUrl: null,
       qaEffectivePackWords: [],
       qaCount: 0,
+      // The dock's own state, kept by the extension so a re-injection is a
+      // restore. Loaded once per page; written on open/close and on a result.
+      qaPanelState: null,
+      qaPanelStateLoaded: false,
     };
     current.layoutMode = applyLayoutMode(getStoredLayoutMode());
     setStoredLayoutMode(current.layoutMode);
+
+    // Start the read now so the overlay does not wait for it to paint.
+    const panelStatePromise = config.channel === 'extension'
+      ? readPanelState().catch(() => null)
+      : Promise.resolve(null);
 
     async function runQaTool(id, input) {
       if (id === 'network') return collectNetworkFailures();
@@ -2430,7 +2432,7 @@ async function init(config) {
               words: current && current.qaDictionaryWords ? current.qaDictionaryWords[language] : null,
             });
             if (result && packEncoding) result.packEncoding = packEncoding;
-        if (result && missingCommon.length > 0) result.packMissing = missingCommon;
+            if (result && missingCommon.length > 0) result.packMissing = missingCommon;
           }
         }
         return result;
@@ -2524,6 +2526,20 @@ async function init(config) {
         // reach the sidebar; setting it here is the one that always applies.
         const sidebar = document.getElementById('jiratack-sidebar');
         if (sidebar) sidebar.style.display = open ? 'none' : '';
+        if (current && current.qaPanelStateLoaded) {
+          current.qaPanelState = { ...(current.qaPanelState || {}), open };
+          persistPanelState();
+        }
+      },
+      onResult: (tool, result) => {
+        if (!current || current.config.channel !== 'extension' || !current.qaPanelStateLoaded) return;
+        // A run means the workspace was open; remember the result with the URL
+        // it describes, so coming back to this page restores it.
+        current.qaPanelState = {
+          open: true,
+          result: { tool, url: window.location.href, at: Date.now(), data: result },
+        };
+        persistPanelState();
       },
       findUsers: async (projectKey, query) => {
         if (!current || !current.session) return [];
@@ -2629,6 +2645,29 @@ async function init(config) {
         },
       },
     });
+
+    function persistPanelState() {
+      if (!current || current.config.channel !== 'extension' || !current.qaPanelStateLoaded) return;
+      current.qaPanelState = compactPanelState(current.qaPanelState);
+      void writePanelState(current.qaPanelState);
+    }
+
+    const createdLauncher = current.qaLauncher;
+    panelStatePromise.then((stored) => {
+      if (!current || current.qaLauncher !== createdLauncher) return;
+      const state = compactPanelState(stored || { open: false, result: null });
+      current.qaPanelState = state;
+      current.qaPanelStateLoaded = true;
+      if (state.open) createdLauncher.setOpen(true);
+      const saved = state.result;
+      // A result belongs to the URL it came from. Restoring rows from another
+      // page would be a lie the reviewer cannot see through.
+      if (saved && saved.tool && saved.data
+        && normalizeUrl(saved.url) === normalizeUrl(window.location.href)) {
+        createdLauncher.restore(saved.tool, saved.data, { at: saved.at, url: saved.url });
+      }
+    });
+
     current.textSuggest = installTextSuggest({
       host: overlay.overlayEl,
       canStart: () => Boolean(

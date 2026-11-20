@@ -735,6 +735,7 @@ export function createQaLauncher({
   dictionary,
   bindContainer,
   onOpenChange,
+  onResult,
   listEpics,
   findUsers,
 } = {}) {
@@ -3314,7 +3315,11 @@ export function createQaLauncher({
     renderDecisionLine(entry);
   }
 
-  function applyResult(entry, result) {
+  /**
+   * `meta` carries the original run's time and URL when a result is restored
+   * after a navigation; without it a restored run would claim to be from now.
+   */
+  function applyResult(entry, result, meta = {}) {
     entry.running = false;
     entry.cancelToken += 1;
     if (entry.timer) {
@@ -3357,8 +3362,8 @@ export function createQaLauncher({
     entry.showSkipped = false;
     entry.note = viewResult.note || '';
     entry.detail = viewResult.detail || '';
-    entry.resultAt = new Date();
-    entry.resultUrl = window.location.href;
+    entry.resultAt = meta.at ? new Date(meta.at) : new Date();
+    entry.resultUrl = meta.url || window.location.href;
 
     setState(entry, 'done', viewResult.summary || 'Done');
     renderMeta(entry);
@@ -3375,6 +3380,7 @@ export function createQaLauncher({
     renderDecisionLine(entry);
     updateFoot();
     void loadDecisions(entry);
+    if (!meta.restored && typeof onResult === 'function') onResult(entry.tool.id, result);
   }
 
   /** Run, taking the tool's own input control into account. */
@@ -3796,6 +3802,16 @@ export function createQaLauncher({
     },
     setOpen,
     isOpen: () => open,
+    /**
+     * Put a stored result back after the overlay was re-injected. It is the
+     * same path a run takes, so rows, marks, chips and decisions all return.
+     */
+    restore(toolId, result, meta = {}) {
+      const entry = rows.get(toolId);
+      if (!entry || entry.running || !result) return false;
+      applyResult(entry, result, { ...meta, restored: true });
+      return true;
+    },
     width: () => Number(panel.dataset.qaWidth),
     setIgnored,
     // The site's spelling dictionary, loaded once by the host.

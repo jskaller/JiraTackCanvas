@@ -1772,6 +1772,74 @@ async function main() {
           !qaRaise.tools.includes('spelling'),
           JSON.stringify(qaRaise),
         );
+        // A navigation used to take the workspace with it. The dock's open
+        // state and the last result for a URL are kept by the worker, keyed by
+        // tab, so a page reload is a restore.
+        const qaRestore = JSON.parse(await (async () => {
+          // Leave the workspace open on a spelling result, as a reviewer would
+          // before following a link.
+          const prepared = JSON.parse(await page.evaluate(`(async () => {
+            const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+            const open = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
+            if (open) open.click();
+            await wait(250);
+            const run = document.querySelector('[data-qa-run="spelling"]');
+            if (!run) return JSON.stringify({ ok: false, reason: 'no-run' });
+            run.click();
+            for (let attempt = 0; attempt < 200; attempt += 1) {
+              const state = document.querySelector('[data-qa-state="spelling"]');
+              const kind = state ? state.dataset.qaKind : '';
+              if (kind === 'done' || kind === 'failed') return JSON.stringify({ ok: true });
+              await wait(100);
+            }
+            return JSON.stringify({ ok: false, reason: 'timeout' });
+          })()`));
+          if (!prepared.ok) return JSON.stringify({ ok: false, reason: prepared.reason });
+
+          const waitForOverlay = async () => {
+            for (let attempt = 0; attempt < 50; attempt += 1) {
+              const there = await page.evaluate(`Boolean(document.querySelector('#jiratack-sidebar'))`);
+              if (there) return true;
+              await sleep(100);
+            }
+            return false;
+          };
+          const dock = async () => JSON.parse(await page.evaluate(`(() => {
+            const panel = document.querySelector('#jiratack-qa-panel');
+            const state = document.querySelector('[data-qa-state="spelling"]');
+            return JSON.stringify({
+              present: Boolean(panel),
+              open: Boolean(panel) && getComputedStyle(panel).display !== 'none',
+              spelling: state ? state.textContent : '',
+              meta: (document.querySelector('[data-qa-meta="spelling"]') || {}).textContent || '',
+            });
+          })()`));
+          await page.send('Page.navigate', { url: `${servers.pagesUrl}/text` });
+          await waitFor(async () => (await page.evaluate('document.readyState')) === 'complete');
+          if (!(await waitForOverlay())) return JSON.stringify({ ok: false, reason: 'not-reinjected' });
+          await sleep(400);
+          const other = await dock();
+          await page.send('Page.navigate', { url: `${servers.pagesUrl}/strict` });
+          await waitFor(async () => (await page.evaluate('document.readyState')) === 'complete');
+          if (!(await waitForOverlay())) return JSON.stringify({ ok: false, reason: 'not-reinjected-2' });
+          await sleep(400);
+          const back = await dock();
+          return JSON.stringify({ ok: true, other, back });
+        })());
+        record(
+          'qa: the dock and its result survive a navigation',
+          qaRestore.ok === true
+            // Another page: the workspace is open, the previous page's rows
+            // are not shown as if they belonged here.
+            && qaRestore.other.open === true
+            && !/misspellings/.test(String(qaRestore.other.spelling))
+            // Back on the page it came from: the result is there again.
+            && qaRestore.back.open === true
+            && /misspellings/.test(String(qaRestore.back.spelling))
+            && /\/strict/.test(String(qaRestore.back.meta)),
+          JSON.stringify(qaRestore),
+        );
+
         // Language follows the page: a Spanish page is checked with the Spanish
         // dictionary, and accented letters are words rather than invisible.
         await page.send('Page.navigate', { url: `${servers.pagesUrl}/es` });
