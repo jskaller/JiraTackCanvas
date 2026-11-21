@@ -136,3 +136,37 @@ test('a key-shaped canvas id records the label, not the key, in pin.canvas', asy
   assert.equal(metadata.pin.canvas, 'Shopify + Example.com');
   assert.equal(metadata.pin.canvasId, record.key);
 });
+
+
+test('an identical capture submitted again returns the existing ticket', async () => {
+  const first = await createIssue(payload(), CREATE_CLAIMS);
+  assert.equal(first.ok, true);
+  assert.equal(first.data.key, 'TEST-9');
+  assert.equal(first.data.deduplicated, undefined);
+
+  const second = await createIssue(payload(), CREATE_CLAIMS);
+  assert.equal(second.ok, true);
+  assert.equal(second.data.key, 'TEST-9');
+  assert.equal(second.data.deduplicated, true);
+
+  const creates = apiCalls().filter((entry) => entry.method === 'POST'
+    && entry.path.startsWith('/rest/api/3/issue?'));
+  assert.equal(creates.length, 1, 'Jira was asked to create only one issue');
+  assert.deepEqual(unmatchedRequests(), []);
+});
+
+test('a different summary is a different ticket, not a duplicate', async () => {
+  const first = await createIssue(payload(), CREATE_CLAIMS);
+  assert.equal(first.ok, true);
+  const second = await createIssue(payload({ summary: 'Broken button again' }), CREATE_CLAIMS);
+  assert.equal(second.ok, true);
+  assert.notEqual(second.data.deduplicated, true);
+});
+
+test('the same summary on another page is not a duplicate', async () => {
+  const first = await createIssue(payload(), CREATE_CLAIMS);
+  assert.equal(first.ok, true);
+  const second = await createIssue(payload({ url: 'https://shopify.example/other' }), CREATE_CLAIMS);
+  assert.equal(second.ok, true);
+  assert.notEqual(second.data.deduplicated, true);
+});

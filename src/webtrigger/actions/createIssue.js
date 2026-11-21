@@ -18,6 +18,7 @@ import {
   readCanvasPrefill,
   splitPrefillForCreate,
 } from '../../lib/fieldPrefill.js';
+import { dedupeDetails, findRecentDuplicate, rememberCreatedIssue } from '../../lib/issueDedupe.js';
 import { readScreenshotUpload, deleteScreenshotUpload } from './screenshotUpload.js';
 import { attachScreenshot } from './attachments.js';
 
@@ -237,6 +238,31 @@ export async function createIssue(payload, claims) {
   // the name field, which is what made grouping ambiguous.
   const canvasLabel = (canvasRecord && canvasRecord.record && canvasRecord.record.name) || canvasName;
 
+  // An identical capture submitted again within the window is the same
+  // ticket. This fires before Jira is called, so a lost reply cannot produce
+  // two issues with two keys (and two pins on the same word).
+  const dedupe = dedupeDetails({
+    canvas: canvasKey || canvasLabel,
+    url: canonical,
+    summary,
+    textChange,
+    selector,
+    pinPosition,
+  });
+  const recent = await findRecentDuplicate(dedupe);
+  if (recent) {
+    return {
+      ok: true,
+      data: {
+        key: recent.key,
+        id: recent.id,
+        configVersion: '',
+        deduplicated: true,
+        warnings: [],
+      },
+    };
+  }
+
   // Canvas card preview (D43): captured locally by the reviewer's browser and
   // stored on the canvas record, so it can never drift from the canvas key.
   const thumbnail = payload && payload.canvasThumbnail;
@@ -351,6 +377,9 @@ export async function createIssue(payload, claims) {
   if (!created || !created.key) {
     return errorResult('INTERNAL', 'Issue creation failed with an unknown response.');
   }
+  // Record the guard immediately, before metadata, attachments and the canvas
+  // summary: a retry can arrive while any of those are still running.
+  await rememberCreatedIssue(dedupe, created);
 
   // Record the reviewer binding only after Jira has accepted the ticket, so a
   // rejected create never consumes a slot or a pin count (D24). A binding

@@ -378,7 +378,7 @@ Request: {
   }
 }
 Auth:     Bearer, scope create | guest_create
-Success:  { key, id, configVersion, warning? }
+Success:  { key, id, configVersion, warning?, deduplicated?: true }
 ```
 
 Server behaviour:
@@ -392,6 +392,15 @@ Server behaviour:
    - `assigneeAccountId` required, and must be a licensed JiraTack user (`jiratack_licensed_users:<accountId>`) → else `VALIDATION_ERROR`.
 
 3. `canAccessProject(claims.permittedProjects, projectKey)` → else `INSUFFICIENT_SCOPE`.
+
+4. **Idempotent capture.** Before calling Jira, the action hashes
+   `(canvas, canonical url, lower-cased summary, textChange, selector or pinPosition)`
+   and reads `pinDedupe:<hash>` in KVS. A record younger than 30 minutes answers
+   `{ ok: true, data: { key, id, configVersion, deduplicated: true, warnings: [] } }`
+   without creating anything; the client says *Already on KEY — no second ticket was
+   filed* and does not add a second pin for that key. A successful create writes
+   the record immediately after Jira accepts, before metadata and attachments.
+   Change the summary or the element to file a second ticket deliberately.
 
 3b. When `textChange` is present it must be an object with non-empty `original` and `suggested` strings, each ≤ 2,000 chars → else `VALIDATION_ERROR`. It is normalised and stored in the property; the client also includes the pair in the description body (§8.4).
 

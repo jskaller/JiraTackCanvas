@@ -1693,7 +1693,11 @@ function openTicketForm(options) {
       const displaySummary = summary && summary.startsWith('[JiraTack]')
         ? summary
         : `[JiraTack] ${summary || ''}`.trim();
-      current.pins = current.pins.concat([
+      // A deduplicated create returns the ticket that already exists; do not
+      // add a second pin for the same key either.
+      current.pins = current.pins
+        .filter((pin) => !pin || pin.key !== result.key)
+        .concat([
         {
           key: result.key,
           summary: displaySummary,
@@ -1712,13 +1716,15 @@ function openTicketForm(options) {
           createdAt: new Date().toISOString(),
           url: getPageUrl(),
         },
-      ]);
+        ]);
       renderPinsAndSidebar();
       scheduleHydration(result.key);
       if (current.pinsController && current.pinsController.flash) {
         current.pinsController.flash(result.key);
       }
-      if (result.warning === 'metadata-not-stored') {
+      if (result.deduplicated === true) {
+        showToast(`Already on ${result.key} — no second ticket was filed.`);
+      } else if (result.warning === 'metadata-not-stored') {
         showToast(`${result.key} was created but its pin could not be saved. Recreate it or contact an admin.`);
       } else {
         showToast(`Created ${result.key}`);
