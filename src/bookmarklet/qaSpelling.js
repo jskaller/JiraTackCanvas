@@ -269,7 +269,14 @@ export async function collectSpellingIssues(packWords, language, options = {}) {
     // DOM nodes cannot be structured-cloned, so the scan payload is text only;
     // the elements stay here to anchor the findings that come back.
     const payload = slice.map((block) => ({ label: block.label, text: block.text }));
-    const result = await requestScan(payload, packWords, language);
+    let result = await requestScan(payload, packWords, language);
+    if ((!result || result.ok !== true)
+      && /timed out/i.test(String((result && result.error) || ''))) {
+      // A dropped message (a page or worker restarting) is not a slow scan.
+      // One retry of the same batch is cheap; a reviewer should not lose a
+      // whole run to it.
+      result = await requestScan(payload, packWords, language);
+    }
     if (!result || result.ok !== true) {
       const error = (result && result.error) || 'The spelling scan failed.';
       return {

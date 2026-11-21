@@ -96,6 +96,11 @@ const MAX_ISSUES_PER_BLOCK = 40;
 // and a scan stops suggesting after this many distinct words: past that the
 // list is already unusable, and the time is better spent finishing the page.
 const SUGGEST_BUDGET = 500;
+// `suggest` is the slow part: on a page with hundreds of unknown words it took
+// 83 seconds for 320 of them in a benchmark. Suggestions are a nicety, the
+// finding is the word, so the scan stops suggesting after this long and
+// finishes with the words only.
+const SUGGEST_MS = 1500;
 // Unicode letters, so `niño`, `España` and `pingüino` are words rather than
 // invisible to the checker. Latin accents only for now; non-Latin scripts need
 // their own tokeniser.
@@ -120,7 +125,7 @@ function isCorrect(spell, cache, word) {
 
 function suggestionsFor(spell, cache, word, budget) {
   if (cache.suggest.has(word)) return cache.suggest.get(word);
-  if (budget.left <= 0) return [];
+  if (budget.left <= 0 || Date.now() > budget.until) return [];
   budget.left -= 1;
   const list = spell.suggest(word).slice(0, 3);
   cache.suggest.set(word, list);
@@ -231,7 +236,7 @@ window.__jiratackSpelling = function spellingScan(blocks, packWords, language, u
     throw new Error(`No ${String(language || '').toUpperCase()} dictionary is loaded.`);
   }
   const cache = cacheFor(spell);
-  const budget = { left: SUGGEST_BUDGET };
+  const budget = { left: SUGGEST_BUDGET, until: Date.now() + SUGGEST_MS };
   const result = { blocks: [], checked: 0, unknown: 0, names: 0 };
   (Array.isArray(blocks) ? blocks : []).forEach((block) => {
     const checked = checkBlock(block, packs, spell, cache, budget);

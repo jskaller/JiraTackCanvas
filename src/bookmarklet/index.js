@@ -183,7 +183,6 @@ function removeLayoutFix() {
 }
 
 const LAYOUT_MODE_KEY = 'jiratack_layout_mode';
-const FIXED_SHIFT_KEY = 'jiratack_fixed_shift';
 const MIN_FIT_SCALE = 0.5;
 
 function getStoredLayoutMode() {
@@ -243,6 +242,11 @@ function applyLayoutMode(mode) {
         },
         onScaleChange: () => {
           if (current && current.layoutMode === 'fit') {
+            // The shift is applied inside the zoomed page, so divide by the
+            // scale to clear the sidebar on screen.
+            if (current.fixedShift && current.fitScale) {
+              current.fixedShift.setShift(SIDEBAR_WIDTH_PX / current.fitScale.scale);
+            }
             renderPinsAndSidebar();
           }
         },
@@ -259,56 +263,29 @@ function applyLayoutMode(mode) {
   if (effective === 'push') {
     applyPushLayout();
     injectLayoutFix();
-    // Off is a real escape hatch: a site's own chat widget wins over our
-    // layout helper. The switch and the readout are in the sidebar.
-    if (getStoredFixedShift()) {
-      try {
-        current.fixedShift = installFixedShift();
-      } catch (e) {
-        current.fixedShift = null;
-      }
-    } else {
+    try {
+      current.fixedShift = installFixedShift({ shiftPx: SIDEBAR_WIDTH_PX });
+    } catch (e) {
+      current.fixedShift = null;
+    }
+  } else {
+    // Fit keeps fixed elements viewport-anchored (`zoom`, not `transform`),
+    // so the same shift still moves them out from under the sidebar.
+    const scale = current.fitScale ? current.fitScale.scale : 1;
+    try {
+      current.fixedShift = installFixedShift({ shiftPx: SIDEBAR_WIDTH_PX / scale });
+    } catch (e) {
       current.fixedShift = null;
     }
   }
   current.layoutMode = effective;
-  // `Fit page` transforms `body`, which makes it the containing block for
-  // `position: fixed` elements: a site's chat bubble can move off-screen or
-  // hide itself while fit is on. Widgets recalculate on resize, so nudge them
-  // after the transform is added or removed — otherwise toggling fit off
-  // leaves the widget hidden for good.
+  // A layout change moves fixed elements; let site widgets recalculate.
   try {
     window.setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
   } catch (e) {
     // ignore
   }
   return effective;
-}
-
-function getStoredFixedShift() {
-  try {
-    return window.sessionStorage.getItem(FIXED_SHIFT_KEY) !== 'off';
-  } catch (e) {
-    return true;
-  }
-}
-
-function setStoredFixedShift(on) {
-  try {
-    window.sessionStorage.setItem(FIXED_SHIFT_KEY, on ? 'on' : 'off');
-  } catch (e) {
-    // ignore
-  }
-}
-
-function handleFixedShiftChange(next) {
-  if (!current) return;
-  setStoredFixedShift(next);
-  applyLayoutMode(current.layoutMode);
-  renderPinsAndSidebar();
-  showToast(next
-    ? 'Page widgets are moved out from under the sidebar.'
-    : 'Site widgets are left exactly where the site put them.');
 }
 
 function handleLayoutModeChange(next) {
@@ -1270,9 +1247,6 @@ function renderPinsAndSidebar() {
     onBeforeNavigate: handleBeforeNavigate,
     layoutMode: current.layoutMode || 'push',
     onLayoutModeChange: handleLayoutModeChange,
-    fixedShiftEnabled: getStoredFixedShift(),
-    onFixedShiftChange: handleFixedShiftChange,
-    fixedShiftReport: current.fixedShift ? current.fixedShift.size() : null,
     // D53: the ticket view carries the same QA/Tickets switch as the dock.
     qaAvailable: qaGate,
     qaCount: current.qaCount || 0,

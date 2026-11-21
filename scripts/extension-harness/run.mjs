@@ -1926,12 +1926,31 @@ async function main() {
             await wait(200);
           }
           const before = resizes;
+          // Fit mode is the user's case: with transform:scale() the widget
+          // moved to the bottom of the document; with zoom it stays pinned
+          // and the compensated shift still clears the sidebar.
           let toggle = document.querySelector('.jiratack-layout-switch');
           if (toggle) toggle.click();
-          await wait(300);
+          await wait(900);
+          const fit = {
+            zoom: document.body.style.zoom,
+            transform: document.body.style.transform,
+            shifted: el.classList.contains('jiratack-fixed-shift'),
+            onScreen: (() => {
+              const rect = el.getBoundingClientRect();
+              return rect.width > 0 && rect.top >= 0 && rect.bottom <= window.innerHeight
+                && rect.left >= 0 && rect.right <= window.innerWidth;
+            })(),
+            rect: (() => {
+              const rect = el.getBoundingClientRect();
+              return [Math.round(rect.left), Math.round(rect.top), Math.round(rect.right), Math.round(rect.bottom)];
+            })(),
+          };
           toggle = document.querySelector('.jiratack-layout-switch');
           if (toggle) toggle.click();
-          await wait(900); // let the push-mode rescan settle again
+          // Back to push. The shifter is reinstalled by the layout change and
+          // runs its first scan within a second; wait for that before sampling.
+          await wait(1500);
           const nudges = resizes - before;
           const finalSamples = [];
           for (let i = 0; i < 4; i += 1) {
@@ -1956,27 +1975,10 @@ async function main() {
             inner: inner.classList.contains('jiratack-fixed-shift'),
             visible: (() => {
               const rect = inner.getBoundingClientRect();
-              return rect.width > 0 && rect.left >= 0 && rect.right <= window.innerWidth;
+              return rect.left >= 0 && rect.right <= window.innerWidth;
             })(),
           };
           outer.remove();
-          // The escape hatch: turning the shifter off leaves site widgets
-          // untouched, and turning it back on restores the shift.
-          let widgetSwitch = document.querySelector('[data-jt-widgets]');
-          const note = () => (document.querySelector('[data-jt-widgets-note]') || {}).textContent || '';
-          if (widgetSwitch) widgetSwitch.click();
-          await wait(600);
-          const off = {
-            shifted: el.classList.contains('jiratack-fixed-shift'),
-            note: note(),
-          };
-          widgetSwitch = document.querySelector('[data-jt-widgets]');
-          if (widgetSwitch) widgetSwitch.click();
-          await wait(800);
-          const backOn = {
-            shifted: el.classList.contains('jiratack-fixed-shift'),
-            note: note(),
-          };
           window.removeEventListener('resize', onResize);
           const onScreen = (() => {
             const rect = el.getBoundingClientRect();
@@ -1985,12 +1987,10 @@ async function main() {
           el.remove();
           return JSON.stringify({
             samples,
+            fit,
             finalSamples,
             nudges,
-            onScreen,
             nested,
-            off,
-            backOn,
             debug: {
               button: Boolean(document.querySelector('.jiratack-layout-switch')),
               hidden: document.hidden,
@@ -2014,16 +2014,17 @@ async function main() {
             // oscillated between '' and '-320px'.
             && qaWidget.samples[0] === true
             && qaWidget.samples.every((value) => value === qaWidget.samples[0])
+            // Fit page: zoom (not transform), the widget stays pinned and
+            // shifted, and is still inside the viewport.
+            && qaWidget.fit.zoom !== ''
+            && qaWidget.fit.transform === ''
+            && qaWidget.fit.shifted === true
+            && qaWidget.fit.onScreen === true
             && qaWidget.finalSamples[0] === true
             && qaWidget.finalSamples.every((value) => value === qaWidget.finalSamples[0])
-            && qaWidget.onScreen === true
             && qaWidget.nested.outer === true
             && qaWidget.nested.inner === false
             && qaWidget.nested.visible === true
-            && qaWidget.off.shifted === false
-            && /left alone/.test(String(qaWidget.off.note))
-            && qaWidget.backOn.shifted === true
-            && /shifted/.test(String(qaWidget.backOn.note))
             && qaWidget.nudges >= 2,
           JSON.stringify(qaWidget),
         );

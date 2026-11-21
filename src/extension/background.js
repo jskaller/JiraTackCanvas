@@ -801,13 +801,47 @@ function startOverlay(tabId, config, resume) {
   });
 }
 
-function startOverlayWithConfig(tabId, config, resume) {
-  // The bridge is isolated-world on purpose: the SDK cannot call chrome APIs.
+/**
+ * Inject the bridge and prove it is running.
+ *
+ * The SDK is useless without it: the overlay renders and then every request
+ * that needs the extension hangs until its timeout. An injection can be lost
+ * while a page is still navigating, so verify the marker and retry once
+ * rather than injecting a half-working overlay.
+ */
+function injectBridge(tabId, cb) {
   chrome.scripting.executeScript({
     target: { tabId: tabId },
     files: ['bridge.js'],
-  }, function () { void chrome.runtime.lastError; });
+  }, function () {
+    void chrome.runtime.lastError;
+    chrome.scripting.executeScript({
+      target: { tabId: tabId },
+      func: function () { return Boolean(window.__jiratackBridgeReady); },
+    }, function (probe) {
+      var ready = !chrome.runtime.lastError && probe && probe[0] && probe[0].result === true;
+      cb(ready);
+    });
+  });
+}
 
+function startOverlayWithConfig(tabId, config, resume) {
+  // The bridge is isolated-world on purpose: the SDK cannot call chrome APIs.
+  injectBridge(tabId, function (ready) {
+    if (!ready) {
+      // One retry covers the page replacing its document mid-injection.
+      setTimeout(function () {
+        injectBridge(tabId, function (retried) {
+          if (retried) injectOverlaySdk(tabId, config, resume);
+        });
+      }, 250);
+      return;
+    }
+    injectOverlaySdk(tabId, config, resume);
+  });
+}
+
+function injectOverlaySdk(tabId, config, resume) {
   chrome.scripting.executeScript({
     target: { tabId: tabId },
     world: 'MAIN',

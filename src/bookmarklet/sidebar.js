@@ -195,41 +195,6 @@ export function renderSidebar(container, options) {
     return row;
   }
 
-  /**
-   * A visible account of what the fixed-widget shifter is doing, and an off
-   * switch. If a site's chat bubble is missing, the number here and the
-   * switch are the facts we need before changing the shifter again.
-   */
-  function makeWidgetRow() {
-    const on = options.fixedShiftEnabled !== false;
-    const row = make('div', 'jiratack-layout-row');
-    row.appendChild(make('span', 'jiratack-layout-label', 'Page widgets'));
-    const toggle = make(
-      'button',
-      `jiratack-layout-switch${on ? ' jiratack-layout-switch-on' : ''}`,
-    );
-    toggle.type = 'button';
-    toggle.dataset.jtWidgets = 'true';
-    toggle.setAttribute('role', 'switch');
-    toggle.setAttribute('aria-checked', on ? 'true' : 'false');
-    toggle.setAttribute('aria-label', 'Move fixed page widgets out from under the sidebar');
-    toggle.title = on
-      ? 'Leave site widgets where the site put them'
-      : 'Move fixed widgets out from under the sidebar';
-    toggle.appendChild(make('span', 'jiratack-layout-knob'));
-    toggle.addEventListener('click', () => {
-      if (options.onFixedShiftChange) options.onFixedShiftChange(!on);
-    });
-    row.appendChild(toggle);
-    const count = Number.isFinite(options.fixedShiftReport) ? options.fixedShiftReport : 0;
-    const note = make('span', 'jiratack-widgets-note', on ? `${count} shifted` : 'left alone');
-    note.dataset.jtWidgetsNote = 'true';
-    note.title = 'Fixed elements on this page that JiraTack moved out from under the sidebar. '
-      + 'DevTools: window.__jiratackFixedShift.report() lists each one.';
-    row.appendChild(note);
-    return row;
-  }
-
   if (isGuest) {
     const wrap = make('div', 'jiratack-guest-canvas');
     wrap.appendChild(make('span', 'jiratack-guest-canvas-label', 'Canvas'));
@@ -297,7 +262,6 @@ export function renderSidebar(container, options) {
         selectorContainer.appendChild(skeletonCanvases());
       } else {
         selectorContainer.appendChild(makeLayoutRow());
-        selectorContainer.appendChild(makeWidgetRow());
         const canvases = (options.canvasSelector && options.canvasSelector.canvases) || [];
         if (canvases.length === 0) {
           const error = make('div', 'jiratack-canvas-error', `No canvases found. API returned: ${canvases.length}`);
@@ -404,7 +368,6 @@ export function renderSidebar(container, options) {
   function renderFilterToggle(container) {
     container.innerHTML = '';
     container.appendChild(makeLayoutRow());
-    container.appendChild(makeWidgetRow());
     const wrap = make('div', 'jiratack-filter-toggle');
     const allButton = make('button', activeFilter === 'all' ? 'jiratack-filter-active' : '', 'All Tickets');
     allButton.type = 'button';

@@ -1,4 +1,5 @@
 const SHIFT_PX = 320;
+const SHIFT_VAR = '--jiratack-shift';
 const SHIFT_CLASS = 'jiratack-fixed-shift';
 const SHIFT_STYLE_ID = 'jiratack-fixed-shift-style';
 const RESCAN_MS = 350;
@@ -55,7 +56,10 @@ function overlapsSidebar(el, shifted) {
   }
 }
 
-export function installFixedShift() {
+export function installFixedShift(options = {}) {
+  let shiftPx = Number.isFinite(options.shiftPx) && options.shiftPx > 0
+    ? options.shiftPx
+    : SHIFT_PX;
   const shifted = new Map();
   let disposed = false;
   let debounce = null;
@@ -199,6 +203,21 @@ export function installFixedShift() {
     }
   }
 
+  /**
+   * The shift length is in CSS pixels *inside* the zoomed page, so Fit mode
+   * needs `sidebarWidth / scale` to move an element the full sidebar width on
+   * screen. The overlap test stays in visual pixels.
+   */
+  function applyShift(px) {
+    shiftPx = Number.isFinite(px) && px > 0 ? px : SHIFT_PX;
+    try {
+      document.documentElement.style.setProperty(SHIFT_VAR, `${shiftPx}px`);
+    } catch (e) {
+      // ignore
+    }
+  }
+  applyShift(shiftPx);
+
   function report() {
     return {
       supported,
@@ -207,15 +226,27 @@ export function installFixedShift() {
     };
   }
 
-  /** Keep the sidebar readout honest without rebuilding the whole sidebar. */
-  function updateWidgetNotes() {
+  /**
+   * The shift length is in CSS pixels *inside* the zoomed page, so Fit mode
+   * needs `sidebarWidth / scale` to move an element the full sidebar width on
+   * screen. The overlap test stays in visual pixels.
+   */
+  function applyShift(px) {
+    shiftPx = Number.isFinite(px) && px > 0 ? px : SHIFT_PX;
     try {
-      document.querySelectorAll('[data-jt-widgets-note]').forEach((node) => {
-        node.textContent = `${shifted.size} shifted`;
-      });
+      document.documentElement.style.setProperty(SHIFT_VAR, `${shiftPx}px`);
     } catch (e) {
       // ignore
     }
+  }
+  applyShift(shiftPx);
+
+  function report() {
+    return {
+      supported,
+      shifted: Array.from(shifted.keys()).map(describe),
+      candidates: Array.from(candidates.keys()).map(describe),
+    };
   }
 
   let initialLogged = false;
@@ -258,7 +289,6 @@ export function installFixedShift() {
     }
     targets.forEach(evaluate);
     pruneDisconnected();
-    updateWidgetNotes();
     if (!initialLogged && pendingRoots.length === 0 && pendingTargets.length === 0) {
       initialLogged = true;
       try {
@@ -347,7 +377,7 @@ export function installFixedShift() {
     if (document.head && !document.getElementById(SHIFT_STYLE_ID)) {
       const style = document.createElement('style');
       style.id = SHIFT_STYLE_ID;
-      style.textContent = `.${SHIFT_CLASS} { translate: -${SHIFT_PX}px 0; }`;
+      style.textContent = `.${SHIFT_CLASS} { translate: calc(-1 * var(${SHIFT_VAR}, ${SHIFT_PX}px)) 0; }`;
       document.head.appendChild(style);
     }
   } catch (e) {
@@ -362,6 +392,7 @@ export function installFixedShift() {
       return shifted.size;
     },
     report,
+    setShift: applyShift,
     destroy() {
       disposed = true;
       if (debounce) {
@@ -391,6 +422,7 @@ export function installFixedShift() {
       try {
         const style = document.getElementById(SHIFT_STYLE_ID);
         if (style) style.remove();
+        document.documentElement.style.removeProperty(SHIFT_VAR);
       } catch (e) {
         // ignore
       }

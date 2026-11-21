@@ -371,3 +371,12 @@ chrome.runtime.onMessage.addListener(function (message) {
     message: message.message,
   }, '*');
 });
+
+// The worker probes this before injecting the SDK. An overlay without a bridge
+// looks fine and then hangs every call that needs the extension: a navigation
+// can drop the bridge.js injection while sdk.js still runs.
+try {
+  window.__jiratackBridgeReady = true;
+} catch (e) {
+  // ignore
+}

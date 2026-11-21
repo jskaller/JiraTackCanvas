@@ -35,6 +35,30 @@ function restoreInline(el, prop, saved) {
   }
 }
 
+function supportsZoom() {
+  try {
+    return typeof CSS !== 'undefined'
+      && typeof CSS.supports === 'function'
+      && CSS.supports('zoom: 0.8');
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Fit the page beside the sidebar.
+ *
+ * `zoom` reflows as well as scales and, unlike `transform: scale()`, does not
+ * make <body> the containing block for `position: fixed` descendants. That is
+ * the whole reason it is used: with a transform, a site's fixed chat bubble is
+ * laid out against the scaled body and ends up at the bottom of the document,
+ * off-screen. `zoom` keeps it pinned to the viewport, where the fixed-element
+ * shifter can move it out from under the sidebar.
+ *
+ * The overlay is mounted on <html>, so it is not zoomed and stays 1:1.
+ * Browsers without `zoom` fall back to the transform with a negative margin
+ * compensation, and accept that fixed widgets move with the page.
+ */
 export function installFitScale(options = {}) {
   const sidebarWidth = options.sidebarWidth || 320;
   const minScale = typeof options.minScale === 'number' ? options.minScale : 0.5;
@@ -46,7 +70,9 @@ export function installFitScale(options = {}) {
   let scale = computeFitScale(window.innerWidth, sidebarWidth);
   if (scale === null || scale < minScale) return null;
 
+  const zoomed = supportsZoom();
   const previous = {
+    zoom: getInline(bodyEl, 'zoom'),
     transform: getInline(bodyEl, 'transform'),
     transformOrigin: getInline(bodyEl, 'transform-origin'),
     marginBottom: getInline(bodyEl, 'margin-bottom'),
@@ -57,13 +83,15 @@ export function installFitScale(options = {}) {
 
   function apply(next) {
     scale = next;
+    if (zoomed) {
+      setInline(bodyEl, 'zoom', String(next), 'important');
+      return;
+    }
     setInline(bodyEl, 'transform', `scale(${next})`, 'important');
     setInline(bodyEl, 'transform-origin', '0 0', 'important');
-
-    // Transform scales visually but not layout, so the document's scroll
-    // area would stay at full height and leave empty space below the scaled
-    // content. A negative margin-bottom pulls the document height down to
-    // match the visually scaled content.
+    // Transform scales visuals but not layout, so the document's scroll area
+    // would stay at full height and leave empty space below the scaled
+    // content. A negative margin-bottom pulls it down to match.
     let height = 0;
     try {
       height = bodyEl.scrollHeight;
@@ -99,6 +127,7 @@ export function installFitScale(options = {}) {
     get scale() {
       return scale;
     },
+    usesZoom: zoomed,
     destroy() {
       disposed = true;
       if (debounce) {
@@ -106,6 +135,7 @@ export function installFitScale(options = {}) {
         debounce = null;
       }
       window.removeEventListener('resize', handleResize);
+      restoreInline(bodyEl, 'zoom', previous.zoom);
       restoreInline(bodyEl, 'transform', previous.transform);
       restoreInline(bodyEl, 'transform-origin', previous.transformOrigin);
       restoreInline(bodyEl, 'margin-bottom', previous.marginBottom);
