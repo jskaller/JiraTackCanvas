@@ -1922,7 +1922,7 @@ async function main() {
           await wait(1300); // let the rescan settle (it has a one-second max wait)
           const samples = [];
           for (let i = 0; i < 8; i += 1) {
-            samples.push(el.style.getPropertyValue('translate'));
+            samples.push(el.classList.contains('jiratack-fixed-shift'));
             await wait(200);
           }
           const before = resizes;
@@ -1935,16 +1935,43 @@ async function main() {
           const nudges = resizes - before;
           const finalSamples = [];
           for (let i = 0; i < 4; i += 1) {
-            finalSamples.push(el.style.getPropertyValue('translate'));
+            finalSamples.push(el.classList.contains('jiratack-fixed-shift'));
             await wait(200);
           }
           window.clearInterval(timer);
+          // Chat tools nest fixed layers (container + bubble). Shifting both
+          // compounds to -640px and pushes the widget off-screen entirely.
+          const outer = document.createElement('div');
+          outer.id = 'me-chat-outer';
+          outer.style.cssText = 'position:fixed;inset:0;pointer-events:none;';
+          const inner = document.createElement('button');
+          inner.id = 'me-chat-bubble';
+          inner.style.cssText = 'position:fixed;right:20px;bottom:20px;width:60px;height:60px;';
+          outer.appendChild(inner);
+          document.body.appendChild(outer);
+          window.dispatchEvent(new Event('resize'));
+          await wait(800);
+          const nested = {
+            outer: outer.classList.contains('jiratack-fixed-shift'),
+            inner: inner.classList.contains('jiratack-fixed-shift'),
+            visible: (() => {
+              const rect = inner.getBoundingClientRect();
+              return rect.width > 0 && rect.left >= 0 && rect.right <= window.innerWidth;
+            })(),
+          };
+          outer.remove();
           window.removeEventListener('resize', onResize);
+          const onScreen = (() => {
+            const rect = el.getBoundingClientRect();
+            return rect.width > 0 && rect.left >= 0 && rect.right <= window.innerWidth;
+          })();
           el.remove();
           return JSON.stringify({
             samples,
             finalSamples,
             nudges,
+            onScreen,
+            nested,
             debug: {
               button: Boolean(document.querySelector('.jiratack-layout-switch')),
               hidden: document.hidden,
@@ -1966,9 +1993,14 @@ async function main() {
             // hidden; the meaningful check is the settled shift after a
             // layout toggle (which reinstalls the scan), where the old code
             // oscillated between '' and '-320px'.
+            && qaWidget.samples[0] === true
             && qaWidget.samples.every((value) => value === qaWidget.samples[0])
-            && qaWidget.finalSamples[0] !== ''
+            && qaWidget.finalSamples[0] === true
             && qaWidget.finalSamples.every((value) => value === qaWidget.finalSamples[0])
+            && qaWidget.onScreen === true
+            && qaWidget.nested.outer === true
+            && qaWidget.nested.inner === false
+            && qaWidget.nested.visible === true
             && qaWidget.nudges >= 2,
           JSON.stringify(qaWidget),
         );

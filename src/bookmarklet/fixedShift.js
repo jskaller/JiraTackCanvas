@@ -1,4 +1,6 @@
 const SHIFT_PX = 320;
+const SHIFT_CLASS = 'jiratack-fixed-shift';
+const SHIFT_STYLE_ID = 'jiratack-fixed-shift-style';
 const RESCAN_MS = 350;
 const SCAN_BUDGET_MS = 12;
 const SCAN_CHECK_EVERY = 128;
@@ -16,9 +18,11 @@ function isJiraTackNode(el) {
     // itself, not its ancestors: `body` carries `jiratack-qa-docked` while the
     // dock is open, and using `closest` there made every element on the page
     // look like ours — so third-party fixed widgets were never shifted.
+    // Our own shift class is the exception: it is *on* a third-party element.
     const id = typeof el.id === 'string' ? el.id : '';
     const cls = typeof el.className === 'string' ? el.className : '';
-    return id.indexOf('jiratack-') === 0 || cls.indexOf('jiratack-') >= 0;
+    const own = cls.split(/\s+/).filter((name) => name && name !== SHIFT_CLASS);
+    return id.indexOf('jiratack-') === 0 || own.some((name) => name.indexOf('jiratack-') === 0);
   } catch (e) {
     return false;
   }
@@ -68,20 +72,20 @@ export function installFixedShift() {
     supported = false;
   }
 
+  /**
+   * Add a class, never an inline `translate !important`.
+   *
+   * A chat widget positions and animates itself with inline styles; an
+   * `!important` inline declaration wins over all of them and can leave the
+   * widget hidden or off-screen. A class rule has no `!important`: if the site
+   * writes `translate` inline, its own value wins and we simply do not shift
+   * that element. We never overwrite a third party's inline style.
+   */
   function shift(el) {
     if (!supported || shifted.has(el)) return;
-    let original = null;
+    shifted.set(el, true);
     try {
-      original = {
-        value: el.style.getPropertyValue('translate'),
-        priority: el.style.getPropertyPriority('translate'),
-      };
-    } catch (e) {
-      original = null;
-    }
-    shifted.set(el, original);
-    try {
-      el.style.setProperty('translate', `-${SHIFT_PX}px 0`, 'important');
+      el.classList.add(SHIFT_CLASS);
     } catch (e) {
       shifted.delete(el);
     }
@@ -89,17 +93,23 @@ export function installFixedShift() {
 
   function unshift(el) {
     if (!shifted.has(el)) return;
-    const original = shifted.get(el);
     shifted.delete(el);
     try {
-      if (original && original.value) {
-        el.style.setProperty('translate', original.value, original.priority || '');
-      } else {
-        el.style.removeProperty('translate');
-      }
+      el.classList.remove(SHIFT_CLASS);
     } catch (e) {
       // ignore
     }
+  }
+
+  function hasShiftedAncestor(el) {
+    let parent = el && el.parentElement;
+    let depth = 0;
+    while (parent && depth < 8) {
+      if (shifted.has(parent)) return true;
+      parent = parent.parentElement;
+      depth += 1;
+    }
+    return false;
   }
 
   function evaluate(el) {
@@ -112,6 +122,10 @@ export function installFixedShift() {
     // re-evaluate from scratch on a window resize (see handleResize).
     if (!isFixed(el)) { unshift(el); return; }
     if (shifted.has(el)) return;
+    // Only the outermost fixed element moves. Chat tools nest fixed layers
+    // (container, bubble, badge); shifting each one compounds the offset and
+    // pushes the widget off-screen altogether.
+    if (hasShiftedAncestor(el)) { unshift(el); return; }
     if (overlapsSidebar(el, shifted) === true) shift(el);
   }
 
@@ -280,6 +294,19 @@ export function installFixedShift() {
     // ignore
   }
 
+  // One rule for every shifted element. It lives in our own <style>, so the
+  // site's inline styles keep their normal priority.
+  try {
+    if (document.head && !document.getElementById(SHIFT_STYLE_ID)) {
+      const style = document.createElement('style');
+      style.id = SHIFT_STYLE_ID;
+      style.textContent = `.${SHIFT_CLASS} { translate: -${SHIFT_PX}px 0; }`;
+      document.head.appendChild(style);
+    }
+  } catch (e) {
+    // ignore — without the rule the shift simply has no effect
+  }
+
   fullScan();
 
   return {
@@ -313,6 +340,12 @@ export function installFixedShift() {
       }
       Array.from(shifted.keys()).forEach(unshift);
       shifted.clear();
+      try {
+        const style = document.getElementById(SHIFT_STYLE_ID);
+        if (style) style.remove();
+      } catch (e) {
+        // ignore
+      }
       pendingRoots = [];
       pendingTargets = [];
     },

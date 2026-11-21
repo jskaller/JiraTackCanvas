@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.172.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-21T14:10Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.173.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-21T15:05Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `bb16bf047ba9` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `93d331e12d50` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-21.** Development runs the current tree as app **5.172.0**, SDK `bb16bf047ba9`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-21.** Development runs the current tree as app **5.173.0**, SDK `93d331e12d50`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -160,6 +160,7 @@
 | An identical pin capture can no longer produce two Jira tickets. createIssue hashes (canvas, URL, summary, text change, element) and stores the created key in KVS for 30 minutes; a repeat within the window returns the existing key with deduplicated:true before Jira is called. The client says 'Already on KEY' and does not add a second pin. A different summary, page or element still creates a ticket. D44's known limitation is closed. | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.170.0 |
 | A resumed launcher keeps the selected canvas. The page now sends its canvas choice with the overlay-state signal whenever it changes, and the worker resumes with that canvas as canvasId/canvasName, so navigating no longer drops the review into 'Select a canvas to start'. Harness drives the real case: universal launcher, select a canvas, navigate, and the sidebar returns on that canvas with its tickets. | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.171.0 |
 | A third-party fixed chat widget no longer flashes. The push-mode shifter measured its own shifted rectangle and alternated shift/unshift on every mutation; it now measures the unshifted geometry, keeps the shift sticky, flushes at least once a second under continuous animations, and retries queued work when a hidden tab becomes visible. JiraTack-owned nodes are matched on the element itself, not an ancestor (body carries jiratack-qa-docked). Toggling Fit page dispatches a resize so site widgets recalculate after the body transform is added or removed. | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.172.0 |
+| Third-party fixed widgets stay visible. The push-mode shifter no longer writes an inline translate !important (which overrode a chat widget's own positioning) and no longer shifts nested fixed layers (container + bubble + badge compounded to -640px and hid the widget). It adds a class backed by a stylesheet rule without !important, so a site's inline translate wins; only the outermost fixed element is shifted. Harness asserts a single shift for a nested widget, that it stays on-screen and stable while animating, plus two fit-toggle resize nudges. | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.173.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
