@@ -419,6 +419,34 @@ async function main() {
           JSON.stringify(qaResize),
         );
 
+        const sidebarResize = JSON.parse(await page.evaluate(`(() => {
+          const sidebar = document.getElementById('jiratack-sidebar');
+          const grip = document.querySelector('[data-sidebar-grip]');
+          if (!grip) return JSON.stringify({ ok: false, reason: 'no-grip' });
+          const before = Number.parseFloat(sidebar.style.width) || 0;
+          const press = (key) => grip.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+          grip.focus();
+          press('ArrowLeft');
+          const grown = Number.parseFloat(sidebar.style.width);
+          const stored = window.localStorage.getItem('jiratack:sidebarWidth');
+          press('ArrowRight');
+          return JSON.stringify({
+            ok: true,
+            before,
+            grown,
+            stored,
+            reset: Number.parseFloat(sidebar.style.width),
+          });
+        })()`));
+        record(
+          'qa: the ticket sidebar is resizable and remembered',
+          sidebarResize.ok === true
+            && sidebarResize.grown === sidebarResize.before + 20
+            && sidebarResize.stored === String(sidebarResize.grown)
+            && sidebarResize.reset === sidebarResize.before,
+          JSON.stringify(sidebarResize),
+        );
+
         // The first real tool: running it must move the row out of "Not run".
         const qaRun = await page.evaluate(`(async () => {
           const button = document.querySelector('[data-qa-run="network"]');
@@ -1778,8 +1806,23 @@ async function main() {
         const qaRestore = JSON.parse(await (async () => {
           // Leave the workspace open on a spelling result, as a reviewer would
           // before following a link.
+          const restoreConfig = {
+            ...pageConfig,
+            canvasId: 'fixture-canvas',
+            canvasName: 'Fixture canvas',
+          };
           const prepared = JSON.parse(await page.evaluate(`(async () => {
             const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+            // Start from a canvas, not the universal launcher: the point is
+            // that re-injection keeps the canvas the reviewer was on.
+            if (typeof window.__jiratackActiveCanvas === 'string') window.__jiratackClose();
+            await wait(150);
+            window.__jiratackInit(${JSON.stringify(restoreConfig)});
+            for (let attempt = 0; attempt < 60; attempt += 1) {
+              if (!document.querySelector('#jiratack-sidebar .jiratack-loading')) break;
+              await wait(100);
+            }
+            await wait(600);
             const open = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
             if (open) open.click();
             await wait(250);
@@ -1812,6 +1855,9 @@ async function main() {
               open: Boolean(panel) && getComputedStyle(panel).display !== 'none',
               spelling: state ? state.textContent : '',
               meta: (document.querySelector('[data-qa-meta="spelling"]') || {}).textContent || '',
+              // The canvas the overlay came back on: the page's, not the
+              // extension's enrolment default.
+              header: (document.querySelector('#jiratack-sidebar') || {}).textContent || '',
             });
           })()`));
           await page.send('Page.navigate', { url: `${servers.pagesUrl}/text` });
@@ -1833,6 +1879,9 @@ async function main() {
             // are not shown as if they belonged here.
             && qaRestore.other.open === true
             && !/misspellings/.test(String(qaRestore.other.spelling))
+            // Still the canvas it was opened with, not the universal launcher.
+            && !/Switch Canvas|Select a canvas to start/.test(String(qaRestore.other.header))
+            && /Fixture canvas/.test(String(qaRestore.other.header))
             // Back on the page it came from: the result is there again.
             && qaRestore.back.open === true
             && /misspellings/.test(String(qaRestore.back.spelling))

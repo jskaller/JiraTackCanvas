@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.168.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-20T16:20Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.169.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-21T09:20Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `a3c61ba1c739` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `5b3aa1e98b5f` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-20.** Development runs the current tree as app **5.168.0**, SDK `a3c61ba1c739`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-21.** Development runs the current tree as app **5.169.0**, SDK `5b3aa1e98b5f`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -156,6 +156,7 @@
 | Spelling stops reporting names and elisions as typos: a capitalised word mid-sentence, or a sentence-initial capital followed by another, is counted as skipped; l'une / n'est / s'impose / France-Turquie are checked part by part. The run row now records the dictionary, word count, blocks, words checked, names and share unrecognised, and warns above 15%. Uploads decode with the .aff's declared encoding (SET ISO8859-1 was being read as UTF-8, corrupting accented words) and must know 40% of a dozen everyday words, so a mislabelled or mojibake pack is refused; legacy packs are named in the run. Scanning no longer stops on a finding count (marking is capped at 800, stated), long headline links outside nav are extracted, and the panel's phase label is no longer overwritten by its timer. | working tree (uncommitted) | **Deployed** 2026-11-16 as 5.166.0 |
 | A dictionary now proves it is usable before a page is checked: registration requires 12 everyday words for the code (75%), and a mismatched .aff/.dic pair hard-fails with the missing words named. Findings are grouped by word with every occurrence marked ('des · 50 places'), and the preview's hidden 300-mark cap (a copy-diff leftover) is gone — the caller owns the limit. A word split across inline elements is located by a block-scoped cross-node search, and unresolvable marks are counted in the console. | working tree (uncommitted) | **Deployed** 2026-11-19 as 5.167.0 |
 | The QA workspace survives navigation (option A). The extension remembers per tab, in session storage, that the overlay is open and re-injects it after every completed navigation; the worker no longer relies on a pagehide message or an in-memory flag that MV3 termination would forget. The dock's open state and the last run (with the URL it came from) are kept per tab, so returning to the page restores the result with its original time, while another page opens the dock with Not run rather than someone else's rows. | working tree (uncommitted) | **Deployed** 2026-11-20 as 5.168.0 |
+| Re-injection keeps the canvas: the page sends its own config with the overlay-open signal, the worker stores it per tab and resumes with it, so the ticket sidebar no longer comes back as the universal launcher with no tickets. A resume never closes the overlay it is restoring (only a toolbar click toggles). The ticket sidebar gets the drag grip the QA dock has, with its own remembered width, and says so when a ticket was created just before the page changed. | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.169.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

@@ -273,6 +273,9 @@ window.addEventListener('message', function (event) {
       chrome.runtime.sendMessage({
         type: 'jiratack-overlay-state',
         open: data.open === true,
+        // The page's own config: the canvas it was opened with, which is the
+        // one the reviewer expects to see again after a navigation.
+        config: data.config && typeof data.config === 'object' ? data.config : null,
       }, function () {
         void chrome.runtime.lastError;
       });

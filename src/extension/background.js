@@ -791,17 +791,17 @@ function ensureOffscreen(cb) {
 // D51: the QA tools are a licensed extra, but the extension ships one package.
 // Both gates must be open: the server said this installation has the pack, and
 // the user turned it on for this browser.
-function startOverlay(tabId, config) {
+function startOverlay(tabId, config, resume) {
   chrome.storage.local.get(['jiratackQaTools'], function (pref) {
     void chrome.runtime.lastError;
     var withQa = Object.assign({}, config, {
       qaTools: Boolean(pref && pref.jiratackQaTools === true),
     });
-    startOverlayWithConfig(tabId, withQa);
+    startOverlayWithConfig(tabId, withQa, resume);
   });
 }
 
-function startOverlayWithConfig(tabId, config) {
+function startOverlayWithConfig(tabId, config, resume) {
   // The bridge is isolated-world on purpose: the SDK cannot call chrome APIs.
   chrome.scripting.executeScript({
     target: { tabId: tabId },
@@ -817,13 +817,23 @@ function startOverlayWithConfig(tabId, config) {
     chrome.scripting.executeScript({
       target: { tabId: tabId },
       world: 'MAIN',
-      func: function (cfg) {
+      func: function (cfg, resuming) {
         if (typeof window.__jiratackInit !== 'function') return { ok: false, reason: 'sdk-missing' };
-        if (window.__jiratackActiveCanvas) { window.__jiratackClose(); return { ok: true, closed: true }; }
-        window.__jiratackInit(Object.assign({}, cfg, { channel: 'extension' }));
+        if (window.__jiratackActiveCanvas) {
+          // A resume (re-injection after a navigation) must never close the
+          // overlay it is trying to restore. Only an explicit toolbar click
+          // toggles it off.
+          if (resuming === true) return { ok: true, present: true };
+          window.__jiratackClose();
+          return { ok: true, closed: true };
+        }
+        window.__jiratackInit(Object.assign({}, cfg, {
+          channel: 'extension',
+          resumed: resuming === true,
+        }));
         return { ok: true };
       },
-      args: [config],
+      args: [config, resume === true],
     }, function () {
       void chrome.runtime.lastError;
     });
@@ -873,6 +883,45 @@ function overlayKey(tabId) {
   return 'overlay:' + tabId;
 }
 
+function tabConfigKey(tabId) {
+  return 'tabCfg:' + tabId;
+}
+
+/**
+ * The config the overlay on this tab was actually running with.
+ *
+ * The stored config is the extension's enrolment (often the universal
+ * launcher). A canvas link carries its own canvas; re-injecting with the
+ * stored config silently moves the reviewer off their canvas, and the ticket
+ * sidebar then looks empty. The page's config is the truth for this tab.
+ */
+function sanitizeTabConfig(candidate) {
+  if (!candidate || typeof candidate !== 'object') return null;
+  var out = {};
+  var keys = ['token', 'apiUrl', 'sdkUrl', 'canvasId', 'canvasName', 'sdkVersion'];
+  for (var i = 0; i < keys.length; i++) {
+    if (typeof candidate[keys[i]] === 'string') out[keys[i]] = candidate[keys[i]];
+  }
+  // The page's own config, produced by our SDK: it may point at a development
+  // origin over http, which `pickEnrollConfig` rightly refuses for enrollment
+  // but which is exactly what this tab is already running.
+  if (!out.token || !out.apiUrl || !out.canvasId) return null;
+  return out;
+}
+
+function rememberTabConfig(tabId, config) {
+  if (!chrome.storage || !chrome.storage.session) return;
+  var key = tabConfigKey(tabId);
+  var candidate = sanitizeTabConfig(config);
+  if (candidate) {
+    var payload = {};
+    payload[key] = candidate;
+    chrome.storage.session.set(payload, function () { void chrome.runtime.lastError; });
+  } else {
+    chrome.storage.session.remove(key, function () { void chrome.runtime.lastError; });
+  }
+}
+
 function setOverlayOpen(tabId, open, cb) {
   if (!chrome.storage || !chrome.storage.session) {
     if (cb) cb();
@@ -904,9 +953,10 @@ chrome.tabs.onRemoved.addListener(function (tabId) {
   delete carryOverlay[tabId];
   delete previousWidths[tabId];
   if (chrome.storage && chrome.storage.session) {
-    chrome.storage.session.remove(['qaPanel:' + tabId, overlayKey(tabId)], function () {
-      void chrome.runtime.lastError;
-    });
+    chrome.storage.session.remove(
+      ['qaPanel:' + tabId, overlayKey(tabId), tabConfigKey(tabId)],
+      function () { void chrome.runtime.lastError; },
+    );
   }
 });
 
@@ -924,12 +974,17 @@ chrome.tabs.onUpdated.addListener(function (tabId, changeInfo) {
       // A page the extension cannot touch (chrome://, the Web Store, a PDF).
       if (/^(chrome|edge|about|view-source|devtools):/i.test(url) || url.indexOf('chrome-extension://') === 0) return;
 
-      withConfig(function (config) {
-        if (!config) return;
-        // Never re-inject into a tab whose overlay survived (an in-page router).
-        isActive(tabId, function (active, error) {
-          if (error || active) return;
-          startOverlay(tabId, config);
+      withConfig(function (stored) {
+        if (!stored) return;
+        // The tab's own config wins: it is the canvas the reviewer was on.
+        if (!chrome.storage || !chrome.storage.session) {
+          startOverlay(tabId, stored, true);
+          return;
+        }
+        chrome.storage.session.get([tabConfigKey(tabId)], function (saved) {
+          void chrome.runtime.lastError;
+          var tabConfig = sanitizeTabConfig(saved && saved[tabConfigKey(tabId)]);
+          startOverlay(tabId, tabConfig || stored, true);
         });
       });
     });
@@ -1005,6 +1060,8 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   if (message.type === 'jiratack-overlay-state' && sender && sender.tab) {
+    if (message.open === true) rememberTabConfig(sender.tab.id, message.config);
+    else rememberTabConfig(sender.tab.id, null);
     setOverlayOpen(sender.tab.id, message.open === true, function () {
       sendResponse({ ok: true });
     });

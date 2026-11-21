@@ -1298,9 +1298,11 @@ The body is the bundle with `__JIRATACK_SDK_VERSION__` already replaced (D13). C
   ← runtime: jiratack-api-result { ok, status, body, text, contentType, error } → page: api-result
 { source: "jiratack", type: "record-start"|"record-stop"|"capture-tab", requestId }
   → runtime equivalents, answers via jiratack-record-* / jiratack-capture-tab-result
-{ source: "jiratack", type: "overlay-state", open: boolean }
-  → runtime: jiratack-overlay-state { open } — per-tab, sticky: the worker
-    re-injects after every completed navigation until it is cleared
+{ source: "jiratack", type: "overlay-state", open: boolean, config?: object }
+  → runtime: jiratack-overlay-state { open, config } — per-tab, sticky: the
+    worker re-injects after every completed navigation until it is cleared,
+    resuming with this tab's config (session key `tabCfg:<tabId>`) so the
+    canvas survives; `resumed: true` is added to the injected config
 { source: "jiratack", type: "panel-state-request", requestId, op: "get"|"set", value? }
   → runtime: jiratack-panel-state { op, value } (keyed by sender tab)
   ← { ok, value } → page: panel-state-result, value = { open, result? }

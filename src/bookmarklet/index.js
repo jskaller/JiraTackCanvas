@@ -942,8 +942,32 @@ function pushDictionaries() {
 }
 
 
+/**
+ * After a resume, say that a ticket landed moments ago.
+ *
+ * The usual cause of a duplicate is a save whose confirmation was lost when
+ * the page changed: the reviewer sees nothing, assumes it failed, and files it
+ * again. Naming the ticket is cheaper than guessing at deduplication.
+ */
+function announceResumedPin() {
+  if (!current || !Array.isArray(current.pins) || current.pins.length === 0) return;
+  const now = Date.now();
+  const recent = current.pins
+    .map((pin) => ({ pin, at: pin && pin.createdAt ? Date.parse(pin.createdAt) : NaN }))
+    .filter((entry) => entry.pin && entry.pin.key && Number.isFinite(entry.at) && now - entry.at < 300000)
+    .sort((left, right) => right.at - left.at)[0];
+  if (!recent) return;
+  showToast(`${recent.pin.key} was created just before the page changed.`);
+  if (current.pinsController && current.pinsController.flash) current.pinsController.flash(recent.pin.key);
+}
+
 function renderPinsAndSidebar() {
   if (!current) return;
+  if (current.config && current.config.resumed === true
+    && !current.resumedAnnounced && !current.loading) {
+    current.resumedAnnounced = true;
+    announceResumedPin();
+  }
   const { overlay, config, session } = current;
   const universal = Boolean(current.universal);
   const hasCanvas = Boolean(current.canvasName);
@@ -2162,7 +2186,14 @@ let overlayChannel = null;
 function notifyOverlayState(open) {
   if (overlayChannel !== 'extension') return;
   try {
-    window.postMessage({ source: 'jiratack', type: 'overlay-state', open: Boolean(open) }, '*');
+    window.postMessage({
+      source: 'jiratack',
+      type: 'overlay-state',
+      open: Boolean(open),
+      // Set by init before this is first called; the worker uses it to bring
+      // back the same canvas rather than the enrolment's default.
+      config: open ? window.__jiratackConfig || null : null,
+    }, '*');
   } catch (e) {
     // No bridge (the bookmarklet path); nothing to remember.
   }
