@@ -1907,6 +1907,14 @@ async function main() {
             htmlMargin: document.documentElement.style.marginRight,
             bodyTransform: document.body.style.transform,
           };
+          // The Fit toggle lives in the ticket sidebar, so the dock must be
+          // closed to reach it — and the panel width is the sidebar's, not
+          // the dock's.
+          const dockTickets = document.querySelector('#jiratack-qa-panel [data-qa-switch-view="tickets"]');
+          if (dockTickets) {
+            dockTickets.click();
+            await wait(600);
+          }
           // The fixed-shift pass only runs in push mode; make sure we are in
           // it before studying the widget.
           let first = document.querySelector('.jiratack-layout-switch');
@@ -1931,7 +1939,9 @@ async function main() {
           // and the compensated shift still clears the sidebar.
           let toggle = document.querySelector('.jiratack-layout-switch');
           if (toggle) toggle.click();
-          await wait(900);
+          // The shifter's rescan is bounded by a one-second max wait under the
+          // widget's own mutations; wait past it before reading the state.
+          await wait(1600);
           const fit = {
             zoom: document.body.style.zoom,
             transform: document.body.style.transform,

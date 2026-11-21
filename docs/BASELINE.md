@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.175.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-21T18:20Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.176.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-21T19:30Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `48cd11cddf23` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `8e34ef3172f6` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-21.** Development runs the current tree as app **5.175.0**, SDK `48cd11cddf23`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-21.** Development runs the current tree as app **5.176.0**, SDK `8e34ef3172f6`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -163,6 +163,7 @@
 | Third-party fixed widgets stay visible. The push-mode shifter no longer writes an inline translate !important (which overrode a chat widget's own positioning) and no longer shifts nested fixed layers (container + bubble + badge compounded to -640px and hid the widget). It adds a class backed by a stylesheet rule without !important, so a site's inline translate wins; only the outermost fixed element is shifted. Harness asserts a single shift for a nested widget, that it stays on-screen and stable while animating, plus two fit-toggle resize nudges. | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.173.0 |
 | Instrument the fixed-widget shifter instead of guessing: the sidebar now has a Page widgets switch (off leaves site fixed elements untouched, persisted per tab) and a live 'N shifted' readout. window.__jiratackFixedShift.report() lists every fixed candidate with id, class, rectangle, computed display/position/translate and whether it was shifted. No change to the shift logic this round. | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.174.0 |
 | Fit page uses zoom on body, not transform: a transformed body is the containing block for position:fixed descendants, which put a site's fixed chat bubble at the bottom of the document and off-screen (measured: top 709 -> 2336). zoom keeps it viewport-anchored; the fixed-element shifter runs in both modes with its length divided by the scale. The Page widgets switch is removed. Fixed-widget shifting: outermost element only, class rule without !important, unshifted measurement, one-second max wait, hidden-tab retry. Spelling suggestions are bounded to 1.5s/500 words (320 unknown words took 83s in a benchmark), so scans no longer stall; the bridge is verified after injection and retried once. | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.175.0 |
+| The page makes room for the panel that is actually open: the QA dock's dragged width while it is open, the 320px ticket sidebar otherwise. Push reserves that width, Fit scales to it, and the fixed-element shifter clears that width - a widget that cleared the sidebar still sat under a 480px dock. Every shift and layout change is logged with element and rectangle for console diagnosis, and a layout change nudges site widgets with two resize events (many debounce by a few hundred ms). | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.176.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

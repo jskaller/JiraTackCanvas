@@ -1,1 +1,1 @@
-export const SDK_VERSION = '48cd11cddf23';
+export const SDK_VERSION = '8e34ef3172f6';

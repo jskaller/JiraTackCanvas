@@ -110,8 +110,20 @@ function restoreInline(el, prop, saved) {
   }
 }
 
-function applyPushLayout() {
-  if (pushLayoutApplied) return;
+function applyPushLayout(width) {
+  const panel = Number.isFinite(width) && width > 0 ? Math.round(width) : SIDEBAR_WIDTH_PX;
+  if (pushLayoutApplied) {
+    // A width change (the QA dock opening wider than the ticket sidebar)
+    // updates the reserve rather than being ignored.
+    try {
+      document.documentElement.style.setProperty('margin-right', `${panel}px`, 'important');
+      const fix = document.getElementById(LAYOUT_FIX_STYLE_ID);
+      if (fix) fix.textContent = buildLayoutFixCss(panel);
+    } catch (e) {
+      // ignore
+    }
+    return;
+  }
   try {
     const htmlEl = document.documentElement;
     const bodyEl = document.body;
@@ -121,15 +133,15 @@ function applyPushLayout() {
     savedBodyWidth = getInline(bodyEl, 'width');
 
     // Fixed-width bodies would otherwise overflow once the margin reserves
-    // space for the sidebar. Measure before applying the margin, while the
+    // space for the panel. Measure before applying the margin, while the
     // body width still reflects the unmodified viewport.
     const bodyWidthPx = Number.parseFloat(window.getComputedStyle(bodyEl).width);
     if (Number.isFinite(bodyWidthPx) && bodyWidthPx > htmlEl.clientWidth) {
-      setInline(bodyEl, 'width', `calc(100% - ${SIDEBAR_WIDTH_PX}px)`, 'important');
+      setInline(bodyEl, 'width', `calc(100% - ${panel}px)`, 'important');
     }
 
     setInline(htmlEl, 'transition', 'margin-right 0.2s ease-in-out', 'important');
-    setInline(htmlEl, 'margin-right', `${SIDEBAR_WIDTH_PX}px`, 'important');
+    setInline(htmlEl, 'margin-right', `${panel}px`, 'important');
     pushLayoutApplied = true;
   } catch (e) {
     // ignore — overlay still works, the sidebar just covers content
@@ -157,16 +169,22 @@ function restorePushLayout() {
   savedBodyWidth = null;
 }
 
-function buildLayoutFixCss() {
-  return `html{margin-right:${SIDEBAR_WIDTH_PX}px !important;}`;
+function buildLayoutFixCss(width) {
+  const panel = Number.isFinite(width) && width > 0 ? Math.round(width) : SIDEBAR_WIDTH_PX;
+  return `html{margin-right:${panel}px !important;}`;
 }
 
-function injectLayoutFix() {
+function injectLayoutFix(width) {
   try {
-    if (!document.head || document.getElementById(LAYOUT_FIX_STYLE_ID)) return;
+    if (!document.head) return;
+    const existing = document.getElementById(LAYOUT_FIX_STYLE_ID);
+    if (existing) {
+      existing.textContent = buildLayoutFixCss(width);
+      return;
+    }
     const style = document.createElement('style');
     style.id = LAYOUT_FIX_STYLE_ID;
-    style.textContent = buildLayoutFixCss();
+    style.textContent = buildLayoutFixCss(width);
     document.head.appendChild(style);
   } catch (e) {
     // ignore — fixed elements just stay under the sidebar
@@ -222,15 +240,44 @@ function teardownLayout() {
   restorePushLayout();
 }
 
+/**
+ * The width the page must make room for: the ticket sidebar, or the QA dock
+ * while it is open (it is wider and draggable). The layout modes were built
+ * for a fixed 320px, which left fixed widgets under a 480px dock.
+ */
+function effectivePanelWidth() {
+  try {
+    if (current && current.qaLauncher
+      && typeof current.qaLauncher.isOpen === 'function'
+      && current.qaLauncher.isOpen()) {
+      const width = Number(current.qaLauncher.width());
+      if (Number.isFinite(width) && width > SIDEBAR_WIDTH_PX) return Math.round(width);
+    }
+  } catch (e) {
+    // ignore
+  }
+  return SIDEBAR_WIDTH_PX;
+}
+
+function syncLayout() {
+  if (!current) return;
+  const width = effectivePanelWidth();
+  if (width === current.layoutPanelWidth) return;
+  current.layoutPanelWidth = width;
+  applyLayoutMode(current.layoutMode || 'push');
+}
+
 function applyLayoutMode(mode) {
   if (!current) return 'push';
+  const panel = current.layoutPanelWidth || effectivePanelWidth();
+  current.layoutPanelWidth = panel;
   teardownLayout();
   let effective = mode === 'fit' ? 'fit' : 'push';
   if (effective === 'fit') {
     let installed = null;
     try {
       installed = installFitScale({
-        sidebarWidth: SIDEBAR_WIDTH_PX,
+        sidebarWidth: panel,
         minScale: MIN_FIT_SCALE,
         onBelowFloor: () => {
           if (current && current.layoutMode === 'fit') {
@@ -243,9 +290,9 @@ function applyLayoutMode(mode) {
         onScaleChange: () => {
           if (current && current.layoutMode === 'fit') {
             // The shift is applied inside the zoomed page, so divide by the
-            // scale to clear the sidebar on screen.
+            // scale to clear the panel on screen.
             if (current.fixedShift && current.fitScale) {
-              current.fixedShift.setShift(SIDEBAR_WIDTH_PX / current.fitScale.scale);
+              current.fixedShift.setShift(panel / current.fitScale.scale);
             }
             renderPinsAndSidebar();
           }
@@ -261,27 +308,30 @@ function applyLayoutMode(mode) {
     }
   }
   if (effective === 'push') {
-    applyPushLayout();
-    injectLayoutFix();
+    applyPushLayout(panel);
+    injectLayoutFix(panel);
     try {
-      current.fixedShift = installFixedShift({ shiftPx: SIDEBAR_WIDTH_PX });
+      current.fixedShift = installFixedShift({ shiftPx: panel, zonePx: panel });
     } catch (e) {
       current.fixedShift = null;
     }
   } else {
     // Fit keeps fixed elements viewport-anchored (`zoom`, not `transform`),
-    // so the same shift still moves them out from under the sidebar.
+    // so the same shift still moves them out from under the panel.
     const scale = current.fitScale ? current.fitScale.scale : 1;
     try {
-      current.fixedShift = installFixedShift({ shiftPx: SIDEBAR_WIDTH_PX / scale });
+      current.fixedShift = installFixedShift({ shiftPx: panel / scale, zonePx: panel });
     } catch (e) {
       current.fixedShift = null;
     }
   }
   current.layoutMode = effective;
-  // A layout change moves fixed elements; let site widgets recalculate.
+  console.log(`[JiraTack] layout: ${effective}${effective === 'fit' && current.fitScale ? ` (zoom ${current.fitScale.scale.toFixed(3)})` : ''}, panel ${panel}px, fixed shifted ${current.fixedShift ? current.fixedShift.size() : 0}`);
+  // A layout change moves fixed elements; let site widgets recalculate. Two
+  // nudges, because most scripts debounce resize by a few hundred ms.
   try {
     window.setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+    window.setTimeout(() => window.dispatchEvent(new Event('resize')), 400);
   } catch (e) {
     // ignore
   }
@@ -983,6 +1033,7 @@ function announceResumedPin() {
 
 function renderPinsAndSidebar() {
   if (!current) return;
+  syncLayout();
   // Tell the worker whenever the selected canvas changes. The enrolled config
   // never changes, so without this a launcher-mode review loses its canvas on
   // the next navigation.
@@ -2590,6 +2641,7 @@ async function init(config) {
       // D53: while the QA workspace is open it owns the right side; the ticket
       // sidebar returns when it closes.
       onOpenChange: (isOpen) => {
+        syncLayout();
         const open = Boolean(isOpen);
         document.documentElement.classList.toggle('jiratack-qa-docked', open);
         document.body.classList.toggle('jiratack-qa-docked', open);

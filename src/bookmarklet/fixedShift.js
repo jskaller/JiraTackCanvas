@@ -6,8 +6,22 @@ const RESCAN_MS = 350;
 const SCAN_BUDGET_MS = 12;
 const SCAN_CHECK_EVERY = 128;
 
+// Set per install: the QA dock is wider than the ticket sidebar, and a shift
+// that clears 320px still hides a widget under a 480px dock.
+let zonePx = SHIFT_PX;
+
 function viewportZoneLeft() {
-  return window.innerWidth - SHIFT_PX;
+  return window.innerWidth - zonePx;
+}
+
+function describeForLog(el) {
+  try {
+    const rect = el.getBoundingClientRect();
+    return `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}`
+      + ` [${Math.round(rect.left)},${Math.round(rect.top)} ${Math.round(rect.width)}x${Math.round(rect.height)}]`;
+  } catch (e) {
+    return el && el.tagName ? el.tagName.toLowerCase() : 'element';
+  }
 }
 
 function isJiraTackNode(el) {
@@ -60,6 +74,10 @@ export function installFixedShift(options = {}) {
   let shiftPx = Number.isFinite(options.shiftPx) && options.shiftPx > 0
     ? options.shiftPx
     : SHIFT_PX;
+  zonePx = Number.isFinite(options.zonePx) && options.zonePx > 0
+    ? options.zonePx
+    : SHIFT_PX;
+  let logged = 0;
   const shifted = new Map();
   let disposed = false;
   let debounce = null;
@@ -91,6 +109,12 @@ export function installFixedShift(options = {}) {
     shifted.set(el, true);
     try {
       el.classList.add(SHIFT_CLASS);
+      // The diagnostic for "the site's chat bubble is in the wrong place":
+      // what we moved, and where it was.
+      if (logged < 8) {
+        logged += 1;
+        console.log(`[JiraTack] fixed-shift + ${describeForLog(el)}`);
+      }
     } catch (e) {
       shifted.delete(el);
     }
@@ -101,6 +125,10 @@ export function installFixedShift(options = {}) {
     shifted.delete(el);
     try {
       el.classList.remove(SHIFT_CLASS);
+      if (logged < 8) {
+        logged += 1;
+        console.log(`[JiraTack] fixed-shift - ${describeForLog(el)}`);
+      }
     } catch (e) {
       // ignore
     }
