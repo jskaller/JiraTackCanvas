@@ -219,7 +219,7 @@ function setStoredLayoutMode(mode) {
   }
 }
 
-function teardownLayout() {
+function teardownLayout(options = {}) {
   if (current && current.fitScale) {
     try {
       current.fitScale.destroy();
@@ -228,7 +228,10 @@ function teardownLayout() {
     }
     current.fitScale = null;
   }
-  if (current && current.fixedShift) {
+  // A mode change keeps the shifter and only updates its length: destroying
+  // it would unshift every fixed element and re-shift it a moment later, and
+  // that jump is visible to the site's own scripts.
+  if (current && current.fixedShift && options.keepFixedShift !== true) {
     try {
       current.fixedShift.destroy();
     } catch (e) {
@@ -271,7 +274,7 @@ function applyLayoutMode(mode) {
   if (!current) return 'push';
   const panel = current.layoutPanelWidth || effectivePanelWidth();
   current.layoutPanelWidth = panel;
-  teardownLayout();
+  teardownLayout({ keepFixedShift: true });
   let effective = mode === 'fit' ? 'fit' : 'push';
   if (effective === 'fit') {
     let installed = null;
@@ -292,7 +295,7 @@ function applyLayoutMode(mode) {
             // The shift is applied inside the zoomed page, so divide by the
             // scale to clear the panel on screen.
             if (current.fixedShift && current.fitScale) {
-              current.fixedShift.setShift(panel / current.fitScale.scale);
+              current.fixedShift.setShift(panel / current.fitScale.scale, panel);
             }
             renderPinsAndSidebar();
           }
@@ -307,20 +310,19 @@ function applyLayoutMode(mode) {
       current.fitScale = installed;
     }
   }
+  const shiftCss = effective === 'push'
+    ? panel
+    : panel / (current.fitScale ? current.fitScale.scale : 1);
   if (effective === 'push') {
     applyPushLayout(panel);
     injectLayoutFix(panel);
-    try {
-      current.fixedShift = installFixedShift({ shiftPx: panel, zonePx: panel });
-    } catch (e) {
-      current.fixedShift = null;
-    }
+  }
+  if (current.fixedShift && typeof current.fixedShift.setShift === 'function') {
+    // Reuse: the classes stay on the elements, only the length changes.
+    current.fixedShift.setShift(shiftCss, panel);
   } else {
-    // Fit keeps fixed elements viewport-anchored (`zoom`, not `transform`),
-    // so the same shift still moves them out from under the panel.
-    const scale = current.fitScale ? current.fitScale.scale : 1;
     try {
-      current.fixedShift = installFixedShift({ shiftPx: panel / scale, zonePx: panel });
+      current.fixedShift = installFixedShift({ shiftPx: shiftCss, zonePx: panel });
     } catch (e) {
       current.fixedShift = null;
     }
@@ -330,8 +332,14 @@ function applyLayoutMode(mode) {
   // A layout change moves fixed elements; let site widgets recalculate. Two
   // nudges, because most scripts debounce resize by a few hundred ms.
   try {
-    window.setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
-    window.setTimeout(() => window.dispatchEvent(new Event('resize')), 400);
+    // Site widgets reposition on resize; some only on scroll. Both, twice,
+    // because most debounce by a few hundred milliseconds.
+    const nudge = () => {
+      window.dispatchEvent(new Event('resize'));
+      window.dispatchEvent(new Event('scroll'));
+    };
+    window.setTimeout(nudge, 0);
+    window.setTimeout(nudge, 400);
   } catch (e) {
     // ignore
   }

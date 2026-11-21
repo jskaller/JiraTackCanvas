@@ -236,15 +236,24 @@ export function installFixedShift(options = {}) {
    * needs `sidebarWidth / scale` to move an element the full sidebar width on
    * screen. The overlap test stays in visual pixels.
    */
-  function applyShift(px) {
+  /**
+   * Update the shift in place. A mode or panel change must not unshift and
+   * re-shift every fixed element: that jump is exactly what a site's chat
+   * script reacts to, and it only happens when the mode is toggled live —
+   * after a page load the widget positions itself once, under the final
+   * shift, and is fine.
+   */
+  function applyShift(px, zone) {
     shiftPx = Number.isFinite(px) && px > 0 ? px : SHIFT_PX;
+    zonePx = Number.isFinite(zone) && zone > 0 ? zone : zonePx;
     try {
       document.documentElement.style.setProperty(SHIFT_VAR, `${shiftPx}px`);
     } catch (e) {
       // ignore
     }
+    fullScan();
   }
-  applyShift(shiftPx);
+  applyShift(shiftPx, options.zonePx);
 
   function report() {
     return {
