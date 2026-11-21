@@ -1806,15 +1806,11 @@ async function main() {
         const qaRestore = JSON.parse(await (async () => {
           // Leave the workspace open on a spelling result, as a reviewer would
           // before following a link.
-          const restoreConfig = {
-            ...pageConfig,
-            canvasId: 'fixture-canvas',
-            canvasName: 'Fixture canvas',
-          };
+          const restoreConfig = { ...pageConfig, canvasId: 'universal', canvasName: 'Fixture canvas' };
           const prepared = JSON.parse(await page.evaluate(`(async () => {
             const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
-            // Start from a canvas, not the universal launcher: the point is
-            // that re-injection keeps the canvas the reviewer was on.
+            // Launcher mode, then SELECT a canvas. That choice is runtime
+            // state, not part of the enrolled config; the resume must keep it.
             if (typeof window.__jiratackActiveCanvas === 'string') window.__jiratackClose();
             await wait(150);
             window.__jiratackInit(${JSON.stringify(restoreConfig)});
@@ -1823,6 +1819,11 @@ async function main() {
               await wait(100);
             }
             await wait(600);
+            const button = Array.from(document.querySelectorAll('.jiratack-canvas-button'))
+              .find((node) => /Fixture canvas/.test(node.textContent));
+            if (!button) return JSON.stringify({ ok: false, reason: 'no-canvas-button' });
+            button.click();
+            await wait(900);
             const open = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
             if (open) open.click();
             await wait(250);

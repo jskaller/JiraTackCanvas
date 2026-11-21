@@ -963,6 +963,13 @@ function announceResumedPin() {
 
 function renderPinsAndSidebar() {
   if (!current) return;
+  // Tell the worker whenever the selected canvas changes. The enrolled config
+  // never changes, so without this a launcher-mode review loses its canvas on
+  // the next navigation.
+  if (overlayChannel === 'extension' && current.canvasName !== current.notifiedCanvas) {
+    current.notifiedCanvas = current.canvasName || null;
+    notifyOverlayState(true);
+  }
   if (current.config && current.config.resumed === true
     && !current.resumedAnnounced && !current.loading) {
     current.resumedAnnounced = true;
@@ -2192,6 +2199,12 @@ let overlayChannel = null;
 function notifyOverlayState(open) {
   if (overlayChannel !== 'extension') return;
   try {
+    // In launcher mode the canvas is a *choice*, not part of the enrolled
+    // config. Send it too: otherwise a resumed overlay is universal again and
+    // asks the reviewer to select a canvas they had already selected.
+    const selectedCanvas = open && current && current.universal && current.canvasName
+      ? current.canvasName
+      : null;
     window.postMessage({
       source: 'jiratack',
       type: 'overlay-state',
@@ -2199,6 +2212,7 @@ function notifyOverlayState(open) {
       // Set by init before this is first called; the worker uses it to bring
       // back the same canvas rather than the enrolment's default.
       config: open ? window.__jiratackConfig || null : null,
+      selectedCanvas,
     }, '*');
   } catch (e) {
     // No bridge (the bookmarklet path); nothing to remember.

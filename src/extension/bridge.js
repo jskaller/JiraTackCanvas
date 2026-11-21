@@ -276,6 +276,7 @@ window.addEventListener('message', function (event) {
         // The page's own config: the canvas it was opened with, which is the
         // one the reviewer expects to see again after a navigation.
         config: data.config && typeof data.config === 'object' ? data.config : null,
+        selectedCanvas: typeof data.selectedCanvas === 'string' ? data.selectedCanvas : null,
       }, function () {
         void chrome.runtime.lastError;
       });

@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.170.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-21T11:10Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.171.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-21T12:15Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `38e623ca48ae` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `c9727fc5ef53` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-21.** Development runs the current tree as app **5.170.0**, SDK `38e623ca48ae`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-21.** Development runs the current tree as app **5.171.0**, SDK `c9727fc5ef53`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -158,6 +158,7 @@
 | The QA workspace survives navigation (option A). The extension remembers per tab, in session storage, that the overlay is open and re-injects it after every completed navigation; the worker no longer relies on a pagehide message or an in-memory flag that MV3 termination would forget. The dock's open state and the last run (with the URL it came from) are kept per tab, so returning to the page restores the result with its original time, while another page opens the dock with Not run rather than someone else's rows. | working tree (uncommitted) | **Deployed** 2026-11-20 as 5.168.0 |
 | Re-injection keeps the canvas: the page sends its own config with the overlay-open signal, the worker stores it per tab and resumes with it, so the ticket sidebar no longer comes back as the universal launcher with no tickets. A resume never closes the overlay it is restoring (only a toolbar click toggles). The ticket sidebar gets the drag grip the QA dock has, with its own remembered width, and says so when a ticket was created just before the page changed. | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.169.0 |
 | An identical pin capture can no longer produce two Jira tickets. createIssue hashes (canvas, URL, summary, text change, element) and stores the created key in KVS for 30 minutes; a repeat within the window returns the existing key with deduplicated:true before Jira is called. The client says 'Already on KEY' and does not add a second pin. A different summary, page or element still creates a ticket. D44's known limitation is closed. | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.170.0 |
+| A resumed launcher keeps the selected canvas. The page now sends its canvas choice with the overlay-state signal whenever it changes, and the worker resumes with that canvas as canvasId/canvasName, so navigating no longer drops the review into 'Select a canvas to start'. Harness drives the real case: universal launcher, select a canvas, navigate, and the sidebar returns on that canvas with its tickets. | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.171.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

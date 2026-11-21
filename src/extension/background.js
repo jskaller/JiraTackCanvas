@@ -909,10 +909,16 @@ function sanitizeTabConfig(candidate) {
   return out;
 }
 
-function rememberTabConfig(tabId, config) {
+function rememberTabConfig(tabId, config, selectedCanvas) {
   if (!chrome.storage || !chrome.storage.session) return;
   var key = tabConfigKey(tabId);
   var candidate = sanitizeTabConfig(config);
+  if (candidate && typeof selectedCanvas === 'string' && selectedCanvas.length > 0) {
+    // Launcher mode: the reviewer's canvas choice is the identity of this
+    // review, not the enrolled config. Resume directly into that canvas.
+    candidate.canvasId = selectedCanvas;
+    candidate.canvasName = selectedCanvas;
+  }
   if (candidate) {
     var payload = {};
     payload[key] = candidate;
@@ -1060,7 +1066,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   if (message.type === 'jiratack-overlay-state' && sender && sender.tab) {
-    if (message.open === true) rememberTabConfig(sender.tab.id, message.config);
+    if (message.open === true) rememberTabConfig(sender.tab.id, message.config, message.selectedCanvas);
     else rememberTabConfig(sender.tab.id, null);
     setOverlayOpen(sender.tab.id, message.open === true, function () {
       sendResponse({ ok: true });
