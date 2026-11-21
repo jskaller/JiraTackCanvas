@@ -12,10 +12,13 @@ function isJiraTackNode(el) {
     if (!el) return false;
     if (el.closest && el.closest('#jiratack-overlay')) return true;
     // Anything we created is ours even when it lives outside the overlay (the
-    // drag ghost, the viewport bar, the pin-mode outline): shifting those
-    // would move a JiraTack element the reviewer is watching.
-    const owner = el.closest && el.closest('#jiratack-overlay, [id^="jiratack-"], [class*="jiratack-"]');
-    return Boolean(owner);
+    // drag ghost, the viewport bar, the pin-mode outline). Check the element
+    // itself, not its ancestors: `body` carries `jiratack-qa-docked` while the
+    // dock is open, and using `closest` there made every element on the page
+    // look like ours — so third-party fixed widgets were never shifted.
+    const id = typeof el.id === 'string' ? el.id : '';
+    const cls = typeof el.className === 'string' ? el.className : '';
+    return id.indexOf('jiratack-') === 0 || cls.indexOf('jiratack-') >= 0;
   } catch (e) {
     return false;
   }
@@ -29,13 +32,22 @@ function isFixed(el) {
   }
 }
 
-function overlapsSidebar(el) {
+/**
+ * Does the element overlap the sidebar *before* we shifted it?
+ *
+ * Measuring the shifted rect is a feedback loop: after `translate: -320px`
+ * the element no longer overlaps, so the next scan removes the shift, it
+ * overlaps again, and a fixed widget flashes on and off. A hidden element has
+ * no box yet — say "unknown" and keep whatever we decided last.
+ */
+function overlapsSidebar(el, shifted) {
   try {
     const rect = el.getBoundingClientRect();
-    if (!rect || (rect.width === 0 && rect.height === 0)) return false;
-    return rect.right > viewportZoneLeft();
+    if (!rect || (rect.width === 0 && rect.height === 0)) return null;
+    const right = shifted.has(el) ? rect.right + SHIFT_PX : rect.right;
+    return right > viewportZoneLeft();
   } catch (e) {
-    return false;
+    return null;
   }
 }
 
@@ -43,6 +55,7 @@ export function installFixedShift() {
   const shifted = new Map();
   let disposed = false;
   let debounce = null;
+  let maxWaitTimer = null;
   let pendingRoots = [];
   let pendingTargets = [];
 
@@ -93,8 +106,13 @@ export function installFixedShift() {
     if (disposed || !el || el.nodeType !== 1) return;
     if (el.tagName === 'HTML' || el.tagName === 'HEAD') return;
     if (isJiraTackNode(el)) return;
-    if (isFixed(el) && overlapsSidebar(el)) shift(el);
-    else unshift(el);
+    // A shift is sticky. A site's chat widget rewrites its own class or style
+    // on a timer; re-deciding on every mutation used to make it oscillate.
+    // We only let go when the element is no longer fixed at all, and we
+    // re-evaluate from scratch on a window resize (see handleResize).
+    if (!isFixed(el)) { unshift(el); return; }
+    if (shifted.has(el)) return;
+    if (overlapsSidebar(el, shifted) === true) shift(el);
   }
 
   function scanSubtree(root, deadline) {
@@ -143,14 +161,20 @@ export function installFixedShift() {
   let initialLogged = false;
 
   function flush() {
-    debounce = null;
+    if (debounce) {
+      window.clearTimeout(debounce);
+      debounce = null;
+    }
+    if (maxWaitTimer) {
+      window.clearTimeout(maxWaitTimer);
+      maxWaitTimer = null;
+    }
     if (disposed) return;
+    // A tab can be hidden while a chat widget loads. Keep the queued work and
+    // let `visibilitychange` rescan it when the reviewer comes back, rather
+    // than dropping it and leaving the widget under the sidebar.
     try {
-      if (typeof document !== 'undefined' && document.hidden) {
-        pendingRoots = [];
-        pendingTargets = [];
-        return;
-      }
+      if (typeof document !== 'undefined' && document.hidden) return;
     } catch (e) {
       // ignore
     }
@@ -188,6 +212,18 @@ export function installFixedShift() {
     if (disposed) return;
     if (debounce) window.clearTimeout(debounce);
     debounce = window.setTimeout(flush, RESCAN_MS);
+    // A widget that animates on a timer resets the debounce on every frame.
+    // This timer is never reset, so the scan still runs within a second.
+    if (!maxWaitTimer) {
+      maxWaitTimer = window.setTimeout(() => {
+        maxWaitTimer = null;
+        if (debounce) {
+          window.clearTimeout(debounce);
+          debounce = null;
+        }
+        flush();
+      }, 1000);
+    }
   }
 
   function fullScan() {
@@ -222,6 +258,9 @@ export function installFixedShift() {
   }
 
   function handleResize() {
+    // Recalculate from the unshifted geometry when the window changes: an
+    // element that overlapped before may no longer do so.
+    Array.from(shifted.keys()).forEach(unshift);
     fullScan();
   }
   window.addEventListener('resize', handleResize);
@@ -253,6 +292,10 @@ export function installFixedShift() {
       if (debounce) {
         window.clearTimeout(debounce);
         debounce = null;
+      }
+      if (maxWaitTimer) {
+        window.clearTimeout(maxWaitTimer);
+        maxWaitTimer = null;
       }
       if (observer) {
         try {

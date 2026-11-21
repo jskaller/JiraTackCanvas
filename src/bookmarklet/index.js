@@ -265,6 +265,16 @@ function applyLayoutMode(mode) {
     }
   }
   current.layoutMode = effective;
+  // `Fit page` transforms `body`, which makes it the containing block for
+  // `position: fixed` elements: a site's chat bubble can move off-screen or
+  // hide itself while fit is on. Widgets recalculate on resize, so nudge them
+  // after the transform is added or removed — otherwise toggling fit off
+  // leaves the widget hidden for good.
+  try {
+    window.setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+  } catch (e) {
+    // ignore
+  }
   return effective;
 }
 

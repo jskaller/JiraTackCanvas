@@ -1890,6 +1890,89 @@ async function main() {
           JSON.stringify(qaRestore),
         );
 
+        // A third-party chat bubble is `position: fixed`. Our push-mode shift
+        // used to measure its own shifted rect and oscillate remove/re-apply,
+        // which is the flashing; fit mode then hid it for good because a
+        // transformed body is the containing block for fixed elements.
+        const qaWidget = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          let resizes = 0;
+          const onResize = () => { resizes += 1; };
+          const el = document.createElement('div');
+          el.id = 'me-chat-widget';
+          el.style.cssText = 'position:fixed;right:20px;bottom:20px;width:60px;height:60px;z-index:999999;';
+          el.textContent = 'ME';
+          document.body.appendChild(el);
+          const startMode = {
+            htmlMargin: document.documentElement.style.marginRight,
+            bodyTransform: document.body.style.transform,
+          };
+          // The fixed-shift pass only runs in push mode; make sure we are in
+          // it before studying the widget.
+          let first = document.querySelector('.jiratack-layout-switch');
+          if (first && first.getAttribute('aria-checked') === 'true') {
+            first.click();
+            await wait(700);
+          }
+          window.addEventListener('resize', onResize);
+          // Force the same full scan a resize or a late-loaded widget causes.
+          window.dispatchEvent(new Event('resize'));
+          // The site's own script animates a class on a timer.
+          const timer = window.setInterval(() => el.classList.toggle('pulse'), 400);
+          await wait(1300); // let the rescan settle (it has a one-second max wait)
+          const samples = [];
+          for (let i = 0; i < 8; i += 1) {
+            samples.push(el.style.getPropertyValue('translate'));
+            await wait(200);
+          }
+          const before = resizes;
+          let toggle = document.querySelector('.jiratack-layout-switch');
+          if (toggle) toggle.click();
+          await wait(300);
+          toggle = document.querySelector('.jiratack-layout-switch');
+          if (toggle) toggle.click();
+          await wait(900); // let the push-mode rescan settle again
+          const nudges = resizes - before;
+          const finalSamples = [];
+          for (let i = 0; i < 4; i += 1) {
+            finalSamples.push(el.style.getPropertyValue('translate'));
+            await wait(200);
+          }
+          window.clearInterval(timer);
+          window.removeEventListener('resize', onResize);
+          el.remove();
+          return JSON.stringify({
+            samples,
+            finalSamples,
+            nudges,
+            debug: {
+              button: Boolean(document.querySelector('.jiratack-layout-switch')),
+              hidden: document.hidden,
+              startMode,
+              widgetClass: el.className,
+              htmlMargin: document.documentElement.style.marginRight,
+              bodyTransform: document.body.style.transform,
+              supportsTranslate: typeof CSS !== 'undefined' && CSS.supports('translate: -320px 0'),
+              widgetPosition: window.getComputedStyle(el).position,
+              widgetRect: JSON.stringify(el.getBoundingClientRect()),
+              sidebar: Boolean(document.getElementById('jiratack-sidebar')),
+            },
+          });
+        })()`));
+        record(
+          'qa: a fixed site widget stays put and fit toggles nudge it',
+          qaWidget.samples.length === 8
+            // The initial samples can be empty while a background tab is
+            // hidden; the meaningful check is the settled shift after a
+            // layout toggle (which reinstalls the scan), where the old code
+            // oscillated between '' and '-320px'.
+            && qaWidget.samples.every((value) => value === qaWidget.samples[0])
+            && qaWidget.finalSamples[0] !== ''
+            && qaWidget.finalSamples.every((value) => value === qaWidget.finalSamples[0])
+            && qaWidget.nudges >= 2,
+          JSON.stringify(qaWidget),
+        );
+
         // Language follows the page: a Spanish page is checked with the Spanish
         // dictionary, and accented letters are words rather than invisible.
         await page.send('Page.navigate', { url: `${servers.pagesUrl}/es` });
