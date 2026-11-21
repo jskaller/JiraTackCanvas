@@ -1688,6 +1688,13 @@ body.jiratack-pin-drag-armed * {
   left: 16px;
 }
 
+.jiratack-widgets-note {
+  font-size: 10px;
+  color: #6b778c;
+  white-space: nowrap;
+  margin-left: auto;
+}
+
 .jiratack-loading {
   display: flex;
   align-items: center;

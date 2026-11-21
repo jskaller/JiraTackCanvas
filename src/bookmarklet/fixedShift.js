@@ -60,6 +60,7 @@ export function installFixedShift() {
   let disposed = false;
   let debounce = null;
   let maxWaitTimer = null;
+  const candidates = new Map();
   let pendingRoots = [];
   let pendingTargets = [];
 
@@ -120,7 +121,9 @@ export function installFixedShift() {
     // on a timer; re-deciding on every mutation used to make it oscillate.
     // We only let go when the element is no longer fixed at all, and we
     // re-evaluate from scratch on a window resize (see handleResize).
-    if (!isFixed(el)) { unshift(el); return; }
+    const fixed = isFixed(el);
+    if (fixed) candidates.set(el, true);
+    if (!fixed) { unshift(el); return; }
     if (shifted.has(el)) return;
     // Only the outermost fixed element moves. Chat tools nest fixed layers
     // (container, bubble, badge); shifting each one compounds the offset and
@@ -170,6 +173,49 @@ export function installFixedShift() {
     Array.from(shifted.keys()).forEach((el) => {
       if (!el.isConnected) shifted.delete(el);
     });
+    Array.from(candidates.keys()).forEach((el) => {
+      if (!el.isConnected) candidates.delete(el);
+    });
+  }
+
+  /** What we can see, for the sidebar readout and the console. */
+  function describe(el) {
+    try {
+      const rect = el.getBoundingClientRect();
+      const style = window.getComputedStyle(el);
+      return {
+        tag: el.tagName,
+        id: el.id || '',
+        cls: (typeof el.className === 'string' ? el.className : '').slice(0, 60),
+        rect: [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)],
+        display: style.display,
+        visibility: style.visibility,
+        position: style.position,
+        translate: style.translate,
+        shifted: shifted.has(el),
+      };
+    } catch (e) {
+      return { error: String(e) };
+    }
+  }
+
+  function report() {
+    return {
+      supported,
+      shifted: Array.from(shifted.keys()).map(describe),
+      candidates: Array.from(candidates.keys()).map(describe),
+    };
+  }
+
+  /** Keep the sidebar readout honest without rebuilding the whole sidebar. */
+  function updateWidgetNotes() {
+    try {
+      document.querySelectorAll('[data-jt-widgets-note]').forEach((node) => {
+        node.textContent = `${shifted.size} shifted`;
+      });
+    } catch (e) {
+      // ignore
+    }
   }
 
   let initialLogged = false;
@@ -212,6 +258,7 @@ export function installFixedShift() {
     }
     targets.forEach(evaluate);
     pruneDisconnected();
+    updateWidgetNotes();
     if (!initialLogged && pendingRoots.length === 0 && pendingTargets.length === 0) {
       initialLogged = true;
       try {
@@ -309,11 +356,12 @@ export function installFixedShift() {
 
   fullScan();
 
-  return {
+  const api = {
     rescan: fullScan,
     size() {
       return shifted.size;
     },
+    report,
     destroy() {
       disposed = true;
       if (debounce) {
@@ -348,6 +396,14 @@ export function installFixedShift() {
       }
       pendingRoots = [];
       pendingTargets = [];
+      candidates.clear();
     },
   };
+  // A diagnostic the reviewer can read from DevTools without guessing.
+  try {
+    if (typeof window !== 'undefined') window.__jiratackFixedShift = api;
+  } catch (e) {
+    // ignore
+  }
+  return api;
 }

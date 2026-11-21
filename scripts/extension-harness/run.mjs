@@ -1960,6 +1960,23 @@ async function main() {
             })(),
           };
           outer.remove();
+          // The escape hatch: turning the shifter off leaves site widgets
+          // untouched, and turning it back on restores the shift.
+          let widgetSwitch = document.querySelector('[data-jt-widgets]');
+          const note = () => (document.querySelector('[data-jt-widgets-note]') || {}).textContent || '';
+          if (widgetSwitch) widgetSwitch.click();
+          await wait(600);
+          const off = {
+            shifted: el.classList.contains('jiratack-fixed-shift'),
+            note: note(),
+          };
+          widgetSwitch = document.querySelector('[data-jt-widgets]');
+          if (widgetSwitch) widgetSwitch.click();
+          await wait(800);
+          const backOn = {
+            shifted: el.classList.contains('jiratack-fixed-shift'),
+            note: note(),
+          };
           window.removeEventListener('resize', onResize);
           const onScreen = (() => {
             const rect = el.getBoundingClientRect();
@@ -1972,6 +1989,8 @@ async function main() {
             nudges,
             onScreen,
             nested,
+            off,
+            backOn,
             debug: {
               button: Boolean(document.querySelector('.jiratack-layout-switch')),
               hidden: document.hidden,
@@ -2001,6 +2020,10 @@ async function main() {
             && qaWidget.nested.outer === true
             && qaWidget.nested.inner === false
             && qaWidget.nested.visible === true
+            && qaWidget.off.shifted === false
+            && /left alone/.test(String(qaWidget.off.note))
+            && qaWidget.backOn.shifted === true
+            && /shifted/.test(String(qaWidget.backOn.note))
             && qaWidget.nudges >= 2,
           JSON.stringify(qaWidget),
         );

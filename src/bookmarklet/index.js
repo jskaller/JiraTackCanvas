@@ -183,6 +183,7 @@ function removeLayoutFix() {
 }
 
 const LAYOUT_MODE_KEY = 'jiratack_layout_mode';
+const FIXED_SHIFT_KEY = 'jiratack_fixed_shift';
 const MIN_FIT_SCALE = 0.5;
 
 function getStoredLayoutMode() {
@@ -258,9 +259,15 @@ function applyLayoutMode(mode) {
   if (effective === 'push') {
     applyPushLayout();
     injectLayoutFix();
-    try {
-      current.fixedShift = installFixedShift();
-    } catch (e) {
+    // Off is a real escape hatch: a site's own chat widget wins over our
+    // layout helper. The switch and the readout are in the sidebar.
+    if (getStoredFixedShift()) {
+      try {
+        current.fixedShift = installFixedShift();
+      } catch (e) {
+        current.fixedShift = null;
+      }
+    } else {
       current.fixedShift = null;
     }
   }
@@ -276,6 +283,32 @@ function applyLayoutMode(mode) {
     // ignore
   }
   return effective;
+}
+
+function getStoredFixedShift() {
+  try {
+    return window.sessionStorage.getItem(FIXED_SHIFT_KEY) !== 'off';
+  } catch (e) {
+    return true;
+  }
+}
+
+function setStoredFixedShift(on) {
+  try {
+    window.sessionStorage.setItem(FIXED_SHIFT_KEY, on ? 'on' : 'off');
+  } catch (e) {
+    // ignore
+  }
+}
+
+function handleFixedShiftChange(next) {
+  if (!current) return;
+  setStoredFixedShift(next);
+  applyLayoutMode(current.layoutMode);
+  renderPinsAndSidebar();
+  showToast(next
+    ? 'Page widgets are moved out from under the sidebar.'
+    : 'Site widgets are left exactly where the site put them.');
 }
 
 function handleLayoutModeChange(next) {
@@ -1237,6 +1270,9 @@ function renderPinsAndSidebar() {
     onBeforeNavigate: handleBeforeNavigate,
     layoutMode: current.layoutMode || 'push',
     onLayoutModeChange: handleLayoutModeChange,
+    fixedShiftEnabled: getStoredFixedShift(),
+    onFixedShiftChange: handleFixedShiftChange,
+    fixedShiftReport: current.fixedShift ? current.fixedShift.size() : null,
     // D53: the ticket view carries the same QA/Tickets switch as the dock.
     qaAvailable: qaGate,
     qaCount: current.qaCount || 0,
