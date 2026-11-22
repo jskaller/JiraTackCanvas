@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.178.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-22T09:15Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.179.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-22T10:30Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `aaca529e0307` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `89fd280bf02d` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-22.** Development runs the current tree as app **5.178.0**, SDK `aaca529e0307`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-22.** Development runs the current tree as app **5.179.0**, SDK `89fd280bf02d`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -166,6 +166,7 @@
 | The page makes room for the panel that is actually open: the QA dock's dragged width while it is open, the 320px ticket sidebar otherwise. Push reserves that width, Fit scales to it, and the fixed-element shifter clears that width - a widget that cleared the sidebar still sat under a 480px dock. Every shift and layout change is logged with element and rectangle for console diagnosis, and a layout change nudges site widgets with two resize events (many debounce by a few hundred ms). | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.176.0 |
 | Toggling Fit page no longer unshifts and re-shifts every fixed element. A mode or panel change now reuses the shifter and only changes its length, so a site's chat widget sees one smooth change instead of a jump - which is the difference between a live toggle and a page load, where the widget positions itself once under the final shift and works. Layout changes also nudge site widgets with resize and scroll, twice. | working tree (uncommitted) | **Deployed** 2026-11-21 as 5.177.0 |
 | The viewport bar's window-resize button is renamed Fit window (it resized the browser, while the sidebar's Fit page scales the page - one name for two different controls sent reviewers to the wrong one) and logs when it runs. The current build logs every layout change and every fixed-element shift, so a console capture shows which control ran. | working tree (uncommitted) | **Deployed** 2026-11-22 as 5.178.0 |
+| The Fit page switch logs at the click (what it requested, what the mode was), and a toggle that would be a no-op logs why instead of failing silently. With the layout and fixed-shift logs this makes every step of a Fit toggle visible in the console. | working tree (uncommitted) | **Deployed** 2026-11-22 as 5.179.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

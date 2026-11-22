@@ -187,6 +187,9 @@ export function renderSidebar(container, options) {
     toggle.title = fit ? 'Show the page at actual size' : 'Shrink the page to fit beside the sidebar';
     toggle.appendChild(make('span', 'jiratack-layout-knob'));
     toggle.addEventListener('click', () => {
+      // Logged at the click, before the handler: if the mode never changes,
+      // this line still tells us the control was used and what it asked for.
+      console.log(`[JiraTack] fit page switch: requesting ${fit ? 'push' : 'fit'} (was ${options.layoutMode || 'push'})`);
       if (options.onLayoutModeChange) {
         options.onLayoutModeChange(fit ? 'push' : 'fit');
       }

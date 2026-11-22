@@ -347,7 +347,16 @@ function applyLayoutMode(mode) {
 }
 
 function handleLayoutModeChange(next) {
-  if (!current || next === current.layoutMode) return;
+  if (!current) {
+    console.log('[JiraTack] layout change ignored: no session yet');
+    return;
+  }
+  if (next === current.layoutMode) {
+    // The rendered switch disagreed with the live mode; say so rather than
+    // failing silently, because a silent toggle looks exactly like a bug.
+    console.log(`[JiraTack] layout: already ${current.layoutMode}, nothing to do`);
+    return;
+  }
   applyLayoutMode(next);
   setStoredLayoutMode(current.layoutMode);
   renderPinsAndSidebar();
