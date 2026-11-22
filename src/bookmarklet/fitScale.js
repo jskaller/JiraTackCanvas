@@ -127,7 +127,6 @@ export function installFitScale(options = {}) {
     get scale() {
       return scale;
     },
-    usesZoom: zoomed,
     destroy() {
       disposed = true;
       if (debounce) {

@@ -829,10 +829,16 @@ function startOverlayWithConfig(tabId, config, resume) {
   // The bridge is isolated-world on purpose: the SDK cannot call chrome APIs.
   injectBridge(tabId, function (ready) {
     if (!ready) {
-      // One retry covers the page replacing its document mid-injection.
+      // One retry covers the page replacing its document mid-injection. If
+      // even that fails, say so: an overlay without a bridge looks fine and
+      // then hangs every request that needs the extension.
       setTimeout(function () {
         injectBridge(tabId, function (retried) {
-          if (retried) injectOverlaySdk(tabId, config, resume);
+          if (retried) {
+            injectOverlaySdk(tabId, config, resume);
+            return;
+          }
+          console.warn('[JiraTack] overlay not injected: the bridge could not be placed in tab', tabId);
         });
       }, 250);
       return;
@@ -901,9 +907,10 @@ chrome.runtime.onMessageExternal.addListener(function (message, sender, sendResp
 // Remember each window's original width so "Fit" can put it back.
 var previousWidths = {};
 
-// Tabs where the reviewer asked the overlay to survive one navigation (D40).
-// Cleared as soon as it is used, so normal browsing never carries it along.
+// Tabs where the reviewer asked the overlay to survive one navigation (D40):
+// a ticket click from a closed overlay. Cleared as soon as it is used.
 var carryOverlay = {};
+
 // Tabs where the reviewer has the overlay open. Unlike the one-shot carry
 // above, this is a statement of intent: after every navigation the overlay is
 // put back, until it is closed. A flag set during `pagehide` raced the
@@ -1099,6 +1106,11 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     return true;
   }
 
+  if (message.type === 'jiratack-carry-overlay' && sender && sender.tab) {
+    carryOverlay[sender.tab.id] = { url: message.url || '' };
+    return;
+  }
+
   if (message.type === 'jiratack-overlay-state' && sender && sender.tab) {
     if (message.open === true) rememberTabConfig(sender.tab.id, message.config, message.selectedCanvas);
     else rememberTabConfig(sender.tab.id, null);
@@ -1284,11 +1296,6 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         });
       });
     });
-    return;
-  }
-
-  if (message.type === 'jiratack-carry-overlay' && sender && sender.tab) {
-    carryOverlay[sender.tab.id] = { url: message.url || '' };
     return;
   }
 

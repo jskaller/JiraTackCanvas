@@ -249,9 +249,9 @@ window.addEventListener('message', function (event) {
   }
 
   if (data.type === 'carry-overlay') {
-    // The reviewer picked a ticket that lives on another URL. The background
-    // re-injects the overlay on the next page (D40), but only for this
-    // navigation: a plain link click elsewhere must not follow them around.
+    // One navigation only (D40): the reviewer clicked a ticket that lives on
+    // another page, usually after closing the overlay, so the sticky flag
+    // alone cannot bring it back.
     try {
       chrome.runtime.sendMessage({
         type: 'jiratack-carry-overlay',

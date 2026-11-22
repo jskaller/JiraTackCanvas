@@ -1903,10 +1903,6 @@ async function main() {
           el.style.cssText = 'position:fixed;right:20px;bottom:20px;width:60px;height:60px;z-index:999999;';
           el.textContent = 'ME';
           document.body.appendChild(el);
-          const startMode = {
-            htmlMargin: document.documentElement.style.marginRight,
-            bodyTransform: document.body.style.transform,
-          };
           // The Fit toggle lives in the ticket sidebar, so the dock must be
           // closed to reach it — and the panel width is the sidebar's, not
           // the dock's.
@@ -2007,18 +2003,6 @@ async function main() {
             onScreen,
             jumps: jumps.length,
             nested,
-            debug: {
-              button: Boolean(document.querySelector('.jiratack-layout-switch')),
-              hidden: document.hidden,
-              startMode,
-              widgetClass: el.className,
-              htmlMargin: document.documentElement.style.marginRight,
-              bodyTransform: document.body.style.transform,
-              supportsTranslate: typeof CSS !== 'undefined' && CSS.supports('translate: -320px 0'),
-              widgetPosition: window.getComputedStyle(el).position,
-              widgetRect: JSON.stringify(el.getBoundingClientRect()),
-              sidebar: Boolean(document.getElementById('jiratack-sidebar')),
-            },
           });
         })()`));
         record(

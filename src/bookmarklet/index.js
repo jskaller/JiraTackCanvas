@@ -50,33 +50,6 @@ const LOG_PREFIX = '[JiraTack]';
 const SIDEBAR_WIDTH_PX = 320;
 const LAYOUT_FIX_STYLE_ID = 'jiratack-layout-fix';
 let current = null;
-let debugConfig = null;
-
-if (typeof window !== 'undefined' && !window.__jiratackLayoutDebug) {
-  window.__jiratackLayoutDebug = () => {
-    let bodyTransform = null;
-    try {
-      bodyTransform = document.body ? (document.body.style.transform || '(none)') : '(no body)';
-    } catch (e) {
-      bodyTransform = '(error)';
-    }
-    return {
-      sdkVersion: debugConfig ? debugConfig.sdkVersion || '(unknown)' : '(not initialized)',
-      runningSdkVersion: RUNNING_SDK_VERSION,
-      mode: current ? current.layoutMode || 'push' : '(closed)',
-      scale: current && current.fitScale ? current.fitScale.scale : 1,
-      fixedShifted: current && current.fixedShift ? current.fixedShift.size() : 0,
-      htmlMarginRight: (() => {
-        try {
-          return document.documentElement.style.marginRight || '(none)';
-        } catch (e) {
-          return '(error)';
-        }
-      })(),
-      bodyTransform,
-    };
-  };
-}
 
 let savedHtmlMarginRight = null;
 let savedHtmlTransition = null;
@@ -113,18 +86,6 @@ function restoreInline(el, prop, saved) {
 
 function applyPushLayout(width) {
   const panel = Number.isFinite(width) && width > 0 ? Math.round(width) : SIDEBAR_WIDTH_PX;
-  if (pushLayoutApplied) {
-    // A width change (the QA dock opening wider than the ticket sidebar)
-    // updates the reserve rather than being ignored.
-    try {
-      document.documentElement.style.setProperty('margin-right', `${panel}px`, 'important');
-      const fix = document.getElementById(LAYOUT_FIX_STYLE_ID);
-      if (fix) fix.textContent = buildLayoutFixCss(panel);
-    } catch (e) {
-      // ignore
-    }
-    return;
-  }
   try {
     const htmlEl = document.documentElement;
     const bodyEl = document.body;
@@ -552,8 +513,9 @@ function handleBeforeNavigate(pin, proceed) {
 
   // The extension can put the overlay back on the next page: the background
   // keeps a one-shot carry flag for this tab and re-injects after the
-  // navigation completes (D40). Tell it before we leave, and keep the notice
-  // short — there is nothing to re-open by hand.
+  // navigation completes (D40). The sticky flag covers an overlay that is
+  // still open; the carry covers this one — the reviewer closed it, so sticky
+  // is already cleared, and the ticket click is an explicit ask to follow.
   if (current.config && current.config.channel === 'extension') {
     try {
       window.postMessage({ source: 'jiratack', type: 'carry-overlay', url: pin && pin.url ? pin.url : null }, '*');
@@ -2364,7 +2326,6 @@ async function init(config) {
     // Available in every mode: the launcher link is the one most people copy.
     renderViewportBar(config, overlay.overlayEl);
     removeBootstrapLoading();
-    debugConfig = config;
     console.log(`${LOG_PREFIX} SDK ${RUNNING_SDK_VERSION} ready (enrolled config ${config.sdkVersion || 'unknown'})`);
     overlay.sidebarEl.tabIndex = -1;
     overlay.sidebarEl.addEventListener('mousedown', handleSidebarMouseDown);

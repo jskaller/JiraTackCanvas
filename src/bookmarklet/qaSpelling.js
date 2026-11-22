@@ -16,8 +16,6 @@ import { makeFinding, sentenceAround, textFindingParts } from './qaFindings.js';
 import { collectTextBlocks, pagePositionOf, wordRange } from './qaText.js';
 import { buildAnchor } from './textAnchor.js';
 
-export { collectTextBlocks };
-
 // A long page is checked in batches: one request per 150 blocks keeps each
 // message small and lets the panel say how far it has got, and 2000 blocks is
 // the whole of any page worth reviewing rather than the first screenful.

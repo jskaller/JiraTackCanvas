@@ -26,6 +26,30 @@ function describeForLog(el) {
   }
 }
 
+/**
+ * The shift decision, stated once and unit-tested.
+ *
+ * `overlap` is measured on the *unshifted* geometry (the caller adds the
+ * shift back for already-shifted elements), so the answer cannot oscillate:
+ * an already-shifted element that still overlaps is simply left alone, with
+ * no remove/re-add jump for a site's scripts to react to. `null` means "no
+ * box yet" (hidden or mid-animation) and keeps the last decision.
+ */
+export const SHIFT = 'shift';
+export const UNSHIFT = 'unshift';
+export const KEEP = 'keep';
+
+export function nextShiftState({ fixed, ancestorShifted = false, overlap = null } = {}) {
+  if (!fixed) return UNSHIFT;
+  // Only the outermost fixed element moves. Chat tools nest fixed layers
+  // (container, bubble, badge); shifting each compounds the offset and pushes
+  // the widget off-screen altogether.
+  if (ancestorShifted) return UNSHIFT;
+  if (overlap === true) return SHIFT;
+  if (overlap === false) return UNSHIFT;
+  return KEEP;
+}
+
 function isJiraTackNode(el) {
   try {
     if (!el) return false;
@@ -84,7 +108,6 @@ export function installFixedShift(options = {}) {
   let disposed = false;
   let debounce = null;
   let maxWaitTimer = null;
-  const candidates = new Map();
   let pendingRoots = [];
   let pendingTargets = [];
 
@@ -155,9 +178,7 @@ export function installFixedShift(options = {}) {
     // on a timer; re-deciding on every mutation used to make it oscillate.
     // We only let go when the element is no longer fixed at all, and we
     // re-evaluate from scratch on a window resize (see handleResize).
-    const fixed = isFixed(el);
-    if (fixed) candidates.set(el, true);
-    if (!fixed) { unshift(el); return; }
+    if (!isFixed(el)) { unshift(el); return; }
     // Only the outermost fixed element moves. Chat tools nest fixed layers
     // (container, bubble, badge); shifting each one compounds the offset and
     // pushes the widget off-screen altogether.
@@ -166,10 +187,14 @@ export function installFixedShift(options = {}) {
     // shift back for elements already shifted), so it cannot oscillate — and
     // an already-shifted element that still overlaps is simply left alone,
     // with no remove/re-add jump for the site's scripts to react to.
-    const overlap = overlapsSidebar(el, shifted);
-    if (overlap === true) { shift(el); return; }
-    if (overlap === false) { unshift(el); return; }
-    // null: no box yet (hidden or mid-animation); keep the last decision.
+    const state = nextShiftState({
+      fixed: true,
+      ancestorShifted: hasShiftedAncestor(el),
+      overlap: overlapsSidebar(el, shifted),
+    });
+    if (state === SHIFT) { shift(el); return; }
+    if (state === UNSHIFT) { unshift(el); return; }
+    // KEEP: no box yet (hidden or mid-animation); keep the last decision.
   }
 
   function scanSubtree(root, deadline) {
@@ -213,43 +238,14 @@ export function installFixedShift(options = {}) {
     Array.from(shifted.keys()).forEach((el) => {
       if (!el.isConnected) shifted.delete(el);
     });
-    Array.from(candidates.keys()).forEach((el) => {
-      if (!el.isConnected) candidates.delete(el);
-    });
   }
 
-  /** What we can see, for the sidebar readout and the console. */
-  function describe(el) {
-    try {
-      const rect = el.getBoundingClientRect();
-      const style = window.getComputedStyle(el);
-      return {
-        tag: el.tagName,
-        id: el.id || '',
-        cls: (typeof el.className === 'string' ? el.className : '').slice(0, 60),
-        rect: [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)],
-        display: style.display,
-        visibility: style.visibility,
-        position: style.position,
-        translate: style.translate,
-        shifted: shifted.has(el),
-      };
-    } catch (e) {
-      return { error: String(e) };
-    }
-  }
-
-  /**
-   * The shift length is in CSS pixels *inside* the zoomed page, so Fit mode
-   * needs `sidebarWidth / scale` to move an element the full sidebar width on
-   * screen. The overlap test stays in visual pixels.
-   */
   /**
    * Update the shift in place. A mode or panel change must not unshift and
    * re-shift every fixed element: that jump is exactly what a site's chat
-   * script reacts to, and it only happens when the mode is toggled live —
-   * after a page load the widget positions itself once, under the final
-   * shift, and is fine.
+   * script reacts to. The shift length is in CSS pixels *inside* the zoomed
+   * page, so Fit mode passes `panel / scale` to move an element the full
+   * panel width on screen; the overlap test stays in visual pixels.
    */
   function applyShift(px, zone) {
     shiftPx = Number.isFinite(px) && px > 0 ? px : SHIFT_PX;
@@ -262,37 +258,6 @@ export function installFixedShift(options = {}) {
     fullScan();
   }
   applyShift(shiftPx, options.zonePx);
-
-  function report() {
-    return {
-      supported,
-      shifted: Array.from(shifted.keys()).map(describe),
-      candidates: Array.from(candidates.keys()).map(describe),
-    };
-  }
-
-  /**
-   * The shift length is in CSS pixels *inside* the zoomed page, so Fit mode
-   * needs `sidebarWidth / scale` to move an element the full sidebar width on
-   * screen. The overlap test stays in visual pixels.
-   */
-  function applyShift(px) {
-    shiftPx = Number.isFinite(px) && px > 0 ? px : SHIFT_PX;
-    try {
-      document.documentElement.style.setProperty(SHIFT_VAR, `${shiftPx}px`);
-    } catch (e) {
-      // ignore
-    }
-  }
-  applyShift(shiftPx);
-
-  function report() {
-    return {
-      supported,
-      shifted: Array.from(shifted.keys()).map(describe),
-      candidates: Array.from(candidates.keys()).map(describe),
-    };
-  }
 
   let initialLogged = false;
 
@@ -475,14 +440,7 @@ export function installFixedShift(options = {}) {
       }
       pendingRoots = [];
       pendingTargets = [];
-      candidates.clear();
     },
   };
-  // A diagnostic the reviewer can read from DevTools without guessing.
-  try {
-    if (typeof window !== 'undefined') window.__jiratackFixedShift = api;
-  } catch (e) {
-    // ignore
-  }
   return api;
 }
