@@ -20,6 +20,15 @@ import { requestProjects } from './extensionProjects.js';
 import { collectSpellingIssues, registerDictionary } from './qaSpelling.js';
 import { compactPanelState, readPanelState, writePanelState } from './panelState.js';
 import { jlog } from './jlog.js';
+import {
+  SIDEBAR_WIDTH_PX,
+  applyPushLayout,
+  getStoredLayoutMode,
+  injectLayoutFix,
+  removeLayoutFix,
+  restorePushLayout,
+  setStoredLayoutMode,
+} from './layout.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
 import { installTextSuggest } from './textSuggest.js';
@@ -47,139 +56,10 @@ import styles from './styles.css?inline';
 export const RUNNING_SDK_VERSION = '__JIRATACK_SDK_VERSION__';
 
 const LOG_PREFIX = '[JiraTack]';
-const SIDEBAR_WIDTH_PX = 320;
-const LAYOUT_FIX_STYLE_ID = 'jiratack-layout-fix';
-let current = null;
-
-let savedHtmlMarginRight = null;
-let savedHtmlTransition = null;
-let savedBodyWidth = null;
-let pushLayoutApplied = false;
-
-function getInline(el, prop) {
-  try {
-    return {
-      value: el.style.getPropertyValue(prop),
-      priority: el.style.getPropertyPriority(prop),
-    };
-  } catch (e) {
-    return { value: '', priority: '' };
-  }
-}
-
-function setInline(el, prop, value, priority) {
-  try {
-    el.style.setProperty(prop, value, priority || '');
-  } catch (e) {
-    // ignore
-  }
-}
-
-function restoreInline(el, prop, saved) {
-  try {
-    if (saved && saved.value) el.style.setProperty(prop, saved.value, saved.priority || '');
-    else el.style.removeProperty(prop);
-  } catch (e) {
-    // ignore
-  }
-}
-
-function applyPushLayout(width) {
-  const panel = Number.isFinite(width) && width > 0 ? Math.round(width) : SIDEBAR_WIDTH_PX;
-  try {
-    const htmlEl = document.documentElement;
-    const bodyEl = document.body;
-    if (!htmlEl || !bodyEl) return;
-    savedHtmlMarginRight = getInline(htmlEl, 'margin-right');
-    savedHtmlTransition = getInline(htmlEl, 'transition');
-    savedBodyWidth = getInline(bodyEl, 'width');
-
-    // Fixed-width bodies would otherwise overflow once the margin reserves
-    // space for the panel. Measure before applying the margin, while the
-    // body width still reflects the unmodified viewport.
-    const bodyWidthPx = Number.parseFloat(window.getComputedStyle(bodyEl).width);
-    if (Number.isFinite(bodyWidthPx) && bodyWidthPx > htmlEl.clientWidth) {
-      setInline(bodyEl, 'width', `calc(100% - ${panel}px)`, 'important');
-    }
-
-    setInline(htmlEl, 'transition', 'margin-right 0.2s ease-in-out', 'important');
-    setInline(htmlEl, 'margin-right', `${panel}px`, 'important');
-    pushLayoutApplied = true;
-  } catch (e) {
-    // ignore — overlay still works, the sidebar just covers content
-  }
-}
-
-function restorePushLayout() {
-  if (!pushLayoutApplied) return;
-  try {
-    const htmlEl = document.documentElement;
-    const bodyEl = document.body;
-    if (htmlEl) {
-      restoreInline(htmlEl, 'margin-right', savedHtmlMarginRight);
-      restoreInline(htmlEl, 'transition', savedHtmlTransition);
-    }
-    if (bodyEl) {
-      restoreInline(bodyEl, 'width', savedBodyWidth);
-    }
-  } catch (e) {
-    // ignore
-  }
-  pushLayoutApplied = false;
-  savedHtmlMarginRight = null;
-  savedHtmlTransition = null;
-  savedBodyWidth = null;
-}
-
-function buildLayoutFixCss(width) {
-  const panel = Number.isFinite(width) && width > 0 ? Math.round(width) : SIDEBAR_WIDTH_PX;
-  return `html{margin-right:${panel}px !important;}`;
-}
-
-function injectLayoutFix(width) {
-  try {
-    if (!document.head) return;
-    const existing = document.getElementById(LAYOUT_FIX_STYLE_ID);
-    if (existing) {
-      existing.textContent = buildLayoutFixCss(width);
-      return;
-    }
-    const style = document.createElement('style');
-    style.id = LAYOUT_FIX_STYLE_ID;
-    style.textContent = buildLayoutFixCss(width);
-    document.head.appendChild(style);
-  } catch (e) {
-    // ignore — fixed elements just stay under the sidebar
-  }
-}
-
-function removeLayoutFix() {
-  try {
-    const el = document.getElementById(LAYOUT_FIX_STYLE_ID);
-    if (el) el.remove();
-  } catch (e) {
-    // ignore
-  }
-}
-
-const LAYOUT_MODE_KEY = 'jiratack_layout_mode';
 const MIN_FIT_SCALE = 0.5;
 
-function getStoredLayoutMode() {
-  try {
-    return window.sessionStorage.getItem(LAYOUT_MODE_KEY) === 'fit' ? 'fit' : 'push';
-  } catch (e) {
-    return 'push';
-  }
-}
-
-function setStoredLayoutMode(mode) {
-  try {
-    window.sessionStorage.setItem(LAYOUT_MODE_KEY, mode);
-  } catch (e) {
-    // ignore
-  }
-}
+// The live session: one overlay per document. Everything below reads it.
+let current = null;
 
 function teardownLayout(options = {}) {
   if (current && current.fitScale) {
