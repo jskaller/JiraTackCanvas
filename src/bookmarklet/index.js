@@ -19,6 +19,7 @@ import { collectCopyDiff } from './qaDiff.js';
 import { requestProjects } from './extensionProjects.js';
 import { collectSpellingIssues, registerDictionary } from './qaSpelling.js';
 import { compactPanelState, readPanelState, writePanelState } from './panelState.js';
+import { jlog } from './jlog.js';
 import { installPinMode } from './pinMode.js';
 import { computePinPosition } from './pinMode.js';
 import { installTextSuggest } from './textSuggest.js';
@@ -328,7 +329,7 @@ function applyLayoutMode(mode) {
     }
   }
   current.layoutMode = effective;
-  console.log(`[JiraTack] layout: ${effective}${effective === 'fit' && current.fitScale ? ` (zoom ${current.fitScale.scale.toFixed(3)})` : ''}, panel ${panel}px, fixed shifted ${current.fixedShift ? current.fixedShift.size() : 0}`);
+  jlog(`[JiraTack] layout: ${effective}${effective === 'fit' && current.fitScale ? ` (zoom ${current.fitScale.scale.toFixed(3)})` : ''}, panel ${panel}px, fixed shifted ${current.fixedShift ? current.fixedShift.size() : 0}`);
   // A layout change moves fixed elements; let site widgets recalculate. Two
   // nudges, because most scripts debounce resize by a few hundred ms.
   try {
@@ -348,13 +349,13 @@ function applyLayoutMode(mode) {
 
 function handleLayoutModeChange(next) {
   if (!current) {
-    console.log('[JiraTack] layout change ignored: no session yet');
+    jlog('[JiraTack] layout change ignored: no session yet');
     return;
   }
   if (next === current.layoutMode) {
     // The rendered switch disagreed with the live mode; say so rather than
     // failing silently, because a silent toggle looks exactly like a bug.
-    console.log(`[JiraTack] layout: already ${current.layoutMode}, nothing to do`);
+    jlog(`[JiraTack] layout: already ${current.layoutMode}, nothing to do`);
     return;
   }
   applyLayoutMode(next);
@@ -1080,7 +1081,7 @@ function renderPinsAndSidebar() {
   // One line per change, so a missing launcher is diagnosable instead of a guess.
   if (current.qaGate !== qaGate) {
     current.qaGate = qaGate;
-    console.log(
+    jlog(
       `[JiraTack] QA gate ${qaGate ? 'on' : 'off'}`
       + ` (available=${session ? session.qaAvailable : 'no-session'}`
       + `, preference=${config.qaTools}`
@@ -3074,7 +3075,7 @@ function renderViewportBar(config, host) {
   fit.title = 'Resize the browser window to this page\u2019s width';
   fit.style.cssText = buttonStyle;
   fit.addEventListener('click', () => {
-    console.log('[JiraTack] window fit: restoring the browser width');
+    jlog('[JiraTack] window fit: restoring the browser width');
     window.postMessage({ source: 'jiratack', type: 'resize', width: null, chromeWidth, sidebarWidth: SIDEBAR_WIDTH }, '*');
   });
   bar.appendChild(fit);

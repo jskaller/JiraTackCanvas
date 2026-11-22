@@ -1,3 +1,5 @@
+import { jlog } from './jlog.js';
+
 const SHIFT_PX = 320;
 const SHIFT_VAR = '--jiratack-shift';
 const SHIFT_CLASS = 'jiratack-fixed-shift';
@@ -113,7 +115,7 @@ export function installFixedShift(options = {}) {
       // what we moved, and where it was.
       if (logged < 8) {
         logged += 1;
-        console.log(`[JiraTack] fixed-shift + ${describeForLog(el)}`);
+        jlog(`[JiraTack] fixed-shift + ${describeForLog(el)}`);
       }
     } catch (e) {
       shifted.delete(el);
@@ -127,7 +129,7 @@ export function installFixedShift(options = {}) {
       el.classList.remove(SHIFT_CLASS);
       if (logged < 8) {
         logged += 1;
-        console.log(`[JiraTack] fixed-shift - ${describeForLog(el)}`);
+        jlog(`[JiraTack] fixed-shift - ${describeForLog(el)}`);
       }
     } catch (e) {
       // ignore
@@ -329,7 +331,7 @@ export function installFixedShift(options = {}) {
     if (!initialLogged && pendingRoots.length === 0 && pendingTargets.length === 0) {
       initialLogged = true;
       try {
-        console.log(`[JiraTack] fixed-shift: ${shifted.size} element(s) shifted`);
+        jlog(`[JiraTack] fixed-shift: ${shifted.size} element(s) shifted`);
       } catch (e) {
         // ignore
       }

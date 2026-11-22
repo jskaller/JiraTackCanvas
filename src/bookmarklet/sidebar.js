@@ -2,6 +2,7 @@ import { renderInlineEdit } from './inlineEdit.js';
 import { createQaSwitch } from './qaSwitch.js';
 import { normalizeUrl, filterPinsByUrl, countPinsByUrl } from '../shared/urlNormalize.js';
 import { toSafeHttpUrl } from '../shared/safeUrl.js';
+import { jlog, recentJiraTackLog } from './jlog.js';
 
 const SELECTED_CLASS = 'jiratack-ticket-selected';
 
@@ -138,7 +139,17 @@ export function renderSidebar(container, options) {
     const channel = (options.config && options.config.channel) || 'bookmarklet';
     const enrolled = (options.config && options.config.sdkVersion) || '';
     const suffix = enrolled && enrolled !== running ? ` (enrolled ${enrolled})` : '';
-    host.appendChild(make('div', 'jiratack-version', `SDK ${running} · ${channel}${suffix}`));
+    const version = make('div', 'jiratack-version', `SDK ${running} · ${channel}${suffix}`);
+    version.dataset.jtVersion = 'true';
+    // Diagnostics without DevTools: the console's context selector can be
+    // attached to the wrong world and show nothing, so the recent JiraTack
+    // lines travel with the UI. Hover to read them.
+    version.title = 'JiraTack diagnostics (last lines first-kept, newest at the end). '
+      + 'Also: window.__jiratackLog in the console.\n'
+      + (recentJiraTackLog().length > 0
+        ? recentJiraTackLog().slice(-12).join('\n')
+        : '(no lines yet)');
+    host.appendChild(version);
   }
 
   const header = container.querySelector('.jiratack-sidebar-header');
@@ -189,7 +200,7 @@ export function renderSidebar(container, options) {
     toggle.addEventListener('click', () => {
       // Logged at the click, before the handler: if the mode never changes,
       // this line still tells us the control was used and what it asked for.
-      console.log(`[JiraTack] fit page switch: requesting ${fit ? 'push' : 'fit'} (was ${options.layoutMode || 'push'})`);
+      jlog(`[JiraTack] fit page switch: requesting ${fit ? 'push' : 'fit'} (was ${options.layoutMode || 'push'})`);
       if (options.onLayoutModeChange) {
         options.onLayoutModeChange(fit ? 'push' : 'fit');
       }
