@@ -1994,12 +1994,18 @@ async function main() {
             const rect = el.getBoundingClientRect();
             return rect.width > 0 && rect.left >= 0 && rect.right <= window.innerWidth;
           })();
+          // The jump that broke the site's chat iframe: no element may be
+          // unshifted by a layout change or its resize nudges.
+          const jumps = (window.__jiratackLog || [])
+            .filter((line) => line.indexOf('fixed-shift -') >= 0);
           el.remove();
           return JSON.stringify({
             samples,
             fit,
             finalSamples,
             nudges,
+            onScreen,
+            jumps: jumps.length,
             nested,
             debug: {
               button: Boolean(document.querySelector('.jiratack-layout-switch')),
@@ -2035,6 +2041,7 @@ async function main() {
             && qaWidget.nested.outer === true
             && qaWidget.nested.inner === false
             && qaWidget.nested.visible === true
+            && qaWidget.jumps === 0
             && qaWidget.nudges >= 2,
           JSON.stringify(qaWidget),
         );

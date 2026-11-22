@@ -158,12 +158,18 @@ export function installFixedShift(options = {}) {
     const fixed = isFixed(el);
     if (fixed) candidates.set(el, true);
     if (!fixed) { unshift(el); return; }
-    if (shifted.has(el)) return;
     // Only the outermost fixed element moves. Chat tools nest fixed layers
     // (container, bubble, badge); shifting each one compounds the offset and
     // pushes the widget off-screen altogether.
     if (hasShiftedAncestor(el)) { unshift(el); return; }
-    if (overlapsSidebar(el, shifted) === true) shift(el);
+    // The decision uses the *unshifted* geometry (overlapsSidebar adds the
+    // shift back for elements already shifted), so it cannot oscillate — and
+    // an already-shifted element that still overlaps is simply left alone,
+    // with no remove/re-add jump for the site's scripts to react to.
+    const overlap = overlapsSidebar(el, shifted);
+    if (overlap === true) { shift(el); return; }
+    if (overlap === false) { unshift(el); return; }
+    // null: no box yet (hidden or mid-animation); keep the last decision.
   }
 
   function scanSubtree(root, deadline) {
@@ -388,9 +394,11 @@ export function installFixedShift(options = {}) {
   }
 
   function handleResize() {
-    // Recalculate from the unshifted geometry when the window changes: an
-    // element that overlapped before may no longer do so.
-    Array.from(shifted.keys()).forEach(unshift);
+    // A rescan, never an unshift-all: our own layout changes dispatch resize
+    // nudges, and unshifting everything on each one made every toggle move
+    // fixed widgets twice. `evaluate` re-decides from the unshifted geometry
+    // on its own, so a genuine window resize still drops elements that no
+    // longer overlap.
     fullScan();
   }
   window.addEventListener('resize', handleResize);

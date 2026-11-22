@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.180.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-22T11:40Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.181.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-22T13:05Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `fb959e7e36fa` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `9e7ce3919293` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-22.** Development runs the current tree as app **5.180.0**, SDK `fb959e7e36fa`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-22.** Development runs the current tree as app **5.181.0**, SDK `9e7ce3919293`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -168,6 +168,7 @@
 | The viewport bar's window-resize button is renamed Fit window (it resized the browser, while the sidebar's Fit page scales the page - one name for two different controls sent reviewers to the wrong one) and logs when it runs. The current build logs every layout change and every fixed-element shift, so a console capture shows which control ran. | working tree (uncommitted) | **Deployed** 2026-11-22 as 5.178.0 |
 | The Fit page switch logs at the click (what it requested, what the mode was), and a toggle that would be a no-op logs why instead of failing silently. With the layout and fixed-shift logs this makes every step of a Fit toggle visible in the console. | working tree (uncommitted) | **Deployed** 2026-11-22 as 5.179.0 |
 | JiraTack's diagnostic lines no longer depend on DevTools being attached to the right JavaScript context (the SDK runs in the page's main world, the bridge in an isolated one, and a console on the wrong world shows nothing). Every line is kept in a ring buffer, exposed as window.__jiratackLog, and shown in the tooltip of the sidebar's SDK line - hover the version line to read the last layout changes and fixed-element shifts without opening the console. | working tree (uncommitted) | **Deployed** 2026-11-22 as 5.180.0 |
+| Fixed widgets are never unshifted by a layout change: the resize handler no longer removes all shifts before rescanning (our own resize nudges made every toggle move the site's chat iframe 320px twice - visible in the log as fixed-shift - then + one second apart). The shift decision is now made on the unshifted geometry every scan, so nothing jumps and a genuine window resize still drops elements that stop overlapping. The harness asserts zero unshift lines across a dock close and two fit toggles. | working tree (uncommitted) | **Deployed** 2026-11-22 as 5.181.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
