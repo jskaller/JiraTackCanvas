@@ -3058,9 +3058,14 @@ function renderViewportBar(config, host) {
 
   const fit = document.createElement('button');
   fit.type = 'button';
-  fit.textContent = 'Fit';
+  // "Fit window": this resizes the Chrome window to the page's width. It is
+  // not the sidebar's "Fit page" (which scales the page beside the panel),
+  // and sharing the name sent reviewers to the wrong control.
+  fit.textContent = 'Fit window';
+  fit.title = 'Resize the browser window to this page\u2019s width';
   fit.style.cssText = buttonStyle;
   fit.addEventListener('click', () => {
+    console.log('[JiraTack] window fit: restoring the browser width');
     window.postMessage({ source: 'jiratack', type: 'resize', width: null, chromeWidth, sidebarWidth: SIDEBAR_WIDTH }, '*');
   });
   bar.appendChild(fit);
