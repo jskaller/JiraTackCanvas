@@ -19,6 +19,7 @@ import {
   splitPrefillForCreate,
 } from '../../lib/fieldPrefill.js';
 import { dedupeDetails, findRecentDuplicate, rememberCreatedIssue } from '../../lib/issueDedupe.js';
+import { recordPinInIndex } from '../../lib/readModel.js';
 import { readScreenshotUpload, deleteScreenshotUpload } from './screenshotUpload.js';
 import { attachScreenshot } from './attachments.js';
 
@@ -380,6 +381,15 @@ export async function createIssue(payload, claims) {
   // Record the guard immediately, before metadata, attachments and the canvas
   // summary: a retry can arrive while any of those are still running.
   await rememberCreatedIssue(dedupe, created);
+
+  // Read-model index (best-effort cache; the JQL repair path heals misses).
+  // A failure here must not fail the ticket, so this never throws — but the
+  // await keeps ordering deterministic for the tests that assert the entry.
+  try {
+    await recordPinInIndex({ canvasKey: canvasKey || null, url: canonical, issueKey: created.key });
+  } catch (e) {
+    console.error('[JiraTack] Read-model index write failed:', e && e.message ? e.message : e);
+  }
 
   // Record the reviewer binding only after Jira has accepted the ticket, so a
   // rejected create never consumes a slot or a pin count (D24). A binding
