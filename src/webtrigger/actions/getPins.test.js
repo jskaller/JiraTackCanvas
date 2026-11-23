@@ -1,14 +1,17 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { kvs, kvsStats, resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
-import { resetApi, onPath, jsonResponse, unmatchedRequests } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { kvs, kvsStats, resetKvs, seedKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetApi, onPath, onRequest, jsonResponse, unmatchedRequests, apiCalls } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import {
   canvasNameIndexKey,
   ensureCanvasRecord,
   setCanvasThumbnail,
 } from '../../lib/canvasRegistry.js';
 import { getPinsForCanvasAndUrl } from './getPins.js';
+import { canonicalUrl } from '../../shared/urlNormalize.js';
+import { urlIndexKey, healUrlBucket, healCanvasEntry, repairHour, REPAIR_PER_HOUR } from '../../lib/readModel.js';
+import { hashId } from '../../lib/usage.js';
 import {
   CREATE_CLAIMS,
   THUMBNAIL,
@@ -222,4 +225,80 @@ test('a lost index row is repaired so polling stops scanning every record', asyn
     0,
     'the second poll must not scan the records',
   );
+});
+
+/**
+ * Phase 3b: the read model serves renders. A complete bucket answers with a
+ * key-scoped search instead of the full scan; a complete-but-empty bucket
+ * answers with zero Jira calls.
+ */
+test('a complete pair bucket serves without a full scan', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Cancer Pages' });
+  const pageUrl = 'https://montefioreeinstein.org/cancer';
+  await healUrlBucket(canonicalUrl(pageUrl), record.key, ['TEST-1']);
+  await healCanvasEntry(record.key, ['TEST-1'], true);
+
+  onRequest(
+    (request) => request.body && typeof request.body.jql === 'string' && request.body.jql.includes('key in'),
+    () => jsonResponse(200, searchPage([
+      jiraIssue({
+        key: 'TEST-1',
+        metadata: pinMetadata({
+          canvas: 'Cancer Pages',
+          canvasId: record.key,
+          url: pageUrl,
+          selector: '#hero',
+        }),
+      }),
+    ])),
+  );
+
+  const result = await getPinsForCanvasAndUrl(
+    { canvasId: 'Cancer Pages', url: pageUrl },
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.pins.length, 1);
+  assert.equal(result.data.pins[0].key, 'TEST-1');
+  assert.equal(result.data.truncated, false);
+  const jqls = apiCalls().map((call) => call.body && call.body.jql);
+  assert.ok(jqls.length > 0, 'expected at least one Jira call');
+  assert.ok(
+    jqls.every((jql) => jql !== 'labels = "jiratack" ORDER BY created ASC'),
+    'must not run the full scan',
+  );
+  assert.deepEqual(unmatchedRequests(), []);
+});
+
+test('a complete-but-empty bucket answers with zero Jira calls', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Cancer Pages' });
+  await healUrlBucket(canonicalUrl('https://example.com/empty'), record.key, []);
+
+  const result = await getPinsForCanvasAndUrl(
+    { canvasId: 'Cancer Pages', url: 'https://example.com/empty' },
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.pins, []);
+  assert.equal(result.data.truncated, false);
+  assert.deepEqual(apiCalls(), []);
+});
+
+test('an exhausted repair budget serves truncated instead of scanning', async () => {
+  await ensureCanvasRecord({ name: 'Cancer Pages' });
+  seedKvs({
+    [`rm:repair:${hashId('inst-9')}:${repairHour(Date.now())}`]: { count: REPAIR_PER_HOUR },
+  });
+
+  const result = await getPinsForCanvasAndUrl(
+    { canvasId: 'Cancer Pages', url: 'https://example.com/new-page' },
+    { ...CREATE_CLAIMS, aud: 'inst-9' },
+  );
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.pins, []);
+  assert.equal(result.data.truncated, true);
+  assert.deepEqual(apiCalls(), []);
 });

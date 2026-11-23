@@ -22,7 +22,7 @@ function current() {
 
 export function runWithUsage(fn) {
   return store.run(
-    { kvsReadBytes: 0, kvsWriteBytes: 0, kvsReads: 0, kvsWrites: 0, kvsQueries: 0, installId: '', installHash: '', canvasHash: '' },
+    { kvsReadBytes: 0, kvsWriteBytes: 0, kvsReads: 0, kvsWrites: 0, kvsQueries: 0, installId: '', installHash: '', canvasHash: '', repair: '' },
     fn,
   );
 }
@@ -41,6 +41,17 @@ export function setUsageContext({ claims, payload } = {}) {
     if (canvas) s.canvasHash = hashId(canvas);
   } catch (e) {
     // never break the request for attribution
+  }
+}
+
+/** How this request was served: index-hit, repair, repair-denied, legacy-scan. */
+export function setUsageRepair(value) {
+  const s = current();
+  if (!s) return;
+  try {
+    s.repair = String(value || '');
+  } catch (e) {
+    // ignore
   }
 }
 
@@ -138,7 +149,7 @@ export function jiraEstimate(action) {
   return 1;
 }
 
-export function logUsage({ action, ok, durationMs }) {
+export function logUsage({ action, ok, durationMs, repair }) {
   try {
     const s = usageSnapshot();
     const parts = [
@@ -153,6 +164,7 @@ export function logUsage({ action, ok, durationMs }) {
       `kvsQueries=${s.kvsQueries}`,
       `jiraEst=${jiraEstimate(action)}`,
     ];
+    if (repair) parts.push(`repair=${repair}`);
     if (s.installHash) parts.push(`install=${s.installHash}`);
     if (s.canvasHash) parts.push(`canvas=${s.canvasHash}`);
     console.log(parts.join(' '));
