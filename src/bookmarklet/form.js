@@ -22,6 +22,7 @@ import { supportsTabRecording, recordCurrentTab } from './recording.js';
 import { thumbnailFromDataUrl } from './screenshot.js';
 import { serializeToAdf } from '../shared/adfSerializer.js';
 import { normalizeUrl, stripDeepLinkParams } from '../shared/urlNormalize.js';
+import { submitSignature } from '../shared/submitSig.js';
 import { formatConsoleLog } from './consoleProxy.js';
 
 const PARENT_KEY_RE = /^[A-Z][A-Z0-9_]+-\d+$/;
@@ -1017,6 +1018,30 @@ export function renderTicketForm(container, options) {
       ? formatConsoleLog(consoleSnapshot)
       : null;
 
+    // Resubmits are refused before a single chunk is uploaded: the server
+    // dedupe only fires after the uploads have crossed the wire.
+    const submitSig = submitSignature({
+      canvasId: config && config.canvasId,
+      url: pageUrl,
+      summary,
+      selector: capture && capture.selector,
+      pinPosition: capture && capture.pinPosition,
+      textChange: editOriginal && editReplacement
+        ? { original: editOriginal, suggested: editReplacement }
+        : null,
+    });
+    if (options.findRecentSubmit) {
+      const recent = options.findRecentSubmit(submitSig);
+      if (recent && recent.key) {
+        showError(`This exact ticket was already filed as ${recent.key}.`);
+        return;
+      }
+      if (recent && recent.pending) {
+        showError('A ticket with these details is still saving. One moment.');
+        return;
+      }
+    }
+
     submitting = true;
     submitButton.disabled = true;
     submitButton.textContent = 'Creating…';
@@ -1042,6 +1067,7 @@ export function renderTicketForm(container, options) {
       summary,
       descriptionText,
       capture,
+      submitSig,
       screenshotDataUrl,
       files: selectedFiles.slice(),
       videoBlob,

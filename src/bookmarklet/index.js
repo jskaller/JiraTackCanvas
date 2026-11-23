@@ -1528,6 +1528,51 @@ function dropPendingPin(tempKey) {
   current.pins = (current.pins || []).filter((pin) => pin.key !== tempKey);
 }
 
+// Client-side resubmit guard (revised data flow doc §3, Phase 4). The last
+// completed submission per tab lives in sessionStorage; in-flight saves live
+// in pendingSaves. Either match refuses the form before a chunk uploads.
+// The server dedupe stays the backstop for cross-tab repeats.
+const LAST_SUBMIT_KEY = 'jiratack:last-submit';
+
+function readLastSubmit() {
+  try {
+    const raw = window.sessionStorage.getItem(LAST_SUBMIT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.sig !== 'string' || typeof parsed.key !== 'string') return null;
+    if (!Number.isFinite(parsed.at) || Date.now() - parsed.at > 30 * 60 * 1000) return null;
+    return parsed;
+  } catch (e) {
+    return null;
+  }
+}
+
+function rememberSubmit(sig, key) {
+  if (!sig || !key) return;
+  try {
+    window.sessionStorage.setItem(LAST_SUBMIT_KEY, JSON.stringify({ sig, key, at: Date.now() }));
+  } catch (e) {
+    // ignore — the guard is best-effort, the server dedupe remains
+  }
+}
+
+function findRecentSubmit(sig) {
+  if (!sig) return null;
+  try {
+    const map = current && current.pendingSaves;
+    if (map instanceof Map) {
+      for (const entry of map.values()) {
+        if (entry && entry.draft && entry.draft.submitSig === sig) return { pending: true };
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+  const last = readLastSubmit();
+  if (last && last.sig === sig) return { key: last.key };
+  return null;
+}
+
 /**
  * A failed response does not prove the ticket was not created: the create may
  * have succeeded and the reply been lost. Look before reopening the form, so a
@@ -1607,6 +1652,7 @@ function openTicketForm(options) {
       dismissTicketForm();
     },
     onStartSave: (draft) => startBackgroundSave(draft),
+    findRecentSubmit,
     onSaveFailed: async ({ saveId, error, draft }) => {
       if (!current) return;
       const entry = finishPendingSave(saveId);
@@ -1627,6 +1673,9 @@ function openTicketForm(options) {
     onCreated: ({ saveId, result, capture: createdCapture, summary, projectKey, issueTypeId, priorityId, textChange: createdTextChange, assignee, parentKey }) => {
       if (!current) return;
       const entry = finishPendingSave(saveId);
+      if (entry && entry.draft && entry.draft.submitSig && result && result.key) {
+        rememberSubmit(entry.draft.submitSig, result.key);
+      }
       dropPendingPin(entry && entry.tempKey);
       const displaySummary = summary && summary.startsWith('[JiraTack]')
         ? summary
