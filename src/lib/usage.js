@@ -22,7 +22,7 @@ function current() {
 
 export function runWithUsage(fn) {
   return store.run(
-    { kvsReadBytes: 0, kvsWriteBytes: 0, kvsReads: 0, kvsWrites: 0, kvsQueries: 0, installHash: '', canvasHash: '' },
+    { kvsReadBytes: 0, kvsWriteBytes: 0, kvsReads: 0, kvsWrites: 0, kvsQueries: 0, installId: '', installHash: '', canvasHash: '' },
     fn,
   );
 }
@@ -31,12 +31,26 @@ export function setUsageContext({ claims, payload } = {}) {
   const s = current();
   if (!s) return;
   try {
-    const install = (claims && (claims.installationId || claims.installation || claims.iss)) || '';
+    // aud is the installation id (see exchangeToken); iss is a constant.
+    const install = (claims && (claims.aud || claims.installationId || claims.installation)) || '';
     const canvas = (payload && (payload.canvasId || payload.canvasName)) || (claims && claims.canvasName) || '';
-    if (install) s.installHash = hashId(install);
+    if (install && install !== 'jiratack') {
+      s.installId = String(install);
+      s.installHash = hashId(install);
+    }
     if (canvas) s.canvasHash = hashId(canvas);
   } catch (e) {
     // never break the request for attribution
+  }
+}
+
+/** Raw installation id for cache keying. Request-scoped; never logged. */
+export function getUsageInstallId() {
+  try {
+    const s = current();
+    return (s && s.installId) || '';
+  } catch (e) {
+    return '';
   }
 }
 
@@ -71,7 +85,8 @@ export function usageSnapshot() {
   if (!s) {
     return { kvsReadBytes: 0, kvsWriteBytes: 0, kvsReads: 0, kvsWrites: 0, kvsQueries: 0, installHash: '', canvasHash: '' };
   }
-  return { ...s };
+  const { installId, ...rest } = s;
+  return { ...rest };
 }
 
 /** Billed-size estimate of one KVS value. Empty reads bill a 1KB minimum. */
