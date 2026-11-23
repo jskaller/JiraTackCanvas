@@ -1,5 +1,5 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getQaLangPack, searchUsers } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getQaLangPack, getCachedLangPack, searchUsers } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
@@ -2448,7 +2448,11 @@ async function init(config) {
             window.dispatchEvent(new CustomEvent('jiratack:qa-phase', {
               detail: { tool: 'spelling', label: `loading the ${languageName} dictionary` },
             }));
-            const data = await getQaLangPack(config, session, { op: 'get', id: language });
+            const known = (current.qaLanguages || []).find((item) => item && item.id === language);
+            const data = await getCachedLangPack(config, session, {
+              id: language,
+              version: (known && known.version) || '',
+            });
             if (!data || typeof data.aff !== 'string' || typeof data.dic !== 'string') {
               throw new Error('The dictionary response was empty.');
             }

@@ -1299,6 +1299,125 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     return;
   }
 
+  // Versioned dictionary cache (revised data flow doc §3). Uploaded packs are
+  // the largest thing the API serves and the page re-fetched them on every
+  // load. One copy per pack lives in chrome.storage.local under a byte budget
+  // with oldest-first eviction; hits never touch the network or Forge.
+  var DICT_KEY_PREFIX = 'jiratack:dict:';
+  var DICT_BUDGET_BYTES = 8 * 1024 * 1024;
+
+  function dictCacheKey(id) {
+    return DICT_KEY_PREFIX + String(id || '');
+  }
+
+  function dictEntryBytes(entry) {
+    try {
+      return (entry && typeof entry.aff === 'string' ? entry.aff.length : 0)
+        + (entry && typeof entry.dic === 'string' ? entry.dic.length : 0);
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function storeDictEntry(id, entry, done) {
+    var key = dictCacheKey(id);
+    var size = dictEntryBytes(entry);
+    chrome.storage.local.get(null, function (all) {
+      if (chrome.runtime.lastError) {
+        done(false);
+        return;
+      }
+      var ours = [];
+      var used = 0;
+      Object.keys(all || {}).forEach(function (k) {
+        if (k === key || k.indexOf(DICT_KEY_PREFIX) !== 0) return;
+        var entryBytes = dictEntryBytes(all[k]);
+        used += entryBytes;
+        ours.push({ key: k, at: (all[k] && all[k].storedAt) || 0, bytes: entryBytes });
+      });
+      ours.sort(function (a, b) { return a.at - b.at; });
+      var remove = [];
+      while (used + size > DICT_BUDGET_BYTES && ours.length > 0) {
+        var victim = ours.shift();
+        used -= victim.bytes;
+        remove.push(victim.key);
+      }
+      entry.storedAt = Date.now();
+      var save = {};
+      save[key] = entry;
+      var apply = function () {
+        chrome.storage.local.set(save, function () {
+          done(!chrome.runtime.lastError);
+        });
+      };
+      if (remove.length > 0) {
+        chrome.storage.local.remove(remove, function () { apply(); });
+      } else {
+        apply();
+      }
+    });
+  }
+
+  if (message.type === 'jiratack-dict' && sender && sender.tab) {
+    (function handleDict() {
+      var dictTabId = sender.tab.id;
+      var dictRequestId = message.requestId;
+      var dictId = typeof message.id === 'string' ? message.id : '';
+      var dictVersion = typeof message.version === 'string' ? message.version : '';
+      var dictUrl = typeof message.apiUrl === 'string' ? message.apiUrl : '';
+      var reply = function (payload) {
+        payload.type = 'jiratack-dict-result';
+        payload.requestId = dictRequestId;
+        sendToTab(dictTabId, payload);
+      };
+      withConfig(function (stored) {
+        // Only the configured endpoint and a named pack: same proxy guard as
+        // jiratack-api, plus the pack id the page asked about.
+        if (!stored || !stored.apiUrl || dictUrl !== stored.apiUrl || !dictId) {
+          reply({ error: 'That endpoint is not the configured JiraTack API.' });
+          return;
+        }
+        chrome.storage.local.get([dictCacheKey(dictId)], function (found) {
+          var hit = !chrome.runtime.lastError && found ? found[dictCacheKey(dictId)] : null;
+          if (hit && String(hit.version) === String(dictVersion) && typeof hit.aff === 'string' && typeof hit.dic === 'string') {
+            hit.storedAt = Date.now();
+            var touch = {};
+            touch[dictCacheKey(dictId)] = hit;
+            chrome.storage.local.set(touch, function () { void chrome.runtime.lastError; });
+            reply({ ok: true, cached: true, data: { id: dictId, name: hit.name, version: hit.version, aff: hit.aff, dic: hit.dic } });
+            return;
+          }
+          fetch(dictUrl, {
+            method: 'POST',
+            headers: message.headers && typeof message.headers === 'object' ? message.headers : { 'Content-Type': 'application/json' },
+            body: JSON.stringify(message.payload || {}),
+          }).then(function (response) {
+            return response.text().then(function (text) {
+              var body = null;
+              try { body = JSON.parse(text); } catch (e) { body = null; }
+              var data = body && body.ok === true ? body.data : null;
+              if (data && typeof data.aff === 'string' && typeof data.dic === 'string') {
+                storeDictEntry(dictId, {
+                  version: data.version,
+                  name: data.name,
+                  aff: data.aff,
+                  dic: data.dic,
+                }, function () { void chrome.runtime.lastError; });
+                reply({ ok: true, cached: false, data: data });
+                return;
+              }
+              // Errors (NOT_FOUND, UPGRADE_REQUIRED) pass through uncached.
+              reply({ ok: false, data: data, error: (body && body.error && body.error.message) || undefined });
+            });
+          }, function (error) {
+            reply({ error: (error && error.message) || 'The request failed.' });
+          });
+        });
+      });
+    }());
+    return;
+  }
+
   if (message.type !== 'jiratack-resize' || !sender || !sender.tab) return;
   var windowId = sender.tab.windowId;
 

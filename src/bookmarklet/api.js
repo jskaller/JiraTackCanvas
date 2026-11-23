@@ -1,6 +1,6 @@
 import { normalizeUrl } from '../shared/urlNormalize.js';
 import { exchangeSession as browserExchangeSession } from './auth.js';
-import { postJson } from './transport.js';
+import { postJson, postDictRequest } from './transport.js';
 
 /**
  * DOM-free API client. `exchangeSession` is injectable so an extension can
@@ -128,6 +128,38 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'qaLangPack', payload || { op: 'list' }, true);
   }
 
+  /**
+   * Versioned dictionary fetch (revised data flow doc §3). On the extension
+   * channel the background serves version-hits from local storage; on a miss
+   * — or anywhere without an extension — this is the direct get. Anything
+   * unexpected falls back to the direct path rather than failing the run.
+   */
+  async function getCachedLangPack(config, session, { id, version }) {
+    if (
+      config && config.channel === 'extension'
+      && typeof window !== 'undefined'
+      && typeof id === 'string' && id
+    ) {
+      try {
+        const headers = { 'Content-Type': 'application/json' };
+        if (session && session.jwt) headers.Authorization = `Bearer ${session.jwt}`;
+        const result = await postDictRequest(config, {
+          action: 'qaLangPack',
+          payload: { op: 'get', id },
+          id,
+          version: typeof version === 'string' ? version : '',
+        }, headers);
+        if (result && result.ok === true && result.data
+          && typeof result.data.aff === 'string' && typeof result.data.dic === 'string') {
+          return result.data;
+        }
+      } catch (e) {
+        // fall through to the direct path
+      }
+    }
+    return getQaLangPack(config, session, { op: 'get', id });
+  }
+
   /** Sector word packs: catalogue, one pack's words, canvas switch. */
   async function getQaWordPacks(config, session, payload) {
     return postAction(config, session, 'qaWordPacks', payload || { op: 'list' }, true);
@@ -250,6 +282,7 @@ export function createApiClient(options = {}) {
     getQaDictionary,
     getQaWordPacks,
     getQaLangPack,
+    getCachedLangPack,
     getQaTickets,
     listCanvasesForUser,
     createCanvas,
@@ -281,6 +314,7 @@ export const toggleQaFinding = browserClient.toggleQaFinding;
 export const getQaDictionary = browserClient.getQaDictionary;
 export const getQaWordPacks = browserClient.getQaWordPacks;
 export const getQaLangPack = browserClient.getQaLangPack;
+export const getCachedLangPack = browserClient.getCachedLangPack;
 export const getQaTickets = browserClient.getQaTickets;
 export const listCanvasesForUser = browserClient.listCanvasesForUser;
 export const createCanvas = browserClient.createCanvas;

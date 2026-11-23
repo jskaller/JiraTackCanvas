@@ -68,6 +68,64 @@ function bridgePost(apiUrl, payload, headers, timeoutMs) {
   });
 }
 
+const dictPending = new Map();
+let dictListening = false;
+
+function ensureDictListener() {
+  if (dictListening || typeof window === 'undefined') return;
+  dictListening = true;
+  window.addEventListener('message', (event) => {
+    if (event.source !== window) return;
+    const data = event.data;
+    if (!data || data.source !== 'jiratack' || data.type !== 'dict-result') return;
+    const entry = dictPending.get(data.requestId);
+    if (!entry) return;
+    dictPending.delete(data.requestId);
+    window.clearTimeout(entry.timer);
+    if (data.error) {
+      const error = new Error(data.error);
+      error.code = 'BRIDGE_DICT_FAILED';
+      entry.reject(error);
+      return;
+    }
+    entry.resolve(data);
+  });
+}
+
+/**
+ * Dictionary fetch through the extension bridge (revised data flow doc §3).
+ * The background serves version-hits from chrome.storage.local and only
+ * fetches on a miss. Resolves the result envelope ({ok, data, cached}); a
+ * transport failure rejects and the caller falls back to the direct path.
+ */
+function bridgeDictRequest(apiUrl, payload, headers, timeoutMs) {
+  ensureDictListener();
+  return new Promise((resolve, reject) => {
+    sequence += 1;
+    const requestId = `dict-${Date.now().toString(36)}-${sequence.toString(36)}`;
+    const timer = window.setTimeout(() => {
+      dictPending.delete(requestId);
+      const error = new Error(`JiraTack could not reach ${apiUrl} through the extension bridge.`);
+      error.code = 'BRIDGE_TIMEOUT';
+      reject(error);
+    }, typeof timeoutMs === 'number' ? timeoutMs : 20000);
+    dictPending.set(requestId, { resolve, reject, timer });
+    window.postMessage({
+      source: 'jiratack',
+      type: 'dict-request',
+      requestId,
+      apiUrl,
+      payload,
+      headers: headers || {},
+    }, '*');
+  });
+}
+
+export async function postDictRequest(config, payload, headers) {
+  const requestHeaders = { 'Content-Type': 'application/json', ...(headers || {}) };
+  return bridgeDictRequest(config.apiUrl, payload, requestHeaders);
+}
+
 export async function postJson(config, payload, headers) {
   const requestHeaders = { 'Content-Type': 'application/json', ...(headers || {}) };
   if (config && config.channel === 'extension') {

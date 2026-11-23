@@ -57,6 +57,36 @@ window.addEventListener('message', function (event) {
     return;
   }
 
+  if (data.type === 'dict-request') {
+    // Versioned dictionary fetch (revised data flow doc §3): the background
+    // serves version-hits from local storage and only fetches on a miss.
+    if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
+    if (typeof data.apiUrl !== 'string') return;
+    var dictHeaders = {};
+    if (data.headers && typeof data.headers === 'object') {
+      ['Content-Type', 'Authorization'].forEach(function (name) {
+        var value = data.headers[name];
+        if (typeof value === 'string' && value.length <= 8000) dictHeaders[name] = value;
+      });
+    }
+    try {
+      chrome.runtime.sendMessage({
+        type: 'jiratack-dict',
+        requestId: data.requestId,
+        apiUrl: data.apiUrl,
+        payload: data.payload,
+        headers: dictHeaders,
+        id: typeof data.id === 'string' ? data.id : '',
+        version: typeof data.version === 'string' ? data.version : '',
+      }, function () {
+        void chrome.runtime.lastError;
+      });
+    } catch (e) {
+      // The extension was reloaded; the caller reports its own timeout.
+    }
+    return;
+  }
+
   if (data.type === 'projects-request') {
     // The project picker must show what Jira offers this user now, not what the
     // token recorded when the browser connected.
@@ -347,6 +377,18 @@ chrome.runtime.onMessage.addListener(function (message) {
       body: message.body,
       text: message.text,
       contentType: message.contentType,
+      error: message.error,
+    }, '*');
+    return;
+  }
+  if (message.type === 'jiratack-dict-result') {
+    window.postMessage({
+      source: 'jiratack',
+      type: 'dict-result',
+      requestId: message.requestId,
+      ok: message.ok === true,
+      data: message.data,
+      cached: message.cached === true,
       error: message.error,
     }, '*');
     return;

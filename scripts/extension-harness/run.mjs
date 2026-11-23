@@ -2291,6 +2291,46 @@ async function main() {
           JSON.stringify(qaPt),
         );
 
+        // Dictionary cache: the first fetch misses the background store, the
+        // second identical fetch is served locally without touching Forge.
+        const dictRoundTrip = async (version) => page.evaluate(`(async () => {
+          const requestId = 'dict-' + String(Date.now()) + '-' + String(Math.floor(Math.random() * 1e9));
+          const done = new Promise((resolve) => {
+            const onMessage = (event) => {
+              const data = event && event.data;
+              if (!data || data.source !== 'jiratack' || data.type !== 'dict-result') return;
+              if (data.requestId !== requestId) return;
+              window.removeEventListener('message', onMessage);
+              window.clearTimeout(timer);
+              resolve(JSON.stringify({ ok: data.ok === true, cached: data.cached === true, dic: (data.data && data.data.dic) || null, version: (data.data && data.data.version) ?? null }));
+            };
+            window.addEventListener('message', onMessage);
+            const timer = window.setTimeout(() => {
+              window.removeEventListener('message', onMessage);
+              resolve(JSON.stringify({ ok: false, timeout: true }));
+            }, 10000);
+          });
+          window.postMessage({
+            source: 'jiratack',
+            type: 'dict-request',
+            requestId,
+            apiUrl: ${JSON.stringify(servers.apiUrl)},
+            payload: { action: 'qaLangPack', payload: { op: 'get', id: 'pt' } },
+            id: 'pt',
+            version: ${JSON.stringify(version)},
+            headers: { 'Content-Type': 'application/json' },
+          }, '*');
+          return done;
+        })()`);
+        const dictMiss = JSON.parse(await dictRoundTrip('1'));
+        const dictHit = JSON.parse(await dictRoundTrip('1'));
+        record(
+          'qa: the background caches the uploaded pack by version',
+          dictMiss.ok === true && dictMiss.cached === false && /ola/.test(String(dictMiss.dic))
+            && dictHit.ok === true && dictHit.cached === true && dictHit.version === dictMiss.version,
+          JSON.stringify({ miss: dictMiss.cached, hit: dictHit.cached }),
+        );
+
         // A dictionary that does not match the page is said out loud after the
         // first batch, instead of flagging every word on the page.
         const qaMismatch = await spellingOn('/mismatch');
