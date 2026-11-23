@@ -1656,6 +1656,7 @@ function openTicketForm(options) {
         },
         ]);
       renderPinsAndSidebar();
+      broadcastPinsChanged();
       scheduleHydration(result.key);
       if (current.pinsController && current.pinsController.flash) {
         current.pinsController.flash(result.key);
@@ -1940,6 +1941,7 @@ async function confirmPendingMove(pending) {
       if (result && Array.isArray(result.warnings) && result.warnings.includes('screenshot-not-attached')) {
         showToast(`${pending.key} moved, but the screenshot could not be attached.`);
       }
+      broadcastPinsChanged();
     }
   } catch (e) {
     console.error(`${LOG_PREFIX} Pin move failed:`, e);
@@ -1953,13 +1955,35 @@ async function confirmPendingMove(pending) {
   }
 }
 
-const POLL_INTERVAL_MS = 15000;
-let pollTimer = null;
+// Refresh triggers (revised data flow doc §3): no timer. Forge has no server
+// push, so liveness is event-driven — pins refresh when the tab becomes
+// visible, when the window regains focus, and when another tab reports a
+// write. Local writes already update current.pins optimistically; the channel
+// covers every other tab. Coalesced so focus storms cannot fan out.
+const REFRESH_COALESCE_MS = 30000;
+const PINS_CHANNEL = 'jiratack-pins-v1';
+// One id per page load. The posting tab always skips its own message: it
+// updated optimistically, and a self-refresh re-creates pin elements under
+// a live drag lifecycle.
+const TAB_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+let refreshListeners = null;
 
-function stopPolling() {
-  if (pollTimer) {
-    window.clearInterval(pollTimer);
-    pollTimer = null;
+function broadcastPinsChanged() {
+  try {
+    if (!current || !current.canvasName) return;
+    if (typeof window.BroadcastChannel !== 'function') return;
+    const channel = new window.BroadcastChannel(PINS_CHANNEL);
+    channel.postMessage({
+      type: 'pins-changed',
+      tab: TAB_ID,
+      canvasName: current.canvasName,
+      canvasId: current.config && current.config.canvasId,
+      url: getPageUrl(),
+      at: Date.now(),
+    });
+    channel.close();
+  } catch (e) {
+    // ignore — this tab already updated itself optimistically
   }
 }
 
@@ -1969,50 +1993,105 @@ function pinSignature(pins) {
     .join('|');
 }
 
-/**
- * Forge has no server push, so liveness is polling: cheap, paused when the tab
- * is hidden, and silent on failure — a failed poll must never disturb an open
- * overlay.
- */
-function startPolling() {
-  stopPolling();
-  pollTimer = window.setInterval(async () => {
-    if (!current || !current.session || !current.canvasName || current.loading || current.polling) return;
-    if (document.hidden) return;
-    current.polling = true;
-    try {
-      const data = await getPins(current.config, current.session, current.canvasName, getPageUrl(), true);
-      if (!current) return;
-      const next = (data && data.pins) || [];
-      // Pending saves exist only locally: the server cannot return them yet.
-      const pending = (current.pins || []).filter((pin) => pin.pending);
-      if (pinSignature(next) === pinSignature((current.pins || []).filter((pin) => !pin.pending))) {
-        current.pins = next.concat(pending);
-        return;
-      }
+async function refreshPins(force) {
+  if (!current || !current.session || !current.canvasName || current.loading || current.polling) return;
+  if (document.hidden && !force) return;
+  if (!force && current.lastRefreshAt && Date.now() - current.lastRefreshAt < REFRESH_COALESCE_MS) return;
+  current.polling = true;
+  try {
+    const data = await getPins(current.config, current.session, current.canvasName, getPageUrl(), true);
+    if (!current) return;
+    current.lastRefreshAt = Date.now();
+    const next = (data && data.pins) || [];
+    // Pending saves exist only locally: the server cannot return them yet.
+    const pending = (current.pins || []).filter((pin) => pin.pending);
+    if (pinSignature(next) === pinSignature((current.pins || []).filter((pin) => !pin.pending))) {
       current.pins = next.concat(pending);
-      if (data && data.canvasHasThumbnail !== undefined) {
-        current.canvasHasThumbnail = Boolean(data.canvasHasThumbnail);
-      }
-      // Polling must not undo a move the reviewer is still confirming.
-      if (current.pendingMove) {
-        const pendingPin = next.find((pin) => pin.key === current.pendingMove.key);
-        if (pendingPin) {
-          pendingPin.selector = current.pendingMove.next.selector;
-          pendingPin.pinPosition = current.pendingMove.next.pinPosition;
-        }
-      }
-      renderPinsAndSidebar();
-    } catch (e) {
-      // best effort
-    } finally {
-      if (current) current.polling = false;
+      return;
     }
-  }, POLL_INTERVAL_MS);
+    current.pins = next.concat(pending);
+    if (data && data.canvasHasThumbnail !== undefined) {
+      current.canvasHasThumbnail = Boolean(data.canvasHasThumbnail);
+    }
+    // A refresh must not undo a move the reviewer is still confirming.
+    if (current.pendingMove) {
+      const pendingPin = next.find((pin) => pin.key === current.pendingMove.key);
+      if (pendingPin) {
+        pendingPin.selector = current.pendingMove.next.selector;
+        pendingPin.pinPosition = current.pendingMove.next.pinPosition;
+      }
+    }
+    renderPinsAndSidebar();
+  } catch (e) {
+    // best effort — a failed refresh must never disturb an open overlay
+  } finally {
+    if (current) current.polling = false;
+  }
+}
+
+function setupRefreshTriggers() {
+  teardownRefreshTriggers();
+  const onVisible = () => {
+    if (!document.hidden) refreshPins(false);
+  };
+  const onFocus = () => {
+    refreshPins(false);
+  };
+  const onMessage = (event) => {
+    try {
+      const data = event && event.data;
+      if (!data || data.type !== 'pins-changed') return;
+      if (!current) return;
+      if (data.tab === TAB_ID) return;
+      // Either identity matches: the sender reports its own key or label,
+      // and key and label differ for generated canvases (D42).
+      const ours = [current.canvasName, current.config && current.config.canvasId].filter(Boolean);
+      if (!ours.includes(data.canvasName) && !ours.includes(data.canvasId)) return;
+      refreshPins(true);
+    } catch (e) {
+      // ignore
+    }
+  };
+  let channel = null;
+  try {
+    if (typeof window.BroadcastChannel === 'function') {
+      channel = new window.BroadcastChannel(PINS_CHANNEL);
+      channel.onmessage = onMessage;
+    }
+  } catch (e) {
+    channel = null;
+  }
+  try {
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+  } catch (e) {
+    // ignore — refresh still happens on open and after local writes
+  }
+  refreshListeners = { onVisible, onFocus, channel };
+}
+
+function teardownRefreshTriggers() {
+  if (!refreshListeners) return;
+  try {
+    document.removeEventListener('visibilitychange', refreshListeners.onVisible);
+  } catch (e) {
+    // ignore
+  }
+  try {
+    window.removeEventListener('focus', refreshListeners.onFocus);
+  } catch (e) {
+    // ignore
+  }
+  try {
+    if (refreshListeners.channel) refreshListeners.channel.close();
+  } catch (e) {
+    // ignore
+  }
+  refreshListeners = null;
 }
 
 function teardown(clearStoredSession) {
-  stopPolling();
+  teardownRefreshTriggers();
   if (current && current.pinRepositionTimer) {
     window.clearTimeout(current.pinRepositionTimer);
     current.pinRepositionTimer = null;
@@ -2780,7 +2859,7 @@ async function init(config) {
       console.log(`${LOG_PREFIX} Universal launcher ready with ${current.canvases.length} canvas(es)`);
       // This branch returns before the end of init, so the timer must be armed
       // here too — the launcher link is the one most people install.
-      startPolling();
+      setupRefreshTriggers();
       return;
     }
 
@@ -2821,7 +2900,7 @@ async function init(config) {
 
   // Arm the timer unconditionally: the tick itself checks that an overlay and a
   // session exist, so early returns from init cannot leave a stray interval.
-  startPolling();
+  setupRefreshTriggers();
 }
 
 /**

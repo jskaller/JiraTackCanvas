@@ -2412,7 +2412,9 @@ async function main() {
       }
 
       if (fixture.path === '/plain') {
-        // polling: a pin created elsewhere must appear without a reload
+        // event-driven refresh: a pin created elsewhere appears on focus or
+        // when the tab becomes visible — no reload, no timer (revised data
+        // flow doc §3)
         servers.state.pins = [
           ...servers.state.pins,
           {
@@ -2424,12 +2426,65 @@ async function main() {
             status: { name: 'To Do', category: 'new' },
           },
         ];
+        const fetchesBefore = servers.state.calls.filter((c) => c === 'getPinsForCanvasAndUrl').length;
+        await page.evaluate("window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange'));");
         const refreshed = await waitFor(async () => {
           const count = await page.evaluate("document.querySelectorAll('.jiratack-pin').length");
           return count >= 2 ? count : null;
-        }, { timeout: 25000, interval: 500 });
-        const polls = servers.state.calls.filter((c) => c === 'getPinsForCanvasAndUrl').length;
-        record('polling picks up a new pin within 15s', refreshed === 2 && polls >= 2, `${refreshed} pins, ${polls} pin fetches`);
+        }, { timeout: 10000, interval: 250 });
+        const fetchesAfterFocus = servers.state.calls.filter((c) => c === 'getPinsForCanvasAndUrl').length;
+        record('focus refresh picks up a new pin without reload', refreshed === 2 && fetchesAfterFocus > fetchesBefore, `${refreshed} pins, ${fetchesAfterFocus - fetchesBefore} refresh fetch(es)`);
+
+        // BroadcastChannel: a write in another tab forces a refresh even
+        // inside the coalesce window. Swap the second pin server-side, announce
+        // it on the channel, and assert the page shows the new key.
+        servers.state.pins = servers.state.pins.filter((pin) => pin.key !== 'TEST-2');
+        servers.state.pins = [
+          ...servers.state.pins,
+          {
+            key: 'TEST-3',
+            summary: 'Added from another tab',
+            url: pageUrl,
+            selector: '#target',
+            pinPosition: '70.0,60.0',
+            status: { name: 'To Do', category: 'new' },
+          },
+        ];
+        await page.evaluate(`(async () => {
+          const channel = new window.BroadcastChannel('jiratack-pins-v1');
+          channel.postMessage({ type: 'pins-changed', canvasName: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
+          channel.close();
+        })();`);
+        const viaChannel = await waitFor(async () => {
+          const keys = await page.evaluate("JSON.stringify([...document.querySelectorAll('.jiratack-pin')].map((e) => e.dataset.key))");
+          const parsed = JSON.parse(keys);
+          return parsed.includes('TEST-3') ? parsed : null;
+        }, { timeout: 10000, interval: 250 });
+        const fetchesAfterChannel = servers.state.calls.filter((c) => c === 'getPinsForCanvasAndUrl').length;
+        record('channel message forces a refresh inside the coalesce window', Array.isArray(viaChannel) && fetchesAfterChannel > fetchesAfterFocus, `${JSON.stringify(viaChannel)}, ${fetchesAfterChannel - fetchesAfterFocus} refresh fetch(es)`);
+        // The status-filter and move assertions below act on the second pin.
+        servers.state.pins = servers.state.pins.filter((pin) => pin.key !== 'TEST-3');
+        servers.state.pins = [
+          ...servers.state.pins,
+          {
+            key: 'TEST-2',
+            summary: 'Added while open',
+            url: pageUrl,
+            selector: '#target',
+            pinPosition: '70.0,60.0',
+            status: { name: 'To Do', category: 'new' },
+          },
+        ];
+        await page.evaluate(`(async () => {
+          const channel = new window.BroadcastChannel('jiratack-pins-v1');
+          channel.postMessage({ type: 'pins-changed', canvasName: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
+          channel.close();
+        })();`);
+        await waitFor(async () => {
+          const keys = await page.evaluate("JSON.stringify([...document.querySelectorAll('.jiratack-pin')].map((e) => e.dataset.key))");
+          const parsed = JSON.parse(keys);
+          return parsed.includes('TEST-2') ? parsed : null;
+        }, { timeout: 10000, interval: 250 });
 
         // --- status filter (D38) ---------------------------------------------
         // A Done ticket follows the project rule: hidden everywhere by default,
@@ -2450,12 +2505,20 @@ async function main() {
           },
         ];
         // The control exists as soon as the canvas has statuses, so it cannot
-        // signal delivery. Wait for the poll that actually fetches TEST-F.
+        // signal delivery. Announce the write on the channel: the forced refresh
+        // bypasses the coalesce window, which a plain focus correctly honours.
         const fetchesBeforeDone = servers.state.calls.filter((c) => c === 'getPinsForCanvasAndUrl').length;
+        await page.evaluate(`(async () => {
+          const channel = new window.BroadcastChannel('jiratack-pins-v1');
+          channel.postMessage({ type: 'pins-changed', canvasName: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
+          channel.close();
+        })();`);
         const doneDelivered = await waitFor(async () => {
           const calls = servers.state.calls.filter((c) => c === 'getPinsForCanvasAndUrl').length;
-          return calls > fetchesBeforeDone ? calls : null;
-        }, { timeout: 25000, interval: 500 });
+          if (calls <= fetchesBeforeDone) return null;
+          const hasRow = await page.evaluate("!!document.querySelector('.jiratack-statusrow')");
+          return hasRow ? calls : null;
+        }, { timeout: 10000, interval: 250 });
         await sleep(400);
         const control = JSON.parse(await page.evaluate(`(() => {
           const el = document.querySelector('.jiratack-statusrow');
