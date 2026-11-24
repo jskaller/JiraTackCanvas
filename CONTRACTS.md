@@ -1247,6 +1247,7 @@ Payload (project): { projectKey, settings? }
 
 - All four require Jira admin.
 - `setInstallationConfig` merges `payload.projects` shallowly; the rest of the payload is assigned onto a draft, then `configVersion` and `updatedAt` are recomputed inside `mutateInstallationConfig`.
+- `setInstallationConfig` accepts `canvasTicketProject: "<KEY>"`: the key is uppercased, shape-checked, and verified with a live Browse + create-metadata read before anything is written. A blocked project fails with `VALIDATION_ERROR` naming the reason. Empty string clears the setting with no check.
 - `getProjectConfig` returns `PROJECT_DEFAULTS` merged with the stored entry, so an unknown project reads as `{ enabled: true, filteredStatusIds: null, textFields: [], … }`.
 - The text-field **catalogue** is installation-level: `setInstallationConfig` accepts `textFields: [{ id, name }]` (drops malformed/duplicate entries, caps names at 120 chars). The per-project `textFields` from the first D41 cut is only read for migration.
 - `getProjectStatuses(context, { projectKey })` is registered beside them for the project settings page.

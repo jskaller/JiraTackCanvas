@@ -16,6 +16,7 @@ import { invoke, router } from '@forge/bridge';
 
 const DEFAULT_CONFIG = {
   viewPermissionMode: 'per_user_projects',
+  canvasTicketProject: '',
 };
 
 const STATUS_APPEARANCE = {
@@ -58,6 +59,8 @@ const AdminApp = () => {
   const [fieldsSaved, setFieldsSaved] = useState(false);
   const [storeUrls, setStoreUrls] = useState({ chromeStoreUrl: '', firefoxXpiUrl: '' });
   const [storeSaved, setStoreSaved] = useState(false);
+  const [ticketProject, setTicketProject] = useState('');
+  const [ticketProjectSaved, setTicketProjectSaved] = useState(false);
   const [health, setHealth] = useState(null);
   const [healthError, setHealthError] = useState(null);
   const [healthBusy, setHealthBusy] = useState(false);
@@ -142,6 +145,7 @@ const AdminApp = () => {
         const res = await invoke('getInstallationConfig', {});
         if (mounted && res && res.ok && res.data) {
           setConfig({ ...DEFAULT_CONFIG, ...res.data });
+          setTicketProject(res.data.canvasTicketProject || '');
           setStoreUrls({
             chromeStoreUrl: res.data.chromeStoreUrl || '',
             firefoxXpiUrl: res.data.firefoxXpiUrl || '',
@@ -224,6 +228,23 @@ const AdminApp = () => {
     if (checked) next.add(fieldId);
     else next.delete(fieldId);
     saveTextFields(Array.from(next));
+  };
+
+  const saveTicketProject = async () => {
+    setTicketProjectSaved(false);
+    setError(null);
+    try {
+      const res = await invoke('setInstallationConfig', { canvasTicketProject: ticketProject });
+      if (res && res.ok && res.data) {
+        setConfig({ ...DEFAULT_CONFIG, ...res.data });
+        setTicketProject(res.data.canvasTicketProject || '');
+        setTicketProjectSaved(true);
+      } else {
+        setError((res && res.error && res.error.message) || 'Could not save the canvas ticket project.');
+      }
+    } catch (e) {
+      setError(e && e.message ? e.message : 'Could not save the canvas ticket project.');
+    }
   };
 
   const saveStoreUrls = async () => {
@@ -475,6 +496,24 @@ const AdminApp = () => {
         <Inline space="space.100">
           <Button onClick={saveStoreUrls}>Save links</Button>
           {storeSaved && <Text>Saved.</Text>}
+        </Inline>
+      </Stack>
+
+      <Stack space="space.100">
+        <Heading level="h4">Canvas tickets</Heading>
+        <Text>
+          One Jira project hosts the canvas index ticket and one ticket per canvas, with the page
+          captures attached. JiraTack checks it can see and create in the project before saving;
+          existing canvas tickets stay in the old project if you change this later.
+        </Text>
+        <Textfield
+          label="Jira project key"
+          value={ticketProject}
+          onChange={(value) => setTicketProject(value && value.target ? value.target.value : value)}
+        />
+        <Inline space="space.100">
+          <Button onClick={saveTicketProject}>Save project</Button>
+          {ticketProjectSaved && <Text>Saved.</Text>}
         </Inline>
       </Stack>
 

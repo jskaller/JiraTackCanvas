@@ -45,6 +45,9 @@ const DEFAULT_CONFIG = {
   projects: {},
   archivedCanvases: [],
   deletedCanvases: [],
+  // Admin-chosen host project for canvas tickets (canvas-tickets plan).
+  // Empty means canvas tickets are not created yet.
+  canvasTicketProject: '',
   // Extension publication URLs (D43). Empty until the listings exist.
   chromeStoreUrl: '',
   firefoxXpiUrl: '',
