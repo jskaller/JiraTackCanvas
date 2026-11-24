@@ -170,3 +170,42 @@ test('the same summary on another page is not a duplicate', async () => {
   assert.equal(second.ok, true);
   assert.notEqual(second.data.deduplicated, true);
 });
+
+test('a 429 on create fails as retryable, never as INTERNAL', async () => {
+  resetApi();
+  onPath('/rest/api/3/issue?', () => jsonResponse(429, {
+    errorMessages: ['Rate limit exceeded'],
+  }, { 'Retry-After': '42' }), { method: 'POST' });
+  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+
+  const result = await createIssue(payload(), CREATE_CLAIMS);
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'RATE_LIMITED');
+  assert.match(result.error.message, /42 second/);
+  assert.match(result.error.message, /nothing was lost/);
+  assert.deepEqual(result.error.details, { retryAfterSec: 42 });
+});
+
+test('a 429 without Retry-After still fails retryable', async () => {
+  resetApi();
+  onPath('/rest/api/3/issue?', () => jsonResponse(429, {
+    errorMessages: ['Rate limit exceeded'],
+  }), { method: 'POST' });
+  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+
+  const result = await createIssue(payload(), CREATE_CLAIMS);
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'RATE_LIMITED');
+  assert.equal(result.error.details, null);
+});
+
+test('a completed ticket records its Jira points in the ledger', async () => {
+  const { readHourSpend } = await import('../../lib/spendLedger.js');
+  const result = await createIssue(payload(), { ...CREATE_CLAIMS, aud: 'inst-9' });
+
+  assert.equal(result.ok, true);
+  // create (1) + property (1); no attachments on this ticket.
+  assert.equal(await readHourSpend('inst-9'), 2);
+});

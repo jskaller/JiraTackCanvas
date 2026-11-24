@@ -40,13 +40,20 @@ export function onPath(includes, respond, options = {}) {
   }, respond);
 }
 
-export function jsonResponse(status, body) {
+export function jsonResponse(status, body, extraHeaders) {
   const text = typeof body === 'string' ? body : JSON.stringify(body);
+  const extra = extraHeaders && typeof extraHeaders === 'object' ? extraHeaders : {};
+  const lowered = {};
+  Object.keys(extra).forEach((key) => { lowered[String(key).toLowerCase()] = extra[key]; });
   return {
     ok: status >= 200 && status < 300,
     status,
     headers: {
-      get: (name) => (String(name).toLowerCase() === 'content-type' ? 'application/json' : null),
+      get: (name) => {
+        const key = String(name).toLowerCase();
+        if (key === 'content-type') return 'application/json';
+        return Object.prototype.hasOwnProperty.call(lowered, key) ? lowered[key] : null;
+      },
     },
     async json() {
       return typeof body === 'string' ? JSON.parse(body) : body;

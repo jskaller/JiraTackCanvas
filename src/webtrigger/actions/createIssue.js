@@ -20,6 +20,8 @@ import {
 } from '../../lib/fieldPrefill.js';
 import { dedupeDetails, findRecentDuplicate, rememberCreatedIssue } from '../../lib/issueDedupe.js';
 import { recordPinInIndex } from '../../lib/readModel.js';
+import { rateLimitedResult } from '../../lib/rateLimit.js';
+import { recordWriteSpend } from '../../lib/spendLedger.js';
 import { readScreenshotUpload, deleteScreenshotUpload } from './screenshotUpload.js';
 import { attachScreenshot } from './attachments.js';
 
@@ -102,9 +104,19 @@ async function requestCreateIssue(fields) {
     body = null;
   }
 
+  let retryAfter = null;
+  try {
+    retryAfter = res && res.headers && typeof res.headers.get === 'function'
+      ? res.headers.get('Retry-After')
+      : null;
+  } catch (e) {
+    retryAfter = null;
+  }
+
   return {
     ok: false,
     status: res.status,
+    retryAfter,
     details: {
       status: res.status,
       errorMessages: (body && body.errorMessages) || [],
@@ -371,8 +383,19 @@ export async function createIssue(payload, claims) {
     if (attempt.status === 400 || attempt.status === 422) {
       return errorResult('VALIDATION_ERROR', 'Jira rejected the issue payload.', attempt.details);
     }
+    if (Number(attempt.status) === 429) {
+      // The pool is exhausted: fail as retryable, never as INTERNAL, so the
+      // reviewer waits instead of resubmitting into the storm. A denied create
+      // spends no ledger points — only completed writes are counted.
+      return rateLimitedResult(attempt.status, () => attempt.retryAfter, 'ticket creation');
+    }
     return errorResult('INTERNAL', `Jira issue creation failed with HTTP ${attempt.status}.`, attempt.details);
   }
+
+  // Spend ledger: one point per completed Jira write (create, property,
+  // each attachment). Recorded once, at the end, for the writes that
+  // actually landed — failures keep their own warnings, not ledger rows.
+  let writePoints = 1;
 
   const created = attempt.created;
   if (!created || !created.key) {
@@ -421,6 +444,8 @@ export async function createIssue(payload, claims) {
     // The ticket exists but is invisible to JiraTack; surface it rather than
     // letting it become a silent orphan.
     console.error('[JiraTack] Created issue without metadata:', created.key);
+  } else {
+    writePoints += 1;
   }
 
   let failedAttachments = 0;
@@ -435,6 +460,7 @@ export async function createIssue(payload, claims) {
     } else {
       try {
         await attachScreenshot(created.key, shot.dataUrl, shot.filename);
+        writePoints += 1;
       } catch (e) {
         console.error('[JiraTack] Screenshot attachment failed:', e);
       } finally {
@@ -457,6 +483,7 @@ export async function createIssue(payload, claims) {
     }
     try {
       await attachScreenshot(created.key, file.dataUrl, file.filename);
+      writePoints += 1;
     } catch (e) {
       console.error('[JiraTack] Attachment failed:', e);
       failedAttachments += 1;
@@ -481,6 +508,13 @@ export async function createIssue(payload, claims) {
   if (reporterDropped) warnings.push('reporter-not-set');
   if (!prefillVerified) warnings.push('prefill-unverified');
   if (prefillFallback.some((field) => field.fieldId)) warnings.push('prefill-field-fallback');
+
+  // Ledger write is telemetry: it must not fail the ticket.
+  try {
+    await recordWriteSpend(claims && claims.aud, writePoints);
+  } catch (e) {
+    // ignore
+  }
 
   return {
     ok: true,

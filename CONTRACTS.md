@@ -428,7 +428,7 @@ Server behaviour:
 
 9. If `screenshotUploadId` or any `attachmentUploadIds[]`: assemble chunks via `readScreenshotUpload`, attach via `/rest/api/3/issue/{key}/attachments` with `X-Atlassian-Token: no-check`, then delete each upload. Missing/expired upload → log, proceed. Per-file failure → log, increment `failedAttachments`, proceed. The ticket is never blocked on an attachment, and the metadata write is never rolled back. `warning: "attachment-failed"` appears in the success envelope when any file failed.
 
-10. Jira 400/422 → `VALIDATION_ERROR` with `details: { status, errorMessages, errors }`. Other non-2xx → `INTERNAL`. There is no field-dropping retry: no JiraTack-created field exists to drop.
+10. Jira 400/422 → `VALIDATION_ERROR` with `details: { status, errorMessages, errors }`. Jira 429 → `RATE_LIMITED` with `details: { retryAfterSec? }` (Retry-After capped at 300 s, absent when Jira sent none): the reviewer waits and retries, the draft is kept by the client, nothing was created. Other non-2xx → `INTERNAL`. There is no field-dropping retry: no JiraTack-created field exists to drop.
 
 ### 3.3b `beginScreenshotUpload` / `uploadScreenshotChunk` (D20)
 
