@@ -64,6 +64,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
 
 - `jiratack` — every ticket the app creates. This is the query index.
 - `jiratack-guest` — additionally on guest tickets. Additive, never exclusive.
+- `jiratack-canvas-index` — the one master canvas-index ticket per config project (Phase 2 of the canvas-tickets plan). Never on bug tickets, so `labels = "jiratack"` searches never see it.
 
 **Search alias.** `manifest.yml` declares `jira:entityProperty` for entity `issue`, `propertyKey: com.jiratack.metadata`, path `pin.canvas`, `searchAlias: jiratackCanvas`. Indexing applies from deployment forward; older tickets may not be indexed, so in-memory filtering is the primary path.
 
@@ -85,6 +86,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
   },
   "archivedCanvases": [],
   "deletedCanvases": [],
+  "canvasTicketProject": "",
   "qaPackEnabled": false,
   "configVersion": "sha256hex",
   "updatedAt": 1234567890,
@@ -93,6 +95,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
 ```
 
 - `viewPermissionMode`: `"per_user_projects"` (default) | `"open"` (D9).
+- `canvasTicketProject`: admin-chosen host project key for canvas tickets (canvas-tickets plan). Empty means canvas tickets are not created. Verified for Browse + Create at selection time; uppercase-normalised on write.
 - `qaPackEnabled` (D51): whether the QA pack is available to this installation. It stands in for the App Editions check until editions exist; it is **not** part of `configVersion`, so toggling it does not invalidate client config caches.
 
 - `configVersion` = SHA-256 hex of canonical `JSON.stringify({ projects, viewPermissionMode })`. Recomputed on every write. **`fieldRegistry` is not part of it; the key no longer exists.**
