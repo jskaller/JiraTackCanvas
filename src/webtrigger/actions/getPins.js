@@ -174,7 +174,13 @@ export async function getPinsForCanvasAndUrl(payload, claims) {
   if (!canvasKey) {
     setUsageRepair('legacy-scan');
     const scanned = await runFullScan(considerIssue);
-    if (!scanned.ok) return scanned.error;
+    if (!scanned.ok) {
+      if (Number(scanned.status) === 429) {
+        setUsageRepair('storm');
+        return result({ truncated: true });
+      }
+      return scanned.error;
+    }
     return result({ truncated: scanned.truncated });
   }
 
@@ -196,6 +202,10 @@ export async function getPinsForCanvasAndUrl(payload, claims) {
     setUsageRepair('index-hit');
     const fetched = await fetchKeysIn(completeKeys, considerIssue);
     if (!fetched.ok) return fetched.error;
+    if (fetched.truncated) {
+      setUsageRepair('storm');
+      return result({ truncated: true });
+    }
     return result();
   }
 
@@ -211,7 +221,16 @@ export async function getPinsForCanvasAndUrl(payload, claims) {
 
   setUsageRepair('repair');
   const scanned = await runFullScan(considerIssue);
-  if (!scanned.ok) return scanned.error;
+  if (!scanned.ok) {
+    // A storm is not a bug: the pool said no, so serve nothing rather than
+    // fail the render. The next trigger retries; the index heals then.
+    if (Number(scanned.status) === 429) {
+      setUsageRepair('storm');
+      console.log('[JiraTack] getPins repair hit a rate limit; serving truncated.');
+      return result({ truncated: true });
+    }
+    return scanned.error;
+  }
 
   // Heal from what the scan saw. The scan always sees every pin for this
   // (canvas, url) pair, so the bucket completes. Only a wantAll scan sees
@@ -238,7 +257,7 @@ async function runFullScan(considerIssue) {
     do {
       const page = await searchPage(jql, nextPageToken);
       if (!page.ok) {
-        return { ok: false, error: errorResult('INTERNAL', `Jira search failed with HTTP ${page.status}.`) };
+        return { ok: false, status: page.status, error: errorResult('INTERNAL', `Jira search failed with HTTP ${page.status}.`) };
       }
       const data = page.data || {};
       const issues = data.issues || [];
@@ -264,6 +283,8 @@ async function fetchKeysIn(issueKeys, considerIssue) {
       for (;;) {
         const page = await searchPage(jql, nextPageToken);
         if (!page.ok) {
+          // A storm mid-render keeps what already arrived and says partial.
+          if (Number(page.status) === 429) return { ok: true, truncated: true };
           return { ok: false, error: errorResult('INTERNAL', `Jira search failed with HTTP ${page.status}.`) };
         }
         const data = page.data || {};
@@ -275,5 +296,5 @@ async function fetchKeysIn(issueKeys, considerIssue) {
   } catch (e) {
     return { ok: false, error: errorResult('INTERNAL', e && e.message ? e.message : e) };
   }
-  return { ok: true };
+  return { ok: true, truncated: false };
 }

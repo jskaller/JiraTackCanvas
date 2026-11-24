@@ -333,7 +333,7 @@ Behaviour:
 
 5. Filter by `permittedProjects`; guests are additionally confined to `permittedCanvases` (`canAccessCanvas` returns `INSUFFICIENT_SCOPE` before the scan).
 
-6. Stamp each pin with `filtered` per §7.2 and return. `truncated: true` means the scan cap was reached and the list may be incomplete.
+6. Stamp each pin with `filtered` per §7.2 and return. `truncated: true` means the list may be incomplete: the scan cap was reached, the repair budget was spent, or Jira rate-limited the read mid-render. In the storm case the pins that already arrived are kept.
 
 **URL matching is a client concern.** The SDK always requests the whole canvas (`all: true`) and filters by `pin.url` at render time, because the reviewer can switch between `smart`, `exact` and `path` without another request (D23, §6.4). The `url` parameter and `all: false` remain implemented for non-SDK callers; that path compares `normalizeUrl(url)` against `normalizeUrl(pin.url)`.
 

@@ -302,3 +302,59 @@ test('an exhausted repair budget serves truncated instead of scanning', async ()
   assert.equal(result.data.truncated, true);
   assert.deepEqual(apiCalls(), []);
 });
+
+test('a 429 during repair degrades to truncated instead of failing', async () => {
+  await ensureCanvasRecord({ name: 'Cancer Pages' });
+  // No index entries at all: the repair scan runs straight into the storm.
+  onPath('/rest/api/3/search/jql', () => jsonResponse(429, {
+    errorMessages: ['Rate limit exceeded'],
+  }, { 'Retry-After': '30' }), { method: 'POST' });
+
+  const result = await getPinsForCanvasAndUrl(
+    { canvasId: 'Cancer Pages', url: 'https://example.com/storm' },
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.pins, []);
+  assert.equal(result.data.truncated, true);
+});
+
+test('a 429 mid-render keeps the pins that already arrived', async () => {
+  const { healUrlBucket } = await import('../../lib/readModel.js');
+  const { canonicalUrl } = await import('../../shared/urlNormalize.js');
+
+  const { record } = await ensureCanvasRecord({ name: 'Cancer Pages' });
+  const pageUrl = 'https://montefioreeinstein.org/cancer';
+  await healUrlBucket(canonicalUrl(pageUrl), record.key, ['TEST-1', 'TEST-2']);
+  await healCanvasEntry(record.key, ['TEST-1', 'TEST-2'], true);
+
+  let calls = 0;
+  onPath('/rest/api/3/search/jql', () => {
+    calls += 1;
+    if (calls === 1) {
+      return jsonResponse(200, searchPage([
+        jiraIssue({
+          key: 'TEST-1',
+          metadata: pinMetadata({
+            canvas: 'Cancer Pages',
+            canvasId: record.key,
+            url: pageUrl,
+            selector: '#hero',
+          }),
+        }),
+      ], { isLast: false, nextPageToken: 'tok' }));
+    }
+    return jsonResponse(429, { errorMessages: ['Rate limit exceeded'] });
+  }, { method: 'POST' });
+
+  const result = await getPinsForCanvasAndUrl(
+    { canvasId: 'Cancer Pages', url: pageUrl },
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.pins.length, 1);
+  assert.equal(result.data.pins[0].key, 'TEST-1');
+  assert.equal(result.data.truncated, true);
+});
