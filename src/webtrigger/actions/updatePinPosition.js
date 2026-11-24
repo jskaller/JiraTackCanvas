@@ -10,6 +10,7 @@ import {
 } from '../../shared/pinMove.js';
 import { readScreenshotUpload, deleteScreenshotUpload } from './screenshotUpload.js';
 import { attachScreenshot } from './attachments.js';
+import { recordWriteSpend } from '../../lib/spendLedger.js';
 
 const POSITION_RE = /^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/;
 const MAX_SELECTOR = 2000;
@@ -174,6 +175,14 @@ export async function updatePinPosition(payload, claims) {
       console.error('[JiraTack] Move comment failed:', e && e.message ? e.message : e);
       warnings.push('comment-failed');
     }
+  }
+
+  // Spend ledger: metadata always landed here; attachment and comment only
+  // when they succeeded. Telemetry must not fail the move.
+  try {
+    await recordWriteSpend(claims && claims.aud, 1 + (screenshotAttached ? 1 : 0) + (commented ? 1 : 0));
+  } catch (e) {
+    // ignore
   }
 
   return {

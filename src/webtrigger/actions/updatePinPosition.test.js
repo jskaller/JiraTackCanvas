@@ -183,3 +183,23 @@ test('a failed attachment does not fail the move', async () => {
   assert.equal(metadataWrite().screenshotVersion, undefined);
   assert.equal(metadataWrite().pin.position, '30,40');
 });
+
+test('a 429 on the metadata write fails the move as retryable', async () => {
+  onPath('/rest/api/3/issue/TEST-1?fields=', () => jsonResponse(200, {
+    key: 'TEST-1',
+    fields: { project: { key: 'TEST' }, labels: ['jiratack'] },
+  }), { method: 'GET' });
+  onPath('/rest/api/3/search/jql', () => jsonResponse(200, searchPage([
+    jiraIssue({ key: 'TEST-1', metadata: METADATA, statusCategory: 'new' }),
+  ])), { method: 'POST' });
+  onPath('/properties/', () => jsonResponse(429, {}, { 'Retry-After': '15' }), { method: 'PUT' });
+
+  const result = await updatePinPosition(
+    { issueKey: 'TEST-1', pinPosition: '30,40', selector: '#new' },
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'RATE_LIMITED');
+  assert.deepEqual(result.error.details, { retryAfterSec: 15 });
+});

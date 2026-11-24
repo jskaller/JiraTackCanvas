@@ -3,6 +3,8 @@ import { errorResult } from '../../lib/errors.js';
 import { isLicensedUser } from '../../lib/license.js';
 import { loadJiraTackIssue } from '../../lib/issueContext.js';
 import { mergeDescription, splitDescription } from '../../lib/descriptionBlocks.js';
+import { rateLimitedResult, responseHeader } from '../../lib/rateLimit.js';
+import { recordWriteSpend } from '../../lib/spendLedger.js';
 
 const MAX_SUMMARY = 215;
 const SUMMARY_PREFIX = '[JiraTack]';
@@ -98,9 +100,17 @@ export async function updateIssue(payload, claims) {
       if (res.status === 400) {
         return errorResult('VALIDATION_ERROR', 'Jira rejected the transition.');
       }
+      if (Number(res.status) === 429) {
+        return rateLimitedResult(res.status, () => responseHeader(res, 'Retry-After'), 'status transition');
+      }
       return errorResult('INTERNAL', `Jira transition failed with HTTP ${res.status}.`);
     }
     console.log('[JiraTack] transition ok:', issueKey, input.statusId);
+    try {
+      await recordWriteSpend(claims && claims.aud, 1);
+    } catch (e) {
+      // ignore — telemetry must not fail the update
+    }
   }
 
   if (Object.keys(updateFields).length > 0) {
@@ -144,9 +154,17 @@ export async function updateIssue(payload, claims) {
       if (res.status === 400) {
         return errorResult('VALIDATION_ERROR', 'Jira rejected the issue update.', { raw: detail.slice(0, 500) });
       }
+      if (Number(res.status) === 429) {
+        return rateLimitedResult(res.status, () => responseHeader(res, 'Retry-After'), 'issue update');
+      }
       return errorResult('INTERNAL', `Jira issue update failed with HTTP ${res.status}.`, { raw: detail.slice(0, 500) });
     }
     console.log('[JiraTack] updateIssue applied:', issueKey, Object.keys(updateFields), res.status);
+    try {
+      await recordWriteSpend(claims && claims.aud, 1);
+    } catch (e) {
+      // ignore — telemetry must not fail the update
+    }
   }
 
   return {

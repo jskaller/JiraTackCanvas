@@ -500,7 +500,7 @@ Behaviour:
   - `assignee: { accountId }` | `null`.
   - `summary` re-adds `[JiraTack]`; empty or >215 chars → `VALIDATION_ERROR`.
   - `description` replaces **only the user body**. The server splits the existing ADF, keeps the header, console block, and page footer verbatim, and re-merges (`splitDescription` / `mergeDescription`). A description without the `[JiraTack…]` header → `VALIDATION_ERROR` ("This description is missing the JiraTack header. Edit it in Jira instead.").
-- Transition applies before the field PUT. Jira 400 → `VALIDATION_ERROR`.
+- Transition applies before the field PUT. Jira 400 → `VALIDATION_ERROR`. Jira 429 on either call → `RATE_LIMITED` with `details: { retryAfterSec? }`: the reviewer waits; nothing was applied.
 
 ### 3.5b `updatePinPosition` (D33)
 
@@ -540,7 +540,7 @@ Behaviour:
    - A missing or invalid zone falls back to UTC, and the text says `UTC`.
    - Guest sessions: `sub` is the sponsor, not the mover. The comment uses the invited guest name from `metadata.guest` and UTC, because the guest's zone is not knowable.
    - Comment failure never fails the move: warning `comment-failed`.
-5. Metadata write failure is the only failure of the move (`INTERNAL`/`VALIDATION_ERROR` from `writeMetadata`); the client reverts the pin.
+5. Metadata write failure is the only failure of the move (`INTERNAL`/`VALIDATION_ERROR` from `writeMetadata`, or `RATE_LIMITED` with `details: { retryAfterSec? }` on a 429); the client reverts the pin.
 
 6. The client calls this action **only after explicit confirmation**. Cancel, `Esc` or closing the overlay reverts locally and never reaches the trigger, so an unconfirmed move has no wire representation. There is no timeout.
 

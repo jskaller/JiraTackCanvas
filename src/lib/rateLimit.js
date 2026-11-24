@@ -9,6 +9,17 @@
 
 export const RATE_LIMITED_CODE = 'RATE_LIMITED';
 
+/** Defensive single-header read off a Jira response of either shape. */
+export function responseHeader(res, name) {
+  try {
+    return res && res.headers && typeof res.headers.get === 'function'
+      ? res.headers.get(name)
+      : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 /** Cap the advertised wait: an hourly reset is real, but nobody should stare at a form for it. */
 export const MAX_RETRY_AFTER_SEC = 300;
 
