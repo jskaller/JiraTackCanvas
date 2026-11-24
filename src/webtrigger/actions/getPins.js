@@ -239,8 +239,8 @@ export async function getPinsForCanvasAndUrl(payload, claims) {
     const pairKeys = pins
       .filter((pin) => pin.url && normalizeUrl(pin.url) === normalizedUrl)
       .map((pin) => pin.key);
-    await healUrlBucket(canonical, canvasKey, pairKeys);
-    await healCanvasEntry(canvasKey, pins.map((pin) => pin.key), wantAll);
+    await healUrlBucket(canonical, canvasKey, pairKeys, !scanned.truncated);
+    await healCanvasEntry(canvasKey, pins.map((pin) => pin.key), wantAll && !scanned.truncated);
   } catch (e) {
     // Healing is best-effort; the pins are already in hand.
     console.error('[JiraTack] Read-model heal failed:', e && e.message ? e.message : e);

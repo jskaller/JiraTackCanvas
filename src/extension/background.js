@@ -12,6 +12,29 @@
  */
 var CONFIG_KEY = 'jiratackConfig';
 
+// Prefixes for the versioned word-list cache (revised data flow doc §3).
+// Kept at top level so enrolment changes can drop the cache: pack ids and
+// small integer versions collide across installations.
+var DICT_KEY_PREFIX = 'jiratack:wordlist:';
+var DICT_LEGACY_PREFIX = 'jiratack:dict:';
+
+function clearDictCache(done) {
+  chrome.storage.local.get(null, function (all) {
+    if (chrome.runtime.lastError) {
+      if (done) done();
+      return;
+    }
+    var ours = Object.keys(all || {}).filter(function (k) {
+      return k.indexOf(DICT_KEY_PREFIX) === 0 || k.indexOf(DICT_LEGACY_PREFIX) === 0;
+    });
+    if (ours.length === 0) {
+      if (done) done();
+      return;
+    }
+    chrome.storage.local.remove(ours, function () { if (done) done(); });
+  });
+}
+
 function withConfig(cb) {
   chrome.storage.local.get([CONFIG_KEY], function (result) {
     cb((result && result[CONFIG_KEY]) || null);
@@ -897,6 +920,7 @@ chrome.runtime.onMessageExternal.addListener(function (message, sender, sendResp
     validateEnrollConfig(candidate, function (ok) {
       if (!ok) { sendResponse({ ok: false, reason: 'rejected' }); return; }
       chrome.storage.local.set({ jiratackConfig: candidate }, function () {
+        clearDictCache();
         sendResponse({ ok: true });
       });
     });
@@ -1250,6 +1274,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         if (!ok) return;
         chrome.storage.local.set({ jiratackConfig: candidate }, function () {
           chrome.storage.local.remove(['jiratackPendingConfig']);
+          clearDictCache();
         });
       });
     });
@@ -1303,7 +1328,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   // the largest thing the API serves and the page re-fetched them on every
   // load. One copy per pack lives in chrome.storage.local under a byte budget
   // with oldest-first eviction; hits never touch the network or Forge.
-  var DICT_KEY_PREFIX = 'jiratack:wordlist:';
+  // DICT_KEY_PREFIX lives at top level (enrolment switches clear the cache).
   var DICT_BUDGET_BYTES = 8 * 1024 * 1024;
 
   function dictCacheKey(kind, id) {
@@ -1334,7 +1359,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       Object.keys(all || {}).forEach(function (k) {
         // One-time cleanup of the pre-kind prefix from the first version of
         // this cache; those entries are unreachable under the new keys.
-        if (k.indexOf('jiratack:dict:') === 0) {
+        if (k.indexOf(DICT_LEGACY_PREFIX) === 0) {
           stale.push(k);
           return;
         }
@@ -1416,7 +1441,12 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
                 reply({ ok: true, cached: false, data: data });
                 return;
               }
-              // Errors and unversioned answers pass through uncached.
+              // Errors and unversioned answers pass through uncached — except a
+              // NOT_FOUND, which means the pack was deleted server-side and
+              // the cached copy must go with it rather than serve stale words.
+              if (!data && body && body.error && body.error.code === 'NOT_FOUND') {
+                chrome.storage.local.remove([cacheKey], function () { void chrome.runtime.lastError; });
+              }
               reply({ ok: !!data, data: data, error: (body && body.error && body.error.message) || undefined });
             });
           }, function (error) {

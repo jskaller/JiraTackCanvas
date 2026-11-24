@@ -302,13 +302,16 @@ function apiServer(state) {
       }
 
       if (action === 'getPinsForCanvasAndUrl') {
+        // Sticky partial flag for the truncated-notice assertion: set
+        // state.forceTruncated and refreshes carry truncated:true until the
+        // test clears it (a hydration fetch may consume a one-shot first).
         send({
           ok: true,
           data: {
             pins: state.pins,
             canvasName: 'Fixture canvas',
             configVersion: 1,
-            truncated: false,
+            truncated: state.forceTruncated === true,
           },
         });
         return;

@@ -529,7 +529,7 @@ Filtering happens in memory: canvas match, `permittedProjects`, and the status r
 
 - Returns `{ pins, canvasName, configVersion, truncated }`.
 
-- `truncated` is `true` when the scan cap stopped before the result set ended — the list may be partial, and the client is expected to say so rather than imply completeness.
+- `truncated` is `true` when the list may be partial — the scan cap stopped early, the repair budget was spent, or Jira rate-limited the read. The client shows a partial-list notice rather than implying completeness.
 
 ### 7.5 `createIssue`
 

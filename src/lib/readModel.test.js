@@ -127,3 +127,13 @@ test('the repair budget caps per installation per hour', async () => {
 test('no installation id fails the budget open', async () => {
   assert.equal(await repairBudgetAllows(''), true);
 });
+
+test('a truncated scan heals keys without marking complete', async () => {
+  await healUrlBucket('https://x.test/a', 'c1', ['TEST-1', 'TEST-2'], false);
+  const entry = await readUrlEntry('https://x.test/a');
+  assert.deepEqual(entry.byCanvas.c1.keys, ['TEST-1', 'TEST-2']);
+  assert.equal(isCompleteUrlBucket(entry, 'c1'), null);
+  // The next successful scan promotes it.
+  await healUrlBucket('https://x.test/a', 'c1', ['TEST-1', 'TEST-2'], true);
+  assert.deepEqual(isCompleteUrlBucket(await readUrlEntry('https://x.test/a'), 'c1'), ['TEST-1', 'TEST-2']);
+});

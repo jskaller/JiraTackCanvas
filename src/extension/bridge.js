@@ -69,6 +69,15 @@ window.addEventListener('message', function (event) {
         if (typeof value === 'string' && value.length <= 8000) dictHeaders[name] = value;
       });
     }
+    // The SDK posts kind/id/version top-level; older or hand-rolled callers
+    // nest them in the action payload. Accept both so the bridge never
+    // silently drops the cache key (which reads as a permanent miss).
+    var dictInner = (data.payload && typeof data.payload === 'object') ? data.payload : {};
+    var dictKind = typeof data.kind === 'string' && data.kind ? data.kind : (typeof dictInner.kind === 'string' ? dictInner.kind : '');
+    var dictId = typeof data.id === 'string' && data.id ? data.id : (typeof dictInner.id === 'string' ? dictInner.id : '');
+    var dictVersion = (typeof data.version === 'string' || typeof data.version === 'number') && String(data.version) !== ''
+      ? data.version
+      : dictInner.version;
     try {
       chrome.runtime.sendMessage({
         type: 'jiratack-dict',
@@ -76,9 +85,9 @@ window.addEventListener('message', function (event) {
         apiUrl: data.apiUrl,
         payload: data.payload,
         headers: dictHeaders,
-        id: typeof data.id === 'string' ? data.id : '',
-        version: data.version,
-        kind: typeof data.kind === 'string' ? data.kind : '',
+        id: dictId,
+        version: dictVersion,
+        kind: dictKind,
       }, function () {
         void chrome.runtime.lastError;
       });

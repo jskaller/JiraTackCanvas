@@ -145,11 +145,12 @@ async function appendCanvasKey(canvasKey, issueKey) {
 }
 
 /**
- * Heals the url bucket for one (canvas, url) pair from a full scan, which
- * always sees every pin for the pair. Merges rather than replaces: other
- * canvases' buckets are untouched.
+ * Heals the url bucket for one (canvas, url) pair from a full scan. Merges
+ * rather than replaces: other canvases' buckets are untouched. `complete`
+ * must be false when the scan truncated — a stamped-complete partial bucket
+ * would serve a wrong subset with no repair.
  */
-export async function healUrlBucket(canonical, canvasKey, issueKeys) {
+export async function healUrlBucket(canonical, canvasKey, issueKeys, complete = true) {
   if (!canonical || !canvasKey) return false;
   const found = Array.from(new Set((issueKeys || []).filter(Boolean))).slice(-MAX_KEYS_PER_ENTRY);
   let entry = null;
@@ -164,7 +165,7 @@ export async function healUrlBucket(canonical, canvasKey, issueKeys) {
     : null;
   const merged = Array.from(new Set([...(prior && Array.isArray(prior.keys) ? prior.keys : []), ...found]))
     .slice(-MAX_KEYS_PER_ENTRY);
-  byCanvas[String(canvasKey)] = { keys: merged, complete: true };
+  byCanvas[String(canvasKey)] = { keys: merged, complete: complete === true };
   try {
     await kvsSet(urlIndexKey(canonical), { byCanvas, updatedAt: Date.now() });
     return true;

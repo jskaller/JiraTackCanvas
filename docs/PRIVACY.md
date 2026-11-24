@@ -59,7 +59,8 @@ A guest link is a bearer credential. Anyone holding it can create and edit ticke
 
 ## Data location and retention
 
-- Data is stored in Atlassian Forge infrastructure for the lifetime of the installation. Uninstalling the app removes KVS data in accordance with Forge platform behaviour.
+- Data is stored in Atlassian Forge infrastructure for the lifetime of the installation. On uninstall, Forge **soft-deletes** KVS data (recoverable for roughly 28–30 days, then purged); reinstalling within that window restores it.
+- **Issues, comments, and attachments the app created in Jira are not Forge storage and are not removed on uninstall.** They persist indefinitely, under the customer's own Jira retention settings. Deleting them is a manual action in Jira.
 - Token records expire on their TTLs (30 / 90 / 365 days) and can be revoked earlier; revocation applies immediately to new session exchanges, while existing session JWTs remain valid for up to 8 hours.
 - Screenshot uploads expire after 15 minutes at most.
 - Jira issues, descriptions, and attachments follow the customer's own Jira retention settings.

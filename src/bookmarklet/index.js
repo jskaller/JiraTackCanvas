@@ -1178,6 +1178,7 @@ function renderPinsAndSidebar() {
     loading: Boolean(current.loading),
     loadingLabel: current.loadingLabel || '',
     loadError: current.loadError || '',
+    truncated: Boolean(current.truncated),
     pageUrl,
     filter: current.filter || 'all',
     matchMode: current.matchMode || 'smart',
@@ -1239,6 +1240,7 @@ async function handleCanvasSelect(canvasName) {
     if (!current) return;
     current.canvasName = (data && data.canvasName) || canvasName;
     current.pins = (data && data.pins) || [];
+    current.truncated = Boolean(data && data.truncated);
   } catch (e) {
     if (current) current.pins = [];
     showToast((e && e.message) || 'Failed to load canvas.');
@@ -1284,6 +1286,7 @@ async function handleGuestCanvasSelect(canvasName) {
     if (!current) return;
     current.canvasName = (data && data.canvasName) || canvasName;
     current.pins = (data && data.pins) || [];
+    current.truncated = Boolean(data && data.truncated);
   } catch (e) {
     if (current) {
       current.pins = [];
@@ -2059,10 +2062,15 @@ async function refreshPins(force) {
     const data = await getPins(current.config, current.session, current.canvasName, getPageUrl(), true);
     if (!current) return;
     current.lastRefreshAt = Date.now();
+    const wasTruncated = current.truncated === true;
+    current.truncated = Boolean(data && data.truncated);
     const next = (data && data.pins) || [];
     // Pending saves exist only locally: the server cannot return them yet.
     const pending = (current.pins || []).filter((pin) => pin.pending);
-    if (pinSignature(next) === pinSignature((current.pins || []).filter((pin) => !pin.pending))) {
+    const samePins = pinSignature(next) === pinSignature((current.pins || []).filter((pin) => !pin.pending));
+    // A flag-only change still repaints: the truncated notice lives in the
+    // sidebar, and the early return below would otherwise swallow it.
+    if (samePins && wasTruncated === current.truncated) {
       current.pins = next.concat(pending);
       return;
     }
@@ -2377,6 +2385,7 @@ async function init(config) {
       hydrationToken: 0,
       hydrationRunning: false,
       pendingMove: null,
+      truncated: false,
       composing: false,
       composeListOpen: false,
       qaLauncher: null,

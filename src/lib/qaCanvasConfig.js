@@ -48,7 +48,7 @@ export async function writeCanvasQaConfig(canvasKey, patch = {}, { by = null } =
     updatedAt: new Date().toISOString(),
   };
   try {
-    await kvsSet(KEY(canvasKey), { version: 1, ...next });
+    await kvsSet(KEY(canvasKey), { ...next });
     return next;
   } catch (e) {
     console.error('[JiraTack] QA canvas config write failed:', e && e.message ? e.message : e);

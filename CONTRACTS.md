@@ -321,19 +321,25 @@ Success:  { pins: [PinRecord], canvasKey, canvasName, canvasHasThumbnail, config
 response always includes `canvasKey` and the record's **current** label in `canvasName`, so a
 client that sent a key still displays the name after a rename.
 
-Behaviour:
+Behaviour (read model; Jira search is the repair path, not the read path):
 
-1. Normalise `url` per §6.1.
+1. Normalise `url` per §6.1; resolve the canvas per §4.8e. Without a canvas key there is no index bucket: keep the legacy full scan (step 5) for those rare unresolvable canvases.
 
-2. Search `labels = "jiratack"` with `properties: ["com.jiratack.metadata"]`, pages of 100, scanning up to 2,000 issues (§7.1).
+2. Read the read-model entries: the url bucket for `(canonicalUrl(url), canvasKey)` and the canvas entry for the key. A complete url bucket (pair read) or a complete canvas entry (`all: true`) serves from the index: empty means zero Jira calls; otherwise one `key in (...)` search per 100 keys.
 
-3. Skip issues without metadata; skip a canvas mismatch (a ticket matches when its `pin.canvasId` equals the resolved key, or its `pin.canvas` is one of the record's names); unless `all` is true, skip URL mismatch after normalisation.
+3. No usable entry: repair once from Jira (the full scan of step 5) and heal the index — unless the per-installation hourly repair budget (20) is spent, in which case serve nothing with `truncated: true`. A `complete` flag is only set when the scan saw everything: a truncated scan heals keys but never completes.
 
-4. Skip any issue whose status is literally named `Removed` (case-insensitive); those never reach the client, whatever the rule says (D38).
+4. Fetched issues go through the same per-issue checks as the scan (steps 5–7 below applied per key).
 
-5. Filter by `permittedProjects`; guests are additionally confined to `permittedCanvases` (`canAccessCanvas` returns `INSUFFICIENT_SCOPE` before the scan).
+5. Full scan (repair and legacy path only): `labels = "jiratack"` with `properties: ["com.jiratack.metadata"]`, pages of 100, scanning up to 2,000 issues (§7.1).
 
-6. Stamp each pin with `filtered` per §7.2 and return. `truncated: true` means the list may be incomplete: the scan cap was reached, the repair budget was spent, or Jira rate-limited the read mid-render. In the storm case the pins that already arrived are kept.
+6. Skip issues without metadata; skip a canvas mismatch (a ticket matches when its `pin.canvasId` equals the resolved key, or its `pin.canvas` is one of the record's names); unless `all` is true, skip URL mismatch after normalisation.
+
+7. Skip any issue whose status is literally named `Removed` (case-insensitive); those never reach the client, whatever the rule says (D38).
+
+8. Filter by `permittedProjects`; guests are additionally confined to `permittedCanvases` (`canAccessCanvas` returns `INSUFFICIENT_SCOPE` before anything is read).
+
+9. Stamp each pin with `filtered` per §7.2 and return. `truncated: true` means the list may be incomplete: the scan cap was reached, the repair budget was spent, or Jira rate-limited the read mid-render. In the storm case the pins that already arrived are kept. The client surfaces a partial-list notice and retries on the next trigger.
 
 **URL matching is a client concern.** The SDK always requests the whole canvas (`all: true`) and filters by `pin.url` at render time, because the reviewer can switch between `smart`, `exact` and `path` without another request (D23, §6.4). The `url` parameter and `all: false` remain implemented for non-SDK callers; that path compares `normalizeUrl(url)` against `normalizeUrl(pin.url)`.
 
@@ -401,6 +407,8 @@ Server behaviour:
    filed* and does not add a second pin for that key. A successful create writes
    the record immediately after Jira accepts, before metadata and attachments.
    Change the summary or the element to file a second ticket deliberately.
+   Both the created and the deduplicated path refresh the read-model index
+   (`rm:url:*`, `rm:canvas:*`) for the ticket's key.
 
 3b. When `textChange` is present it must be an object with non-empty `original` and `suggested` strings, each ≤ 2,000 chars → else `VALIDATION_ERROR`. It is normalised and stored in the property; the client also includes the pair in the description body (§8.4).
 

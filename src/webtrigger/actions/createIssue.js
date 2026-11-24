@@ -264,6 +264,13 @@ export async function createIssue(payload, claims) {
   });
   const recent = await findRecentDuplicate(dedupe);
   if (recent) {
+    // The ticket predates this read — but maybe also the index. Refresh its
+    // entries so a deduplicated create still heals instead of just hitting.
+    try {
+      await recordPinInIndex({ canvasKey: canvasKey || null, url: canonical, issueKey: recent.key });
+    } catch (e) {
+      // Best-effort; the repair path covers a miss.
+    }
     return {
       ok: true,
       data: {

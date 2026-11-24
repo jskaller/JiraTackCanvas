@@ -2535,6 +2535,31 @@ async function main() {
           return parsed.includes('TEST-2') ? parsed : null;
         }, { timeout: 10000, interval: 250 });
 
+        // Partial renders say so: a truncated refresh shows the notice. The
+        // forced channel refresh bypasses the coalesce window.
+        servers.state.forceTruncated = true;
+        await page.evaluate(`(async () => {
+          const channel = new window.BroadcastChannel('jiratack-pins-v1');
+          channel.postMessage({ type: 'pins-changed', canvasName: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
+          channel.close();
+        })();`);
+        const truncatedNote = await waitFor(async () => {
+          const text = await page.evaluate("(() => { const el = document.querySelector('.jiratack-truncated'); return el ? el.textContent : null; })()");
+          return text && text.includes('part of the list') ? text : null;
+        }, { timeout: 10000, interval: 250 });
+        record('a truncated refresh shows the partial-list notice', truncatedNote !== null, String(truncatedNote));
+        // Clear the notice with a full refresh so later assertions see clean state.
+        servers.state.forceTruncated = false;
+        await page.evaluate(`(async () => {
+          const channel = new window.BroadcastChannel('jiratack-pins-v1');
+          channel.postMessage({ type: 'pins-changed', canvasName: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
+          channel.close();
+        })();`);
+        await waitFor(async () => {
+          const gone = await page.evaluate("!document.querySelector('.jiratack-truncated')");
+          return gone === true ? gone : null;
+        }, { timeout: 10000, interval: 250 });
+
         // --- status filter (D38) ---------------------------------------------
         // A Done ticket follows the project rule: hidden everywhere by default,
         // revealed by View All, hidden again by Filter By Status.

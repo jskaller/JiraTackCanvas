@@ -800,6 +800,14 @@ export function renderSidebar(container, options) {
     }
   }
 
+  if (options.truncated && !options.loading && !loadError && !composing) {
+    list.appendChild(make(
+      'div',
+      'jiratack-truncated',
+      'Showing part of the list — the rest could not be loaded right now.',
+    ));
+  }
+
   if (composing) {
     renderComposeList();
   } else if (loadError && (!isUniversal || universalHasCanvas)) {
