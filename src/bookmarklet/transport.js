@@ -98,7 +98,7 @@ function ensureDictListener() {
  * fetches on a miss. Resolves the result envelope ({ok, data, cached}); a
  * transport failure rejects and the caller falls back to the direct path.
  */
-function bridgeDictRequest(apiUrl, payload, headers, timeoutMs) {
+function bridgeDictRequest(apiUrl, dict, headers, timeoutMs) {
   ensureDictListener();
   return new Promise((resolve, reject) => {
     sequence += 1;
@@ -115,15 +115,18 @@ function bridgeDictRequest(apiUrl, payload, headers, timeoutMs) {
       type: 'dict-request',
       requestId,
       apiUrl,
-      payload,
+      kind: dict.kind,
+      id: dict.id,
+      version: dict.version,
+      payload: { action: dict.action, payload: dict.actionPayload },
       headers: headers || {},
     }, '*');
   });
 }
 
-export async function postDictRequest(config, payload, headers) {
+export async function postDictRequest(config, dict, headers) {
   const requestHeaders = { 'Content-Type': 'application/json', ...(headers || {}) };
-  return bridgeDictRequest(config.apiUrl, payload, requestHeaders);
+  return bridgeDictRequest(config.apiUrl, dict, requestHeaders);
 }
 
 export async function postJson(config, payload, headers) {

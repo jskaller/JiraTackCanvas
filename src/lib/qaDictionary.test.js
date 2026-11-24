@@ -105,3 +105,13 @@ test('an empty word is ignored rather than stored', async () => {
   assert.deepEqual(await addDictionaryWord('  '), []);
   assert.deepEqual(await readDictionary(), []);
 });
+
+test('every content write bumps the cache revision', async () => {
+  const { readDictionaryRecord } = await import('./qaDictionary.js');
+  await addDictionaryWord('montefiore');
+  assert.equal((await readDictionaryRecord()).version, 1);
+  await addDictionaryWord('paclitaxel');
+  assert.equal((await readDictionaryRecord()).version, 2);
+  await removeDictionaryWord('montefiore');
+  assert.equal((await readDictionaryRecord()).version, 3);
+});

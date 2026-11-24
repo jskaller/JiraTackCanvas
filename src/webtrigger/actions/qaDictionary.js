@@ -4,6 +4,7 @@ import {
   addDictionaryWord,
   importDictionaryCsv,
   readDictionary,
+  readDictionaryRecord,
   removeDictionaryWord,
 } from '../../lib/qaDictionary.js';
 import { readCanvasQaConfig, writeCanvasQaConfig } from '../../lib/qaCanvasConfig.js';
@@ -115,9 +116,10 @@ export async function qaDictionary(payload, claims) {
     };
   }
 
-  const [words, config] = await Promise.all([
+  const [words, config, record] = await Promise.all([
     readDictionary(),
     request.canvasId ? readCanvasQaConfig(request.canvasId) : Promise.resolve(null),
+    readDictionaryRecord(),
   ]);
   return {
     ok: true,
@@ -125,6 +127,9 @@ export async function qaDictionary(payload, claims) {
       words,
       // No canvas means "the installation default", which is on.
       enabled: config ? config.customTerms : true,
+      // Revision validator for the client cache: the dictionary revision plus
+      // the canvas switch revision. Either write must invalidate the entry.
+      version: `${(record && record.version) || 0}:${(config && config.updatedAt) || ''}`,
     },
   };
 }

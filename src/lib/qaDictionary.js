@@ -50,14 +50,18 @@ function entryOf(value) {
   };
 }
 
-export async function readDictionary() {
-  let stored;
+/** Raw record: words plus the revision validator for the client cache. */
+export async function readDictionaryRecord() {
   try {
-    stored = await kvsGet(KEY);
+    return (await kvsGet(KEY)) || null;
   } catch (e) {
     console.error('[JiraTack] QA dictionary read failed:', e && e.message ? e.message : e);
-    return [];
+    return null;
   }
+}
+
+export async function readDictionary() {
+  const stored = await readDictionaryRecord();
   const raw = Array.isArray(stored && stored.words) ? stored.words : [];
   const seen = new Set();
   const entries = [];
@@ -79,8 +83,18 @@ async function writeDictionary(entries) {
     seen.add(entry.word);
     unique.push(entry);
   });
+  // Monotonic revision: the client cache keys on it, so every content change
+  // must move it. A hardcoded constant here once served every browser a
+  // stale dictionary with no way to tell.
+  let revision = 0;
   try {
-    await kvsSet(KEY, { version: 3, words: unique, updatedAt: new Date().toISOString() });
+    const prior = await kvsGet(KEY);
+    revision = Number((prior && prior.version) || 0) || 0;
+  } catch (e) {
+    // A failed read still writes; the revision just restarts.
+  }
+  try {
+    await kvsSet(KEY, { version: revision + 1, words: unique, updatedAt: new Date().toISOString() });
     return unique;
   } catch (e) {
     console.error('[JiraTack] QA dictionary write failed:', e && e.message ? e.message : e);

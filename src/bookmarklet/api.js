@@ -123,18 +123,13 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'qaToggleFinding', payload, true);
   }
 
-  /** Uploaded language packs: the list and one pair's text. */
-  async function getQaLangPack(config, session, payload) {
-    return postAction(config, session, 'qaLangPack', payload || { op: 'list' }, true);
-  }
-
   /**
-   * Versioned dictionary fetch (revised data flow doc §3). On the extension
+   * Versioned word-list fetch (revised data flow doc §3). On the extension
    * channel the background serves version-hits from local storage; on a miss
    * — or anywhere without an extension — this is the direct get. Anything
    * unexpected falls back to the direct path rather than failing the run.
    */
-  async function getCachedLangPack(config, session, { id, version }) {
+  async function getCachedWordList(config, session, kind, action, id, version, getPayload) {
     if (
       config && config.channel === 'extension'
       && typeof window !== 'undefined'
@@ -144,20 +139,42 @@ export function createApiClient(options = {}) {
         const headers = { 'Content-Type': 'application/json' };
         if (session && session.jwt) headers.Authorization = `Bearer ${session.jwt}`;
         const result = await postDictRequest(config, {
-          action: 'qaLangPack',
-          payload: { op: 'get', id },
+          kind,
           id,
-          version: typeof version === 'string' ? version : '',
+          version: version === undefined || version === null ? '' : version,
+          action,
+          actionPayload: getPayload,
         }, headers);
-        if (result && result.ok === true && result.data
-          && typeof result.data.aff === 'string' && typeof result.data.dic === 'string') {
+        if (result && result.ok === true && result.data && result.data.version) {
           return result.data;
         }
       } catch (e) {
         // fall through to the direct path
       }
     }
-    return getQaLangPack(config, session, { op: 'get', id });
+    return postAction(config, session, action, getPayload, true);
+  }
+
+  /** Uploaded language packs: the list and one pair's text. */
+  async function getQaLangPack(config, session, payload) {
+    return postAction(config, session, 'qaLangPack', payload || { op: 'list' }, true);
+  }
+
+  async function getCachedLangPack(config, session, { id, version }) {
+    return getCachedWordList(config, session, 'langpack', 'qaLangPack', id, version, { op: 'get', id });
+  }
+
+  /** Sector word packs: one pack's words, versioned. */
+  async function getCachedWordPack(config, session, { id, version }) {
+    return getCachedWordList(config, session, 'wordpack', 'qaWordPacks', id, version, { op: 'words', id });
+  }
+
+  async function getCachedDictionary(config, session, { version, canvasId }) {
+    const id = canvasId ? `site:${canvasId}` : 'site';
+    return getCachedWordList(config, session, 'dictionary', 'qaDictionary', id, version, {
+      op: 'get',
+      canvasId,
+    });
   }
 
   /** Sector word packs: catalogue, one pack's words, canvas switch. */
@@ -283,6 +300,8 @@ export function createApiClient(options = {}) {
     getQaWordPacks,
     getQaLangPack,
     getCachedLangPack,
+    getCachedWordPack,
+    getCachedDictionary,
     getQaTickets,
     listCanvasesForUser,
     createCanvas,
@@ -315,6 +334,8 @@ export const getQaDictionary = browserClient.getQaDictionary;
 export const getQaWordPacks = browserClient.getQaWordPacks;
 export const getQaLangPack = browserClient.getQaLangPack;
 export const getCachedLangPack = browserClient.getCachedLangPack;
+export const getCachedWordPack = browserClient.getCachedWordPack;
+export const getCachedDictionary = browserClient.getCachedDictionary;
 export const getQaTickets = browserClient.getQaTickets;
 export const listCanvasesForUser = browserClient.listCanvasesForUser;
 export const createCanvas = browserClient.createCanvas;

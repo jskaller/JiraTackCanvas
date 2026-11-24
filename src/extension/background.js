@@ -1303,24 +1303,25 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   // the largest thing the API serves and the page re-fetched them on every
   // load. One copy per pack lives in chrome.storage.local under a byte budget
   // with oldest-first eviction; hits never touch the network or Forge.
-  var DICT_KEY_PREFIX = 'jiratack:dict:';
+  var DICT_KEY_PREFIX = 'jiratack:wordlist:';
   var DICT_BUDGET_BYTES = 8 * 1024 * 1024;
 
-  function dictCacheKey(id) {
-    return DICT_KEY_PREFIX + String(id || '');
+  function dictCacheKey(kind, id) {
+    return DICT_KEY_PREFIX + String(kind || '') + ':' + String(id || '');
   }
 
   function dictEntryBytes(entry) {
     try {
-      return (entry && typeof entry.aff === 'string' ? entry.aff.length : 0)
-        + (entry && typeof entry.dic === 'string' ? entry.dic.length : 0);
+      var text = JSON.stringify(entry && entry.data);
+      if (typeof Buffer !== 'undefined' && Buffer.byteLength) return Buffer.byteLength(text, 'utf8');
+      return text.length;
     } catch (e) {
       return 0;
     }
   }
 
-  function storeDictEntry(id, entry, done) {
-    var key = dictCacheKey(id);
+  function storeDictEntry(kind, id, entry, done) {
+    var key = dictCacheKey(kind, id);
     var size = dictEntryBytes(entry);
     chrome.storage.local.get(null, function (all) {
       if (chrome.runtime.lastError) {
@@ -1329,14 +1330,21 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       }
       var ours = [];
       var used = 0;
+      var stale = [];
       Object.keys(all || {}).forEach(function (k) {
+        // One-time cleanup of the pre-kind prefix from the first version of
+        // this cache; those entries are unreachable under the new keys.
+        if (k.indexOf('jiratack:dict:') === 0) {
+          stale.push(k);
+          return;
+        }
         if (k === key || k.indexOf(DICT_KEY_PREFIX) !== 0) return;
         var entryBytes = dictEntryBytes(all[k]);
         used += entryBytes;
         ours.push({ key: k, at: (all[k] && all[k].storedAt) || 0, bytes: entryBytes });
       });
       ours.sort(function (a, b) { return a.at - b.at; });
-      var remove = [];
+      var remove = stale.slice();
       while (used + size > DICT_BUDGET_BYTES && ours.length > 0) {
         var victim = ours.shift();
         used -= victim.bytes;
@@ -1362,29 +1370,31 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     (function handleDict() {
       var dictTabId = sender.tab.id;
       var dictRequestId = message.requestId;
+      var dictKind = typeof message.kind === 'string' && message.kind ? message.kind : '';
       var dictId = typeof message.id === 'string' ? message.id : '';
-      var dictVersion = typeof message.version === 'string' ? message.version : '';
+      var dictVersion = message.version;
       var dictUrl = typeof message.apiUrl === 'string' ? message.apiUrl : '';
+      var cacheKey = dictCacheKey(dictKind, dictId);
       var reply = function (payload) {
         payload.type = 'jiratack-dict-result';
         payload.requestId = dictRequestId;
         sendToTab(dictTabId, payload);
       };
       withConfig(function (stored) {
-        // Only the configured endpoint and a named pack: same proxy guard as
-        // jiratack-api, plus the pack id the page asked about.
-        if (!stored || !stored.apiUrl || dictUrl !== stored.apiUrl || !dictId) {
+        // Only the configured endpoint and a named list: same proxy guard as
+        // jiratack-api, plus the kind and id the page asked about.
+        if (!stored || !stored.apiUrl || dictUrl !== stored.apiUrl || !dictKind || !dictId) {
           reply({ error: 'That endpoint is not the configured JiraTack API.' });
           return;
         }
-        chrome.storage.local.get([dictCacheKey(dictId)], function (found) {
-          var hit = !chrome.runtime.lastError && found ? found[dictCacheKey(dictId)] : null;
-          if (hit && String(hit.version) === String(dictVersion) && typeof hit.aff === 'string' && typeof hit.dic === 'string') {
+        chrome.storage.local.get([cacheKey], function (found) {
+          var hit = !chrome.runtime.lastError && found ? found[cacheKey] : null;
+          if (hit && hit.version && String(hit.version) === String(dictVersion) && hit.data) {
             hit.storedAt = Date.now();
             var touch = {};
-            touch[dictCacheKey(dictId)] = hit;
+            touch[cacheKey] = hit;
             chrome.storage.local.set(touch, function () { void chrome.runtime.lastError; });
-            reply({ ok: true, cached: true, data: { id: dictId, name: hit.name, version: hit.version, aff: hit.aff, dic: hit.dic } });
+            reply({ ok: true, cached: true, data: hit.data });
             return;
           }
           fetch(dictUrl, {
@@ -1396,18 +1406,18 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
               var body = null;
               try { body = JSON.parse(text); } catch (e) { body = null; }
               var data = body && body.ok === true ? body.data : null;
-              if (data && typeof data.aff === 'string' && typeof data.dic === 'string') {
-                storeDictEntry(dictId, {
+              // Cacheable means versioned: a falsy version is "no record",
+              // and caching that would pin a transient empty read forever.
+              if (data && data.version) {
+                storeDictEntry(dictKind, dictId, {
                   version: data.version,
-                  name: data.name,
-                  aff: data.aff,
-                  dic: data.dic,
+                  data: data,
                 }, function () { void chrome.runtime.lastError; });
                 reply({ ok: true, cached: false, data: data });
                 return;
               }
-              // Errors (NOT_FOUND, UPGRADE_REQUIRED) pass through uncached.
-              reply({ ok: false, data: data, error: (body && body.error && body.error.message) || undefined });
+              // Errors and unversioned answers pass through uncached.
+              reply({ ok: !!data, data: data, error: (body && body.error && body.error.message) || undefined });
             });
           }, function (error) {
             reply({ error: (error && error.message) || 'The request failed.' });

@@ -855,6 +855,9 @@ Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
 Success:  { ok: true, data: {
               words: [{ word, definition, addedBy, addedAt, source }],
               enabled?: boolean,
+              version: "<dictRevision>:<canvasSwitchRevision>" (get only;
+                the client cache validator — either half changing
+                invalidates the entry),
               added?, duplicates?, rejected?: [{ row, reason, value }],
               preview?: boolean } }
 ```

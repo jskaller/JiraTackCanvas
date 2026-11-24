@@ -77,7 +77,8 @@ window.addEventListener('message', function (event) {
         payload: data.payload,
         headers: dictHeaders,
         id: typeof data.id === 'string' ? data.id : '',
-        version: typeof data.version === 'string' ? data.version : '',
+        version: data.version,
+        kind: typeof data.kind === 'string' ? data.kind : '',
       }, function () {
         void chrome.runtime.lastError;
       });

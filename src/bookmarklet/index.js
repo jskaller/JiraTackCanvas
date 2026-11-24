@@ -1,5 +1,5 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getQaLangPack, getCachedLangPack, searchUsers } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getQaLangPack, getCachedLangPack, getCachedWordPack, getCachedDictionary, searchUsers } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
@@ -821,11 +821,15 @@ function handleTextChangeToggle(pin) {
 async function ensurePackWords(ids) {
   if (!current) return;
   const cache = current.qaPackWordCache || {};
+  const versions = {};
+  for (const pack of current.qaPackCatalogue || []) {
+    if (pack && pack.id) versions[pack.id] = pack.version;
+  }
   const wanted = Array.from(new Set(Array.isArray(ids) ? ids : []));
   await Promise.all(wanted.map(async (id) => {
     if (Array.isArray(cache[id])) return;
     try {
-      const data = await getQaWordPacks(current.config, current.session, { op: 'words', id });
+      const data = await getCachedWordPack(current.config, current.session, { id, version: versions[id] });
       cache[id] = data && Array.isArray(data.words) ? data.words : [];
     } catch (e) {
       cache[id] = [];
@@ -953,10 +957,14 @@ function renderPinsAndSidebar() {
     current.qaDictionaryLoaded = false;
   } else if (!current.qaDictionaryLoaded) {
     current.qaDictionaryLoaded = true;
-    getQaDictionary(config, session, { op: 'get', canvasId: current.canvasName || undefined })
+    getCachedDictionary(config, session, {
+        version: current.qaDictionaryVersion,
+        canvasId: current.canvasName || undefined,
+      })
       .then((data) => {
         if (!current) return;
         current.qaDictionary = (data && data.words) || [];
+        if (data && data.version) current.qaDictionaryVersion = data.version;
         current.qaCustomTermsEnabled = !data || data.enabled !== false;
         if (current.qaLauncher) {
           current.qaLauncher.setDictionary(current.qaDictionary, current.qaCustomTermsEnabled);
@@ -2595,6 +2603,9 @@ async function init(config) {
             definition: definition || '',
             canvasId: current.canvasName || undefined,
           });
+          // Writes bypass the cache; drop the validator so the next read
+          // refetches instead of serving the pre-write copy.
+          if (current) current.qaDictionaryVersion = null;
           if (current) current.qaDictionary = (data && data.words) || [];
           return current ? current.qaDictionary : [];
         },
@@ -2605,6 +2616,7 @@ async function init(config) {
             word,
             canvasId: current.canvasName || undefined,
           });
+          if (current) current.qaDictionaryVersion = null;
           if (current) current.qaDictionary = (data && data.words) || [];
           return current ? current.qaDictionary : [];
         },
@@ -2615,6 +2627,9 @@ async function init(config) {
             canvasId: current.canvasName,
             enabled: Boolean(enabled),
           });
+          // The switch revision is part of the validator; drop it so the next
+          // read refetches instead of serving the pre-toggle copy.
+          if (current) current.qaDictionaryVersion = null;
           if (current) current.qaCustomTermsEnabled = !data || data.enabled !== false;
           return current ? current.qaCustomTermsEnabled : true;
         },

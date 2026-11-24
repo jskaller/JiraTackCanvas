@@ -2293,7 +2293,7 @@ async function main() {
 
         // Dictionary cache: the first fetch misses the background store, the
         // second identical fetch is served locally without touching Forge.
-        const dictRoundTrip = async (version) => page.evaluate(`(async () => {
+        const dictRoundTrip = async (kind, action, id, version) => page.evaluate(`(async () => {
           const requestId = 'dict-' + String(Date.now()) + '-' + String(Math.floor(Math.random() * 1e9));
           const done = new Promise((resolve) => {
             const onMessage = (event) => {
@@ -2302,7 +2302,7 @@ async function main() {
               if (data.requestId !== requestId) return;
               window.removeEventListener('message', onMessage);
               window.clearTimeout(timer);
-              resolve(JSON.stringify({ ok: data.ok === true, cached: data.cached === true, dic: (data.data && data.data.dic) || null, version: (data.data && data.data.version) ?? null }));
+              resolve(JSON.stringify({ ok: data.ok === true, cached: data.cached === true, words: (data.data && data.data.words) || null, dic: (data.data && data.data.dic) || null, version: (data.data && data.data.version) ?? null }));
             };
             window.addEventListener('message', onMessage);
             const timer = window.setTimeout(() => {
@@ -2314,21 +2314,30 @@ async function main() {
             source: 'jiratack',
             type: 'dict-request',
             requestId,
+            kind: ${JSON.stringify(kind)},
             apiUrl: ${JSON.stringify(servers.apiUrl)},
-            payload: { action: 'qaLangPack', payload: { op: 'get', id: 'pt' } },
-            id: 'pt',
+            payload: { action: ${JSON.stringify(action)}, payload: ${JSON.stringify({ op: kind === 'wordpack' ? 'words' : 'get', id })} },
+            id: ${JSON.stringify(id)},
             version: ${JSON.stringify(version)},
             headers: { 'Content-Type': 'application/json' },
           }, '*');
           return done;
         })()`);
-        const dictMiss = JSON.parse(await dictRoundTrip('1'));
-        const dictHit = JSON.parse(await dictRoundTrip('1'));
+        const dictMiss = JSON.parse(await dictRoundTrip('langpack', 'qaLangPack', 'pt', '__cold__'));
+        const dictHit = JSON.parse(await dictRoundTrip('langpack', 'qaLangPack', 'pt', dictMiss.version));
         record(
           'qa: the background caches the uploaded pack by version',
           dictMiss.ok === true && dictMiss.cached === false && /ola/.test(String(dictMiss.dic))
             && dictHit.ok === true && dictHit.cached === true && dictHit.version === dictMiss.version,
           JSON.stringify({ miss: dictMiss.cached, hit: dictHit.cached }),
+        );
+        const packMiss = JSON.parse(await dictRoundTrip('wordpack', 'qaWordPacks', 'medical', '__cold__'));
+        const packHit = JSON.parse(await dictRoundTrip('wordpack', 'qaWordPacks', 'medical', packMiss.version));
+        record(
+          'qa: the background caches word packs by version too',
+          packMiss.ok === true && packMiss.cached === false && Array.isArray(packMiss.words)
+            && packHit.ok === true && packHit.cached === true,
+          JSON.stringify({ miss: packMiss.cached, hit: packHit.cached }),
         );
 
         // A dictionary that does not match the page is said out loud after the
