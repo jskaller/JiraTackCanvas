@@ -8,6 +8,8 @@ import { generateSessionJwt } from '../../lib/tokens.js';
 import { errorResponse, errorResult } from '../../lib/errors.js';
 import { resolveWebtriggerUrls } from '../../lib/webtriggerUrls.js';
 import { createSeedTicket } from '../../lib/canvas.js';
+import { isGeneratedCanvasKey } from '../../lib/canvasIdentity.js';
+import { setSeedTicketArchived, deleteSeedTicket } from '../../lib/canvasTickets.js';
 import { invalidateCanvasSummary } from './dashboard.js';
 import { prefillConfigKey, normalizePrefillFields, readCanvasPrefill } from '../../lib/fieldPrefill.js';
 import {
@@ -1527,10 +1529,28 @@ export async function deleteCanvas(context, payload) {
     return errorResult('INTERNAL', e && e.message ? e.message : String(e));
   }
 
+  // The seed ticket goes with the canvas. Delete permission is commonly
+  // withheld: then a marker label is left instead, and the response says so.
+  let seedTicket = 'none';
+  if (canvasKey && !isGeneratedCanvasKey(canvasKey)) {
+    try {
+      const removed = await deleteSeedTicket(canvasKey);
+      if (removed.deleted) seedTicket = 'deleted';
+      else if (removed.marked) seedTicket = 'marked';
+      else {
+        seedTicket = 'kept';
+        if (!removed.ok) console.error('[JiraTack] Seed ticket not deleted:', removed.error && removed.error.code);
+      }
+    } catch (e) {
+      console.error('[JiraTack] Seed ticket deletion failed:', e && e.message ? e.message : e);
+      seedTicket = 'kept';
+    }
+  }
+
   await invalidateCanvasSummary(context && context.accountId);
   return {
     ok: true,
-    data: { canvasKey: canvasKey || null, canvasName: displayName, deleted: true, ticketCount: canvasIssues.length },
+    data: { canvasKey: canvasKey || null, canvasName: displayName, deleted: true, ticketCount: canvasIssues.length, seedTicket },
   };
 }
 
@@ -1560,6 +1580,16 @@ export async function archiveCanvas(context, payload) {
     if (canvasKey) await setCanvasArchived(canvasKey, true);
   } catch (e) {
     return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+  }
+
+  // The seed ticket carries a marker so the archive is visible in Jira too.
+  // Best-effort: the record is the source of truth.
+  if (canvasKey && !isGeneratedCanvasKey(canvasKey)) {
+    try {
+      await setSeedTicketArchived(canvasKey, true);
+    } catch (e) {
+      console.error('[JiraTack] Seed ticket archive marker failed:', e && e.message ? e.message : e);
+    }
   }
 
   await invalidateCanvasSummary(context && context.accountId);

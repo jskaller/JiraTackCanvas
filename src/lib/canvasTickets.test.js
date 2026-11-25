@@ -164,3 +164,74 @@ test('an attachment without an inline ref is repaired without re-uploading', asy
   assert.ok(!apiCalls().some((c) => c.method === 'POST' && c.path.includes('/attachments')), 'no re-upload');
   assert.equal(putBody.fields.description.content[0].content[0].attrs.id, '10000');
 });
+
+test('archiving adds the marker label without touching the rest', async () => {
+  const { setSeedTicketArchived } = await import('./canvasTickets.js');
+  onPath('/rest/api/3/issue/TEST-9?fields=labels', () => jsonResponse(200, {
+    fields: { labels: ['jiratack'] },
+  }), { method: 'GET' });
+  let putBody = null;
+  onPath('/rest/api/3/issue/TEST-9', (request) => {
+    putBody = request.body;
+    return jsonResponse(200, {});
+  }, { method: 'PUT' });
+
+  const result = await setSeedTicketArchived('TEST-9', true);
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(putBody.fields.labels, ['jiratack', 'jiratack-archived']);
+});
+
+test('unarchiving removes only the marker', async () => {
+  const { setSeedTicketArchived } = await import('./canvasTickets.js');
+  onPath('/rest/api/3/issue/TEST-9?fields=labels', () => jsonResponse(200, {
+    fields: { labels: ['jiratack', 'jiratack-archived', 'keep-me'] },
+  }), { method: 'GET' });
+  let putBody = null;
+  onPath('/rest/api/3/issue/TEST-9', (request) => {
+    putBody = request.body;
+    return jsonResponse(200, {});
+  }, { method: 'PUT' });
+
+  const result = await setSeedTicketArchived('TEST-9', false);
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(putBody.fields.labels, ['jiratack', 'keep-me']);
+});
+
+test('a deleted seed ticket is gone for good', async () => {
+  const { deleteSeedTicket } = await import('./canvasTickets.js');
+  onPath('/rest/api/3/issue/TEST-9', () => jsonResponse(204, ''), { method: 'DELETE' });
+
+  const result = await deleteSeedTicket('TEST-9');
+
+  assert.deepEqual(result, { ok: true, deleted: true, marked: false });
+});
+
+test('a refused delete leaves a marker instead of failing', async () => {
+  const { deleteSeedTicket } = await import('./canvasTickets.js');
+  onPath('/rest/api/3/issue/TEST-9', () => jsonResponse(403, {}), { method: 'DELETE' });
+  onPath('/rest/api/3/issue/TEST-9?fields=labels', () => jsonResponse(200, {
+    fields: { labels: ['jiratack'] },
+  }), { method: 'GET' });
+  let putBody = null;
+  onPath('/rest/api/3/issue/TEST-9', (request) => {
+    putBody = request.body;
+    return jsonResponse(200, {});
+  }, { method: 'PUT' });
+
+  const result = await deleteSeedTicket('TEST-9');
+
+  assert.deepEqual(result, { ok: true, deleted: false, marked: true });
+  assert.deepEqual(putBody.fields.labels, ['jiratack', 'jiratack-deleted']);
+});
+
+test('a 429 on delete is retryable, not silent', async () => {
+  const { deleteSeedTicket } = await import('./canvasTickets.js');
+  onPath('/rest/api/3/issue/TEST-9', () => jsonResponse(429, {}, { 'Retry-After': '20' }), { method: 'DELETE' });
+
+  const result = await deleteSeedTicket('TEST-9');
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'RATE_LIMITED');
+});

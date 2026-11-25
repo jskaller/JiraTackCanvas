@@ -1141,7 +1141,7 @@ No seat is required to call it: a user without a JiraTack seat still needs a wor
 ### 4.8 `deleteCanvas` / `archiveCanvas`
 
 ```text
-deleteCanvas(context, payload)  → { ok, data: { canvasKey, canvasName, deleted: true, ticketCount } }
+deleteCanvas(context, payload)  → { ok, data: { canvasKey, canvasName, deleted: true, ticketCount, seedTicket } }
 archiveCanvas(context, payload) → { ok, data: { canvasKey, canvasName, archived: true } }
 Payload: { canvasKey?: string, canvasName?: string }   // key preferred (D42)
 ```
@@ -1149,7 +1149,8 @@ Payload: { canvasKey?: string, canvasName?: string }   // key preferred (D42)
 - Admin only. Resolves the key from `canvasKey` or the name index, then scans `labels = "jiratack"` (cap 2,000) matching `pin.canvasId` or any historical name.
 - Delete is refused while any ticket is not in status category `done` → `CANVAS_NOT_EMPTY` (409) with `{ openCount, total }`.
 - Delete appends every name to `deletedCanvases`, removes them from `archivedCanvases`, and deletes the canvas record (`canvas:<key>`) plus its pre-fill config (`canvasAux:<hash>`, D41).
-- Archive appends to `archivedCanvases` and keeps the auxiliary config (unarchive restores the canvas with its fields). Neither touches Jira issues.
+- The seed ticket (record key, when it is a real issue key rather than generated) goes with the canvas: deleted outright, else — permission commonly withheld — marked with the `jiratack-deleted` label. `seedTicket` reports `deleted | marked | kept | none`.
+- Archive appends to `archivedCanvases` and keeps the auxiliary config (unarchive restores the canvas with its fields). The seed ticket gains the `jiratack-archived` label (best-effort; the record is authoritative). Neither operation touches pin tickets.
 
 ### 4.8b `listTextFields` — admin only (D41)
 

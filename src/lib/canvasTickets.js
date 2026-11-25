@@ -17,6 +17,8 @@ import { attachScreenshot } from '../webtrigger/actions/attachments.js';
 export const MASTER_LABEL = 'jiratack-canvas-index';
 export const MASTER_SUMMARY = '[JiraTack] Canvas index';
 export const SEED_THUMBNAIL_FILENAME = 'jiratack-canvas-preview.png';
+export const SEED_ARCHIVED_LABEL = 'jiratack-archived';
+export const SEED_DELETED_LABEL = 'jiratack-deleted';
 
 /**
  * Attaches the canvas page capture to the seed ticket and references it
@@ -262,4 +264,83 @@ export async function ensureMasterTicket(projectKey) {
     // ignore — search finds it next time
   }
   return { ok: true, data: { key: created.key, created: true } };
+}
+
+async function readIssueLabels(issueKey) {
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=labels`);
+    if (!res.ok) return { ok: false, status: Number(res.status) || 0 };
+    const data = await res.json();
+    const labels = data && data.fields && Array.isArray(data.fields.labels) ? data.fields.labels : [];
+    return { ok: true, labels: labels.filter((l) => typeof l === 'string') };
+  } catch (e) {
+    return { ok: false, status: 0 };
+  }
+}
+
+async function writeIssueLabels(issueKey, labels) {
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { labels } }),
+    });
+    if (!res.ok) return { ok: false, status: Number(res.status) || 0, res };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, status: 0, res: null };
+  }
+}
+
+function withLabel(labels, label) {
+  return labels.includes(label) ? labels.slice() : [...labels, label];
+}
+
+function withoutLabel(labels, label) {
+  return labels.filter((l) => l !== label);
+}
+
+/**
+ * Marks (or unmarks) the seed ticket archived. Best-effort: the canvas
+ * record is the source of truth; a failed label write is logged by the
+ * caller, never fatal. Returns `{ ok }`.
+ */
+export async function setSeedTicketArchived(issueKey, archived) {
+  if (!issueKey) return { ok: false };
+  const current = await readIssueLabels(issueKey);
+  if (!current.ok) return { ok: false };
+  const next = archived ? withLabel(current.labels, SEED_ARCHIVED_LABEL) : withoutLabel(current.labels, SEED_ARCHIVED_LABEL);
+  if (next.length === current.labels.length && next.every((l, i) => l === current.labels[i])) {
+    return { ok: true };
+  }
+  const written = await writeIssueLabels(issueKey, next);
+  return { ok: written.ok };
+}
+
+/**
+ * Deletes the seed ticket when its canvas is deleted. Delete permission is
+ * commonly withheld, so 403/404 falls back to a marker label rather than
+ * failing the canvas deletion. Returns `{ ok, deleted, marked }`.
+ */
+export async function deleteSeedTicket(issueKey) {
+  if (!issueKey) return { ok: false, deleted: false, marked: false };
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) return { ok: true, deleted: true, marked: false };
+    if (Number(res.status) === 429) {
+      return { ...rateLimitedResult(res.status, () => responseHeader(res, 'Retry-After'), 'seed ticket deletion'), deleted: false, marked: false };
+    }
+    if (Number(res.status) === 403 || Number(res.status) === 404) {
+      // Cannot delete: leave a marker so the orphan is identifiable.
+      const current = await readIssueLabels(issueKey);
+      if (!current.ok) return { ok: false, deleted: false, marked: false };
+      const written = await writeIssueLabels(issueKey, withLabel(current.labels, SEED_DELETED_LABEL));
+      return { ok: written.ok, deleted: false, marked: written.ok };
+    }
+    return { ok: false, deleted: false, marked: false };
+  } catch (e) {
+    return { ok: false, deleted: false, marked: false };
+  }
 }

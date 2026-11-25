@@ -406,3 +406,69 @@ test('removing a stray record is admin-only', async () => {
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
 });
+
+test('archiveCanvas marks the seed ticket in Jira', async () => {
+  const record = await seedCanvas({ seedKey: 'TEST-9' });
+  onPath('/rest/api/3/issue/TEST-9?fields=labels', () => jsonResponse(200, {
+    fields: { labels: ['jiratack'] },
+  }), { method: 'GET' });
+  let putBody = null;
+  onPath('/rest/api/3/issue/TEST-9', (request) => {
+    putBody = request.body;
+    return jsonResponse(200, {});
+  }, { method: 'PUT' });
+
+  const result = await archiveCanvas(ADMIN_CONTEXT, { canvasName: record.name });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(putBody.fields.labels, ['jiratack', 'jiratack-archived']);
+});
+
+test('deleteCanvas deletes the seed ticket with the canvas', async () => {
+  const record = await seedCanvas({ seedKey: 'TEST-9' });
+  seedKvs({ 'installationConfig': { projects: {}, archivedCanvases: [], deletedCanvases: [] } });
+  onPath('/rest/api/3/search/jql', () => jsonResponse(200, searchPage([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: record.name, canvasId: record.key, url: 'https://example.com/' }),
+      statusCategory: 'done',
+      statusName: 'Done',
+    }),
+  ])));
+  onPath('/rest/api/3/issue/TEST-9', () => jsonResponse(204, ''), { method: 'DELETE' });
+
+  const result = await deleteCanvas(ADMIN_CONTEXT, { canvasName: record.name });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.seedTicket, 'deleted');
+  assert.equal(await readCanvasRecord(record.key), null);
+});
+
+test('deleteCanvas marks the seed ticket when Jira refuses the delete', async () => {
+  const record = await seedCanvas({ seedKey: 'TEST-9' });
+  seedKvs({ 'installationConfig': { projects: {}, archivedCanvases: [], deletedCanvases: [] } });
+  onPath('/rest/api/3/search/jql', () => jsonResponse(200, searchPage([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: record.name, canvasId: record.key, url: 'https://example.com/' }),
+      statusCategory: 'done',
+      statusName: 'Done',
+    }),
+  ])));
+  onPath('/rest/api/3/issue/TEST-9', () => jsonResponse(403, {}), { method: 'DELETE' });
+  onPath('/rest/api/3/issue/TEST-9?fields=labels', () => jsonResponse(200, {
+    fields: { labels: ['jiratack'] },
+  }), { method: 'GET' });
+  let putBody = null;
+  onPath('/rest/api/3/issue/TEST-9', (request) => {
+    putBody = request.body;
+    return jsonResponse(200, {});
+  }, { method: 'PUT' });
+
+  const result = await deleteCanvas(ADMIN_CONTEXT, { canvasName: record.name });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.seedTicket, 'marked');
+  assert.deepEqual(putBody.fields.labels, ['jiratack', 'jiratack-deleted']);
+  assert.equal(await readCanvasRecord(record.key), null);
+});
