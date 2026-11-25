@@ -1,0 +1,111 @@
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { resetKvs, seedKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetApi, onPath, jsonResponse, apiCalls } from '../../scripts/test-support/stubs/forge-api.mjs';
+import { defaultSeedProject, createSeedTicket } from './canvas.js';
+
+beforeEach(() => {
+  resetKvs();
+  resetApi();
+});
+
+test('no configured project means no default', () => {
+  assert.equal(defaultSeedProject({}, '*'), null);
+  assert.equal(defaultSeedProject({ canvasTicketProject: '' }, '*'), null);
+  assert.equal(defaultSeedProject({ canvasTicketProject: '  ' }, '*'), null);
+});
+
+test('app-identity contexts require the claim to include the project', () => {
+  const config = { canvasTicketProject: 'TEST' };
+  assert.equal(defaultSeedProject(config, '*'), 'TEST');
+  assert.equal(defaultSeedProject(config, ['TEST', 'OTHER']), 'TEST');
+  assert.equal(defaultSeedProject(config, ['OTHER']), null);
+  assert.equal(defaultSeedProject(config, undefined), null);
+});
+
+test('user-identity contexts trust Jira to enforce access natively', () => {
+  const config = { canvasTicketProject: 'test' };
+  assert.equal(defaultSeedProject(config, undefined, { enforceClaims: false }), 'TEST');
+  assert.equal(defaultSeedProject(config, ['OTHER'], { enforceClaims: false }), 'TEST');
+});
+
+function stubJira() {
+  onPath('/createmeta/TEST/issuetypes', () => jsonResponse(200, {
+    issueTypes: [{ id: '1', name: 'Task' }],
+  }));
+  onPath('/rest/api/3/issue', () => jsonResponse(201, { id: '10001', key: 'TEST-5' }), { method: 'POST' });
+  onPath('/rest/api/3/search/jql', () => jsonResponse(200, { issues: [], isLast: true }), { method: 'POST' });
+  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+}
+
+async function seedInstallConfig(extra = {}) {
+  seedKvs({
+    installationConfig: {
+      viewPermissionMode: 'per_user_projects',
+      projects: {},
+      archivedCanvases: [],
+      deletedCanvases: [],
+      configVersion: 'v',
+      updatedAt: 0,
+      schemaVersion: 1,
+      ...extra,
+    },
+  });
+}
+
+async function appRequester() {
+  const api = (await import('@forge/api')).default;
+  return api.asApp();
+}
+
+test('an explicit project always wins over the configured default', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+  onPath('/createmeta/OTHER/issuetypes', () => jsonResponse(200, {
+    issueTypes: [{ id: '1', name: 'Task' }],
+  }));
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Shopify + Example.com',
+    targetUrl: 'https://shopify.example/page',
+    projectKey: 'OTHER',
+    permittedProjects: ['TEST', 'OTHER'],
+  });
+  const create = apiCalls().find((entry) => entry.method === 'POST' && entry.path.startsWith('/rest/api/3/issue') && entry.body.fields.summary === 'Canvas created');
+  assert.equal(create.body.fields.project.key, 'OTHER');
+});
+
+test('the configured project is the default when claims allow it', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Shopify + Example.com',
+    targetUrl: 'https://shopify.example/page',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.projectKey, 'TEST');
+});
+
+test('a claim outside the configured project falls back to the legacy choice', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST', projects: { OTHER: { enabled: true } } });
+  stubJira();
+  onPath('/createmeta/OTHER/issuetypes', () => jsonResponse(200, {
+    issueTypes: [{ id: '1', name: 'Task' }],
+  }));
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Shopify + Example.com',
+    targetUrl: 'https://shopify.example/page',
+    permittedProjects: ['OTHER'],
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.projectKey, 'OTHER');
+});

@@ -1426,6 +1426,8 @@ export async function createCanvas(context, payload) {
       projectKey: payload && payload.projectKey,
       issueTypeId: payload && payload.issueTypeId,
       prefillFields: payload && payload.prefillFields,
+      // User identity: Jira enforces the admin's own access natively.
+      enforceClaims: false,
     });
     await invalidateCanvasSummary(context && context.accountId);
     return result;

@@ -612,7 +612,7 @@ Success:  { canvasName, canvasKey, key, id, projectKey }   // key = seed ticket 
 - A guest token never reaches this action (its scope is not allowlisted), and guest claims are always `isAdmin: false`.
 - The seed ticket is `summary: "Canvas created"`, description built with body text `JiraTack canvas created: <name>`, label `jiratack`, and metadata `{ pin: { canvas, url, position: "0,0", selector: null }, version: 1 }`.
 - `url` = canonical `targetUrl` if it is `http(s)`, else `https://example.com`.
-- Project is `payload.projectKey`, else the first enabled configured project the caller may use, else the first permitted project; none → `BAD_REQUEST`.
+- Project is `payload.projectKey`, else the installation's `canvasTicketProject` when the caller may use it (always for user-identity calls, where Jira enforces access natively; claim-scoped otherwise), else the first enabled configured project the caller may use, else the first permitted project; none → `BAD_REQUEST`.
 - Issue type is `payload.issueTypeId`, else the project config default, else the first non-subtask type; none → `BAD_REQUEST`.
 - A canvas **registry record** is created from the seed ticket key (`canvas:<key>`, `canvasName:<normalised>`). The seed ticket key is the canvas key (D42).
 - **Field pre-fills (D41)** are validated with `normalizePrefillFields` (≤ 10 rows; value ≤ 2,000 chars; `fieldId` must not be a managed field; legacy `{ label, value, mode }` rows are accepted) → else `BAD_REQUEST`. They are stored in KVS under `canvasAux:<sha256(canvasKey).slice(0,32)>` as `{ version: 2, projectKey, prefillFields }`; an empty list deletes the key, so a recreated canvas never inherits stale values. Storage failure → `INTERNAL`.

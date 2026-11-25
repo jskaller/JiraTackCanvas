@@ -1,5 +1,6 @@
 import { route } from '@forge/api';
 import { getInstallationConfig } from './config.js';
+import { ensureMasterTicket } from './canvasTickets.js';
 import { errorResult } from './errors.js';
 import { canonicalUrl } from '../shared/urlNormalize.js';
 import { buildIssueDescription } from './issueDescription.js';
@@ -9,8 +10,30 @@ import { normalizePrefillFields, prefillConfigKey } from './fieldPrefill.js';
 import { ensureCanvasRecord } from './canvasRegistry.js';
 import { resolveCanvasTarget } from './targetUrl.js';
 
-function chooseProject(config, permittedProjects, projectKey) {
+/**
+ * The config project's canvas-ticket home as the default seed project.
+ *
+ * Explicit projectKey always wins (handled by the caller). Otherwise the
+ * installation's canvasTicketProject applies — but only where it cannot
+ * escalate: in app-identity contexts the caller's claim scope must include
+ * it; in user-identity contexts (`enforceClaims: false`) Jira enforces the
+ * user's own access natively, so no check is needed here.
+ */
+export function defaultSeedProject(config, permittedProjects, options = {}) {
+  const raw = config && typeof config.canvasTicketProject === 'string' ? config.canvasTicketProject.trim() : '';
+  if (!raw) return null;
+  const key = raw.toUpperCase();
+  if (options.enforceClaims === false) return key;
+  if (permittedProjects === '*') return key;
+  if (Array.isArray(permittedProjects) && permittedProjects.includes(key)) return key;
+  return null;
+}
+
+function chooseProject(config, permittedProjects, projectKey, options = {}) {
   if (projectKey) return projectKey;
+
+  const def = defaultSeedProject(config, permittedProjects, options);
+  if (def) return def;
 
   const projects = config.projects || {};
   const configured = Object.keys(projects).filter((key) => !projects[key] || projects[key].enabled !== false);
@@ -48,6 +71,9 @@ export async function createSeedTicket(options) {
     issueTypeId,
     permittedProjects,
     prefillFields,
+    // False in user-identity contexts (admin UI), where Jira enforces the
+    // user's own access natively. True by default (webtrigger asApp).
+    enforceClaims = true,
   } = options;
 
   if (typeof canvasName !== 'string' || canvasName.trim().length === 0) {
@@ -61,7 +87,7 @@ export async function createSeedTicket(options) {
 
   const config = await getInstallationConfig();
 
-  const resolvedProject = chooseProject(config, permittedProjects, projectKey);
+  const resolvedProject = chooseProject(config, permittedProjects, projectKey, { enforceClaims });
   if (!resolvedProject) {
     return errorResult('BAD_REQUEST', 'No project is available to create the canvas in.');
   }
@@ -143,6 +169,17 @@ export async function createSeedTicket(options) {
     createdBy: reporterAccountId || null,
   });
   const canvasKey = registry && registry.record ? registry.record.key : created.key;
+
+  // The config project's index ticket, ensured lazily on first canvas
+  // creation. Best-effort: the canvas already exists, and the next canvas
+  // creation repairs a miss. Uses app identity — never the requester.
+  if (config.canvasTicketProject) {
+    try {
+      await ensureMasterTicket(config.canvasTicketProject);
+    } catch (e) {
+      console.error('[JiraTack] Canvas index ticket ensure failed:', e && e.message ? e.message : e);
+    }
+  }
 
   // Canvas field pre-fills (D41) live next to the ticket, not on it: the web
   // trigger reads them by canvas key for every pin it creates, and a Jira
