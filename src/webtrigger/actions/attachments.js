@@ -56,5 +56,17 @@ export async function attachScreenshot(issueKey, dataUrl, filenameOverride) {
     throw new Error(`Attachment upload failed with HTTP ${res.status}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
   }
 
+  // The attachment id lets callers reference the file inline (ADF media
+  // node). Callers that only need the upload ignore the return value.
+  let attachmentId = null;
+  try {
+    const uploaded = await res.json();
+    const first = Array.isArray(uploaded) ? uploaded[0] : uploaded;
+    if (first && (first.id || first.numericId)) attachmentId = String(first.id || first.numericId);
+  } catch (e) {
+    attachmentId = null;
+  }
+
   console.log('[JiraTack] Screenshot attached to issue:', issueKey);
+  return { id: attachmentId };
 }

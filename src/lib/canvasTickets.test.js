@@ -82,3 +82,85 @@ test('a missing project key is rejected without Jira calls', async () => {
   assert.equal(result.error.code, 'BAD_REQUEST');
   assert.deepEqual(apiCalls(), []);
 });
+
+test('a first capture attaches to the seed and centers it inline', async () => {
+  onPath('/rest/api/3/issue/KEY-1?fields=description', () => jsonResponse(200, {
+    key: 'KEY-1',
+    fields: {
+      description: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Seed' }] }] },
+      attachment: [],
+    },
+  }));
+  onPath('/rest/api/3/issue/KEY-1/attachments', () => jsonResponse(201, [{ id: '10000' }]), { method: 'POST' });
+  let putBody = null;
+  onPath('/rest/api/3/issue/KEY-1', (request) => {
+    putBody = request.body;
+    return jsonResponse(204, '');
+  }, { method: 'PUT' });
+
+  const { ensureSeedThumbnail, SEED_THUMBNAIL_FILENAME } = await import('./canvasTickets.js');
+  assert.equal(SEED_THUMBNAIL_FILENAME, 'jiratack-canvas-preview.png');
+  const result = await ensureSeedThumbnail('KEY-1', 'data:image/png;base64,AAAA');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.attached, true);
+  assert.equal(result.described, true);
+  const media = (putBody.fields.description.content || []).find((n) => n.type === 'mediaSingle');
+  assert.ok(media, 'description gains a centered image');
+  assert.equal(media.attrs.layout, 'center');
+  assert.equal(media.content[0].attrs.id, '10000');
+});
+
+test('an existing attachment with an inline ref does nothing', async () => {
+  const { ensureSeedThumbnail } = await import('./canvasTickets.js');
+  const inline = {
+    type: 'mediaSingle',
+    attrs: { layout: 'center' },
+    content: [{ type: 'media', attrs: { id: '10000', type: 'file', collection: '' } }],
+  };
+  onPath('/rest/api/3/issue/KEY-1?fields=description', () => jsonResponse(200, {
+    key: 'KEY-1',
+    fields: {
+      description: { type: 'doc', version: 1, content: [inline] },
+      attachment: [{ id: '10000', filename: 'jiratack-canvas-preview.png' }],
+    },
+  }));
+
+  const result = await ensureSeedThumbnail('KEY-1', 'data:image/png;base64,AAAA');
+
+  assert.deepEqual(result, { ok: true, attached: false, described: false, already: true });
+});
+
+test('a missing seed ticket fails open without writes', async () => {
+  const { ensureSeedThumbnail } = await import('./canvasTickets.js');
+  onPath('/rest/api/3/issue/MISSING', () => jsonResponse(404, {}), { method: 'GET' });
+
+  const result = await ensureSeedThumbnail('MISSING', 'data:image/png;base64,AAAA');
+
+  assert.equal(result.ok, false);
+});
+
+test('an attachment without an inline ref is repaired without re-uploading', async () => {
+  const { ensureSeedThumbnail } = await import('./canvasTickets.js');
+  const { apiCalls } = await import('../../scripts/test-support/stubs/forge-api.mjs');
+  onPath('/rest/api/3/issue/KEY-1?fields=description', () => jsonResponse(200, {
+    key: 'KEY-1',
+    fields: {
+      description: { type: 'doc', version: 1, content: [] },
+      attachment: [{ id: '10000', filename: 'jiratack-canvas-preview.png' }],
+    },
+  }));
+  let putBody = null;
+  onPath('/rest/api/3/issue/KEY-1', (request) => {
+    putBody = request.body;
+    return jsonResponse(204, '');
+  }, { method: 'PUT' });
+
+  const result = await ensureSeedThumbnail('KEY-1', 'data:image/png;base64,AAAA');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.attached, false);
+  assert.equal(result.described, true);
+  assert.ok(!apiCalls().some((c) => c.method === 'POST' && c.path.includes('/attachments')), 'no re-upload');
+  assert.equal(putBody.fields.description.content[0].content[0].attrs.id, '10000');
+});

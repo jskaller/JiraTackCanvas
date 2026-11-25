@@ -2,6 +2,7 @@ import api, { route } from '@forge/api';
 import { errorResult } from './errors.js';
 import { kvsGet, kvsSet } from './kvs.js';
 import { rateLimitedResult, responseHeader } from './rateLimit.js';
+import { attachScreenshot } from '../webtrigger/actions/attachments.js';
 
 /**
  * Master canvas-index ticket (canvas-tickets plan, Phase 2).
@@ -15,6 +16,95 @@ import { rateLimitedResult, responseHeader } from './rateLimit.js';
 
 export const MASTER_LABEL = 'jiratack-canvas-index';
 export const MASTER_SUMMARY = '[JiraTack] Canvas index';
+export const SEED_THUMBNAIL_FILENAME = 'jiratack-canvas-preview.png';
+
+/**
+ * Attaches the canvas page capture to the seed ticket and references it
+ * centered inline in the seed description. Runs best-effort from ticket
+ * creation (first capture only): nothing here may fail the ticket.
+ *
+ * Idempotent by attachment filename: a repeat finds the file and only
+ * repairs a missing inline reference. Returns `{ ok, attached, described }`
+ * or a rate-limit result the caller may surface or swallow.
+ *
+ * NOTE: the centered mediaSingle shape follows Atlassian's ADF examples,
+ * but inline rendering has not been verified against a live Jira — confirm
+ * the image renders centered (not just as an attachment) on first use.
+ */
+export async function ensureSeedThumbnail(issueKey, dataUrl) {
+  if (!issueKey || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+    return { ok: false, attached: false, described: false };
+  }
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=description,attachment`);
+    if (!res.ok) {
+      if (Number(res.status) === 429) {
+        return rateLimitedResult(res.status, () => responseHeader(res, 'Retry-After'), 'seed thumbnail lookup');
+      }
+      // A missing seed ticket is not recreated here: the canvas record is
+      // authoritative and the next repair path covers reads.
+      return { ok: false, attached: false, described: false };
+    }
+    const issue = await res.json();
+    const fields = (issue && issue.fields) || {};
+    const attachments = Array.isArray(fields.attachment) ? fields.attachment : [];
+    const existing = attachments.find((a) => a && a.filename === SEED_THUMBNAIL_FILENAME);
+    const description = fields.description;
+    const content = description && Array.isArray(description.content) ? description.content.slice() : null;
+    if (content && existing && hasInlineSeedImage(content, String(existing.id))) {
+      return { ok: true, attached: false, described: false, already: true };
+    }
+    let attachmentId = existing && existing.id ? String(existing.id) : null;
+    let attached = false;
+    if (!attachmentId) {
+      const uploaded = await attachScreenshot(issueKey, dataUrl, SEED_THUMBNAIL_FILENAME);
+      attachmentId = uploaded && uploaded.id ? String(uploaded.id) : null;
+      if (!attachmentId) return { ok: false, attached: false, described: false };
+      attached = true;
+    }
+    if (!content) return { ok: true, attached, described: false };
+    content.push(centeredImageNode(attachmentId));
+    try {
+      const put = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: { description: { ...description, content } } }),
+      });
+      if (!put.ok) {
+        if (Number(put.status) === 429) {
+          return rateLimitedResult(put.status, () => responseHeader(put, 'Retry-After'), 'seed thumbnail description');
+        }
+        return { ok: false, attached, described: false };
+      }
+      return { ok: true, attached, described: true };
+    } catch (e) {
+      return { ok: false, attached, described: false };
+    }
+  } catch (e) {
+    return { ok: false, attached: false, described: false };
+  }
+}
+
+function hasInlineSeedImage(content, attachmentId) {
+  return content.some((node) => node
+    && node.type === 'mediaSingle'
+    && Array.isArray(node.content)
+    && node.content.some((child) => child
+      && child.type === 'media'
+      && child.attrs
+      && String(child.attrs.id) === attachmentId));
+}
+
+function centeredImageNode(attachmentId) {
+  return {
+    type: 'mediaSingle',
+    attrs: { layout: 'center' },
+    content: [{
+      type: 'media',
+      attrs: { id: String(attachmentId), type: 'file', collection: '' },
+    }],
+  };
+}
 
 const GUARD_PREFIX = 'canvasMasterTicket:';
 

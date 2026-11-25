@@ -623,7 +623,7 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
 
 **Canvases (`#canvases`)**
 - Search matches the canvas name **or key**. A **folder rail** (All, Unfiled, each folder with a count) filters the list; a canvas is moved into a folder from its page. A cards/list toggle (remembered in `localStorage`) switches between a card grid and a table; both show the name and the stable key, open/total counts, URL count, last updated and participants.
-- **New canvas** opens an inline panel: name, target URL (optional) and the **Pre-filled fields** rows (field from the installation catalogue + value, add/remove). No project picker — the seed ticket uses the installation's default project. No modal.
+- **New canvas** opens an inline panel: name, target URL (optional) and the **Pre-filled fields** rows (field from the installation catalogue + value, add/remove). No project picker — the seed ticket uses the installation's canvas ticket project when one is configured, else the installation's default project. No modal.
 - Each canvas opens a **dedicated page** (`#/canvas/<key>`) with tabs:
   - **Pages** — URLs with ticket counts;
   - **Fields** — rename the canvas (the key never changes), set its folder, and edit the per-canvas pre-fills;

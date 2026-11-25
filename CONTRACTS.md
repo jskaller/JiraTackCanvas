@@ -611,6 +611,7 @@ Success:  { canvasName, canvasKey, key, id, projectKey }   // key = seed ticket 
 - **Scope alone is insufficient.** `requireAdminClaims` runs before any business logic → 403 `INSUFFICIENT_SCOPE`.
 - A guest token never reaches this action (its scope is not allowlisted), and guest claims are always `isAdmin: false`.
 - The seed ticket is `summary: "Canvas created"`, description built with body text `JiraTack canvas created: <name>`, label `jiratack`, and metadata `{ pin: { canvas, url, position: "0,0", selector: null }, version: 1 }`.
+- On the first captured page image, the seed ticket also gets the `jiratack-canvas-preview.png` attachment and a centered inline image in its description (best-effort; the record thumbnail remains the source of truth for cards). A repeat finds the attachment by filename and only repairs a missing inline reference.
 - `url` = canonical `targetUrl` if it is `http(s)`, else `https://example.com`.
 - Project is `payload.projectKey`, else the installation's `canvasTicketProject` when the caller may use it (always for user-identity calls, where Jira enforces access natively; claim-scoped otherwise), else the first enabled configured project the caller may use, else the first permitted project; none → `BAD_REQUEST`.
 - Issue type is `payload.issueTypeId`, else the project config default, else the first non-subtask type; none → `BAD_REQUEST`.

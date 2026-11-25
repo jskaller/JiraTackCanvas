@@ -20,6 +20,7 @@ import {
 } from '../../lib/fieldPrefill.js';
 import { dedupeDetails, findRecentDuplicate, rememberCreatedIssue } from '../../lib/issueDedupe.js';
 import { recordPinInIndex } from '../../lib/readModel.js';
+import { ensureSeedThumbnail } from '../../lib/canvasTickets.js';
 import { rateLimitedResult } from '../../lib/rateLimit.js';
 import { recordWriteSpend } from '../../lib/spendLedger.js';
 import { readScreenshotUpload, deleteScreenshotUpload } from './screenshotUpload.js';
@@ -309,6 +310,21 @@ export async function createIssue(payload, claims) {
       }
     } catch (e) {
       console.error('[JiraTack] Canvas preview write failed:', e && e.message ? e.message : e);
+    }
+  }
+
+  // First capture also lands on the seed ticket: the thumbnail is attached
+  // there and referenced centered inline in its description, so the canvas
+  // ticket carries the page image, not just the record. Seed keys are real
+  // issue keys; generated keys have no ticket. Best-effort: the record
+  // thumbnail above is the source of truth for cards.
+  if (usableThumbnail && canvasKey && !isGeneratedCanvasKey(canvasKey)) {
+    try {
+      const seedShot = await ensureSeedThumbnail(canvasKey, thumbnail);
+      if (seedShot && seedShot.attached) writePoints += 1;
+      if (seedShot && seedShot.described) writePoints += 1;
+    } catch (e) {
+      console.error('[JiraTack] Seed thumbnail failed:', e && e.message ? e.message : e);
     }
   }
 
