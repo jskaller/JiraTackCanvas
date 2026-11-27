@@ -25,7 +25,21 @@ beforeEach(() => {
 
 test('a live guard skips search and create', async () => {
   stubGuard('TEST-10');
-  onPath('/rest/api/3/issue/TEST-10?fields=', () => jsonResponse(200, { key: 'TEST-10' }), { method: 'GET' });
+  onPath('/rest/api/3/issue/TEST-10?fields=', (request) => jsonResponse(200,
+    request.path.includes('description')
+      ? {
+          key: 'TEST-10',
+          fields: {
+            description: {
+              type: 'doc', version: 1, content: [{
+                type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: '20001', type: 'file', collection: '' } }],
+              }],
+            },
+            attachment: [{ id: '20001', filename: 'jiratack-pin.png' }],
+          },
+        }
+      : { key: 'TEST-10', fields: { project: { key: 'TEST' }, labels: ['jiratack-canvas-index'] } }),
+  { method: 'GET' });
 
   const result = await ensureMasterTicket('TEST');
 
@@ -33,6 +47,56 @@ test('a live guard skips search and create', async () => {
   assert.deepEqual(result.data, { key: 'TEST-10', created: false });
   assert.ok(!apiCalls().some((c) => c.path.includes(JQL)), 'no search ran');
   assert.ok(!apiCalls().some((c) => c.method === 'POST' && c.path === '/rest/api/3/issue'), 'nothing created');
+});
+
+test('a guard moved out of the project is not branded or returned', async () => {
+  stubGuard('OTHER-1');
+  onPath('/rest/api/3/issue/OTHER-1?fields=', () => jsonResponse(200, {
+    key: 'OTHER-1', fields: { project: { key: 'OTHER' }, labels: [] },
+  }), { method: 'GET' });
+  onPath(JQL, () => jsonResponse(200, searchResult(['TEST-11'])), { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-11?fields=description', () => jsonResponse(200, {
+    key: 'TEST-11',
+    fields: {
+      description: {
+        type: 'doc', version: 1, content: [{
+          type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: '20001', type: 'file', collection: '' } }],
+        }],
+      },
+      attachment: [{ id: '20001', filename: 'jiratack-pin.png' }],
+    },
+  }), { method: 'GET' });
+
+  const result = await ensureMasterTicket('TEST');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.key, 'TEST-11');
+  assert.ok(!apiCalls().some((c) => c.path.startsWith('/rest/api/3/issue/OTHER-1') && c.method !== 'GET'));
+});
+
+test('a same-project guard without the index label is not branded or returned', async () => {
+  stubGuard('TEST-10');
+  onPath('/rest/api/3/issue/TEST-10?fields=', () => jsonResponse(200, {
+    key: 'TEST-10', fields: { project: { key: 'TEST' }, labels: ['jiratack'] },
+  }), { method: 'GET' });
+  onPath(JQL, () => jsonResponse(200, searchResult(['TEST-11'])), { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-11?fields=description', () => jsonResponse(200, {
+    key: 'TEST-11',
+    fields: {
+      description: {
+        type: 'doc', version: 1, content: [{
+          type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: '20001', type: 'file', collection: '' } }],
+        }],
+      },
+      attachment: [{ id: '20001', filename: 'jiratack-pin.png' }],
+    },
+  }), { method: 'GET' });
+
+  const result = await ensureMasterTicket('TEST');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.key, 'TEST-11');
+  assert.ok(!apiCalls().some((c) => c.path.startsWith('/rest/api/3/issue/TEST-10') && c.method !== 'GET'));
 });
 
 test('a stale guard falls back to search and repairs the guard', async () => {
@@ -282,5 +346,90 @@ test('an unbranded master is branded on next ensure', async () => {
 
   assert.equal(result.ok, true);
   assert.equal(result.data.created, false);
+  assert.equal(puts, 1);
+});
+
+test('concurrent first ensures create and brand one master', async () => {
+  let creates = 0;
+  let uploads = 0;
+  let branded = false;
+  onPath(JQL, async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return jsonResponse(200, searchResult([]));
+  }, { method: 'POST' });
+  onPath('/createmeta/TEST/issuetypes', () => jsonResponse(200, {
+    issueTypes: [{ id: '1', name: 'Task' }],
+  }));
+  onPath('/rest/api/3/issue/TEST-1/attachments', () => {
+    uploads += 1;
+    return jsonResponse(201, [{ id: '20001' }]);
+  }, { method: 'POST' });
+  onPath('/rest/api/3/issue', () => {
+    creates += 1;
+    return jsonResponse(201, { id: '10001', key: 'TEST-1' });
+  }, { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-1?fields=key', () => jsonResponse(200, {
+    key: 'TEST-1', fields: { project: { key: 'TEST' }, labels: ['jiratack-canvas-index'] },
+  }), { method: 'GET' });
+  onPath('/rest/api/3/issue/TEST-1?fields=description', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return jsonResponse(200, {
+      key: 'TEST-1',
+      fields: {
+        description: {
+          type: 'doc', version: 1, content: branded ? [{
+            type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: '20001', type: 'file', collection: '' } }],
+          }] : [],
+        },
+        attachment: branded ? [{ id: '20001', filename: 'jiratack-pin.png' }] : [],
+      },
+    });
+  }, { method: 'GET' });
+  onPath('/rest/api/3/issue/TEST-1', () => {
+    branded = true;
+    return jsonResponse(200, {});
+  }, { method: 'PUT' });
+
+  const { ensureMasterTicket } = await import('./canvasTickets.js');
+  const results = await Promise.all([ensureMasterTicket('TEST'), ensureMasterTicket('TEST')]);
+
+  assert.ok(results.every((result) => result.ok && result.data.key === 'TEST-1'));
+  assert.equal(creates, 1);
+  assert.equal(uploads, 1);
+});
+
+test('concurrent branding uploads and writes once', async () => {
+  let uploads = 0;
+  let puts = 0;
+  let branded = false;
+  onPath('/rest/api/3/issue/TEST-1?fields=description', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return jsonResponse(200, {
+      key: 'TEST-1',
+      fields: {
+        description: {
+          type: 'doc', version: 1, content: branded ? [{
+            type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: '20001', type: 'file', collection: '' } }],
+          }] : [],
+        },
+        attachment: branded ? [{ id: '20001', filename: 'jiratack-pin.png' }] : [],
+      },
+    });
+  }, { method: 'GET' });
+  onPath('/rest/api/3/issue/TEST-1/attachments', () => {
+    uploads += 1;
+    return jsonResponse(201, [{ id: '20001' }]);
+  }, { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-1', () => {
+    puts += 1;
+    branded = true;
+    return jsonResponse(200, {});
+  }, { method: 'PUT' });
+
+  const { ensureMasterBranding } = await import('./canvasTickets.js');
+  const results = await Promise.all([ensureMasterBranding('TEST-1'), ensureMasterBranding('TEST-1')]);
+
+  assert.ok(results.every((result) => result.ok));
+  assert.equal(uploads, 1);
   assert.equal(puts, 1);
 });

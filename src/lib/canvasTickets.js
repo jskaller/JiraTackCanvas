@@ -1,6 +1,6 @@
 import api, { route } from '@forge/api';
 import { errorResult } from './errors.js';
-import { kvsGet, kvsSet } from './kvs.js';
+import { kvsGet, kvsSet, kvsSetIfAbsent, kvsDelete } from './kvs.js';
 import { rateLimitedResult, responseHeader } from './rateLimit.js';
 import { attachScreenshot } from '../webtrigger/actions/attachments.js';
 import { PIN_IMAGE_DATA_URL } from './brandImage.js';
@@ -70,7 +70,57 @@ async function brandQuietly(issueKey) {
   }
 }
 
-async function ensureInlineImage({ issueKey, filename, dataUrl, what }) {
+const LOCK_PREFIX = 'jiratackLock:';
+const LOCK_TTL_MINUTES = 5;
+const LOCK_WAIT_MS = 2000;
+const LOCK_RETRY_MS = 100;
+
+function pause(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Create-if-absent lease with a native KVS TTL. A crashed invocation cannot
+ * leave a permanent row, and normal callers release immediately. Jira's
+ * create/brand sequence is bounded well inside the five-minute lease.
+ */
+async function acquireLock(name) {
+  const key = `${LOCK_PREFIX}${name}`;
+  const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  while (Date.now() < deadline) {
+    try {
+      await kvsSetIfAbsent(key, { token }, { ttl: { value: LOCK_TTL_MINUTES, unit: 'MINUTES' } });
+      return { key, token };
+    } catch (e) {
+      // Another invocation owns the lease; retry until the wait budget ends.
+    }
+    await pause(Math.min(LOCK_RETRY_MS, Math.max(0, deadline - Date.now())));
+  }
+  return null;
+}
+
+async function releaseLock(lock) {
+  if (!lock) return;
+  try {
+    const current = await kvsGet(lock.key);
+    if (current && current.token === lock.token) await kvsDelete(lock.key);
+  } catch (e) {
+    // The native TTL is the backstop when a release cannot reach KVS.
+  }
+}
+
+async function ensureInlineImage(args) {
+  const lock = await acquireLock(`inline:${args.issueKey}`);
+  if (!lock) return { ok: false, attached: false, described: false };
+  try {
+    return await ensureInlineImageUnlocked(args);
+  } finally {
+    await releaseLock(lock);
+  }
+}
+
+async function ensureInlineImageUnlocked({ issueKey, filename, dataUrl, what }) {
   try {
     const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=description,attachment`);
     if (!res.ok) {
@@ -171,10 +221,18 @@ function masterDescription() {
 
 async function readIssueKey(issueKey) {
   try {
-    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=key`);
+    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=key,project,labels`);
     if (res.ok) {
       const data = await res.json();
-      if (data && data.key) return { ok: true, key: data.key };
+      const fields = (data && data.fields) || {};
+      if (data && data.key) {
+        return {
+          ok: true,
+          key: data.key,
+          projectKey: fields.project && fields.project.key ? String(fields.project.key) : '',
+          labels: Array.isArray(fields.labels) ? fields.labels.filter((label) => typeof label === 'string') : [],
+        };
+      }
     }
     return { ok: false, status: Number(res && res.status) || 0, res };
   } catch (e) {
@@ -221,12 +279,23 @@ export async function ensureMasterTicket(projectKey) {
   if (typeof projectKey !== 'string' || projectKey.length === 0) {
     return errorResult('BAD_REQUEST', 'A config project is required.');
   }
+  const lock = await acquireLock(`master:${projectKey}`);
+  if (!lock) {
+    return errorResult('INTERNAL', 'The canvas index is being ensured elsewhere. Try again.');
+  }
+  try {
+    return await ensureMasterTicketUnlocked(projectKey);
+  } finally {
+    await releaseLock(lock);
+  }
+}
 
+async function ensureMasterTicketUnlocked(projectKey) {
   try {
     const guard = await kvsGet(guardKey(projectKey));
     if (guard && typeof guard.key === 'string' && guard.key) {
       const seen = await readIssueKey(guard.key);
-      if (seen.ok) {
+      if (seen.ok && seen.projectKey === projectKey && seen.labels.includes(MASTER_LABEL)) {
         await brandQuietly(seen.key);
         return { ok: true, data: { key: seen.key, created: false } };
       }

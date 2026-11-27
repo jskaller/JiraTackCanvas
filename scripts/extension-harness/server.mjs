@@ -8,7 +8,8 @@ import http from 'node:http';
  * extension must still work. The stub answers the SDK's web-trigger calls so a
  * test needs no real token and no Jira. Every fixture page also enforces
  * `require-trusted-types-for 'script'`, so the whole suite runs in the world
- * where `innerHTML` throws — the Google-shaped world.
+ * where `innerHTML` throws — the Google-shaped world. `/plain` additionally
+ * forbids policy creation, and `/fallback` is the one non-TT control page.
  */
 
 const PAGE = (title, body) => `<!doctype html>
@@ -185,10 +186,23 @@ function pageServer() {
     }
 
     if (url.pathname === '/plain') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
+      // The overlay must render where Trusted Types is enforced and no policy
+      // can be created. This is the regression sentinel for the blank sidebar.
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "require-trusted-types-for 'script'; trusted-types 'none'",
+      });
       // The deep link exists only here, so finding it proves the crawl parsed
       // this page rather than reusing the depth-0 list.
       res.end(PAGE('Plain fixture', '<a href="/only-on-plain">deep broken</a>'));
+      return;
+    }
+
+    if (url.pathname === '/fallback') {
+      // Control page: tab capture fails in the harness, so the SDK must fall
+      // back to html2canvas. No Trusted Types enforcement on purpose.
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(PAGE('Capture fallback fixture', ''));
       return;
     }
 

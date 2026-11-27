@@ -129,9 +129,9 @@ async function main() {
       channel: 'extension',
       qaTools: true,
       // Production extension captures the tab (no DOM raster, so Trusted
-      // Types pages work). Headless cannot grant activeTab, so the harness
-      // answers the capture request in-page with a synthetic bitmap: the
-      // upload pipeline and preview are real, only the photons are fake.
+      // Types pages work). Most fixtures answer the capture request in-page
+      // with a synthetic bitmap; /plain uses the real bridge/background and
+      // /fallback returns null to exercise the in-page retry.
       tabScreenshot: true,
     };
     await ext.evaluate(`chrome.storage.local.set({ jiratackConfig: ${JSON.stringify(config)} })`);
@@ -196,6 +196,7 @@ async function main() {
       { path: '/form', canvasId: 'fixture-canvas' },
       { path: '/text', canvasId: 'fixture-canvas' },
       { path: '/repeat', canvasId: 'fixture-canvas' },
+      { path: '/fallback', canvasId: 'fixture-canvas' },
     ];
 
     for (const fixture of fixtures) {
@@ -212,11 +213,25 @@ async function main() {
       const captureStub = `(() => {
         if (window.__jiratackCaptureStub) return;
         window.__jiratackCaptureStub = true;
+        window.__jtCaptureStubCalls = 0;
+        window.__jtCaptureStubNulls = 0;
         window.addEventListener('message', (event) => {
           if (event.source !== window) return;
           const data = event.data;
           if (!data || data.source !== 'jiratack' || data.type !== 'capture-tab') return;
           if (typeof data.requestId !== 'string') return;
+          const path = window.location.pathname;
+          // /plain exercises the real isolated-world bridge and background.
+          if (path === '/plain') return;
+          // /fallback proves a failed tab capture retries with html2canvas.
+          if (path === '/fallback') {
+            window.__jtCaptureStubCalls += 1;
+            window.__jtCaptureStubNulls += 1;
+            window.postMessage({
+              source: 'jiratack', type: 'jiratack-capture-tab-result', requestId: data.requestId, dataUrl: null,
+            }, '*');
+            return;
+          }
           let url = null;
           try {
             const w = Math.max(800, window.innerWidth || 800);
@@ -248,6 +263,38 @@ async function main() {
       await page.evaluate(`(${captureStub})`);
 
       await waitFor(async () => (await page.evaluate('document.readyState')) === 'complete');
+
+      if (fixture.path === '/plain') {
+        const ttProbe = JSON.parse(await page.evaluate(`(() => {
+          let rawHtml = 'allowed';
+          try {
+            const probe = document.createElement('div');
+            probe.innerHTML = '';
+          } catch (e) { rawHtml = 'blocked'; }
+          let policy = 'allowed';
+          try {
+            trustedTypes.createPolicy('default', {
+              createHTML: (value) => String(value),
+              createScript: () => { throw new Error('blocked'); },
+              createScriptURL: () => { throw new Error('blocked'); },
+            });
+          } catch (e) { policy = 'blocked'; }
+          return JSON.stringify({ rawHtml, policy });
+        })()`));
+        record('Trusted Types rejects raw innerHTML before JiraTack starts', ttProbe.rawHtml === 'blocked', ttProbe.rawHtml);
+        record('Trusted Types fixture forbids a default policy', ttProbe.policy === 'blocked', ttProbe.policy);
+      }
+
+      if (fixture.path === '/form') {
+        await page.evaluate(`(() => {
+          window.__jtPolicyCalls = 0;
+          const original = trustedTypes.createPolicy.bind(trustedTypes);
+          trustedTypes.createPolicy = function (...args) {
+            window.__jtPolicyCalls += 1;
+            return original(...args);
+          };
+        })()`);
+      }
 
       const tabId = await ext.evaluate(`(async () => {
         const tabs = await chrome.tabs.query({});
@@ -343,6 +390,10 @@ async function main() {
       record(`${fixture.path}: overlay rendered`, state.overlay === true, String(state.overlay));
       record(`${fixture.path}: sidebar rendered`, state.sidebar === true, String(state.sidebar));
       record(`${fixture.path}: init ran with canvas`, Boolean(state.canvas), String(state.canvas));
+      if (fixture.path === '/form') {
+        const policyCalls = await page.evaluate('window.__jtPolicyCalls');
+        record('JiraTack installs no Trusted Types policy', policyCalls === 0, String(policyCalls));
+      }
 
       if (fixture.path === '/strict') {
         // D51: the QA launcher needs both gates - the session claim and the
@@ -2504,6 +2555,53 @@ async function main() {
         record(`${fixture.path}: pins render from API data`, pins === 1, String(pins));
       }
 
+      if (fixture.path === '/fallback') {
+        await page.evaluate("document.querySelector('.jiratack-pinmode-toggle').click()");
+        const point = JSON.parse(await page.evaluate(`(() => {
+          const rect = document.getElementById('target').getBoundingClientRect();
+          return JSON.stringify({ x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) });
+        })()`));
+        await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 });
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 });
+        const popover = await waitFor(() => page.evaluate("!!document.querySelector('.jiratack-capture-popover[data-kind=\"pin\"]')"), { timeout: 10000 });
+        record('capture fallback: pin composer opens after failed tab capture is armed', popover === true, String(popover));
+        await page.evaluate(`(() => {
+          window.__jtFallbackErrors = [];
+          const original = console.error;
+          console.error = function (...args) {
+            window.__jtFallbackErrors.push(args.map(String).join(' ').slice(0, 300));
+            return original.apply(console, args);
+          };
+          window.addEventListener('unhandledrejection', (event) => {
+            window.__jtFallbackErrors.push('unhandled: ' + String(event.reason && event.reason.message || event.reason).slice(0, 300));
+          });
+          const summary = document.querySelector('.jiratack-capture-popover[data-kind="pin"] input');
+          if (summary) {
+            summary.value = 'Fallback capture';
+            summary.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          document.querySelector('.jiratack-capture-popover[data-kind="pin"] .jiratack-button-primary').click();
+        })()`);
+        const forcedNull = await waitFor(
+          () => page.evaluate('window.__jtCaptureStubNulls === 1'),
+          { timeout: 5000 },
+        );
+        record('capture fallback: tab capture request is forced to null', forcedNull === true, String(forcedNull));
+        const fallbackShot = await waitFor(
+          () => page.evaluate("!!document.querySelector('.jiratack-screenshot-preview')"),
+          { timeout: 20000 },
+        );
+        const fallbackDiag = JSON.parse(await page.evaluate(`(() => JSON.stringify({
+          form: !!document.querySelector('.jiratack-new-ticket-form .jiratack-form'),
+          warning: Array.from(document.querySelectorAll('.jiratack-form-warning')).map((el) => el.textContent),
+          popover: !!document.querySelector('.jiratack-capture-popover'),
+          pending: !!document.querySelector('.jiratack-pin-pending'),
+          errors: window.__jtFallbackErrors || [],
+          log: (window.__jiratackLog || []).slice(-8),
+        }))()`));
+        record('capture fallback: html2canvas supplies the screenshot', fallbackShot === true, fallbackShot === true ? String(fallbackShot) : JSON.stringify(fallbackDiag));
+      }
+
       if (fixture.path === '/plain') {
         // event-driven refresh: a pin created elsewhere appears on focus or
         // when the tab becomes visible — no reload, no timer (revised data
@@ -3048,7 +3146,7 @@ async function main() {
 
           const bar = JSON.parse(await page.evaluate('JSON.stringify(window.__jtBarVisibility)'));
           record(
-            'move: the viewport bar stays on screen during the capture',
+            'move: the viewport bar is hidden for tab capture and restored',
             Boolean(bar) && bar.seen.includes('hidden') && bar.current === '',
             JSON.stringify(bar),
           );
@@ -4460,7 +4558,11 @@ async function main() {
     record('canvas mode fetches pins', calls.includes('getPinsForCanvasAndUrl'), calls.join(',') || 'none');
 
     const csp = await (await fetch(`${servers.pagesUrl}/strict`)).headers.get('content-security-policy');
-    record('fixture really is CSP-hostile', Boolean(csp && csp.includes("'nonce-") && !csp.includes("'unsafe-inline'")), String(csp));
+    record(
+      'fixture really is CSP-hostile',
+      Boolean(csp && csp.includes("'nonce-") && !csp.includes("'unsafe-inline'") && csp.includes("require-trusted-types-for 'script'")),
+      String(csp),
+    );
 
     ext.close();
     browser.close();

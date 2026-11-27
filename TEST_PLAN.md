@@ -720,6 +720,14 @@ Assert the generated URL:
 
 - Optional Trusted Types check: on accounts.google.com, assert the reason names Trusted Types rather than a generic CSP block.
 
+### 3.12a Trusted Types rendering and capture fallback (D54)
+
+- Run `npm run build && npm run build:extension && npm run test:extension`.
+- Assert the harness reports the pre-init sentinels: raw `innerHTML = ''` is blocked and `/plain` forbids a default policy.
+- Assert `/plain` renders the sidebar and its pin-move screenshot upload uses the real bridge/background capture path.
+- Assert `/fallback` forces a null tab capture and still produces a screenshot through the in-page raster.
+- Manual: on `news.google.com`, open the extension overlay and assert the sidebar renders; create a pin and assert its screenshot is attached. The bookmarklet may file without a screenshot on that page and must show the no-screenshot warning.
+
 ### 3.13 URL match modes (D23)
 
 Requires a canvas with pins across query variants: e.g. `?page=1`, `?page=2`, and one pin on the bare path.

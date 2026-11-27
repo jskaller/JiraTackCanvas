@@ -17,7 +17,6 @@ import { collectGrammarIssues } from './qaGrammar.js';
 import { collectLargeAssetIssues } from './qaLargeAssets.js';
 import { collectCopyDiff } from './qaDiff.js';
 import { requestProjects } from './extensionProjects.js';
-import { ensureTrustedTypesDefaultPolicy } from '../shared/trustedTypes.js';
 import { collectSpellingIssues, registerDictionary } from './qaSpelling.js';
 import { compactPanelState, readPanelState, writePanelState } from './panelState.js';
 import { jlog } from './jlog.js';
@@ -1333,10 +1332,10 @@ function destroyCapturePopover() {
 
 /**
  * Screenshot at the capture point, taken only after the composer is submitted.
- * The extension uses the fast visible-tab capture; if that is unavailable the
- * ticket is created without an image rather than freezing the page. The
- * bookmarklet has no extension APIs, so it pays for html2canvas once, with the
- * sidebar kept on screen and omitted from the raster.
+ * The extension tries the fast visible-tab capture, then falls back to the
+ * in-page raster if the tab capture is slow or refused. The bookmarklet has no
+ * extension APIs, so it pays for html2canvas once, with the sidebar kept on
+ * screen and omitted from the raster.
  */
 async function captureThumbnailForTicket() {
   // In-page only: the preview runs inside the background save (D44), so there is
@@ -2308,11 +2307,6 @@ function close() {
 
 async function init(config) {
   installConsoleProxy();
-  // Third-party rasterizer assigns one static probe string via innerHTML;
-  // without a default policy that throws under require-trusted-types-for and
-  // every screenshot is null. The policy allows text only, so page XSS still
-  // throws. Never fatal: a page that forbids the policy simply gets no image.
-  ensureTrustedTypesDefaultPolicy();
 
   if (!config || !config.apiUrl || !config.token) {
     removeBootstrapLoading();
