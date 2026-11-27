@@ -77,7 +77,7 @@ JiraTack is a single-part product: an Atlassian Forge app, Marketplace listed, i
 
 - Vite produces one minified `.js` bundle, embedded into `src/lib/sdk-bundle.js` at build time by `scripts/embed-sdk.js`.
 
-- `html2canvas` bundled for screenshot capture.
+- `html2canvas` bundled for screenshot capture (bookmarklet path; inert on pages enforcing `require-trusted-types-for 'script'` — D54).
 
 - Inline CSS (no Tailwind in the bookmarklet).
 
@@ -822,7 +822,7 @@ Compact vertical layout with a sticky top bar (`New ticket` / **Cancel**), a sti
 
 The **Description** field is its own card; there is no separate CONTENT wrapper.
 
-**Screenshot timing (D36, D37).** The extension captures the visible tab before the composer opens: it hides JiraTack's chrome for two frames, uses `chrome.tabs.captureVisibleTab`, and crops around the click. This is fast and avoids html2canvas entirely. The bookmarklet opens the composer immediately and captures with html2canvas only when **Add to ticket** is pressed, after the composer is gone, so typing never competes with a document-wide raster. The sidebar opens with the screenshot already resolved, or the no-screenshot warning.
+**Screenshot timing (D36, D37, D54).** The extension captures the visible tab before the composer opens: it hides JiraTack's chrome for two frames, uses `chrome.tabs.captureVisibleTab`, and crops around the click. This is fast and avoids html2canvas entirely. The bookmarklet opens the composer immediately and captures with html2canvas only when **Add to ticket** is pressed, after the composer is gone, so typing never competes with a document-wide raster. Pin-move screenshots follow the same rule: the extension re-captures the tab at drop time, the bookmarklet re-renders with html2canvas. On pages enforcing `require-trusted-types-for 'script'` the in-page rasterizer cannot run (its iframe `document.write` has no TrustedHTML), so the bookmarklet files the ticket without a screenshot and says so; the extension is unaffected because tab captures never touch the DOM. The sidebar opens with the screenshot already resolved, or the no-screenshot warning.
 
 | Field | Notes |
 | --- | --- |

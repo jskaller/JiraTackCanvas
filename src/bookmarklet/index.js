@@ -17,6 +17,7 @@ import { collectGrammarIssues } from './qaGrammar.js';
 import { collectLargeAssetIssues } from './qaLargeAssets.js';
 import { collectCopyDiff } from './qaDiff.js';
 import { requestProjects } from './extensionProjects.js';
+import { ensureTrustedTypesDefaultPolicy } from '../shared/trustedTypes.js';
 import { collectSpellingIssues, registerDictionary } from './qaSpelling.js';
 import { compactPanelState, readPanelState, writePanelState } from './panelState.js';
 import { jlog } from './jlog.js';
@@ -714,7 +715,7 @@ function dismissTicketForm() {
     current.composeListOpen = false;
   }
   if (current && current.overlay && current.overlay.formEl) {
-    current.overlay.formEl.innerHTML = '';
+    current.overlay.formEl.textContent = '';
   }
   clearPendingPin();
   // Leave compose mode: restore filters and the ticket list immediately.
@@ -1932,7 +1933,12 @@ function handlePinMove(move) {
   pin.pinPosition = pending.next.pinPosition;
   if (current.pinsController) current.pinsController.setPlacement(pin.key, pending.next);
 
-  pending.capture = captureScreenshot(pending.next.clientX, pending.next.clientY, { png: true })
+  pending.capture = captureScreenshot(pending.next.clientX, pending.next.clientY,
+    current && supportsTabScreenshot(current.config)
+      // Tab captures never touch the DOM, so they work where the page's
+      // Trusted Types policy kills the in-page rasterizer (Google world).
+      ? { png: true, captureTab: captureVisibleTab }
+      : { png: true })
     .catch((e) => {
       console.error(`${LOG_PREFIX} Move screenshot capture failed:`, e);
       return null;
@@ -2302,6 +2308,11 @@ function close() {
 
 async function init(config) {
   installConsoleProxy();
+  // Third-party rasterizer assigns one static probe string via innerHTML;
+  // without a default policy that throws under require-trusted-types-for and
+  // every screenshot is null. The policy allows text only, so page XSS still
+  // throws. Never fatal: a page that forbids the policy simply gets no image.
+  ensureTrustedTypesDefaultPolicy();
 
   if (!config || !config.apiUrl || !config.token) {
     removeBootstrapLoading();

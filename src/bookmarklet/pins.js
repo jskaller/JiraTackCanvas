@@ -78,7 +78,7 @@ export function renderPins(container, pins, options = {}) {
   const currentUrl = options.pageUrl || window.location.href;
   const visiblePins = filterPinsByUrl(pins, currentUrl, options.matchMode || 'smart');
 
-  container.innerHTML = '';
+  container.textContent = '';
 
   const cluster = document.createElement('div');
   cluster.className = 'jiratack-detached-cluster';

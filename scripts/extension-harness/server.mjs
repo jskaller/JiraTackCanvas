@@ -6,7 +6,9 @@ import http from 'node:http';
  * The pages exist because the interesting failures are CSP-shaped: a page with
  * a nonce and no 'unsafe-inline' is exactly where a bookmarklet dies and the
  * extension must still work. The stub answers the SDK's web-trigger calls so a
- * test needs no real token and no Jira.
+ * test needs no real token and no Jira. Every fixture page also enforces
+ * `require-trusted-types-for 'script'`, so the whole suite runs in the world
+ * where `innerHTML` throws — the Google-shaped world.
  */
 
 const PAGE = (title, body) => `<!doctype html>
@@ -51,7 +53,7 @@ function pageServer() {
       // nonce, no 'unsafe-inline', no 'unsafe-eval' — the bookmarklet-dead shape
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
-        'Content-Security-Policy': "script-src 'self' 'nonce-abc'; object-src 'none'",
+        'Content-Security-Policy': "script-src 'self' 'nonce-abc'; object-src 'none'; require-trusted-types-for 'script'",
       });
       // A long page: the paragraph that matches a reference document can sit
       // well past the first sixty blocks, which is exactly what a block cap
@@ -67,7 +69,7 @@ function pageServer() {
       // The old 60-block cap checked only the top of a page and reported a
       // result as if the whole page had been read. The typo is deliberately
       // past block 60, so finding it proves the page was scanned to the end.
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       const filler = Array.from({ length: 600 }, (_, index) => (
         `<p>Filler paragraph ${index} about unrelated matters and nothing in particular.</p>`
       )).join('');
@@ -79,7 +81,7 @@ function pageServer() {
       // Every word here is in the fixture French pack below, so a finding other
       // than "bonjor" means the English words were used instead. "Bart De
       // Wever" is mid-sentence: names are reported as skipped, not flagged.
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       res.end(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Bonjour</title></head>
         <body>
           <h1>Bonjour</h1>
@@ -92,7 +94,7 @@ function pageServer() {
     if (url.pathname === '/it') {
       // Same words as /fr, but the pack declares ISO8859-1: a legacy upload
       // whose accented words may have been corrupted at upload time.
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       res.end(`<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Legacy</title></head>
         <body>
           <h1>Legacy</h1>
@@ -105,7 +107,7 @@ function pageServer() {
     if (url.pathname === '/many') {
       // 320 distinct misspellings: more than the preview's old hidden 300 cap,
       // so every one must still be marked and numbered.
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       const lines = Array.from({ length: 320 }, (_, index) => {
         const word = `wrod${String.fromCharCode(97 + Math.floor(index / 26))}${String.fromCharCode(97 + (index % 26))}`;
         return `<p>The quick brown fox ${word} jumps over the lazy dog.</p>`;
@@ -116,14 +118,14 @@ function pageServer() {
 
     if (url.pathname === '/split') {
       // One word, two text nodes: a mark has to span inline elements.
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       res.end(PAGE('Split fixture', '<p id="split">Le mot reci<span>eve</span> est coupé par une balise.</p>'));
       return;
     }
 
     if (url.pathname === '/pt') {
       // A pair that parses but is not Portuguese: the run must refuse it.
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       res.end(`<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>Não</title></head>
         <body>
           <h1>Teste</h1>
@@ -136,7 +138,7 @@ function pageServer() {
     if (url.pathname === '/mismatch') {
       // French prose on a page that declares English. A dictionary that cannot
       // match the page must say so, not flag every word.
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Mismatch</title></head>
         <body>
           <h1>Mismatch</h1>
@@ -150,7 +152,7 @@ function pageServer() {
 
     if (url.pathname === '/de') {
       // A language with no pack: the run must say so, not check it in English.
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       res.end(`<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Deutsch</title></head>
         <body>
           <h1>Deutsch</h1>
@@ -162,7 +164,7 @@ function pageServer() {
 
     if (url.pathname === '/es') {
       // Spanish page: the canvas is auto, so the language comes from `lang`.
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       res.end(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Tratamiento</title></head>
         <body>
           <h1>Tratamiento</h1>
@@ -176,14 +178,14 @@ function pageServer() {
       // montefiore shape: inline allowed, no nonce, no default-src
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
-        'Content-Security-Policy': "script-src 'self' 'nonce-abc' 'unsafe-inline'",
+        'Content-Security-Policy': "script-src 'self' 'nonce-abc' 'unsafe-inline'; require-trusted-types-for 'script'",
       });
       res.end(PAGE('Inline-allowed fixture', ''));
       return;
     }
 
     if (url.pathname === '/plain') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       // The deep link exists only here, so finding it proves the crawl parsed
       // this page rather than reusing the depth-0 list.
       res.end(PAGE('Plain fixture', '<a href="/only-on-plain">deep broken</a>'));
@@ -192,13 +194,13 @@ function pageServer() {
 
     if (url.pathname === '/form') {
       // Same page, used to drive pin mode and the new-ticket form.
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       res.end(PAGE('Form fixture', ''));
       return;
     }
 
     if (url.pathname === '/repeat') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       res.end(PAGE('Repeat fixture', `
   <div id="news-heading"><h2>News</h2></div>
   <p id="news-body">The News desk publishes News every day.</p>
@@ -208,7 +210,7 @@ function pageServer() {
 
     if (url.pathname === '/text') {
       // Same page, used to drive the text-change selection and preview.
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       res.end(PAGE('Text fixture', ''));
       return;
     }

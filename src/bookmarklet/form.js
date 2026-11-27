@@ -85,7 +85,7 @@ export function renderTicketForm(container, options) {
   let textComposer = null;
   let textChangeRow = null;
 
-  container.innerHTML = '';
+  container.textContent = '';
 
   const form = el('form', 'jiratack-form');
 
@@ -431,7 +431,7 @@ export function renderTicketForm(container, options) {
   const preview = el('div', 'jiratack-screenshot');
 
   function renderPreview() {
-    preview.innerHTML = '';
+    preview.textContent = '';
     if (!screenshotDataUrl) {
       preview.style.display = 'none';
       return;
@@ -494,7 +494,7 @@ export function renderTicketForm(container, options) {
   let selectedFiles = Array.isArray(options.initialFiles) ? options.initialFiles.slice() : [];
 
   function renderAttachmentList() {
-    attachmentList.innerHTML = '';
+    attachmentList.textContent = '';
     selectedFiles.forEach((file) => {
       const item = el('div', 'jiratack-attachment-item');
       const name = el('span', 'jiratack-attachment-name', file.name);
@@ -783,7 +783,7 @@ export function renderTicketForm(container, options) {
     if (!silent) clearError();
     const normalizedProject = String(projectKey || '').trim().toUpperCase();
 
-    issueTypeSelect.innerHTML = '';
+    issueTypeSelect.textContent = '';
     const placeholder = el('option', null, normalizedProject ? 'Loading issue types…' : 'Select a project first');
     placeholder.value = '';
     issueTypeSelect.appendChild(placeholder);
@@ -796,7 +796,7 @@ export function renderTicketForm(container, options) {
       if (requestId !== issueTypesRequestId) return;
 
   const issueTypes = ((result && result.issueTypes) || []).filter((type) => !type.subtask);
-      issueTypeSelect.innerHTML = '';
+      issueTypeSelect.textContent = '';
 
       if (issueTypes.length === 0) {
         // Never leave the form unsaveable: if the last ticket had a type, keep
@@ -842,7 +842,7 @@ export function renderTicketForm(container, options) {
     } catch (e) {
       if (requestId !== issueTypesRequestId) return;
       const message = (e && e.message) || 'Failed to load issue types.';
-      issueTypeSelect.innerHTML = '';
+      issueTypeSelect.textContent = '';
       const failed = el('option', null, silent ? 'Select a project first' : message);
       failed.value = '';
       issueTypeSelect.appendChild(failed);
@@ -887,12 +887,12 @@ export function renderTicketForm(container, options) {
   let assigneeRequestId = 0;
 
   function hideTypeahead() {
-    typeaheadResults.innerHTML = '';
+    typeaheadResults.textContent = '';
     typeaheadResults.style.display = 'none';
   }
 
   function renderTypeahead(users) {
-    typeaheadResults.innerHTML = '';
+    typeaheadResults.textContent = '';
     if (!users || users.length === 0) {
       hideTypeahead();
       return;
@@ -1287,7 +1287,7 @@ export function renderTicketForm(container, options) {
     }
     issueTypesRequestId += 1;
     assigneeRequestId += 1;
-    container.innerHTML = '';
+    container.textContent = '';
   }
 
   return { destroy };

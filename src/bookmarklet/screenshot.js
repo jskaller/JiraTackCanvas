@@ -1,4 +1,5 @@
 import html2canvas from 'html2canvas';
+import { ensureTrustedTypesDefaultPolicy } from '../shared/trustedTypes.js';
 import { maskRect } from './cropGeometry.js';
 
 const CROP_SIZE = 800;
@@ -171,6 +172,11 @@ export async function captureScreenshot(clientX, clientY, options = {}) {
     return captureTabScreenshot(clientX, clientY, options);
   }
 
+  // html2canvas assigns a static probe string via innerHTML; under
+  // require-trusted-types-for that throws without a default policy. Belt and
+  // braces with init(): the policy is idempotent and text-only.
+  ensureTrustedTypesDefaultPolicy();
+
   // JiraTack's own chrome never becomes evidence, and it is never hidden: the
   // overlay is omitted from the raster instead, so the sidebar and the composer
   // stay exactly where the reviewer left them (a render can take seconds).
@@ -257,6 +263,8 @@ export async function captureScreenshot(clientX, clientY, options = {}) {
  * service and no server-side browser: the bytes come from the page itself.
  */
 export async function captureCanvasThumbnail() {
+  // Same probe string as the pin path; ensure the policy before rendering.
+  ensureTrustedTypesDefaultPolicy();
   const viewportWidth = Math.max(320, document.documentElement.clientWidth || window.innerWidth);
   const viewportHeight = Math.max(200, window.innerHeight);
 

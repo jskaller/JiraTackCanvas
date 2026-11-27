@@ -40,7 +40,7 @@ function userAvatar(user, name) {
 export function renderInlineEdit(container, options) {
   const { config, session, pin, refresh, onDone, onToast, onEditStart } = options;
 
-  container.innerHTML = '';
+  container.textContent = '';
   const root = el('div', 'jiratack-inline-edit');
   container.appendChild(root);
 
@@ -169,7 +169,7 @@ export function renderInlineEdit(container, options) {
       return;
     }
 
-    statusSelect.innerHTML = '';
+    statusSelect.textContent = '';
     const currentStatus = el('option', null, pin.status && pin.status.name ? pin.status.name : 'Current status');
     currentStatus.value = '';
     statusSelect.appendChild(currentStatus);
@@ -181,7 +181,7 @@ export function renderInlineEdit(container, options) {
     statusSelect.disabled = transitions.length === 0;
     if (transitions.length === 0) statusNote.textContent = 'No transitions available.';
 
-    prioritySelect.innerHTML = '';
+    prioritySelect.textContent = '';
     const noPriority = el('option', null, 'No priority');
     noPriority.value = '';
     prioritySelect.appendChild(noPriority);
@@ -327,12 +327,12 @@ export function renderInlineEdit(container, options) {
   let assigneeRequestId = 0;
 
   function hideTypeahead() {
-    typeaheadResults.innerHTML = '';
+    typeaheadResults.textContent = '';
     typeaheadResults.style.display = 'none';
   }
 
   function renderTypeahead(users) {
-    typeaheadResults.innerHTML = '';
+    typeaheadResults.textContent = '';
     if (pin.assignee) {
       const unassign = el('div', 'jiratack-typeahead-item jiratack-typeahead-unassign', 'Unassign');
       unassign.addEventListener('mousedown', async (event) => {
@@ -460,7 +460,7 @@ export function renderInlineEdit(container, options) {
         window.clearTimeout(assigneeDebounce);
         assigneeDebounce = null;
       }
-      container.innerHTML = '';
+      container.textContent = '';
     },
   };
 }

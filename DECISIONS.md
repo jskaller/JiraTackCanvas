@@ -949,6 +949,23 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `src/bookmarklet/index.js`; SPEC §10.6; D51.
 
+### D54 — Screenshots and rendering on Trusted-Types-enforcing pages
+
+**Status:** Resolved (2026-11-27)
+
+**Question:** on `news.google.com` (which serves `require-trusted-types-for 'script'`) the overlay mounted but the sidebar rendered empty: every container clear in the SDK used `el.innerHTML = ''`, and under enforcement even an empty-string assignment throws, so the render died on its first clear. Screenshots failed on the same pages for a second reason: `html2canvas` probes with `innerHTML` and writes its clone iframe with `document.write`, neither of which can pass without a policy in the iframe's own document.
+
+**Resolution:**
+
+1. **The SDK assigns no `innerHTML`.** All 26 container clears became `textContent = ''`; markup is built with `createElement`/`textContent` throughout, so rendering is identical on enforcing and non-enforcing pages.
+2. **A restrictive `default` Trusted Types policy** (`src/shared/trustedTypes.js`, installed at init and before every in-page raster) allows text-level assignments and rejects anything containing `<tag`. The third-party probe strings contain no `<` and pass; XSS payloads still throw. A page that forbids the policy simply gets no in-page raster, never a crash.
+3. **The extension prefers tab capture everywhere it can** (create *and* pin-move): tab captures never touch the DOM, so they work where the rasterizer cannot. The bookmarklet keeps the `html2canvas` path and degrades to a screenshot-less ticket with the existing no-screenshot note.
+4. **The harness proves it:** every fixture page serves `require-trusted-types-for 'script'`, and the tab capture is stubbed in-page with a real canvas bitmap (headless cannot grant `activeTab`).
+
+**Rejected alternatives:** a permissive pass-through default policy (would let any page script bypass Trusted Types while the overlay is present); forking `html2canvas` to `textContent` (a vendored rasterizer to maintain for one probe line, and it would not fix the iframe `document.write`); leaving fixtures without the header (the blank-panel regression would have no coverage).
+
+**Applies to:** `src/shared/trustedTypes.js`, `src/bookmarklet/index.js`, `src/bookmarklet/screenshot.js`, `scripts/extension-harness/server.mjs`, `scripts/extension-harness/run.mjs`; SPEC §2, §10.5.
+
 ## How to update this file
 
 When a decision is resolved:

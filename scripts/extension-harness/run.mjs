@@ -128,9 +128,11 @@ async function main() {
       // background.js sets this; the harness calls init directly, so mirror it
       channel: 'extension',
       qaTools: true,
-      // The harness cannot grant activeTab, so keep the extension on the
-      // html2canvas path rather than waiting for a denied tab capture.
-      tabScreenshot: false,
+      // Production extension captures the tab (no DOM raster, so Trusted
+      // Types pages work). Headless cannot grant activeTab, so the harness
+      // answers the capture request in-page with a synthetic bitmap: the
+      // upload pipeline and preview are real, only the photons are fake.
+      tabScreenshot: true,
     };
     await ext.evaluate(`chrome.storage.local.set({ jiratackConfig: ${JSON.stringify(config)} })`);
     // The QA-pack switch is a browser preference the background reads when it
@@ -202,6 +204,48 @@ async function main() {
       const pageTarget = await newTarget(chrome.port, pageUrl);
       const page = await connect(pageTarget.webSocketDebuggerUrl);
       await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+
+      // Synthetic tab capture (see config.tabScreenshot): headless cannot
+      // grant activeTab, so answer the SDK's capture request in-page with a
+      // real canvas bitmap. Installed for future documents too, because the
+      // cross-URL test navigates and the overlay re-inits there.
+      const captureStub = `(() => {
+        if (window.__jiratackCaptureStub) return;
+        window.__jiratackCaptureStub = true;
+        window.addEventListener('message', (event) => {
+          if (event.source !== window) return;
+          const data = event.data;
+          if (!data || data.source !== 'jiratack' || data.type !== 'capture-tab') return;
+          if (typeof data.requestId !== 'string') return;
+          let url = null;
+          try {
+            const w = Math.max(800, window.innerWidth || 800);
+            const h = Math.max(600, window.innerHeight || 600);
+            const cv = document.createElement('canvas');
+            cv.width = w;
+            cv.height = h;
+            const ctx = cv.getContext('2d');
+            if (ctx) {
+              ctx.fillStyle = '#f4f5f7';
+              ctx.fillRect(0, 0, w, h);
+              ctx.fillStyle = '#0052cc';
+              ctx.fillRect(0, 0, w, 24);
+              ctx.fillStyle = '#172b4d';
+              ctx.font = '16px sans-serif';
+              ctx.fillText('JiraTack fixture capture', 16, 60);
+              url = cv.toDataURL('image/png');
+            }
+          } catch (e) { url = null; }
+          window.postMessage({
+            source: 'jiratack',
+            type: 'jiratack-capture-tab-result',
+            requestId: data.requestId,
+            dataUrl: url,
+          }, '*');
+        });
+      })()`;
+      await page.send('Page.addScriptToEvaluateOnNewDocument', { source: captureStub });
+      await page.evaluate(`(${captureStub})`);
 
       await waitFor(async () => (await page.evaluate('document.readyState')) === 'complete');
 
@@ -2829,8 +2873,9 @@ async function main() {
         }
 
         // The extension's resize bar is not part of the page. Watch its
-        // visibility while the move captures, to prove it is excluded and then
-        // restored rather than left hidden.
+        // visibility while the move captures: the tab path hides small chrome
+        // for the shot, so the proof is hidden-then-restored rather than left
+        // hidden.
         await page.evaluate(`(() => {
           const bar = document.getElementById('jiratack-viewport-bar');
           window.__jtBarVisibility = bar ? { seen: [], current: bar.style.visibility || '' } : null;
@@ -3004,7 +3049,7 @@ async function main() {
           const bar = JSON.parse(await page.evaluate('JSON.stringify(window.__jtBarVisibility)'));
           record(
             'move: the viewport bar stays on screen during the capture',
-            Boolean(bar) && !bar.seen.includes('hidden') && bar.current === '',
+            Boolean(bar) && bar.seen.includes('hidden') && bar.current === '',
             JSON.stringify(bar),
           );
 
@@ -4161,7 +4206,7 @@ async function main() {
         await page.evaluate(`(() => {
           const copy = document.getElementById('copy');
           const text = copy.textContent;
-          copy.innerHTML = '';
+          copy.textContent = '';
           const span = document.createElement('span');
           span.textContent = text;
           copy.appendChild(span);

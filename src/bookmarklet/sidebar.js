@@ -157,7 +157,7 @@ export function renderSidebar(container, options) {
   const list = container.querySelector('.jiratack-ticket-list');
   const form = container.querySelector('.jiratack-new-ticket-form');
 
-  header.innerHTML = '';
+  header.textContent = '';
 
   // The same control, in the same place, as the QA workspace (D53). Switching
   // views should never mean hunting for a button that moved.
@@ -174,11 +174,11 @@ export function renderSidebar(container, options) {
     header.appendChild(row);
   }
 
-  if (selectorContainer) selectorContainer.innerHTML = '';
-  list.innerHTML = '';
+  if (selectorContainer) selectorContainer.textContent = '';
+  list.textContent = '';
   // In compose mode the form belongs to a live controller; rebuilding the
   // sidebar (polling, pin re-render) must not destroy the draft.
-  if (!options.keepForm) form.innerHTML = '';
+  if (!options.keepForm) form.textContent = '';
 
   const isUniversal = Boolean(options.canvasSelector);
   const isGuest = Boolean(options.guestSelector);
@@ -370,7 +370,7 @@ export function renderSidebar(container, options) {
   }
 
   function renderComposeContext(container) {
-    container.innerHTML = '';
+    container.textContent = '';
     const row = make('div', 'jiratack-compose-context');
     row.appendChild(make('span', 'jiratack-compose-label', 'Page'));
     const url = make('span', 'jiratack-compose-url', pageUrl || 'This page');
@@ -380,7 +380,7 @@ export function renderSidebar(container, options) {
   }
 
   function renderFilterToggle(container) {
-    container.innerHTML = '';
+    container.textContent = '';
     container.appendChild(makeLayoutRow());
     const wrap = make('div', 'jiratack-filter-toggle');
     const allButton = make('button', activeFilter === 'all' ? 'jiratack-filter-active' : '', 'All Tickets');
@@ -651,8 +651,8 @@ export function renderSidebar(container, options) {
     }
 
     function renderDetails(includeDoneState) {
-      metaEl.innerHTML = '';
-      peopleEl.innerHTML = '';
+      metaEl.textContent = '';
+      peopleEl.textContent = '';
 
       if (isPending) {
         metaEl.appendChild(make('span', 'jiratack-chip jiratack-pending-chip', 'Saving…'));
@@ -692,7 +692,7 @@ export function renderSidebar(container, options) {
         controllers.push(inlineController);
         inlineController = null;
       }
-      inlineEl.innerHTML = '';
+      inlineEl.textContent = '';
     }
 
     card.addEventListener('click', (event) => {
