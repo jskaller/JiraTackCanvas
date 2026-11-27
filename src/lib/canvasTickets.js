@@ -3,6 +3,7 @@ import { errorResult } from './errors.js';
 import { kvsGet, kvsSet } from './kvs.js';
 import { rateLimitedResult, responseHeader } from './rateLimit.js';
 import { attachScreenshot } from '../webtrigger/actions/attachments.js';
+import { PIN_IMAGE_DATA_URL } from './brandImage.js';
 
 /**
  * Master canvas-index ticket (canvas-tickets plan, Phase 2).
@@ -17,6 +18,7 @@ import { attachScreenshot } from '../webtrigger/actions/attachments.js';
 export const MASTER_LABEL = 'jiratack-canvas-index';
 export const MASTER_SUMMARY = '[JiraTack] Canvas index';
 export const SEED_THUMBNAIL_FILENAME = 'jiratack-canvas-preview.png';
+export const MASTER_PIN_FILENAME = 'jiratack-pin.png';
 export const SEED_ARCHIVED_LABEL = 'jiratack-archived';
 export const SEED_DELETED_LABEL = 'jiratack-deleted';
 
@@ -37,11 +39,43 @@ export async function ensureSeedThumbnail(issueKey, dataUrl) {
   if (!issueKey || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
     return { ok: false, attached: false, described: false };
   }
+  return ensureInlineImage({
+    issueKey,
+    filename: SEED_THUMBNAIL_FILENAME,
+    dataUrl,
+    what: 'seed thumbnail',
+  });
+}
+
+/**
+ * Brands the master index ticket with the centered pin image. Same mechanics
+ * as the seed thumbnail: attach once by filename, reference centered inline.
+ */
+export async function ensureMasterBranding(issueKey) {
+  if (!issueKey) return { ok: false, attached: false, described: false };
+  return ensureInlineImage({
+    issueKey,
+    filename: MASTER_PIN_FILENAME,
+    dataUrl: PIN_IMAGE_DATA_URL,
+    what: 'master branding',
+  });
+}
+
+/** Best-effort master branding: never fails the ensure call. */
+async function brandQuietly(issueKey) {
+  try {
+    await ensureMasterBranding(issueKey);
+  } catch (e) {
+    // ignore — the next ensure retries
+  }
+}
+
+async function ensureInlineImage({ issueKey, filename, dataUrl, what }) {
   try {
     const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=description,attachment`);
     if (!res.ok) {
       if (Number(res.status) === 429) {
-        return rateLimitedResult(res.status, () => responseHeader(res, 'Retry-After'), 'seed thumbnail lookup');
+        return rateLimitedResult(res.status, () => responseHeader(res, 'Retry-After'), `${what} lookup`);
       }
       // A missing seed ticket is not recreated here: the canvas record is
       // authoritative and the next repair path covers reads.
@@ -50,7 +84,7 @@ export async function ensureSeedThumbnail(issueKey, dataUrl) {
     const issue = await res.json();
     const fields = (issue && issue.fields) || {};
     const attachments = Array.isArray(fields.attachment) ? fields.attachment : [];
-    const existing = attachments.find((a) => a && a.filename === SEED_THUMBNAIL_FILENAME);
+    const existing = attachments.find((a) => a && a.filename === filename);
     const description = fields.description;
     const content = description && Array.isArray(description.content) ? description.content.slice() : null;
     if (content && existing && hasInlineSeedImage(content, String(existing.id))) {
@@ -59,7 +93,7 @@ export async function ensureSeedThumbnail(issueKey, dataUrl) {
     let attachmentId = existing && existing.id ? String(existing.id) : null;
     let attached = false;
     if (!attachmentId) {
-      const uploaded = await attachScreenshot(issueKey, dataUrl, SEED_THUMBNAIL_FILENAME);
+      const uploaded = await attachScreenshot(issueKey, dataUrl, filename);
       attachmentId = uploaded && uploaded.id ? String(uploaded.id) : null;
       if (!attachmentId) return { ok: false, attached: false, described: false };
       attached = true;
@@ -74,7 +108,7 @@ export async function ensureSeedThumbnail(issueKey, dataUrl) {
       });
       if (!put.ok) {
         if (Number(put.status) === 429) {
-          return rateLimitedResult(put.status, () => responseHeader(put, 'Retry-After'), 'seed thumbnail description');
+          return rateLimitedResult(put.status, () => responseHeader(put, 'Retry-After'), `${what} description`);
         }
         return { ok: false, attached, described: false };
       }
@@ -192,7 +226,10 @@ export async function ensureMasterTicket(projectKey) {
     const guard = await kvsGet(guardKey(projectKey));
     if (guard && typeof guard.key === 'string' && guard.key) {
       const seen = await readIssueKey(guard.key);
-      if (seen.ok) return { ok: true, data: { key: seen.key, created: false } };
+      if (seen.ok) {
+        await brandQuietly(seen.key);
+        return { ok: true, data: { key: seen.key, created: false } };
+      }
       if (seen.status && Number(seen.status) !== 404) {
         if (Number(seen.status) === 429) {
           return rateLimitedResult(seen.status, () => responseHeader(seen.res, 'Retry-After'), 'canvas index lookup');
@@ -218,6 +255,7 @@ export async function ensureMasterTicket(projectKey) {
     } catch (e) {
       // The guard is an optimisation; the search heals it next time.
     }
+    await brandQuietly(found.key);
     return { ok: true, data: { key: found.key, created: false } };
   }
 
@@ -263,6 +301,7 @@ export async function ensureMasterTicket(projectKey) {
   } catch (e) {
     // ignore — search finds it next time
   }
+  await brandQuietly(created.key);
   return { ok: true, data: { key: created.key, created: true } };
 }
 

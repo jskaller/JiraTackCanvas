@@ -235,3 +235,52 @@ test('a 429 on delete is retryable, not silent', async () => {
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'RATE_LIMITED');
 });
+
+test('a new master ticket is branded with the pin', async () => {
+  onPath(JQL, () => jsonResponse(200, searchResult([])), { method: 'POST' });
+  onPath('/createmeta/TEST/issuetypes', () => jsonResponse(200, {
+    issueTypes: [{ id: '1', name: 'Task' }],
+  }));
+  onPath('/rest/api/3/issue/TEST-1/attachments', () => jsonResponse(201, [{ id: '20001' }]), { method: 'POST' });
+  onPath('/rest/api/3/issue', () => jsonResponse(201, { id: '10001', key: 'TEST-1' }), { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-1?fields=description', () => jsonResponse(200, {
+    key: 'TEST-1',
+    fields: { description: { type: 'doc', version: 1, content: [] }, attachment: [] },
+  }), { method: 'GET' });
+  let putBody = null;
+  onPath('/rest/api/3/issue/TEST-1', (request) => {
+    putBody = request.body;
+    return jsonResponse(200, {});
+  }, { method: 'PUT' });
+
+  const { ensureMasterTicket } = await import('./canvasTickets.js');
+  const result = await ensureMasterTicket('TEST');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.key, 'TEST-1');
+  const media = (putBody.fields.description.content || []).find((n) => n.type === 'mediaSingle');
+  assert.ok(media, 'brand image referenced inline');
+  assert.equal(media.attrs.layout, 'center');
+  assert.equal(media.content[0].attrs.id, '20001');
+});
+
+test('an unbranded master is branded on next ensure', async () => {
+  onPath(JQL, () => jsonResponse(200, searchResult(['TEST-1'])), { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-1?fields=description', () => jsonResponse(200, {
+    key: 'TEST-1',
+    fields: { description: { type: 'doc', version: 1, content: [] }, attachment: [] },
+  }), { method: 'GET' });
+  onPath('/rest/api/3/issue/TEST-1/attachments', () => jsonResponse(201, [{ id: '20001' }]), { method: 'POST' });
+  let puts = 0;
+  onPath('/rest/api/3/issue/TEST-1', () => {
+    puts += 1;
+    return jsonResponse(200, {});
+  }, { method: 'PUT' });
+
+  const { ensureMasterTicket } = await import('./canvasTickets.js');
+  const result = await ensureMasterTicket('TEST');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.created, false);
+  assert.equal(puts, 1);
+});
