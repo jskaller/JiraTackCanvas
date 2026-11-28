@@ -25,6 +25,33 @@ export async function debugMediaProbe(payload, claims) {
     ? current.fields.attachment.map((a) => ({ id: a && a.id, filename: a && a.filename, mimeType: a && a.mimeType, size: a && a.size }))
     : [];
 
+  // Media nodes reference the media-service UUID, not the numeric attachment
+  // id. The content endpoint 303-redirects to the media file URL; the UUID
+  // is the path segment after /file/.
+  let mediaResolution = null;
+  const pinAttachment = attachments.find((a) => a && a.filename === 'jiratack-pin.png');
+  if (pinAttachment && pinAttachment.id) {
+    try {
+      const contentRes = await api.asApp().requestJira(route`/rest/api/3/attachment/content/${pinAttachment.id}`, {
+        method: 'GET',
+        redirect: 'manual',
+      });
+      const location = contentRes.headers && typeof contentRes.headers.get === 'function'
+        ? contentRes.headers.get('location')
+        : null;
+      const finalUrl = contentRes.url || null;
+      const uuidMatch = /\/file\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(`${location || ''} ${finalUrl || ''}`);
+      mediaResolution = {
+        status: contentRes.status,
+        location: location ? String(location).slice(0, 120) : null,
+        url: finalUrl ? String(finalUrl).slice(0, 120) : null,
+        mediaId: uuidMatch ? uuidMatch[1] : null,
+      };
+    } catch (e) {
+      mediaResolution = { error: e && e.message ? e.message : String(e) };
+    }
+  }
+
   async function putVariant(name, description) {
     const put = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}`, {
       method: 'PUT',
@@ -74,5 +101,5 @@ export async function debugMediaProbe(payload, claims) {
     restored = restore.status;
   }
 
-  return { ok: true, data: { attachments, results, restored } };
+  return { ok: true, data: { attachments, mediaResolution, results, restored } };
 }
