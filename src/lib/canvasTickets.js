@@ -136,28 +136,12 @@ async function ensureInlineImageUnlocked({ issueKey, filename, dataUrl, what }) 
     const fields = (issue && issue.fields) || {};
     const attachments = Array.isArray(fields.attachment) ? fields.attachment : [];
     const existing = attachments.find((a) => a && a.filename === filename);
-    if (existing) {
-      try {
-        console.log(`[JiraTack] ${what} existing attachment on ${issueKey}: ${JSON.stringify(existing).slice(0, 500)}`);
-      } catch (e) {
-        // logging only
-      }
-    }
     const description = fields.description;
     const content = description && Array.isArray(description.content) ? description.content.slice() : null;
-    const inline = content && existing ? findInlineSeedImage(content, String(existing.id)) : null;
-    if (inline && inline.attrs && inline.attrs.layout === 'center') {
-      return { ok: true, attached: false, described: false, already: true };
-    }
     let attachmentId = existing && existing.id ? String(existing.id) : null;
     let attached = false;
     if (!attachmentId) {
       const uploaded = await attachScreenshot(issueKey, dataUrl, filename);
-      try {
-        console.log(`[JiraTack] ${what} upload response on ${issueKey}: ${JSON.stringify(uploaded).slice(0, 500)}`);
-      } catch (e) {
-        // logging only
-      }
       attachmentId = uploaded && uploaded.id ? String(uploaded.id) : null;
       if (!attachmentId) {
         console.error(`[JiraTack] ${what} attachment returned no id for ${issueKey}`);
@@ -165,11 +149,24 @@ async function ensureInlineImageUnlocked({ issueKey, filename, dataUrl, what }) 
       }
       attached = true;
     }
+    // ADF media nodes reference the media-service UUID, not the numeric
+    // attachment id: the content endpoint 303-redirects to the media file URL.
+    const media = await resolveMediaId(attachmentId);
+    if (!media.ok) {
+      if (media.rateLimited) return media.rateLimited;
+      console.error(`[JiraTack] ${what} media id could not be resolved for attachment ${attachmentId} on ${issueKey}`);
+      return { ok: false, attached, described: false };
+    }
+    const mediaId = media.mediaId;
+    const inline = content ? findInlineMedia(content, mediaId) : null;
+    if (inline && inline.attrs && inline.attrs.layout === 'center') {
+      return { ok: true, attached: false, described: false, already: true };
+    }
     if (!content) return { ok: true, attached, described: false };
     if (inline) {
       inline.attrs = { ...(inline.attrs || {}), layout: 'center' };
     } else {
-      content.push(centeredImageNode(attachmentId));
+      content.push(centeredImageNode(mediaId));
     }
     try {
       const put = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}`, {
@@ -197,25 +194,26 @@ async function ensureInlineImageUnlocked({ issueKey, filename, dataUrl, what }) 
   }
 }
 
-function findInlineSeedImage(content, attachmentId) {
+function findInlineMedia(content, mediaId) {
+  const want = String(mediaId).toLowerCase();
   for (const node of content) {
     if (!node || node.type !== 'mediaSingle' || !Array.isArray(node.content)) continue;
     const child = node.content.find((entry) => entry
       && entry.type === 'media'
       && entry.attrs
-      && String(entry.attrs.id) === attachmentId);
+      && String(entry.attrs.id).toLowerCase() === want);
     if (child) return node;
   }
   return null;
 }
 
-function centeredImageNode(attachmentId) {
+function centeredImageNode(mediaId) {
   return {
     type: 'mediaSingle',
     attrs: { layout: 'center' },
     content: [{
       type: 'media',
-      attrs: { id: String(attachmentId), type: 'file', collection: '' },
+      attrs: { id: String(mediaId), type: 'file', collection: '' },
     }],
   };
 }
@@ -224,6 +222,37 @@ const GUARD_PREFIX = 'canvasMasterTicket:';
 
 function guardKey(projectKey) {
   return `${GUARD_PREFIX}${projectKey}`;
+}
+
+const MEDIA_ID_RE = /\/file\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+
+/**
+ * ADF media nodes reference the media-service UUID, not the numeric
+ * attachment id. The attachment content endpoint 303-redirects to the media
+ * file URL, which carries the UUID. Returns `{ ok, mediaId }`, a retryable
+ * 429 result, or `{ ok: false }` when the UUID cannot be resolved.
+ */
+async function resolveMediaId(attachmentId) {
+  let res;
+  try {
+    res = await api.asApp().requestJira(route`/rest/api/3/attachment/content/${attachmentId}`, {
+      method: 'GET',
+      redirect: 'manual',
+    });
+  } catch (e) {
+    return { ok: false };
+  }
+  if (res && Number(res.status) === 429) {
+    return {
+      ok: false,
+      rateLimited: rateLimitedResult(res.status, () => responseHeader(res, 'Retry-After'), 'media id lookup'),
+    };
+  }
+  const location = res && res.headers && typeof res.headers.get === 'function' ? res.headers.get('location') : null;
+  const url = (res && res.url) || null;
+  const match = MEDIA_ID_RE.exec(`${location || ''} ${url || ''}`);
+  if (!match) return { ok: false };
+  return { ok: true, mediaId: match[1].toLowerCase() };
 }
 
 function masterDescription() {

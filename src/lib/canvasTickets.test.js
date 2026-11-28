@@ -25,6 +25,9 @@ beforeEach(() => {
 
 test('a live guard skips search and create', async () => {
   stubGuard('TEST-10');
+  onPath('/rest/api/3/attachment/content/20001', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/binary?token=x',
+  }));
   onPath('/rest/api/3/issue/TEST-10?fields=', (request) => jsonResponse(200,
     request.path.includes('description')
       ? {
@@ -32,7 +35,7 @@ test('a live guard skips search and create', async () => {
           fields: {
             description: {
               type: 'doc', version: 1, content: [{
-                type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: '20001', type: 'file', collection: '' } }],
+                type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', type: 'file', collection: '' } }],
               }],
             },
             attachment: [{ id: '20001', filename: 'jiratack-pin.png' }],
@@ -55,12 +58,15 @@ test('a guard moved out of the project is not branded or returned', async () => 
     key: 'OTHER-1', fields: { project: { key: 'OTHER' }, labels: [] },
   }), { method: 'GET' });
   onPath(JQL, () => jsonResponse(200, searchResult(['TEST-11'])), { method: 'POST' });
+  onPath('/rest/api/3/attachment/content/20001', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/binary?token=x',
+  }));
   onPath('/rest/api/3/issue/TEST-11?fields=description', () => jsonResponse(200, {
     key: 'TEST-11',
     fields: {
       description: {
         type: 'doc', version: 1, content: [{
-          type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: '20001', type: 'file', collection: '' } }],
+          type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', type: 'file', collection: '' } }],
         }],
       },
       attachment: [{ id: '20001', filename: 'jiratack-pin.png' }],
@@ -80,12 +86,15 @@ test('a same-project guard without the index label is not branded or returned', 
     key: 'TEST-10', fields: { project: { key: 'TEST' }, labels: ['jiratack'] },
   }), { method: 'GET' });
   onPath(JQL, () => jsonResponse(200, searchResult(['TEST-11'])), { method: 'POST' });
+  onPath('/rest/api/3/attachment/content/20001', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/binary?token=x',
+  }));
   onPath('/rest/api/3/issue/TEST-11?fields=description', () => jsonResponse(200, {
     key: 'TEST-11',
     fields: {
       description: {
         type: 'doc', version: 1, content: [{
-          type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: '20001', type: 'file', collection: '' } }],
+          type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', type: 'file', collection: '' } }],
         }],
       },
       attachment: [{ id: '20001', filename: 'jiratack-pin.png' }],
@@ -156,6 +165,9 @@ test('a first capture attaches to the seed and centers it inline', async () => {
     },
   }));
   onPath('/rest/api/3/issue/KEY-1/attachments', () => jsonResponse(201, [{ id: '10000' }]), { method: 'POST' });
+  onPath('/rest/api/3/attachment/content/10000', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/11111111-2222-4333-8444-555555555555/binary?token=x',
+  }));
   let putBody = null;
   onPath('/rest/api/3/issue/KEY-1', (request) => {
     putBody = request.body;
@@ -172,7 +184,7 @@ test('a first capture attaches to the seed and centers it inline', async () => {
   const media = (putBody.fields.description.content || []).find((n) => n.type === 'mediaSingle');
   assert.ok(media, 'description gains a centered image');
   assert.equal(media.attrs.layout, 'center');
-  assert.equal(media.content[0].attrs.id, '10000');
+  assert.equal(media.content[0].attrs.id, '11111111-2222-4333-8444-555555555555');
 });
 
 test('an existing attachment with an inline ref does nothing', async () => {
@@ -180,8 +192,11 @@ test('an existing attachment with an inline ref does nothing', async () => {
   const inline = {
     type: 'mediaSingle',
     attrs: { layout: 'center' },
-    content: [{ type: 'media', attrs: { id: '10000', type: 'file', collection: '' } }],
+    content: [{ type: 'media', attrs: { id: '11111111-2222-4333-8444-555555555555', type: 'file', collection: '' } }],
   };
+  onPath('/rest/api/3/attachment/content/10000', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/11111111-2222-4333-8444-555555555555/binary?token=x',
+  }));
   onPath('/rest/api/3/issue/KEY-1?fields=description', () => jsonResponse(200, {
     key: 'KEY-1',
     fields: {
@@ -195,14 +210,60 @@ test('an existing attachment with an inline ref does nothing', async () => {
   assert.deepEqual(result, { ok: true, attached: false, described: false, already: true });
 });
 
+test('a media id resolved from the response URL is referenced inline', async () => {
+  const { ensureSeedThumbnail } = await import('./canvasTickets.js');
+  onPath('/rest/api/3/issue/KEY-1?fields=description', () => jsonResponse(200, {
+    key: 'KEY-1',
+    fields: {
+      description: { type: 'doc', version: 1, content: [] },
+      attachment: [{ id: '10000', filename: 'jiratack-canvas-preview.png' }],
+    },
+  }));
+  onPath('/rest/api/3/attachment/content/10000', (request) => {
+    assert.equal(request.options && request.options.redirect, 'manual');
+    return jsonResponse(200, {}, {}, 'https://api.media.atlassian.com/file/22222222-2222-4333-8444-666666666666/binary?token=x');
+  });
+  let putBody = null;
+  onPath('/rest/api/3/issue/KEY-1', (request) => {
+    putBody = request.body;
+    return jsonResponse(204, '');
+  }, { method: 'PUT' });
+
+  const result = await ensureSeedThumbnail('KEY-1', 'data:image/png;base64,AAAA');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.described, true);
+  assert.equal(putBody.fields.description.content[0].content[0].attrs.id, '22222222-2222-4333-8444-666666666666');
+});
+
+test('an unresolvable media id fails closed without a description write', async () => {
+  const { ensureSeedThumbnail } = await import('./canvasTickets.js');
+  onPath('/rest/api/3/issue/KEY-1?fields=description', () => jsonResponse(200, {
+    key: 'KEY-1',
+    fields: {
+      description: { type: 'doc', version: 1, content: [] },
+      attachment: [{ id: '10000', filename: 'jiratack-canvas-preview.png' }],
+    },
+  }));
+  onPath('/rest/api/3/attachment/content/10000', () => jsonResponse(404, {}));
+
+  const result = await ensureSeedThumbnail('KEY-1', 'data:image/png;base64,AAAA');
+
+  assert.equal(result.ok, false);
+  assert.ok(!apiCalls().some((c) => c.method === 'PUT'));
+});
+
 test('a non-centered inline reference is repaired without another upload', async () => {
   const { ensureMasterBranding } = await import('./canvasTickets.js');
+  onPath('/rest/api/3/attachment/content/10000', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/11111111-2222-4333-8444-555555555555/binary?token=x',
+  }));
   onPath('/rest/api/3/issue/KEY-1?fields=description', () => jsonResponse(200, {
     key: 'KEY-1',
     fields: {
       description: {
         type: 'doc', version: 1, content: [{
-          type: 'mediaSingle', attrs: { layout: 'align-start' }, content: [{ type: 'media', attrs: { id: '10000', type: 'file', collection: '' } }],
+          type: 'mediaSingle', attrs: { layout: 'align-start' }, content: [{ type: 'media', attrs: { id: '11111111-2222-4333-8444-555555555555', type: 'file', collection: '' } }],
         }],
       },
       attachment: [{ id: '10000', filename: 'jiratack-pin.png' }],
@@ -220,7 +281,27 @@ test('a non-centered inline reference is repaired without another upload', async
   assert.equal(result.described, true);
   assert.equal(putBody.fields.description.content.length, 1);
   assert.equal(putBody.fields.description.content[0].attrs.layout, 'center');
+  assert.equal(putBody.fields.description.content[0].content[0].attrs.id, '11111111-2222-4333-8444-555555555555');
   assert.ok(!apiCalls().some((c) => c.method === 'POST' && c.path.includes('/attachments')));
+});
+
+test('a 429 resolving the media id fails retryable', async () => {
+  const { ensureSeedThumbnail } = await import('./canvasTickets.js');
+  onPath('/rest/api/3/issue/KEY-1?fields=description', () => jsonResponse(200, {
+    key: 'KEY-1',
+    fields: {
+      description: { type: 'doc', version: 1, content: [] },
+      attachment: [{ id: '10000', filename: 'jiratack-canvas-preview.png' }],
+    },
+  }));
+  onPath('/rest/api/3/attachment/content/10000', () => jsonResponse(429, {}, { 'retry-after': '45' }));
+
+  const result = await ensureSeedThumbnail('KEY-1', 'data:image/png;base64,AAAA');
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'RATE_LIMITED');
+  assert.deepEqual(result.error.details, { retryAfterSec: 45 });
+  assert.ok(!apiCalls().some((c) => c.method === 'PUT'), 'no doomed description write');
 });
 
 test('a missing seed ticket fails open without writes', async () => {
@@ -235,6 +316,9 @@ test('a missing seed ticket fails open without writes', async () => {
 test('an attachment without an inline ref is repaired without re-uploading', async () => {
   const { ensureSeedThumbnail } = await import('./canvasTickets.js');
   const { apiCalls } = await import('../../scripts/test-support/stubs/forge-api.mjs');
+  onPath('/rest/api/3/attachment/content/10000', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/11111111-2222-4333-8444-555555555555/binary?token=x',
+  }));
   onPath('/rest/api/3/issue/KEY-1?fields=description', () => jsonResponse(200, {
     key: 'KEY-1',
     fields: {
@@ -254,7 +338,7 @@ test('an attachment without an inline ref is repaired without re-uploading', asy
   assert.equal(result.attached, false);
   assert.equal(result.described, true);
   assert.ok(!apiCalls().some((c) => c.method === 'POST' && c.path.includes('/attachments')), 'no re-upload');
-  assert.equal(putBody.fields.description.content[0].content[0].attrs.id, '10000');
+  assert.equal(putBody.fields.description.content[0].content[0].attrs.id, '11111111-2222-4333-8444-555555555555');
 });
 
 test('archiving adds the marker label without touching the rest', async () => {
@@ -334,6 +418,9 @@ test('a new master ticket is branded with the pin', async () => {
     issueTypes: [{ id: '1', name: 'Task' }],
   }));
   onPath('/rest/api/3/issue/TEST-1/attachments', () => jsonResponse(201, [{ id: '20001' }]), { method: 'POST' });
+  onPath('/rest/api/3/attachment/content/20001', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/binary?token=x',
+  }));
   onPath('/rest/api/3/issue', () => jsonResponse(201, { id: '10001', key: 'TEST-1' }), { method: 'POST' });
   onPath('/rest/api/3/issue/TEST-1?fields=description', () => jsonResponse(200, {
     key: 'TEST-1',
@@ -353,11 +440,14 @@ test('a new master ticket is branded with the pin', async () => {
   const media = (putBody.fields.description.content || []).find((n) => n.type === 'mediaSingle');
   assert.ok(media, 'brand image referenced inline');
   assert.equal(media.attrs.layout, 'center');
-  assert.equal(media.content[0].attrs.id, '20001');
+  assert.equal(media.content[0].attrs.id, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
 });
 
 test('an unbranded master is branded on next ensure', async () => {
   onPath(JQL, () => jsonResponse(200, searchResult(['TEST-1'])), { method: 'POST' });
+  onPath('/rest/api/3/attachment/content/20001', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/binary?token=x',
+  }));
   onPath('/rest/api/3/issue/TEST-1?fields=description', () => jsonResponse(200, {
     key: 'TEST-1',
     fields: { description: { type: 'doc', version: 1, content: [] }, attachment: [] },
@@ -392,6 +482,9 @@ test('concurrent first ensures create and brand one master', async () => {
     uploads += 1;
     return jsonResponse(201, [{ id: '20001' }]);
   }, { method: 'POST' });
+  onPath('/rest/api/3/attachment/content/20001', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/binary?token=x',
+  }));
   onPath('/rest/api/3/issue', () => {
     creates += 1;
     return jsonResponse(201, { id: '10001', key: 'TEST-1' });
@@ -406,7 +499,7 @@ test('concurrent first ensures create and brand one master', async () => {
       fields: {
         description: {
           type: 'doc', version: 1, content: branded ? [{
-            type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: '20001', type: 'file', collection: '' } }],
+            type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', type: 'file', collection: '' } }],
           }] : [],
         },
         attachment: branded ? [{ id: '20001', filename: 'jiratack-pin.png' }] : [],
@@ -437,7 +530,7 @@ test('concurrent branding uploads and writes once', async () => {
       fields: {
         description: {
           type: 'doc', version: 1, content: branded ? [{
-            type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: '20001', type: 'file', collection: '' } }],
+            type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', type: 'file', collection: '' } }],
           }] : [],
         },
         attachment: branded ? [{ id: '20001', filename: 'jiratack-pin.png' }] : [],
@@ -448,6 +541,9 @@ test('concurrent branding uploads and writes once', async () => {
     uploads += 1;
     return jsonResponse(201, [{ id: '20001' }]);
   }, { method: 'POST' });
+  onPath('/rest/api/3/attachment/content/20001', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/binary?token=x',
+  }));
   onPath('/rest/api/3/issue/TEST-1', () => {
     puts += 1;
     branded = true;

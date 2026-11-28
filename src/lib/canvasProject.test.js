@@ -95,13 +95,16 @@ test('first-time setup ensures and brands the master before returning', async ()
     uploads += 1;
     return jsonResponse(201, [{ id: '20001' }]);
   }, { method: 'POST' });
+  onPath('/rest/api/3/attachment/content/20001', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/binary?token=x',
+  }));
   onPath('/rest/api/3/issue', () => jsonResponse(201, { key: 'TEST-1' }), { method: 'POST' });
   onPath('/rest/api/3/issue/TEST-1?fields=description', () => jsonResponse(200, {
     key: 'TEST-1',
     fields: {
       description: {
         type: 'doc', version: 1, content: branded ? [{
-          type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: '20001', type: 'file', collection: '' } }],
+          type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', type: 'file', collection: '' } }],
         }] : [],
       },
       attachment: branded ? [{ id: '20001', filename: 'jiratack-pin.png' }] : [],

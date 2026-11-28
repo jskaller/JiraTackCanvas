@@ -40,7 +40,7 @@ export function onPath(includes, respond, options = {}) {
   }, respond);
 }
 
-export function jsonResponse(status, body, extraHeaders) {
+export function jsonResponse(status, body, extraHeaders, url) {
   const text = typeof body === 'string' ? body : JSON.stringify(body);
   const extra = extraHeaders && typeof extraHeaders === 'object' ? extraHeaders : {};
   const lowered = {};
@@ -48,6 +48,7 @@ export function jsonResponse(status, body, extraHeaders) {
   return {
     ok: status >= 200 && status < 300,
     status,
+    url: typeof url === 'string' ? url : null,
     headers: {
       get: (name) => {
         const key = String(name).toLowerCase();

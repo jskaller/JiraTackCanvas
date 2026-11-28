@@ -64,7 +64,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
 
 - `jiratack` — every ticket the app creates. This is the query index.
 - `jiratack-guest` — additionally on guest tickets. Additive, never exclusive.
-- `jiratack-canvas-index` — the one master canvas-index ticket per config project (Phase 2 of the canvas-tickets plan). Never on bug tickets, so `labels = "jiratack"` searches never see it. Carries the centered brand pin (`jiratack-pin.png` attachment + `mediaSingle` layout `center`); unbranded masters are healed on next ensure.
+- `jiratack-canvas-index` — the one master canvas-index ticket per config project (Phase 2 of the canvas-tickets plan). Never on bug tickets, so `labels = "jiratack"` searches never see it. Carries the centered brand pin (`jiratack-pin.png` attachment + `mediaSingle` layout `center` referencing the attachment's media-service UUID, resolved through the attachment content redirect); unbranded masters are healed on next ensure.
 
 **Search alias.** `manifest.yml` declares `jira:entityProperty` for entity `issue`, `propertyKey: com.jiratack.metadata`, path `pin.canvas`, `searchAlias: jiratackCanvas`. Indexing applies from deployment forward; older tickets may not be indexed, so in-memory filtering is the primary path.
 

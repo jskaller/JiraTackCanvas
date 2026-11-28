@@ -990,6 +990,18 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/lib/canvasProject.js`, `src/lib/canvasProject.test.js`, `src/lib/canvas.js`, `src/resolvers/index.js`, `src/ui-kit/admin/index.jsx`; CONTRACTS §2.1.
 
+### D57 — Inline images reference the media-service UUID
+
+**Status:** Resolved (2026-11-28)
+
+**Question:** every inline-image PUT failed live with `ATTACHMENT_VALIDATION_ERROR` even though the attachment existed: ADF media nodes were given the numeric attachment id, but Jira expects the media-service UUID.
+
+**Resolution:** after upload (or for the existing file), resolve the media UUID through `GET /rest/api/3/attachment/content/{id}`, whose 303 redirect carries the `/file/<uuid>/` path, and reference that UUID in the `media` node with an empty collection. Resolution failure fails the branding closed with a logged reason instead of writing a doomed description. Live probe on KAN-120 returned media id `e5a666bf-…` for attachment 10127; the temporary probe action was removed after use.
+
+**Rejected alternatives:** keeping the numeric attachment id (rejected by Jira on every write); uploading through the media service directly (needs new egress and auth surface for something the redirect already provides).
+
+**Applies to:** `src/lib/canvasTickets.js`, `src/lib/canvasTickets.test.js`; CONTRACTS §2.1, `jiratack-canvas-index` label entry.
+
 ## How to update this file
 
 When a decision is resolved:
