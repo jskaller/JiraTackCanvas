@@ -24,6 +24,7 @@ import { listCanvasesForUser } from './actions/listCanvasesForUser.js';
 import { createCanvas } from './actions/createCanvas.js';
 import { beginScreenshotUpload, uploadScreenshotChunk } from './actions/screenshotUpload.js';
 import { attachmentLimits } from './actions/attachmentLimits.js';
+import { debugMediaProbe } from './actions/debugMediaProbe.js';
 import { requireAdminClaims } from '../lib/access.js';
 import { runWithUsage, setUsageContext, logUsage } from '../lib/usage.js';
 
@@ -273,6 +274,12 @@ export const handler = async (req, context) => runWithUsage(async () => {
       const denied = requireAdminClaims(auth.claims, 'Only Jira admins can create canvases.');
       if (denied) return finish(denied);
       return finish(await createCanvas(payload, auth.claims));
+    }
+
+    if (action === 'debugMediaProbe') {
+      const auth = await authed(req, context, ['create'], payload);
+      if (!auth.ok) return finish(auth);
+      return finish(await debugMediaProbe(payload, auth.claims));
     }
 
     return finish(errorResponse('BAD_REQUEST', `Unknown action: ${action}`));
