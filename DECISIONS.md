@@ -978,6 +978,18 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/lib/canvasProject.js`, `src/lib/canvasProject.test.js`, `src/resolvers/index.js`; CONTRACTS §2.1.
 
+### D56 — First-time canvas setup completes at Save project
+
+**Status:** Resolved (2026-11-28)
+
+**Question:** after selecting `KAN`, a manually created canvas produced seed ticket `KAN-121` but no `jiratack-canvas-index` master. The lazy ensure failure was swallowed, so setup looked saved while the visible Jira home for canvases did not exist.
+
+**Resolution:** saving a non-empty canvas-ticket project now performs create-metadata validation, ensures the master, and verifies its centered pin before writing the setting. Any master or branding failure is returned to the admin with the issue key and permission guidance. Clearing the setting remains a no-Jira-write operation. Canvas creation still re-ensures the master as a repair path and now logs the result.
+
+**Rejected alternatives:** keeping lazy-only creation (left first-time setup in an unverifiable intermediate state); saving first and warning later (configuration could point at a project with no usable index); creating the master without verifying branding (setup could report success while the visible brand was missing).
+
+**Applies to:** `src/lib/canvasProject.js`, `src/lib/canvasProject.test.js`, `src/lib/canvas.js`, `src/resolvers/index.js`, `src/ui-kit/admin/index.jsx`; CONTRACTS §2.1.
+
 ## How to update this file
 
 When a decision is resolved:

@@ -658,6 +658,7 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
 
 - License status, `viewPermissionMode` (`per_user_projects` | `open`), **QA pack** availability (D51 — the installation-level gate; each person still opts in per browser), **guest invitations** (reviewer, email, sponsor, status, pairings, pin count, link expiry, with Deactivate/Activate, New link, Revoke, and **Revoke guest** — every invitation for the same reviewer binding, D48), archived/deleted canvas lists.
 - **Canvas registry health** on demand: counts and samples for orphaned name-index rows, unindexed canvases, duplicate labels (both keys plus ticket counts), previews stored/missing, legacy preview keys, and tickets without a canvas key or without a canvas. **Repair index** restores missing index rows; it never edits tickets.
+- **Canvas tickets setup**: an admin chooses the Jira project that hosts the canvas index ticket and seed tickets. Saving verifies Jira create metadata, creates or verifies the master index ticket, and confirms its centered pin branding before writing the setting. Failures name the master key or missing permission; clearing the setting performs no Jira write (D55, D56).
 
 - Admin-only via `requireAdmin`.
 

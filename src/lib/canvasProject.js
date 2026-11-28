@@ -1,4 +1,5 @@
 import api, { route } from '@forge/api';
+import { ensureMasterBranding, ensureMasterTicket } from './canvasTickets.js';
 
 /**
  * The admin-chosen host project for canvas tickets (canvas-tickets plan).
@@ -83,4 +84,44 @@ export async function resolveCanvasTicketProject(rawKey) {
     return { ok: false, code: 'VALIDATION_ERROR', message };
   }
   return { ok: true, key };
+}
+
+/**
+ * First-time setup is complete only when the master exists and carries the
+ * centered pin. Saving the project therefore ensures both before the config
+ * write, and returns the concrete Jira failure instead of deferring it to a
+ * later canvas creation.
+ */
+export async function prepareCanvasTicketProject(rawKey) {
+  const resolved = await resolveCanvasTicketProject(rawKey);
+  if (!resolved.ok || !resolved.key) return resolved;
+
+  const master = await ensureMasterTicket(resolved.key);
+  if (!master.ok) {
+    return {
+      ok: false,
+      code: (master.error && master.error.code) || 'INTERNAL',
+      message: (master.error && master.error.message) || 'The canvas index ticket could not be created.',
+      details: master.error && master.error.details,
+    };
+  }
+
+  const branding = await ensureMasterBranding(master.data.key);
+  if (!branding.ok || (!branding.already && !branding.described)) {
+    if (branding.error) {
+      return {
+        ok: false,
+        code: branding.error.code || 'INTERNAL',
+        message: branding.error.message,
+        details: branding.error.details,
+      };
+    }
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      message: `The canvas index ticket ${master.data.key} exists, but its pin branding could not be saved. Check the app's Edit Issues and Create Attachments permissions, then try again.`,
+    };
+  }
+
+  return { ok: true, key: resolved.key, masterKey: master.data.key };
 }

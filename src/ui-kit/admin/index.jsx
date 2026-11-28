@@ -503,8 +503,8 @@ const AdminApp = () => {
         <Heading level="h4">Canvas tickets</Heading>
         <Text>
           One Jira project hosts the canvas index ticket and one ticket per canvas, with the page
-          captures attached. JiraTack checks Jira's create metadata before saving; existing canvas
-          tickets stay in the old project if you change this later.
+          captures attached. Saving checks Jira's create metadata and creates or verifies the
+          branded index ticket; existing canvas tickets stay in the old project if you change this.
         </Text>
         <Textfield
           label="Jira project key"
@@ -513,7 +513,7 @@ const AdminApp = () => {
         />
         <Inline space="space.100">
           <Button onClick={saveTicketProject}>Save project</Button>
-          {ticketProjectSaved && <Text>Project saved. Create a canvas to create its index ticket.</Text>}
+          {ticketProjectSaved && <Text>{ticketProject ? 'Project and index ticket saved.' : 'Project setting cleared.'}</Text>}
         </Inline>
       </Stack>
 

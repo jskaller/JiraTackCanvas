@@ -95,7 +95,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
 ```
 
 - `viewPermissionMode`: `"per_user_projects"` (default) | `"open"` (D9).
-- `canvasTicketProject`: admin-chosen host project key for canvas tickets (canvas-tickets plan). Empty means canvas tickets are not created. Verified through Jira create metadata (project visibility + creatable issue types) at selection time; uppercase-normalised on write.
+- `canvasTicketProject`: admin-chosen host project key for canvas tickets (canvas-tickets plan). Empty means canvas tickets are not created. Saving verifies Jira create metadata, then creates or verifies the branded master before writing the setting; uppercase-normalised on write.
 - `qaPackEnabled` (D51): whether the QA pack is available to this installation. It stands in for the App Editions check until editions exist; it is **not** part of `configVersion`, so toggling it does not invalidate client config caches.
 
 - `configVersion` = SHA-256 hex of canonical `JSON.stringify({ projects, viewPermissionMode })`. Recomputed on every write. **`fieldRegistry` is not part of it; the key no longer exists.**
@@ -1252,7 +1252,7 @@ Payload (project): { projectKey, settings? }
 
 - All four require Jira admin.
 - `setInstallationConfig` merges `payload.projects` shallowly; the rest of the payload is assigned onto a draft, then `configVersion` and `updatedAt` are recomputed inside `mutateInstallationConfig`.
-- `setInstallationConfig` accepts `canvasTicketProject: "<KEY>"`: the key is uppercased, shape-checked, and verified with a live Browse + create-metadata read before anything is written. A blocked project fails with `VALIDATION_ERROR` naming the reason. Empty string clears the setting with no check.
+- `setInstallationConfig` accepts `canvasTicketProject: "<KEY>"`: the key is uppercased and shape-checked, verified with Jira create metadata, then used to create or verify the `jiratack-canvas-index` master and its centered `jiratack-pin.png` media node before anything is written. Master/branding failures return their Jira error code, message and details; empty string clears the setting with no Jira write.
 - `getProjectConfig` returns `PROJECT_DEFAULTS` merged with the stored entry, so an unknown project reads as `{ enabled: true, filteredStatusIds: null, textFields: [], … }`.
 - The text-field **catalogue** is installation-level: `setInstallationConfig` accepts `textFields: [{ id, name }]` (drops malformed/duplicate entries, caps names at 120 chars). The per-project `textFields` from the first D41 cut is only read for migration.
 - `getProjectStatuses(context, { projectKey })` is registered beside them for the project settings page.

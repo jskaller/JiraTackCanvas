@@ -175,7 +175,12 @@ export async function createSeedTicket(options) {
   // creation repairs a miss. Uses app identity — never the requester.
   if (config.canvasTicketProject) {
     try {
-      await ensureMasterTicket(config.canvasTicketProject);
+      const master = await ensureMasterTicket(config.canvasTicketProject);
+      if (!master.ok) {
+        console.error('[JiraTack] Canvas index ensure failed:', master.error);
+      } else {
+        console.log('[JiraTack] Canvas index ensured:', master.data.key, 'created=' + master.data.created);
+      }
     } catch (e) {
       console.error('[JiraTack] Canvas index ticket ensure failed:', e && e.message ? e.message : e);
     }

@@ -195,6 +195,34 @@ test('an existing attachment with an inline ref does nothing', async () => {
   assert.deepEqual(result, { ok: true, attached: false, described: false, already: true });
 });
 
+test('a non-centered inline reference is repaired without another upload', async () => {
+  const { ensureMasterBranding } = await import('./canvasTickets.js');
+  onPath('/rest/api/3/issue/KEY-1?fields=description', () => jsonResponse(200, {
+    key: 'KEY-1',
+    fields: {
+      description: {
+        type: 'doc', version: 1, content: [{
+          type: 'mediaSingle', attrs: { layout: 'align-start' }, content: [{ type: 'media', attrs: { id: '10000', type: 'file', collection: '' } }],
+        }],
+      },
+      attachment: [{ id: '10000', filename: 'jiratack-pin.png' }],
+    },
+  }), { method: 'GET' });
+  let putBody = null;
+  onPath('/rest/api/3/issue/KEY-1', (request) => {
+    putBody = request.body;
+    return jsonResponse(200, {});
+  }, { method: 'PUT' });
+
+  const result = await ensureMasterBranding('KEY-1');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.described, true);
+  assert.equal(putBody.fields.description.content.length, 1);
+  assert.equal(putBody.fields.description.content[0].attrs.layout, 'center');
+  assert.ok(!apiCalls().some((c) => c.method === 'POST' && c.path.includes('/attachments')));
+});
+
 test('a missing seed ticket fails open without writes', async () => {
   const { ensureSeedThumbnail } = await import('./canvasTickets.js');
   onPath('/rest/api/3/issue/MISSING', () => jsonResponse(404, {}), { method: 'GET' });

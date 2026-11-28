@@ -1,6 +1,6 @@
 import Resolver from '@forge/resolver';
 import { getInstallationConfig, mutateInstallationConfig } from '../lib/config.js';
-import { resolveCanvasTicketProject } from '../lib/canvasProject.js';
+import { prepareCanvasTicketProject } from '../lib/canvasProject.js';
 import { errorResult } from '../lib/errors.js';
 import { requireAdmin } from '../lib/access.js';
 import { generateCanvasToken, generateGuestToken, generateUserToken, createExtensionLogin, setCanvasStyleGuide, listCanvasTokens, revokeCanvasToken, createCanvas, deleteCanvas, archiveCanvas, listTextFields, getCanvasConfig, setCanvasConfig, renameCanvas, listAvailableTextFields, assignCanvasFolder, clearCanvasPreview, registryHealth, repairCanvasIndex, deleteStrayCanvasRecord, getCanvasQaTerms, setCanvasQaTermsEnabled, addCanvasQaTerm, removeCanvasQaTerm, importCanvasQaTerms, setCanvasQaPacks, setCanvasQaLanguage, uploadCanvasQaLanguage, deleteCanvasQaLanguage, getQaSettings, uploadQaGlossary, deleteQaGlossary, beginCanvasQaLanguage, uploadCanvasQaLanguageChunk, finishCanvasQaLanguage } from './actions/admin.js';
@@ -85,12 +85,13 @@ resolver.define('setInstallationConfig', async (req) => {
     const denied = await requireAdmin(req.context);
     if (denied) return denied;
     const payload = req.payload || {};
-    // The ticket project is validated (format + app access) before anything
-    // is written: a blocked project is refused here, not on first canvas use.
+    // Setup is complete only when the master exists and is branded. Validate
+    // and ensure it before anything is written, so first-time admins get the
+    // real Jira failure here instead of on a later canvas creation.
     if (payload.canvasTicketProject !== undefined) {
-      const resolved = await resolveCanvasTicketProject(payload.canvasTicketProject);
-      if (!resolved.ok) return errorResult(resolved.code, resolved.message);
-      payload.canvasTicketProject = resolved.key;
+      const prepared = await prepareCanvasTicketProject(payload.canvasTicketProject);
+      if (!prepared.ok) return errorResult(prepared.code, prepared.message, prepared.details);
+      payload.canvasTicketProject = prepared.key;
     }
     const updated = await mutateInstallationConfig((draft) => {
       Object.assign(draft, payload);

@@ -7,6 +7,7 @@ import {
   normaliseProjectKey,
   checkProjectWritable,
   resolveCanvasTicketProject,
+  prepareCanvasTicketProject,
 } from './canvasProject.js';
 
 beforeEach(() => {
@@ -77,10 +78,72 @@ test('a bad key fails without touching Jira', async () => {
 });
 
 test('a blocked project fails with the specific reason', async () => {
-  onPath('/rest/api/3/project/NOPE', () => jsonResponse(404, {}));
+  onPath('/createmeta/NOPE/', () => jsonResponse(404, {}));
 
   const result = await resolveCanvasTicketProject('NOPE');
   assert.equal(result.ok, false);
   assert.equal(result.code, 'VALIDATION_ERROR');
   assert.match(result.message, /Browse/);
+});
+
+test('first-time setup ensures and brands the master before returning', async () => {
+  let branded = false;
+  let uploads = 0;
+  onPath('/createmeta/TEST/', () => jsonResponse(200, { issueTypes: [{ id: '1', name: 'Task' }] }));
+  onPath('/rest/api/3/search/jql', () => jsonResponse(200, { issues: [] }), { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-1/attachments', () => {
+    uploads += 1;
+    return jsonResponse(201, [{ id: '20001' }]);
+  }, { method: 'POST' });
+  onPath('/rest/api/3/issue', () => jsonResponse(201, { key: 'TEST-1' }), { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-1?fields=description', () => jsonResponse(200, {
+    key: 'TEST-1',
+    fields: {
+      description: {
+        type: 'doc', version: 1, content: branded ? [{
+          type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: '20001', type: 'file', collection: '' } }],
+        }] : [],
+      },
+      attachment: branded ? [{ id: '20001', filename: 'jiratack-pin.png' }] : [],
+    },
+  }), { method: 'GET' });
+  onPath('/rest/api/3/issue/TEST-1', () => {
+    branded = true;
+    return jsonResponse(200, {});
+  }, { method: 'PUT' });
+
+  const result = await prepareCanvasTicketProject('TEST');
+
+  assert.deepEqual(result, { ok: true, key: 'TEST', masterKey: 'TEST-1' });
+  assert.equal(uploads, 1);
+});
+
+test('first-time setup surfaces a master creation failure', async () => {
+  onPath('/createmeta/TEST/', () => jsonResponse(200, { issueTypes: [{ id: '1', name: 'Task' }] }));
+  onPath('/rest/api/3/search/jql', () => jsonResponse(500, {}), { method: 'POST' });
+
+  const result = await prepareCanvasTicketProject('TEST');
+
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'INTERNAL');
+  assert.match(result.message, /HTTP 500/);
+});
+
+test('first-time setup surfaces a branding failure', async () => {
+  onPath('/createmeta/TEST/', () => jsonResponse(200, { issueTypes: [{ id: '1', name: 'Task' }] }));
+  onPath('/rest/api/3/search/jql', () => jsonResponse(200, { issues: [] }), { method: 'POST' });
+  onPath('/rest/api/3/issue', () => jsonResponse(201, { key: 'TEST-1' }), { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-1?fields=description', () => jsonResponse(403, {}), { method: 'GET' });
+
+  const result = await prepareCanvasTicketProject('TEST');
+
+  assert.equal(result.ok, false);
+  assert.match(result.message, /pin branding could not be saved/);
+});
+
+test('clearing the project needs no Jira call', async () => {
+  const result = await prepareCanvasTicketProject('');
+
+  assert.deepEqual(result, { ok: true, key: '' });
+  assert.deepEqual(apiCalls(), []);
 });

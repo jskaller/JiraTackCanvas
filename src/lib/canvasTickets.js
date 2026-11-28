@@ -137,7 +137,8 @@ async function ensureInlineImageUnlocked({ issueKey, filename, dataUrl, what }) 
     const existing = attachments.find((a) => a && a.filename === filename);
     const description = fields.description;
     const content = description && Array.isArray(description.content) ? description.content.slice() : null;
-    if (content && existing && hasInlineSeedImage(content, String(existing.id))) {
+    const inline = content && existing ? findInlineSeedImage(content, String(existing.id)) : null;
+    if (inline && inline.attrs && inline.attrs.layout === 'center') {
       return { ok: true, attached: false, described: false, already: true };
     }
     let attachmentId = existing && existing.id ? String(existing.id) : null;
@@ -149,7 +150,11 @@ async function ensureInlineImageUnlocked({ issueKey, filename, dataUrl, what }) 
       attached = true;
     }
     if (!content) return { ok: true, attached, described: false };
-    content.push(centeredImageNode(attachmentId));
+    if (inline) {
+      inline.attrs = { ...(inline.attrs || {}), layout: 'center' };
+    } else {
+      content.push(centeredImageNode(attachmentId));
+    }
     try {
       const put = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}`, {
         method: 'PUT',
@@ -171,14 +176,16 @@ async function ensureInlineImageUnlocked({ issueKey, filename, dataUrl, what }) 
   }
 }
 
-function hasInlineSeedImage(content, attachmentId) {
-  return content.some((node) => node
-    && node.type === 'mediaSingle'
-    && Array.isArray(node.content)
-    && node.content.some((child) => child
-      && child.type === 'media'
-      && child.attrs
-      && String(child.attrs.id) === attachmentId));
+function findInlineSeedImage(content, attachmentId) {
+  for (const node of content) {
+    if (!node || node.type !== 'mediaSingle' || !Array.isArray(node.content)) continue;
+    const child = node.content.find((entry) => entry
+      && entry.type === 'media'
+      && entry.attrs
+      && String(entry.attrs.id) === attachmentId);
+    if (child) return node;
+  }
+  return null;
 }
 
 function centeredImageNode(attachmentId) {
