@@ -64,6 +64,13 @@ function envelope(result, options = {}) {
 }
 
 export const handler = async (req, context) => runWithUsage(async () => {
+  let action = 'unknown';
+  const startMs = Date.now();
+  function finish(result, options) {
+    logUsage({ action, ok: Boolean(result && result.ok === true), durationMs: Date.now() - startMs });
+    return envelope(result, options);
+  }
+
   if (req.method && req.method.toUpperCase() !== 'POST') {
     return finish(errorResponse('BAD_REQUEST', 'Only POST is supported.'));
   }
@@ -75,19 +82,15 @@ export const handler = async (req, context) => runWithUsage(async () => {
     return finish(errorResponse('BAD_REQUEST', 'Request body must be valid JSON.'));
   }
 
-  const action = body && body.action;
+  const requestedAction = body && body.action;
+  action = typeof requestedAction === 'string' && requestedAction.length > 0 ? requestedAction : 'unknown';
   const payload = (body && body.payload) || {};
 
-  if (typeof action !== 'string' || action.length === 0) {
+  if (typeof requestedAction !== 'string' || requestedAction.length === 0) {
     return finish(errorResponse('BAD_REQUEST', 'Missing action.'));
   }
 
   console.log(`[JiraTack] api action: ${action}`);
-  const startMs = Date.now();
-  function finish(result, options) {
-    logUsage({ action, ok: Boolean(result && result.ok === true), durationMs: Date.now() - startMs });
-    return envelope(result, options);
-  }
 
   try {
     if (action === 'exchangeToken') {
@@ -277,4 +280,4 @@ export const handler = async (req, context) => runWithUsage(async () => {
     console.error('[JiraTack] Webtrigger error:', e);
     return finish(errorResponse('INTERNAL', e && e.message ? e.message : String(e)));
   }
-};
+});
