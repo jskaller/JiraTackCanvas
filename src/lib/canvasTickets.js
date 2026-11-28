@@ -136,6 +136,13 @@ async function ensureInlineImageUnlocked({ issueKey, filename, dataUrl, what }) 
     const fields = (issue && issue.fields) || {};
     const attachments = Array.isArray(fields.attachment) ? fields.attachment : [];
     const existing = attachments.find((a) => a && a.filename === filename);
+    if (existing) {
+      try {
+        console.log(`[JiraTack] ${what} existing attachment on ${issueKey}: ${JSON.stringify(existing).slice(0, 500)}`);
+      } catch (e) {
+        // logging only
+      }
+    }
     const description = fields.description;
     const content = description && Array.isArray(description.content) ? description.content.slice() : null;
     const inline = content && existing ? findInlineSeedImage(content, String(existing.id)) : null;
@@ -146,6 +153,11 @@ async function ensureInlineImageUnlocked({ issueKey, filename, dataUrl, what }) 
     let attached = false;
     if (!attachmentId) {
       const uploaded = await attachScreenshot(issueKey, dataUrl, filename);
+      try {
+        console.log(`[JiraTack] ${what} upload response on ${issueKey}: ${JSON.stringify(uploaded).slice(0, 500)}`);
+      } catch (e) {
+        // logging only
+      }
       attachmentId = uploaded && uploaded.id ? String(uploaded.id) : null;
       if (!attachmentId) {
         console.error(`[JiraTack] ${what} attachment returned no id for ${issueKey}`);
