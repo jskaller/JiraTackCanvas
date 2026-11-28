@@ -2,7 +2,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { resetKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
-import { resetApi, onPath, jsonResponse } from '../../scripts/test-support/stubs/forge-api.mjs';
+import { resetApi, onPath, jsonResponse, apiCalls } from '../../scripts/test-support/stubs/forge-api.mjs';
 import {
   normaliseProjectKey,
   checkProjectWritable,
@@ -25,14 +25,14 @@ test('keys are uppercased, trimmed, and shape-checked', () => {
 });
 
 test('a visible project with create metadata is writable', async () => {
-  onPath('/rest/api/3/project/TEST', () => jsonResponse(200, { key: 'TEST' }));
   onPath('/createmeta/TEST/', () => jsonResponse(200, { issueTypes: [{ id: '1' }] }));
 
   assert.deepEqual(await checkProjectWritable('test'), { ok: true });
+  assert.deepEqual(apiCalls().map((call) => call.path), ['/rest/api/3/issue/createmeta/TEST/issuetypes']);
 });
 
 test('a 404 reads as missing-or-hidden, never as usable', async () => {
-  onPath('/rest/api/3/project/NOPE', () => jsonResponse(404, { errorMessages: ['Not found'] }));
+  onPath('/createmeta/NOPE/', () => jsonResponse(404, { errorMessages: ['Not found'] }));
 
   const result = await checkProjectWritable('NOPE');
   assert.equal(result.ok, false);
@@ -40,7 +40,6 @@ test('a 404 reads as missing-or-hidden, never as usable', async () => {
 });
 
 test('visible but not creatable is refused with the create reason', async () => {
-  onPath('/rest/api/3/project/LOCKED', () => jsonResponse(200, { key: 'LOCKED' }));
   onPath('/createmeta/LOCKED/', () => jsonResponse(403, {}));
 
   const result = await checkProjectWritable('LOCKED');
@@ -49,11 +48,21 @@ test('visible but not creatable is refused with the create reason', async () => 
 });
 
 test('a dead Jira reads as unreachable, never as usable', async () => {
-  onPath('/rest/api/3/project/TEST', () => jsonResponse(500, {}));
+  onPath('/createmeta/TEST/', () => jsonResponse(500, {}));
 
   const result = await checkProjectWritable('TEST');
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'unreachable');
+  assert.equal(result.status, 500);
+});
+
+test('an unreachable project check includes the HTTP status', async () => {
+  onPath('/createmeta/TEST/', () => jsonResponse(503, {}));
+
+  const result = await resolveCanvasTicketProject('TEST');
+
+  assert.equal(result.ok, false);
+  assert.match(result.message, /HTTP 503/);
 });
 
 test('empty clears without a Jira call', async () => {

@@ -19,39 +19,20 @@ export function normaliseProjectKey(raw) {
   return key;
 }
 
-async function getStatus(path) {
-  try {
-    const res = await api.asApp().requestJira(route`${path}`);
-    return Number(res && res.status) || 0;
-  } catch (e) {
-    return 0;
-  }
-}
-
 /**
  * Whether the app can use the project for canvas tickets. Returns
  * `{ ok: true }` or `{ ok: false, reason }` where reason is one of
  * `bad-key`, `not-found-or-hidden`, `no-create`, `unreachable`.
  * Never throws: an unknown failure reads as unreachable.
+ *
+ * Jira's create-metadata response is the combined visibility/create check:
+ * it only returns issue types when the app can see the project and create in
+ * it. A separate GET /project call is redundant and can fail on projects that
+ * the create path can actually use.
  */
 export async function checkProjectWritable(rawKey) {
   const key = normaliseProjectKey(rawKey);
   if (!key) return { ok: false, reason: 'bad-key' };
-  let projectStatus = 0;
-  try {
-    projectStatus = await getStatus(`/rest/api/3/project/${key}`);
-  } catch (e) {
-    return { ok: false, reason: 'unreachable' };
-  }
-  if (projectStatus === 404) {
-    // Jira answers 404 both when the project is missing and when the app
-    // lacks Browse: either way there is nothing usable here, and the fix
-    // is the same (create it or grant the app Browse).
-    return { ok: false, reason: 'not-found-or-hidden' };
-  }
-  if (projectStatus !== 200) {
-    return { ok: false, reason: 'unreachable' };
-  }
   let metaStatus = 0;
   try {
     const res = await api.asApp().requestJira(route`/rest/api/3/issue/createmeta/${key}/issuetypes`);
@@ -59,8 +40,16 @@ export async function checkProjectWritable(rawKey) {
   } catch (e) {
     return { ok: false, reason: 'unreachable' };
   }
-  if (metaStatus !== 200) {
+  if (metaStatus === 404) {
+    // Jira answers 404 both when the project is missing and when the app
+    // lacks Browse: either way there is nothing usable here.
+    return { ok: false, reason: 'not-found-or-hidden' };
+  }
+  if (metaStatus === 403) {
     return { ok: false, reason: 'no-create' };
+  }
+  if (metaStatus !== 200) {
+    return { ok: false, reason: 'unreachable', status: metaStatus };
   }
   return { ok: true };
 }
@@ -68,7 +57,7 @@ export async function checkProjectWritable(rawKey) {
 const REASON_MESSAGE = {
   'bad-key': 'That does not look like a Jira project key (letters, digits, underscore, up to 10 characters).',
   'not-found-or-hidden': 'JiraTack cannot see that project: it does not exist, or the app lacks Browse permission. Grant the JiraTack app Browse Projects there first.',
-  'no-create': 'JiraTack can see that project but cannot create issues in it. Grant the app Create Issues permission first.',
+  'no-create': 'JiraTack cannot create issues in that project. Grant the app Browse Projects and Create Issues permission there first.',
   unreachable: 'Jira did not answer the project check. Try again.',
 };
 
@@ -88,7 +77,10 @@ export async function resolveCanvasTicketProject(rawKey) {
   }
   const check = await checkProjectWritable(key);
   if (!check.ok) {
-    return { ok: false, code: 'VALIDATION_ERROR', message: REASON_MESSAGE[check.reason] || REASON_MESSAGE.unreachable };
+    const message = check.reason === 'unreachable' && check.status
+      ? `Jira project check returned HTTP ${check.status}. Try again.`
+      : REASON_MESSAGE[check.reason] || REASON_MESSAGE.unreachable;
+    return { ok: false, code: 'VALIDATION_ERROR', message };
   }
   return { ok: true, key };
 }

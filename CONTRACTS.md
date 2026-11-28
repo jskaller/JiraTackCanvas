@@ -95,7 +95,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
 ```
 
 - `viewPermissionMode`: `"per_user_projects"` (default) | `"open"` (D9).
-- `canvasTicketProject`: admin-chosen host project key for canvas tickets (canvas-tickets plan). Empty means canvas tickets are not created. Verified for Browse + Create at selection time; uppercase-normalised on write.
+- `canvasTicketProject`: admin-chosen host project key for canvas tickets (canvas-tickets plan). Empty means canvas tickets are not created. Verified through Jira create metadata (project visibility + creatable issue types) at selection time; uppercase-normalised on write.
 - `qaPackEnabled` (D51): whether the QA pack is available to this installation. It stands in for the App Editions check until editions exist; it is **not** part of `configVersion`, so toggling it does not invalidate client config caches.
 
 - `configVersion` = SHA-256 hex of canonical `JSON.stringify({ projects, viewPermissionMode })`. Recomputed on every write. **`fieldRegistry` is not part of it; the key no longer exists.**

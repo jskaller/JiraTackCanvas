@@ -966,6 +966,18 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/bookmarklet/index.js`, `src/bookmarklet/screenshot.js`, `scripts/extension-harness/server.mjs`, `scripts/extension-harness/run.mjs`; SPEC §2, §10.5.
 
+### D55 — Canvas project pre-check uses create metadata
+
+**Status:** Resolved (2026-11-28)
+
+**Question:** first-time setup of `KAN` failed with “Jira did not answer the project check,” although the deployed app immediately created `KAN-118` in that project and `getIssueTypes` returned its issue types. The pre-check called `GET /rest/api/3/project/KAN` before the create-metadata call; the redundant project lookup was the failing half.
+
+**Resolution:** validate the selected project with `GET /rest/api/3/issue/createmeta/{key}/issuetypes` only. Jira returns issue types only when the app can see the project and create there, so this is the combined Browse/Create capability check and exercises the same path canvas creation uses. A 404 remains missing-or-hidden, 403 remains no-create, and other failures include the HTTP status in the settings error.
+
+**Rejected alternatives:** keeping the separate project lookup (redundant and failed live on a project the create path could use); trusting the key without a Jira call (would defer permission failures to first canvas creation).
+
+**Applies to:** `src/lib/canvasProject.js`, `src/lib/canvasProject.test.js`, `src/resolvers/index.js`; CONTRACTS §2.1.
+
 ## How to update this file
 
 When a decision is resolved:
