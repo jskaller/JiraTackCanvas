@@ -127,6 +127,7 @@ async function ensureInlineImageUnlocked({ issueKey, filename, dataUrl, what }) 
       if (Number(res.status) === 429) {
         return rateLimitedResult(res.status, () => responseHeader(res, 'Retry-After'), `${what} lookup`);
       }
+      console.error(`[JiraTack] ${what} lookup failed for ${issueKey}: HTTP ${res.status}`);
       // A missing seed ticket is not recreated here: the canvas record is
       // authoritative and the next repair path covers reads.
       return { ok: false, attached: false, described: false };
@@ -146,7 +147,10 @@ async function ensureInlineImageUnlocked({ issueKey, filename, dataUrl, what }) 
     if (!attachmentId) {
       const uploaded = await attachScreenshot(issueKey, dataUrl, filename);
       attachmentId = uploaded && uploaded.id ? String(uploaded.id) : null;
-      if (!attachmentId) return { ok: false, attached: false, described: false };
+      if (!attachmentId) {
+        console.error(`[JiraTack] ${what} attachment returned no id for ${issueKey}`);
+        return { ok: false, attached: false, described: false };
+      }
       attached = true;
     }
     if (!content) return { ok: true, attached, described: false };
@@ -165,13 +169,18 @@ async function ensureInlineImageUnlocked({ issueKey, filename, dataUrl, what }) 
         if (Number(put.status) === 429) {
           return rateLimitedResult(put.status, () => responseHeader(put, 'Retry-After'), `${what} description`);
         }
+        let detail = '';
+        try { detail = await put.text(); } catch (e) { detail = ''; }
+        console.error(`[JiraTack] ${what} description failed for ${issueKey}: HTTP ${put.status}${detail ? ` ${detail.slice(0, 500)}` : ''}`);
         return { ok: false, attached, described: false };
       }
       return { ok: true, attached, described: true };
     } catch (e) {
+      console.error(`[JiraTack] ${what} description threw for ${issueKey}:`, e && e.message ? e.message : e);
       return { ok: false, attached, described: false };
     }
   } catch (e) {
+    console.error(`[JiraTack] ${what} failed for ${issueKey}:`, e && e.message ? e.message : e);
     return { ok: false, attached: false, described: false };
   }
 }
