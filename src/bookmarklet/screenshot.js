@@ -205,7 +205,11 @@ export async function captureScreenshot(clientX, clientY, options = {}) {
   // JiraTack's own chrome never becomes evidence, and it is never hidden: the
   // overlay is omitted from the raster instead, so the sidebar and the composer
   // stay exactly where the reviewer left them (a render can take seconds).
-  const scale = options.scale || window.devicePixelRatio || 1;
+  // The raster is capped at 1x (D62): on high-density screens html2canvas
+  // would otherwise render up to 4x the pixels for an 800px evidence crop,
+  // which is the slowest part of filing on a heavy page. 1x is what
+  // standard-density screens have always produced.
+  const scale = Math.min(1, options.scale || window.devicePixelRatio || 1);
   const documentX = clientX + window.scrollX;
   const documentY = clientY + window.scrollY;
   const documentWidth = Math.max(

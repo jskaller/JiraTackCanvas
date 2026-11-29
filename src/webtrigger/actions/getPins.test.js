@@ -56,6 +56,27 @@ test('returns the pins for the canvas and page', async () => {
   assert.deepEqual(unmatchedRequests(), []);
 });
 
+test('reports the canvas home project for the pin form default (D62)', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Seeded canvas', seedKey: 'KAN-118' });
+  stubSearch([]);
+
+  const seeded = await getPinsForCanvasAndUrl(
+    { canvasId: 'KAN-118', url: 'https://example.com/', all: true },
+    CREATE_CLAIMS,
+  );
+  assert.equal(seeded.ok, true);
+  assert.equal(seeded.data.canvasKey, record.key);
+  assert.equal(seeded.data.seedProject, 'KAN');
+
+  const { record: generated } = await ensureCanvasRecord({ name: 'Free canvas' });
+  const free = await getPinsForCanvasAndUrl(
+    { canvasId: generated.key, url: 'https://example.com/', all: true },
+    CREATE_CLAIMS,
+  );
+  assert.equal(free.ok, true);
+  assert.equal(free.data.seedProject, null);
+});
+
 test('reports whether the canvas has a preview, from the record', async () => {
   const { record } = await ensureCanvasRecord({ name: 'Cancer Pages' });
   stubSearch([]);

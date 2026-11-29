@@ -6,6 +6,7 @@ import { isFilteredStatus, isRemovedStatus } from '../../lib/statusFilter.js';
 import { canAccessCanvas, canAccessProject } from '../middleware/scope.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
+import { projectOfSeedKey } from '../../lib/canvasTickets.js';
 import { setUsageRepair } from '../../lib/usage.js';
 import {
   urlIndexKey,
@@ -158,6 +159,9 @@ export async function getPinsForCanvasAndUrl(payload, claims) {
     data: {
       pins,
       canvasKey: canvasKey || null,
+      // The canvas's home project for the pin form's project default (D62):
+      // a seed-key record carries its Jira project; generated keys have none.
+      seedProject: projectOfSeedKey(canvasKey),
       canvasHasThumbnail,
       // The record's current label wins: a client that sent a key still sees
       // the name the canvas has today, even after a rename.

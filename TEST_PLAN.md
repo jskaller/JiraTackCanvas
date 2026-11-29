@@ -551,6 +551,8 @@ Run each as a **non-admin** Jira user from the dashboard/project-settings page, 
 8. `node src/shared/safeUrl.test.js` → all vectors pass.
 9. **Screenshot loss is a recorded reason (D61):** create a ticket with a bogus `screenshotUploadId` (32 hex chars, no chunks) → assert the ticket still succeeds with `warning: "screenshot-not-attached"` in the envelope, and the UI toast says the ticket was created but its screenshot was lost.
 10. **Capture interstitial (D61):** on a heavy page, press Add and assert the popover stays up with "Preparing screenshot…" and frozen inputs (Cancel still works) until the sidebar form opens — no dead click, no delayed toast.
+11. **Pin-form home project (D62):** open a canvas whose seed lives in project B while the last ticket used project A → assert the pin form's project dropdown preselects B. With no seed project, the previous last-used → sole-permitted rules still apply.
+12. **Warm lookups (D62):** drop a pin and press Add → assert the issue-type dropdown resolves without a visible "Loading…" state on a repeat ticket (first open may still load live).
 
 ### Sprint 2 exit criteria
 

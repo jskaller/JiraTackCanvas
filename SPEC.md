@@ -828,7 +828,7 @@ The **Description** field is its own card; there is no separate CONTENT wrapper.
 
 | Field | Notes |
 | --- | --- |
-| Project | Select from `permittedProjects`, or free text when the list is `"*"`; defaults from the previous ticket → the only permitted project |
+| Project | Home project first (the canvas's seed project when you may create there), then the last-used project, then the only permitted project; free text when the list is `"*"` |
 | Issue type | Loaded per project; default = last-used → `Task` → first non-Epic type |
 | Assignee | Typeahead; defaults to the previous ticket's assignee → the current licensed user → the sponsor for guests; guest tickets must target a licensed user |
 | Reporter | Muted line, not an input; not rendered for guests |

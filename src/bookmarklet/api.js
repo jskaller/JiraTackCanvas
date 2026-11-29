@@ -78,12 +78,35 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'updatePinPosition', payload, true);
   }
 
+  // Form lookups (D62): the project catalogue, priorities and attachment
+  // limits change rarely but are read on every form open — and prefetched on
+  // every pin drop. Cache per client (per page load) with a short TTL so a
+  // repeated ticket never pays the round trips again. Failures are never
+  // cached: the next open retries.
+  const LOOKUP_TTL_MS = 5 * 60 * 1000;
+  const issueTypesCache = new Map();
+  let prioritiesCache = null;
+  let attachmentLimitsCache = null;
+
   async function getPriorities(config, session) {
-    return postAction(config, session, 'getPriorities', {}, true);
+    if (prioritiesCache && Date.now() - prioritiesCache.at < LOOKUP_TTL_MS) {
+      return prioritiesCache.data;
+    }
+    const data = await postAction(config, session, 'getPriorities', {}, true);
+    prioritiesCache = { at: Date.now(), data };
+    return data;
   }
 
   async function getIssueTypes(config, session, projectKey) {
-    return postAction(config, session, 'getIssueTypes', { projectKey }, true);
+    const key = String(projectKey || '').trim().toUpperCase();
+    if (!key) return postAction(config, session, 'getIssueTypes', { projectKey }, true);
+    const hit = issueTypesCache.get(key);
+    if (hit && Date.now() - hit.at < LOOKUP_TTL_MS) {
+      return hit.data;
+    }
+    const data = await postAction(config, session, 'getIssueTypes', { projectKey }, true);
+    issueTypesCache.set(key, { at: Date.now(), data });
+    return data;
   }
 
   async function getStyleGuide(config, session, canvasId) {
@@ -276,7 +299,12 @@ export function createApiClient(options = {}) {
   }
 
   async function getAttachmentLimits(config, session) {
-    return postAction(config, session, 'attachmentLimits', {}, true);
+    if (attachmentLimitsCache && Date.now() - attachmentLimitsCache.at < LOOKUP_TTL_MS) {
+      return attachmentLimitsCache.data;
+    }
+    const data = await postAction(config, session, 'attachmentLimits', {}, true);
+    attachmentLimitsCache = { at: Date.now(), data };
+    return data;
   }
 
   return {

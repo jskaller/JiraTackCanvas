@@ -1054,6 +1054,22 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/webtrigger/actions/createIssue.js`, `src/webtrigger/actions/createIssue.test.js`, `src/bookmarklet/screenshot.js`, `src/bookmarklet/screenshotChrome.test.js`, `src/bookmarklet/capturePopover.js`, `src/bookmarklet/index.js`, `src/bookmarklet/form.js`, `src/bookmarklet/styles.css`; SPEC §§10.3, 19; CONTRACTS §3.3.
 
+### D62 — Pin-form home project and lookup latency
+
+**Status:** Resolved (2026-11-29)
+
+**Question:** four reports shared one root: filing felt slow and wrong. (1) The sidebar form took ~7 s to populate after a pin drop: the issue-type/priority/limits lookups ran only after Add, three cold round trips behind the capture. (3) Create felt slow for the same reason plus a full-density in-page raster on high-density screens. (2) The pin form's project dropdown never defaulted to the canvas's home project — only to the last-used or sole permitted project — so seeds filed in another project (D60) still produced pins in the wrong one. (4) Tickets still arrived imageless on pages where the raster fails; the D61 log lines now discriminate the leg, but the client gave no version or path evidence until asked.
+
+**Resolution:**
+- The pin form defaults to the canvas's home project first (the seed ticket's project from `getPinsForCanvasAndUrl.seedProject`), when the reviewer's claims may create there; then last-used, then the sole permitted project. The previous rules are unchanged underneath.
+- Right after the pins load and again when the capture popover opens, the client prefetches issue types for the likely project plus priorities and attachment limits into a per-page-load 5-minute `api.js` cache (failures never cached). The sidebar form opens onto warm lookups; a repeat ticket pays no round trips.
+- The in-page raster is capped at 1x: on high-density screens it rendered up to 4x the pixels for the same 800px evidence crop. Standard-density output is byte-identical to before.
+- The SDK logs its version at init (`sdk <hash> ready`), so the sidebar tooltip proves which client a report came from; capture outcomes already log the path and cost (D61).
+
+**Rejected alternatives:** caching lookups in the extension background across page loads (stale catalogue risk; the per-page cache already covers the repeated-ticket case that hurt); eager capture at pin-drop (rejected in D61, unchanged); blocking the form until lookups resolve (the old wait, relocated — the form renders at once and fills in, as before).
+
+**Applies to:** `src/webtrigger/actions/getPins.js`, `src/webtrigger/actions/getPins.test.js`, `src/bookmarklet/api.js`, `src/bookmarklet/index.js`, `src/bookmarklet/screenshot.js`; SPEC §10.3; CONTRACTS §3.2.
+
 ## How to update this file
 
 When a decision is resolved:

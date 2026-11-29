@@ -317,12 +317,14 @@ Errors: `TOKEN_INVALID`, `TOKEN_EXPIRED`, `PAIRING_LIMIT`, `INTERNAL`.
 ```text
 Request:  { action: "getPinsForCanvasAndUrl", payload: { canvasId, url, all?: boolean } }
 Auth:     Bearer, scope create | view | guest_create
-Success:  { pins: [PinRecord], canvasKey, canvasName, canvasHasThumbnail, configVersion, truncated }
+Success:  { pins: [PinRecord], canvasKey, canvasName, canvasHasThumbnail, seedProject, configVersion, truncated }
 ```
 
 `canvasId` may be the stable key or the label; `resolveCanvas` decides (see §4.8e). The
 response always includes `canvasKey` and the record's **current** label in `canvasName`, so a
-client that sent a key still displays the name after a rename.
+client that sent a key still displays the name after a rename. `seedProject` is the canvas's
+home Jira project for the pin form's project default (D62): the seed ticket's project for
+created canvases, null for generated keys and unresolvable canvases.
 
 Behaviour (read model; Jira search is the repair path, not the read path):
 

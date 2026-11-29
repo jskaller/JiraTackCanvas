@@ -1,5 +1,5 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getQaLangPack, getCachedLangPack, getCachedWordPack, getCachedDictionary, searchUsers } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getQaLangPack, getCachedLangPack, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
@@ -1244,9 +1244,7 @@ async function handleCanvasSelect(canvasName) {
   try {
     const data = await getPins(current.config, current.session, canvasName, getPageUrl(), true);
     if (!current) return;
-    current.canvasName = (data && data.canvasName) || canvasName;
-    current.pins = (data && data.pins) || [];
-    current.truncated = Boolean(data && data.truncated);
+    applyPinsData(data, canvasName);
   } catch (e) {
     if (current) current.pins = [];
     showToast((e && e.message) || 'Failed to load canvas.');
@@ -1290,9 +1288,7 @@ async function handleGuestCanvasSelect(canvasName) {
     }
 
     if (!current) return;
-    current.canvasName = (data && data.canvasName) || canvasName;
-    current.pins = (data && data.pins) || [];
-    current.truncated = Boolean(data && data.truncated);
+    applyPinsData(data, canvasName);
   } catch (e) {
     if (current) {
       current.pins = [];
@@ -1431,6 +1427,7 @@ async function raiseQaFinding({ tool, finding }) {
   // The QA finding has no popover to hold the wait, so the toast is
   // immediate here — not delayed like the old capture path — and dismissed
   // the moment the form opens, so it never outlives the wait (D61).
+  prefetchFormLookups(computeDefaults().projectKey);
   const dismissPreparing = showToast('Preparing screenshot…');
   const screenshotDataUrl = await captureForTicket(clientX, clientY);
   try { dismissPreparing(); } catch (e) { /* already gone */ }
@@ -1464,7 +1461,15 @@ function computeDefaults() {
     return null;
   };
   const permitted = Array.isArray(session.permittedProjects) ? session.permittedProjects : [];
-  const projectKey = pick((pin) => pin.projectKey)
+  const canUse = (key) => typeof key === 'string' && key.length > 0
+    && (session.permittedProjects === '*' || permitted.includes(key));
+  // The canvas's home project wins (D62): a pin usually belongs with the
+  // canvas's own tickets, not with whatever the last ticket used.
+  const homeProject = current && typeof current.seedProject === 'string' && current.seedProject
+    ? current.seedProject.toUpperCase()
+    : null;
+  const projectKey = (homeProject && canUse(homeProject) ? homeProject : null)
+    || pick((pin) => pin.projectKey)
     || (permitted.length === 1 ? permitted[0] : null);
   const issueTypeId = pick((pin) => pin.issueTypeId);
   const priorityId = pick((pin) => pin.priorityId);
@@ -1486,6 +1491,59 @@ function computeDefaults() {
 }
 
 let pendingSaveSeq = 0;
+
+/**
+ * Warm the form lookups while the reviewer is still typing in the capture
+ * popover (D62). The sidebar form then opens onto a warm api.js cache instead
+ * of paying three round trips after Add is pressed. Advisory only: a failed
+ * prefetch just means the form loads live, as before.
+ */
+function prefetchFormLookups(projectKey) {
+  if (!current || !current.config || !current.session) return;
+  const key = String(projectKey || '').trim().toUpperCase();
+  const { config, session } = current;
+  const pending = [];
+  if (key) {
+    try {
+      pending.push(getIssueTypes(config, session, key));
+    } catch (e) {
+      // advisory — the form loads live instead
+    }
+  }
+  try {
+    pending.push(getPriorities(config, session));
+  } catch (e) {
+    // advisory
+  }
+  try {
+    pending.push(getAttachmentLimits(config, session));
+  } catch (e) {
+    // advisory
+  }
+  if (pending.length > 0) {
+    Promise.allSettled(pending).catch(() => {});
+  }
+}
+
+/**
+ * Apply a getPins response to the current canvas (D62): name, pins,
+ * truncation, home project and thumbnail flag travel together, so a canvas
+ * switch never leaves the previous canvas's values behind. Warms the form
+ * lookups, since a switch usually precedes a first pin drop.
+ */
+function applyPinsData(data, fallbackName) {
+  if (!current) return;
+  current.canvasName = (data && data.canvasName) || fallbackName;
+  current.pins = (data && data.pins) || [];
+  current.truncated = Boolean(data && data.truncated);
+  current.seedProject = (data && typeof data.seedProject === 'string' && data.seedProject)
+    ? data.seedProject
+    : null;
+  if (data && data.canvasHasThumbnail !== undefined) {
+    current.canvasHasThumbnail = Boolean(data.canvasHasThumbnail);
+  }
+  prefetchFormLookups(current.seedProject);
+}
 
 function pendingSaves() {
   if (!current) return null;
@@ -1773,8 +1831,7 @@ async function handleCapture(capture) {
       top: capture.clientY,
       right: capture.clientX,
       bottom: capture.clientY,
-    },
-    onAdd: async ({ summary, description }) => {
+    },    onAdd: async ({ summary, description }) => {
       // The popover stays up as the interstitial while the capture runs
       // (D61): take it out of the slot so teardown cannot double-close it,
       // then close it once the bitmap lands. No delayed toast — the card
@@ -1811,6 +1868,9 @@ async function handleCapture(capture) {
       if (current) clearPendingPin();
     },
   });
+  // Warm the issue-type/priority/limits lookups while the reviewer types, so
+  // the sidebar form opens populated (D62).
+  prefetchFormLookups(defaults.projectKey);
 }
 
 async function handleTextSuggest(suggestion) {
@@ -1888,6 +1948,7 @@ async function handleTextSuggest(suggestion) {
       if (current) clearPendingPin();
     },
   });
+  prefetchFormLookups(defaults.projectKey);
 }
 
 /**
@@ -2112,6 +2173,14 @@ async function refreshPins(force) {
     current.lastRefreshAt = Date.now();
     const wasTruncated = current.truncated === true;
     current.truncated = Boolean(data && data.truncated);
+    // Home project and thumbnail flag travel with every response, even on the
+    // no-change fast path below, so a switch can never leave stale values (D62).
+    if (data && data.canvasHasThumbnail !== undefined) {
+      current.canvasHasThumbnail = Boolean(data.canvasHasThumbnail);
+    }
+    current.seedProject = (data && typeof data.seedProject === 'string' && data.seedProject)
+      ? data.seedProject
+      : null;
     const next = (data && data.pins) || [];
     // Pending saves exist only locally: the server cannot return them yet.
     const pending = (current.pins || []).filter((pin) => pin.pending);
@@ -2123,9 +2192,6 @@ async function refreshPins(force) {
       return;
     }
     current.pins = next.concat(pending);
-    if (data && data.canvasHasThumbnail !== undefined) {
-      current.canvasHasThumbnail = Boolean(data.canvasHasThumbnail);
-    }
     // A refresh must not undo a move the reviewer is still confirming.
     if (current.pendingMove) {
       const pendingPin = next.find((pin) => pin.key === current.pendingMove.key);
@@ -2399,6 +2465,7 @@ async function init(config) {
     renderViewportBar(config, overlay.overlayEl);
     removeBootstrapLoading();
     console.log(`${LOG_PREFIX} SDK ${RUNNING_SDK_VERSION} ready (enrolled config ${config.sdkVersion || 'unknown'})`);
+    jlog(`[JiraTack] sdk ${RUNNING_SDK_VERSION} ready`);
     overlay.sidebarEl.tabIndex = -1;
     overlay.sidebarEl.addEventListener('mousedown', handleSidebarMouseDown);
     overlay.sidebarEl.addEventListener('keydown', handleSidebarKeydown);
@@ -2415,6 +2482,7 @@ async function init(config) {
       canvases: [],
       pins: [],
       canvasName: isLauncher ? (deepCanvas || null) : (config.canvasName || config.canvasId),
+      seedProject: null,
       filter: 'all',
       matchMode: 'smart',
       loading: true,
@@ -2903,8 +2971,7 @@ async function init(config) {
       try {
         const data = await getPins(config, session, initialCanvas, getPageUrl(), true);
         if (!current || current.overlay !== overlay) return;
-        current.canvasName = (data && data.canvasName) || initialCanvas;
-        current.pins = (data && data.pins) || [];
+        applyPinsData(data, initialCanvas);
       } catch (e) {
         if (current && current.overlay === overlay) {
           current.pins = [];
@@ -2945,8 +3012,7 @@ async function init(config) {
         try {
           const data = await getPins(config, session, deepCanvas, getPageUrl(), true);
           if (current && current.overlay === overlay) {
-            current.canvasName = (data && data.canvasName) || deepCanvas;
-            current.pins = (data && data.pins) || [];
+            applyPinsData(data, deepCanvas);
           }
         } catch (e) {
           console.error(`${LOG_PREFIX} Deep-link canvas load failed:`, e);
@@ -2966,8 +3032,7 @@ async function init(config) {
           try {
             const data = await getPins(config, session, autoCanvasName, getPageUrl(), true);
             if (current && current.overlay === overlay) {
-              current.canvasName = (data && data.canvasName) || autoCanvasName;
-              current.pins = (data && data.pins) || [];
+              applyPinsData(data, autoCanvasName);
             }
           } catch (e) {
             console.error(`${LOG_PREFIX} Auto-select failed:`, e);
@@ -3003,9 +3068,7 @@ async function init(config) {
     }
 
     if (!current || current.overlay !== overlay) return;
-    current.pins = (data && data.pins) || [];
-    current.canvasHasThumbnail = Boolean(data && data.canvasHasThumbnail);
-    current.canvasName = (data && data.canvasName) || config.canvasName || canvasId;
+    applyPinsData(data, config.canvasName || canvasId);
     current.loading = false;
     current.loadError = null;
     current.filter = restoreNavFilter(current.canvasName) || (deepTicket ? 'all' : current.filter);
