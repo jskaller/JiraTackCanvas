@@ -1070,6 +1070,18 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/webtrigger/actions/getPins.js`, `src/webtrigger/actions/getPins.test.js`, `src/bookmarklet/api.js`, `src/bookmarklet/index.js`, `src/bookmarklet/screenshot.js`; SPEC §10.3; CONTRACTS §3.2.
 
+### D63 — Chunked recording relay
+
+**Status:** Resolved (2026-11-29)
+
+**Question:** attaching a video crashed the extension off the browser (reload from `chrome://extensions` to recover). A 60-second recording is ~15 MB base64, and it travelled as one `jiratack-record-result` message through the offscreen document, the service worker, the tab and the page — each hop cloning the whole string. The console warnings in the report (absolute-position pins, `onStartSave`) were benign diagnostics, not the cause.
+
+**Resolution:** results over 1 MB travel as 1 MB `jiratack-offscreen-result-chunk` pieces (`{ index, total, data }`), forwarded unchanged by the worker (`jiratack-record-result-chunk`) and the bridge, and reassembled by `requestId` on the page (out-of-order and duplicates tolerated, exact-count completion, ≤128 pieces; the 70 s watchdog still bounds a stalled relay). Small results keep the single message, so existing flows are untouched. No bitrate, duration or quality characteristics change.
+
+**Rejected alternatives:** failing oversize recordings fast in the offscreen doc (a full-length recording would always fail — the cap, not the relay, would become the feature); Blob transfer instead of base64 pieces (still copies per hop, plus the upload path needs base64 anyway); moving the upload into the worker (the draft, preview and retry all live in the page).
+
+**Applies to:** `src/extension/offscreen.js`, `src/extension/background.js`, `src/extension/bridge.js`, `src/bookmarklet/recording.js`, `src/bookmarklet/recording.test.js`; CONTRACTS §5.2.
+
 ## How to update this file
 
 When a decision is resolved:

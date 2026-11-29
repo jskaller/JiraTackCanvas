@@ -420,6 +420,9 @@ chrome.runtime.onMessage.addListener(function (message) {
     type: message.type,
     requestId: message.requestId,
     dataUrl: message.dataUrl,
+    index: message.index,
+    total: message.total,
+    data: message.data,
     message: message.message,
   }, '*');
 });

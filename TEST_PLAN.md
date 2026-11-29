@@ -553,6 +553,7 @@ Run each as a **non-admin** Jira user from the dashboard/project-settings page, 
 10. **Capture interstitial (D61):** on a heavy page, press Add and assert the popover stays up with "Preparing screenshot…" and frozen inputs (Cancel still works) until the sidebar form opens — no dead click, no delayed toast.
 11. **Pin-form home project (D62):** open a canvas whose seed lives in project B while the last ticket used project A → assert the pin form's project dropdown preselects B. With no seed project, the previous last-used → sole-permitted rules still apply.
 12. **Warm lookups (D62):** drop a pin and press Add → assert the issue-type dropdown resolves without a visible "Loading…" state on a repeat ticket (first open may still load live).
+13. **Long recording (D63):** record a near-60 s video and attach it → assert the ticket carries `jiratack-recording-<epoch>.webm`, the extension stays alive (no reload from `chrome://extensions`), and the tooltip log shows the chunked relay completing.
 
 ### Sprint 2 exit criteria
 

@@ -1256,11 +1256,15 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 
   if (message.type === 'jiratack-offscreen-started'
     || message.type === 'jiratack-offscreen-result'
+    || message.type === 'jiratack-offscreen-result-chunk'
     || message.type === 'jiratack-offscreen-error') {
     sendToTab(message.tabId, {
       type: message.type.replace('jiratack-offscreen-', 'jiratack-record-'),
       requestId: message.requestId,
       dataUrl: message.dataUrl,
+      index: message.index,
+      total: message.total,
+      data: message.data,
       message: message.message,
     });
     return;

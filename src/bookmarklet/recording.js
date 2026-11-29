@@ -10,6 +10,31 @@
  */
 const START_TIMEOUT_MS = 6000;
 
+// A 60-second recording is ~15 MB base64: one `jiratack-record-result`
+// message through the offscreen document, worker, tab and page killed the
+// extension (D63). Large results travel as 1 MB pieces instead; small ones
+// keep the single message. Pure reassembly: out-of-order and duplicate
+// pieces are tolerated, completion is exact-count.
+export const RECORD_RESULT_CHUNK_CHARS = 1000000;
+export const RECORD_RESULT_MAX_PIECES = 128;
+
+export function createRecordingAccumulator(total) {
+  const pieces = new Array(total);
+  let received = 0;
+  return {
+    add(index, data) {
+      if (!Number.isInteger(index) || index < 0 || index >= total) return false;
+      if (pieces[index] !== undefined) return received === total;
+      pieces[index] = typeof data === 'string' ? data : String(data || '');
+      received += 1;
+      return received === total;
+    },
+    join() {
+      return pieces.map((piece) => piece || '').join('');
+    },
+  };
+}
+
 export function supportsTabRecording(config) {
   return Boolean(
     config
@@ -27,9 +52,13 @@ export function recordCurrentTab(options = {}) {
   let startTimer = null;
   let postTimer = null;
   let watchdog = null;
+  let accumulator = null;
+  let accumulatorTotal = 0;
 
   function cleanup() {
     window.removeEventListener('message', onMessage);
+    accumulator = null;
+    accumulatorTotal = 0;
     if (startTimer) {
       window.clearTimeout(startTimer);
       startTimer = null;
@@ -78,6 +107,23 @@ export function recordCurrentTab(options = {}) {
     }
     if (data.type === 'jiratack-record-result') {
       finish(data.dataUrl || null);
+      return;
+    }
+    if (data.type === 'jiratack-record-result-chunk') {
+      const total = Number(data.total);
+      const index = Number(data.index);
+      if (!Number.isInteger(total) || total < 1 || total > RECORD_RESULT_MAX_PIECES) return;
+      if (!Number.isInteger(index)) return;
+      if (!accumulator || accumulatorTotal !== total) {
+        accumulator = createRecordingAccumulator(total);
+        accumulatorTotal = total;
+      }
+      if (accumulator.add(index, data.data)) {
+        const joined = accumulator.join();
+        accumulator = null;
+        accumulatorTotal = 0;
+        finish(joined || null);
+      }
       return;
     }
     if (data.type === 'jiratack-record-error') {

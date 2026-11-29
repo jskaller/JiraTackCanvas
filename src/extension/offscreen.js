@@ -68,12 +68,32 @@ function finish() {
 
   var reader = new FileReader();
   reader.onload = function () {
-    send({
-      type: 'jiratack-offscreen-result',
-      requestId: current.requestId,
-      tabId: current.tabId,
-      dataUrl: String(reader.result || ''),
-    });
+    var dataUrl = String(reader.result || '');
+    // A 60-second recording is ~15 MB base64: one message through the worker,
+    // tab and page killed the extension (D63). Small results keep the single
+    // message; large ones travel as 1 MB pieces the page reassembles.
+    // Keep in step with RECORD_RESULT_CHUNK_CHARS in recording.js.
+    var CHUNK_CHARS = 1000000;
+    if (dataUrl.length <= CHUNK_CHARS) {
+      send({
+        type: 'jiratack-offscreen-result',
+        requestId: current.requestId,
+        tabId: current.tabId,
+        dataUrl: dataUrl,
+      });
+      return;
+    }
+    var total = Math.ceil(dataUrl.length / CHUNK_CHARS);
+    for (var index = 0; index < total; index += 1) {
+      send({
+        type: 'jiratack-offscreen-result-chunk',
+        requestId: current.requestId,
+        tabId: current.tabId,
+        index: index,
+        total: total,
+        data: dataUrl.slice(index * CHUNK_CHARS, (index + 1) * CHUNK_CHARS),
+      });
+    }
   };
   reader.onerror = function () {
     send({
