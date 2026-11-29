@@ -57,7 +57,13 @@ async function resolveIssueType(requester, projectKey, config, issueTypeId) {
 
   const data = await res.json();
   const list = (data && data.issueTypes) || (data && data.values) || [];
-  const type = list.find((entry) => !entry.subtask) || list[0];
+  // Seeds are flat bookkeeping tasks, never containers: prefer Task, then any
+  // non-subtask that is not an Epic (Epic is listed first in some projects),
+  // then anything usable.
+  const type = list.find((entry) => entry && entry.name === 'Task' && !entry.subtask)
+    || list.find((entry) => entry && !entry.subtask && entry.name !== 'Epic')
+    || list.find((entry) => entry && !entry.subtask)
+    || list[0];
   return type ? String(type.id) : null;
 }
 

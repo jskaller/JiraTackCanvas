@@ -109,3 +109,28 @@ test('a claim outside the configured project falls back to the legacy choice', a
   assert.equal(result.ok, true);
   assert.equal(result.data.projectKey, 'OTHER');
 });
+
+test('a seed skips Epic for Task when the project lists Epic first', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  onPath('/createmeta/TEST/issuetypes', () => jsonResponse(200, {
+    issueTypes: [
+      { id: '10001', name: 'Epic' },
+      { id: '10002', name: 'Subtask', subtask: true },
+      { id: '10003', name: 'Task' },
+    ],
+  }));
+  onPath('/rest/api/3/issue', () => jsonResponse(201, { id: '10001', key: 'TEST-5' }), { method: 'POST' });
+  onPath('/rest/api/3/search/jql', () => jsonResponse(200, { issues: [], isLast: true }), { method: 'POST' });
+  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Shopify + Example.com',
+    targetUrl: 'https://shopify.example/page',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, true);
+  const create = apiCalls().find((entry) => entry.method === 'POST' && entry.path.startsWith('/rest/api/3/issue') && entry.body.fields.summary === 'Canvas created');
+  assert.equal(create.body.fields.issuetype.id, '10003');
+});
