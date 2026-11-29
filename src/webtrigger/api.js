@@ -24,6 +24,7 @@ import { listCanvasesForUser } from './actions/listCanvasesForUser.js';
 import { createCanvas } from './actions/createCanvas.js';
 import { beginScreenshotUpload, uploadScreenshotChunk } from './actions/screenshotUpload.js';
 import { attachmentLimits } from './actions/attachmentLimits.js';
+import { debugIssueTypes } from './actions/debugIssueTypes.js';
 import { requireAdminClaims } from '../lib/access.js';
 import { runWithUsage, setUsageContext, logUsage } from '../lib/usage.js';
 
@@ -135,6 +136,12 @@ export const handler = async (req, context) => runWithUsage(async () => {
       const auth = await authed(req, context, ['create', 'universal', 'guest_create'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await attachmentLimits());
+    }
+
+    if (action === 'debugIssueTypes') {
+      const auth = await authed(req, context, ['create'], payload);
+      if (!auth.ok) return finish(auth);
+      return finish(await debugIssueTypes(payload, auth.claims));
     }
 
     if (action === 'getTransitions') {
