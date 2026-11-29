@@ -1032,9 +1032,9 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Question:** once the canvas-ticket project was configured, every new canvas silently filed its seed there — the New canvas panel never sent the `projectKey` the backend already accepted, so there was no way to place a canvas in another project.
 
-**Resolution:** the panel offers a project dropdown sourced from KVS config only (canvas-ticket project first, then enabled configured projects); the explicit choice flows through the existing `projectKey` path, where Jira enforces the admin's own access natively. Omitting it (no options configured) keeps the previous default. Existing canvases are untouched — their seeds already exist in their projects, and Jira has no single-issue move to relocate them.
+**Resolution:** the panel offers a project dropdown with the canvas-ticket project first, then every project the admin can create in (live `project/search?action=create`, one call per 2-minute dashboard snapshot) merged with the enabled configured projects; projects disabled in settings are excluded. The explicit choice flows through the existing `projectKey` path, where Jira enforces the admin's own access natively. When the search fails the list falls back to the previous KVS-only options; omitting the choice keeps the previous default. Existing canvases are untouched — their seeds already exist in their projects, and Jira has no single-issue move to relocate them.
 
-**Rejected alternatives:** listing every visible Jira project via a live project search (a new Jira call on every dashboard load for a rarely-changed catalogue); moving existing seeds between projects (no single-issue move endpoint; recreating tickets orphans history).
+**Rejected alternatives:** KVS config only (shipped first; the configured-project set is only populated when an admin saves a project's settings page, so real installs saw just the ticket project); moving existing seeds between projects (no single-issue move endpoint; recreating tickets orphans history).
 
 **Applies to:** `src/resolvers/actions/dashboard.js`, `src/custom-ui/dashboard/App.jsx`, `src/custom-ui/dashboard/api.js`, `src/custom-ui/dashboard/components/CreateCanvasPanel.jsx`; SPEC §8.1; CONTRACTS §4.2.
 

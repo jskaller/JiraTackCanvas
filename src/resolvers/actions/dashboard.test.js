@@ -23,6 +23,12 @@ function stubSearch(issues) {
   onPath('/rest/api/3/search/jql', () => jsonResponse(200, searchPage(issues)), { method: 'POST' });
 }
 
+function stubProjects(keys) {
+  onPath('/rest/api/3/project/search', () => jsonResponse(200, {
+    values: keys.map((key) => ({ key })),
+  }));
+}
+
 /**
  * A ticket written before `pin.canvasId` existed must group with the tickets
  * that have one. When it did not, the launcher listed the same canvas twice —
@@ -174,6 +180,50 @@ test('no configured projects means no create options', async () => {
 
   assert.equal(result.ok, true);
   assert.deepEqual(result.data.createProjects, []);
+});
+
+test('the create panel merges the live Jira project list with the ticket project first', async () => {
+  seedKvs({
+    installationConfig: {
+      projects: {},
+      canvasTicketProject: 'KAN',
+    },
+  });
+  await ensureCanvasRecord({ name: 'Seeded canvas', seedKey: 'KAN-118' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: 'Seeded canvas', canvasId: 'KAN-118', url: 'https://example.com/' }),
+    }),
+  ]);
+  stubProjects(['DEV', 'KAN', 'OPS']);
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.createProjects, ['KAN', 'DEV', 'OPS']);
+});
+
+test('projects disabled in settings are excluded from the live list', async () => {
+  seedKvs({
+    installationConfig: {
+      projects: { OLD: { enabled: false } },
+      canvasTicketProject: 'KAN',
+    },
+  });
+  await ensureCanvasRecord({ name: 'Seeded canvas', seedKey: 'KAN-118' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: 'Seeded canvas', canvasId: 'KAN-118', url: 'https://example.com/' }),
+    }),
+  ]);
+  stubProjects(['DEV', 'OLD']);
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.createProjects, ['KAN', 'DEV']);
 });
 
 test('the label comes from the record after a rename, not from the tickets', async () => {

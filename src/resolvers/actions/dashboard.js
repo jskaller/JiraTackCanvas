@@ -258,17 +258,42 @@ async function computeAggregate(context) {
       summaries.map((canvas) => canvas.seedProject).filter(Boolean),
     )).sort();
 
-    // Project options for the New canvas panel (Phase 5 follow-up): the
-    // configured canvas-ticket project first, then the enabled configured
-    // projects. Read from KVS config only — no Jira lookup. Jira enforces
-    // the admin's own access natively on create.
+    // Project options for the New canvas panel (D60): the configured
+    // canvas-ticket project first, then every project the admin can create in
+    // (live Jira `project/search?action=create`), merged with the enabled
+    // configured projects so a project saved in settings still appears even
+    // if the search truncates. Projects disabled in settings are excluded.
+    // Jira enforces the admin's own access natively on create.
+    const disabledProjects = new Set(Object.keys(config.projects || {})
+      .filter((key) => {
+        const entry = config.projects[key];
+        return entry && entry.enabled === false;
+      }).map((key) => String(key).toUpperCase()));
+    let liveProjects = null;
+    try {
+      const projectRes = await api.asUser().requestJira(route`/rest/api/3/project/search?action=create&maxResults=100`);
+      if (projectRes && projectRes.ok) {
+        const projectData = await projectRes.json();
+        const values = (projectData && projectData.values)
+          || (Array.isArray(projectData) ? projectData : []);
+        if (Array.isArray(values)) {
+          liveProjects = values
+            .map((entry) => entry && entry.key)
+            .filter((key) => typeof key === 'string' && key.length > 0)
+            .map((key) => key.toUpperCase());
+        }
+      }
+    } catch (e) {
+      liveProjects = null;
+    }
     const configuredProjects = Object.keys(config.projects || {}).filter((key) => {
       const entry = config.projects[key];
       return !entry || entry.enabled !== false;
     }).map((key) => String(key).toUpperCase());
     const createProjects = Array.from(new Set(
-      [...(ticketProject ? [ticketProject] : []), ...configuredProjects],
-    )).sort((a, b) => (a === ticketProject ? -1 : b === ticketProject ? 1 : a.localeCompare(b)));
+      [...(ticketProject ? [ticketProject] : []), ...(liveProjects || []), ...configuredProjects],
+    )).filter((key) => !disabledProjects.has(key) || key === ticketProject)
+      .sort((a, b) => (a === ticketProject ? -1 : b === ticketProject ? 1 : a.localeCompare(b)));
 
     return {
       ok: true,
