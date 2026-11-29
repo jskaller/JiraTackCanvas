@@ -110,18 +110,19 @@ test('a claim outside the configured project falls back to the legacy choice', a
   assert.equal(result.data.projectKey, 'OTHER');
 });
 
-test('a seed skips Epic for Task when the project lists Epic first', async () => {
+test('a seed ticket is transitioned to Done when Jira offers it', async () => {
   await seedInstallConfig({ canvasTicketProject: 'TEST' });
-  onPath('/createmeta/TEST/issuetypes', () => jsonResponse(200, {
-    issueTypes: [
-      { id: '10001', name: 'Epic' },
-      { id: '10002', name: 'Subtask', subtask: true },
-      { id: '10003', name: 'Task' },
-    ],
-  }));
-  onPath('/rest/api/3/issue', () => jsonResponse(201, { id: '10001', key: 'TEST-5' }), { method: 'POST' });
-  onPath('/rest/api/3/search/jql', () => jsonResponse(200, { issues: [], isLast: true }), { method: 'POST' });
-  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+  // Registered before stubJira: the generic issue-POST stub matches any
+  // POST under /rest/api/3/issue, including this one.
+  onPath('/rest/api/3/issue/TEST-5/transitions', () => jsonResponse(200, {
+    transitions: [{ id: '31', name: 'Done', to: { name: 'Done', statusCategory: { key: 'done' } } }],
+  }), { method: 'GET' });
+  let transitionBody = null;
+  onPath('/rest/api/3/issue/TEST-5/transitions', (request) => {
+    transitionBody = request.body;
+    return jsonResponse(204, '');
+  }, { method: 'POST' });
+  stubJira();
   const result = await createSeedTicket({
     requester: await appRequester(),
     reporterAccountId: 'acc-1',
@@ -131,6 +132,68 @@ test('a seed skips Epic for Task when the project lists Epic first', async () =>
   });
 
   assert.equal(result.ok, true);
-  const create = apiCalls().find((entry) => entry.method === 'POST' && entry.path.startsWith('/rest/api/3/issue') && entry.body.fields.summary === 'Canvas created');
-  assert.equal(create.body.fields.issuetype.id, '10003');
+  assert.deepEqual(transitionBody, { transition: { id: '31' } });
+});
+
+test('a seed without a Done transition still creates fine', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+  onPath('/rest/api/3/issue/TEST-5/transitions', () => jsonResponse(200, {
+    transitions: [{ id: '11', name: 'To Do', to: { name: 'To Do', statusCategory: { key: 'new' } } }],
+  }), { method: 'GET' });
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Shopify + Example.com',
+    targetUrl: 'https://shopify.example/page',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, true);
+  assert.ok(!apiCalls().some((entry) => entry.method === 'POST' && entry.path.endsWith('/transitions')));
+});
+
+test('a failed Done lookup still creates the seed', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+  onPath('/rest/api/3/issue/TEST-5/transitions', () => jsonResponse(500, {}), { method: 'GET' });
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Shopify + Example.com',
+    targetUrl: 'https://shopify.example/page',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, true);
+  assert.ok(!apiCalls().some((entry) => entry.method === 'POST' && entry.path.endsWith('/transitions')));
+});
+
+test('a seed skips Epic for Task when the project lists Epic first', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  onPath('/createmeta/TEST/issuetypes', () => jsonResponse(200, {
+    issueTypes: [
+      { id: '10001', name: 'Epic' },
+      { id: '10002', name: 'Subtask', subtask: true },
+      { id: '10003', name: 'Task' },
+    ],
+  }));
+  let createBody = null;
+  onPath('/rest/api/3/issue', (request) => {
+    createBody = request.body;
+    return jsonResponse(201, { id: '10001', key: 'TEST-5' });
+  }, { method: 'POST' });
+  onPath('/rest/api/3/search/jql', () => jsonResponse(200, { issues: [], isLast: true }), { method: 'POST' });
+  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+  onPath('/rest/api/3/issue/TEST-5/transitions', () => jsonResponse(200, { transitions: [] }), { method: 'GET' });
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Shopify + Example.com',
+    targetUrl: 'https://shopify.example/page',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(createBody.fields.issuetype.id, '10003');
 });

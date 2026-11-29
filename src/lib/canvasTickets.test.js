@@ -581,3 +581,157 @@ test('concurrent branding uploads and writes once', async () => {
   assert.equal(uploads, 1);
   assert.equal(puts, 1);
 });
+
+test('a new master ticket is transitioned to Done', async () => {
+  // Registered first: the generic issue-POST stub below would swallow this path.
+  onPath('/rest/api/3/issue/TEST-1/transitions', () => jsonResponse(200, {
+    transitions: [{ id: '31', name: 'Done', to: { name: 'Done', statusCategory: { key: 'done' } } }],
+  }), { method: 'GET' });
+  let transitionBody = null;
+  onPath('/rest/api/3/issue/TEST-1/transitions', (request) => {
+    transitionBody = request.body;
+    return jsonResponse(204, '');
+  }, { method: 'POST' });
+  onPath(JQL, () => jsonResponse(200, searchResult([])), { method: 'POST' });
+  onPath('/createmeta/TEST/issuetypes', () => jsonResponse(200, {
+    issueTypes: [{ id: '1', name: 'Task' }],
+  }));
+  onPath('/rest/api/3/issue/TEST-1/attachments', () => jsonResponse(201, [{ id: '20001' }]), { method: 'POST' });
+  onPath('/rest/api/3/attachment/content/20001', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/binary?token=x',
+  }));
+  onPath('/rest/api/3/issue', () => jsonResponse(201, { id: '10001', key: 'TEST-1' }), { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-1?fields=description', () => jsonResponse(200, {
+    key: 'TEST-1',
+    fields: { description: { type: 'doc', version: 1, content: [] }, attachment: [] },
+  }), { method: 'GET' });
+  let puts = 0;
+  onPath('/rest/api/3/issue/TEST-1', () => {
+    puts += 1;
+    return jsonResponse(200, {});
+  }, { method: 'PUT' });
+
+  const { ensureMasterTicket } = await import('./canvasTickets.js');
+  const result = await ensureMasterTicket('TEST');
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(transitionBody, { transition: { id: '31' } });
+  assert.equal(puts, 1);
+});
+
+test('a master create without a Done transition still succeeds', async () => {
+  onPath(JQL, () => jsonResponse(200, searchResult([])), { method: 'POST' });
+  onPath('/createmeta/TEST/issuetypes', () => jsonResponse(200, {
+    issueTypes: [{ id: '1', name: 'Task' }],
+  }));
+  onPath('/rest/api/3/issue', () => jsonResponse(201, { id: '10001', key: 'TEST-1' }), { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-1/transitions', () => jsonResponse(200, { transitions: [] }), { method: 'GET' });
+  onPath('/rest/api/3/attachment/content/20001', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/binary?token=x',
+  }));
+  onPath('/rest/api/3/issue/TEST-1?fields=description', () => jsonResponse(200, {
+    key: 'TEST-1',
+    fields: { description: { type: 'doc', version: 1, content: [] }, attachment: [] },
+  }), { method: 'GET' });
+  onPath('/rest/api/3/issue/TEST-1/attachments', () => jsonResponse(201, [{ id: '20001' }]), { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-1', () => jsonResponse(200, {}), { method: 'PUT' });
+
+  const { ensureMasterTicket } = await import('./canvasTickets.js');
+  const result = await ensureMasterTicket('TEST');
+
+  assert.equal(result.ok, true);
+  assert.ok(!apiCalls().some((entry) => entry.method === 'POST' && entry.path.endsWith('/transitions')));
+});
+
+test('a Done category wins over a misleading Done name', async () => {
+  const { markIssueDone } = await import('./canvasTickets.js');
+  const { default: api } = await import('@forge/api');
+  onPath('/rest/api/3/issue/TEST-9/transitions', () => jsonResponse(200, {
+    transitions: [
+      { id: '11', name: 'Done', to: { name: 'Done', statusCategory: { key: 'indeterminate' } } },
+      { id: '31', name: 'Resolve', to: { name: 'Resolved', statusCategory: { key: 'done' } } },
+    ],
+  }), { method: 'GET' });
+  let transitionBody = null;
+  onPath('/rest/api/3/issue/TEST-9/transitions', (request) => {
+    transitionBody = request.body;
+    return jsonResponse(204, '');
+  }, { method: 'POST' });
+
+  const result = await markIssueDone(api.asApp(), 'TEST-9', 'probe');
+
+  assert.deepEqual(result, { ok: true, transitioned: true });
+  assert.deepEqual(transitionBody, { transition: { id: '31' } });
+});
+
+test('a Done name counts when the endpoint omits categories', async () => {
+  const { markIssueDone } = await import('./canvasTickets.js');
+  const { default: api } = await import('@forge/api');
+  onPath('/rest/api/3/issue/TEST-9/transitions', () => jsonResponse(200, {
+    transitions: [{ id: '31', name: 'Done', to: { name: 'Done' } }],
+  }), { method: 'GET' });
+  let transitionBody = null;
+  onPath('/rest/api/3/issue/TEST-9/transitions', (request) => {
+    transitionBody = request.body;
+    return jsonResponse(204, '');
+  }, { method: 'POST' });
+
+  const result = await markIssueDone(api.asApp(), 'TEST-9', 'probe');
+
+  assert.deepEqual(result, { ok: true, transitioned: true });
+  assert.deepEqual(transitionBody, { transition: { id: '31' } });
+});
+
+test('a rate-limited Done lookup stays ok and says rate-limited', async () => {
+  const { markIssueDone } = await import('./canvasTickets.js');
+  const { default: api } = await import('@forge/api');
+  onPath('/rest/api/3/issue/TEST-9/transitions', () => jsonResponse(429, {}, { 'retry-after': '45' }), { method: 'GET' });
+
+  const result = await markIssueDone(api.asApp(), 'TEST-9', 'probe');
+
+  assert.deepEqual(result, { ok: true, transitioned: false, rateLimited: true });
+  assert.ok(!apiCalls().some((entry) => entry.method === 'POST'));
+});
+
+test('a refused Done transition still succeeds overall', async () => {
+  const { markIssueDone } = await import('./canvasTickets.js');
+  const { default: api } = await import('@forge/api');
+  onPath('/rest/api/3/issue/TEST-9/transitions', () => jsonResponse(200, {
+    transitions: [{ id: '31', to: { name: 'Done', statusCategory: { key: 'done' } } }],
+  }), { method: 'GET' });
+  onPath('/rest/api/3/issue/TEST-9/transitions', () => jsonResponse(403, {}), { method: 'POST' });
+
+  const result = await markIssueDone(api.asApp(), 'TEST-9', 'probe');
+
+  assert.deepEqual(result, { ok: true, transitioned: false });
+});
+
+test('a Done transition is skipped while branding is still pending', async () => {
+  onPath(JQL, () => jsonResponse(200, searchResult([])), { method: 'POST' });
+  onPath('/createmeta/TEST/issuetypes', () => jsonResponse(200, {
+    issueTypes: [{ id: '1', name: 'Task' }],
+  }));
+  onPath('/rest/api/3/issue', () => jsonResponse(201, { id: '10001', key: 'TEST-1' }), { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-1?fields=description', () => jsonResponse(403, {}), { method: 'GET' });
+
+  const { ensureMasterTicket } = await import('./canvasTickets.js');
+  const result = await ensureMasterTicket('TEST');
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.created, true);
+  assert.ok(!apiCalls().some((entry) => entry.path.includes('/transitions')), 'no Done attempt while unbranded');
+});
+
+test('the shared picker prefers Task and avoids Epics', async () => {
+  const { pickTaskIssueType } = await import('./canvasTickets.js');
+  const epic = { id: '1', name: 'Epic' };
+  const subtask = { id: '2', name: 'Subtask', subtask: true };
+  const task = { id: '3', name: 'Task' };
+  const story = { id: '4', name: 'Story' };
+
+  assert.equal(pickTaskIssueType([epic, subtask, task, story]), task);
+  assert.equal(pickTaskIssueType([epic, subtask, story]), story);
+  assert.equal(pickTaskIssueType([epic, subtask]), epic);
+  assert.equal(pickTaskIssueType([]), null);
+  assert.equal(pickTaskIssueType(null), null);
+});

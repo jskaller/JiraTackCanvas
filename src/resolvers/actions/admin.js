@@ -1499,6 +1499,9 @@ export async function deleteCanvas(context, payload) {
   });
 
   const openIssues = canvasIssues.filter((issue) => {
+    // The seed ticket goes with the canvas (deleted or marked below), so it
+    // never blocks its own canvas's deletion. Anything else open still does.
+    if (canvasKey && !isGeneratedCanvasKey(canvasKey) && issue.key === canvasKey) return false;
     const category = issue.fields && issue.fields.status && issue.fields.status.statusCategory
       ? issue.fields.status.statusCategory.key
       : '';

@@ -867,7 +867,7 @@ All of 3.1–3.14 pass. Commit: `feat(s3): bookmarklet SDK scaffold`.
 - Try renaming to a name already used by another canvas → `VALIDATION_ERROR` with a readable message.
 - Assert the anchor nav jumps to `#install` and `#canvases`, and that **New canvas** is an inline panel (no modal) containing name, URL and the field rows.
 - Assert the cards/list toggle persists across a reload.
-- Assert an archived canvas is only listed under **View archived**, and delete is refused while a ticket is not Done.
+- Assert an archived canvas is only listed under **View archived**, and delete is refused while a non-seed ticket is not Done. Create a canvas with no pins and delete it → assert deletion succeeds (the seed alone never blocks) and the seed ticket is gone or marker-labelled.
 
 ### 5.4 Multi-project canvas badge
 

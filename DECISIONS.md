@@ -1014,6 +1014,18 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/resolvers/actions/dashboard.js`, `src/webtrigger/actions/listCanvasesForUser.js`, `src/custom-ui/dashboard/`; SPEC §8.1; CONTRACTS §§3.8, 4.2.
 
+### D59 — Bookkeeping tickets stay Done and never block deletion
+
+**Status:** Resolved (2026-11-29)
+
+**Question:** two live defects shared one root: bookkeeping tickets surfaced where only real work belongs. (1) Creating a canvas in `KAN` produced an `Epic` seed, because the default issue type was the first non-subtask — and Epic is listed first. (2) Deleting that canvas was then refused for its own open seed ticket, which the seed-deletion path could never reach.
+
+**Resolution:** seed creation prefers `Task`, then any non-subtask non-Epic type, then the old fallback (shared picker, also used for masters). Both seed and master creation attempt a transition to `Done` — best-effort, logged, never failing the ticket (the plan's Done-status fallback, applied at creation rather than verified per project). The master transitions only after its branding lands, so a scheme where Done locks edits cannot strand setup in a state its own verification rejects; a seed transitions right after its metadata write, while its centered thumbnail still arrives on first capture (a strict scheme could refuse that later write, in which case the record thumbnail remains the card image). The delete guard excludes the canvas's own seed ticket, which is deleted (or marker-labelled on refusal) as part of the deletion. Existing Epic seeds are left alone: retyping other people's tickets is out of scope.
+
+**Rejected alternatives:** verifying transitions per project at selection time (needs a sacrificial issue to probe with); forcing the delete through without the guard (would orphan open work tickets); leaving Epic seeds and patching the display to hide them (hides the workflow problem instead of fixing the default).
+
+**Applies to:** `src/lib/canvas.js`, `src/lib/canvasTickets.js`, `src/resolvers/actions/admin.js`, `src/lib/canvasSeed.test.js`, `src/lib/canvasTickets.test.js`, `src/resolvers/actions/admin.test.js`; SPEC §8.1; CONTRACTS §§3.9, 4.8.
+
 ## How to update this file
 
 When a decision is resolved:

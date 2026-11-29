@@ -472,3 +472,62 @@ test('deleteCanvas marks the seed ticket when Jira refuses the delete', async ()
   assert.deepEqual(putBody.fields.labels, ['jiratack', 'jiratack-deleted']);
   assert.equal(await readCanvasRecord(record.key), null);
 });
+
+test('deleteCanvas is not blocked by its own open seed ticket', async () => {
+  const record = await seedCanvas({ name: 'Seed-only canvas', seedKey: 'TEST-9' });
+  seedKvs({ 'installationConfig': { projects: {}, archivedCanvases: [], deletedCanvases: [] } });
+  onPath('/rest/api/3/search/jql', () => jsonResponse(200, searchPage([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: record.name, canvasId: record.key, url: 'https://example.com/' }),
+      statusCategory: 'indeterminate',
+    }),
+  ])));
+  onPath('/rest/api/3/issue/TEST-9', () => jsonResponse(204, ''), { method: 'DELETE' });
+
+  const result = await deleteCanvas(ADMIN_CONTEXT, { canvasName: record.name });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.seedTicket, 'deleted');
+  assert.equal(await readCanvasRecord(record.key), null);
+});
+
+test('deleteCanvas still refuses while a non-seed ticket is open', async () => {
+  const record = await seedCanvas({ name: 'Busy canvas', seedKey: 'TEST-9' });
+  onPath('/rest/api/3/search/jql', () => jsonResponse(200, searchPage([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: record.name, canvasId: record.key, url: 'https://example.com/' }),
+      statusCategory: 'done',
+      statusName: 'Done',
+    }),
+    jiraIssue({
+      key: 'TEST-10',
+      metadata: pinMetadata({ canvas: record.name, canvasId: record.key, url: 'https://example.com/other' }),
+      statusCategory: 'indeterminate',
+    }),
+  ])));
+
+  const result = await deleteCanvas(ADMIN_CONTEXT, { canvasName: record.name });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'CANVAS_NOT_EMPTY');
+  assert.deepEqual(result.error.details, { openCount: 1, total: 2 });
+  assert.ok(await readCanvasRecord(record.key));
+});
+
+test('delete by name without a record still refuses open tickets', async () => {
+  seedKvs({ 'installationConfig': { projects: {}, archivedCanvases: [], deletedCanvases: [] } });
+  onPath('/rest/api/3/search/jql', () => jsonResponse(200, searchPage([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: 'Orphan canvas', url: 'https://example.com/' }),
+      statusCategory: 'indeterminate',
+    }),
+  ])));
+
+  const result = await deleteCanvas(ADMIN_CONTEXT, { canvasName: 'Orphan canvas' });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'CANVAS_NOT_EMPTY');
+});

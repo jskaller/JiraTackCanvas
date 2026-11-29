@@ -93,9 +93,10 @@ export async function ensureMasterBranding(issueKey) {
 /** Best-effort master branding: never fails the ensure call. */
 async function brandQuietly(issueKey) {
   try {
-    await ensureMasterBranding(issueKey);
+    return await ensureMasterBranding(issueKey);
   } catch (e) {
     // ignore — the next ensure retries
+    return { ok: false, attached: false, described: false };
   }
 }
 
@@ -253,6 +254,61 @@ function guardKey(projectKey) {
   return `${GUARD_PREFIX}${projectKey}`;
 }
 
+/**
+ * Best-effort Done transition for bookkeeping tickets (seed, master). Jira
+ * has no create-as-Done; the transition may not exist or be permitted, and a
+ * missing Done status must never fail the ticket. Never throws and never
+ * returns ok:false — callers treat a miss as "stays in its create status".
+ * A 429 is reported distinctly (rateLimited) so callers can tell throttling
+ * apart from "no such transition".
+ */
+async function readDoneTransitionId(requester, issueKey) {
+  try {
+    const res = await requester.requestJira(route`/rest/api/3/issue/${issueKey}/transitions`);
+    if (!res.ok) {
+      if (Number(res.status) === 429) return { rateLimited: true };
+      return {};
+    }
+    const data = await res.json();
+    const transitions = (data && data.transitions) || [];
+    const hasCategory = (t) => t && t.to && t.to.statusCategory && typeof t.to.statusCategory.key === 'string';
+    const done = transitions.find((t) => hasCategory(t) && t.to.statusCategory.key === 'done' && t.id)
+      || transitions.find((t) => !hasCategory(t) && t.to && typeof t.to.name === 'string' && t.to.name.trim().toLowerCase() === 'done' && t.id);
+    return done ? { id: String(done.id) } : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+export async function markIssueDone(requester, issueKey, what) {
+  const label = what || 'ticket';
+  try {
+    const found = await readDoneTransitionId(requester, issueKey);
+    if (found.rateLimited) {
+      console.log(`[JiraTack] ${label} Done transition rate-limited for ${issueKey}; stays in its create status.`);
+      return { ok: true, transitioned: false, rateLimited: true };
+    }
+    if (!found.id) return { ok: true, transitioned: false };
+    const res = await requester.requestJira(route`/rest/api/3/issue/${issueKey}/transitions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transition: { id: found.id } }),
+    });
+    if (!res.ok) {
+      if (Number(res.status) === 429) {
+        console.log(`[JiraTack] ${label} Done transition rate-limited for ${issueKey}; stays in its create status.`);
+        return { ok: true, transitioned: false, rateLimited: true };
+      }
+      console.error(`[JiraTack] ${label} Done transition failed for ${issueKey}: HTTP ${res.status}`);
+      return { ok: true, transitioned: false };
+    }
+    return { ok: true, transitioned: true };
+  } catch (e) {
+    console.error(`[JiraTack] ${label} Done transition threw for ${issueKey}:`, e && e.message ? e.message : e);
+    return { ok: true, transitioned: false };
+  }
+}
+
 const MEDIA_ID_RE = /\/file\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
 /**
@@ -343,13 +399,26 @@ async function searchMasterTicket(projectKey) {
   }
 }
 
+/**
+ * Bookkeeping tickets are flat tasks, never Epics and never subtasks: prefer
+ * Task, then any non-subtask that is not an Epic, then any non-subtask.
+ */
+export function pickTaskIssueType(types) {
+  const list = Array.isArray(types) ? types : [];
+  return list.find((t) => t && t.name === 'Task' && !t.subtask)
+    || list.find((t) => t && !t.subtask && t.name !== 'Epic')
+    || list.find((t) => t && !t.subtask)
+    || list[0]
+    || null;
+}
+
 async function defaultTaskType(projectKey) {
   try {
     const res = await api.asApp().requestJira(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes`);
     if (!res.ok) return { ok: false, status: Number(res.status) || 0, res };
     const data = await res.json();
-    const types = (data && data.issueTypes) || [];
-    const task = types.find((t) => t && t.name === 'Task') || types[0];
+    const types = (data && data.issueTypes) || (data && data.values) || [];
+    const task = pickTaskIssueType(types);
     if (!task || !task.id) return { ok: false, status: 0, res: null };
     return { ok: true, id: String(task.id) };
   } catch (e) {
@@ -456,7 +525,15 @@ async function ensureMasterTicketUnlocked(projectKey) {
   } catch (e) {
     // ignore — search finds it next time
   }
-  await brandQuietly(created.key);
+  // Brand before Done: a Done status can lock later description/attachment
+  // writes on strict schemes, so the pin lands first. If branding missed, the
+  // ticket stays in its create status so the branding retry stays possible.
+  const branded = await brandQuietly(created.key);
+  if (branded && branded.ok && (branded.described || branded.already)) {
+    await markIssueDone(api.asApp(), created.key, 'master ticket');
+  } else {
+    console.log(`[JiraTack] master ticket ${created.key} stays in its create status until branding lands; Done deferred.`);
+  }
   return { ok: true, data: { key: created.key, created: true } };
 }
 

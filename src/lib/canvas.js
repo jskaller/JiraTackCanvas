@@ -1,6 +1,6 @@
 import { route } from '@forge/api';
 import { getInstallationConfig } from './config.js';
-import { ensureMasterTicket } from './canvasTickets.js';
+import { ensureMasterTicket, markIssueDone, pickTaskIssueType } from './canvasTickets.js';
 import { errorResult } from './errors.js';
 import { canonicalUrl } from '../shared/urlNormalize.js';
 import { buildIssueDescription } from './issueDescription.js';
@@ -57,13 +57,7 @@ async function resolveIssueType(requester, projectKey, config, issueTypeId) {
 
   const data = await res.json();
   const list = (data && data.issueTypes) || (data && data.values) || [];
-  // Seeds are flat bookkeeping tasks, never containers: prefer Task, then any
-  // non-subtask that is not an Epic (Epic is listed first in some projects),
-  // then anything usable.
-  const type = list.find((entry) => entry && entry.name === 'Task' && !entry.subtask)
-    || list.find((entry) => entry && !entry.subtask && entry.name !== 'Epic')
-    || list.find((entry) => entry && !entry.subtask)
-    || list[0];
+  const type = pickTaskIssueType(list);
   return type ? String(type.id) : null;
 }
 
@@ -166,6 +160,9 @@ export async function createSeedTicket(options) {
   if (!metadataResult.ok) {
     return errorResult('INTERNAL', 'Canvas seed ticket was created but its metadata could not be stored.');
   }
+
+  // Bookkeeping tickets stay off boards: attempt Done, keep the ticket either way.
+  await markIssueDone(requester, created.key, 'seed ticket');
 
   // The canvas key is the seed ticket's key (D42): stable, unique, and already
   // visible in Jira. The display name can then change without orphaning pins.

@@ -611,7 +611,7 @@ Success:  { canvasName, canvasKey, key, id, projectKey }   // key = seed ticket 
 
 - **Scope alone is insufficient.** `requireAdminClaims` runs before any business logic → 403 `INSUFFICIENT_SCOPE`.
 - A guest token never reaches this action (its scope is not allowlisted), and guest claims are always `isAdmin: false`.
-- The seed ticket is `summary: "Canvas created"`, description built with body text `JiraTack canvas created: <name>`, label `jiratack`, and metadata `{ pin: { canvas, url, position: "0,0", selector: null }, version: 1 }`.
+- The seed ticket is `summary: "Canvas created"`, description built with body text `JiraTack canvas created: <name>`, label `jiratack`, and metadata `{ pin: { canvas, url, position: "0,0", selector: null }, version: 1 }`. After the metadata write the seed is transitioned toward Done (best-effort; a missing transition or a refused write keeps the create status and never fails creation, D59).
 - On the first captured page image, the seed ticket also gets the `jiratack-canvas-preview.png` attachment and a centered inline image in its description (best-effort; the record thumbnail remains the source of truth for cards). A repeat finds the attachment by filename and only repairs a missing inline reference.
 - `url` = canonical `targetUrl` if it is `http(s)`, else `https://example.com`.
 - Project is `payload.projectKey`, else the installation's `canvasTicketProject` when the caller may use it (always for user-identity calls, where Jira enforces access natively; claim-scoped otherwise), else the first enabled configured project the caller may use, else the first permitted project; none → `BAD_REQUEST`.
@@ -1152,7 +1152,7 @@ Payload: { canvasKey?: string, canvasName?: string }   // key preferred (D42)
 ```
 
 - Admin only. Resolves the key from `canvasKey` or the name index, then scans `labels = "jiratack"` (cap 2,000) matching `pin.canvasId` or any historical name.
-- Delete is refused while any ticket is not in status category `done` → `CANVAS_NOT_EMPTY` (409) with `{ openCount, total }`.
+- Delete is refused while any ticket other than the canvas's own seed is not in status category `done` → `CANVAS_NOT_EMPTY` (409) with `{ openCount, total }` (`openCount` excludes the seed; `total` counts every canvas ticket including it). The seed goes with the canvas (deleted or marked below), so it never blocks its own canvas's deletion.
 - Delete appends every name to `deletedCanvases`, removes them from `archivedCanvases`, and deletes the canvas record (`canvas:<key>`) plus its pre-fill config (`canvasAux:<hash>`, D41).
 - The seed ticket (record key, when it is a real issue key rather than generated) goes with the canvas: deleted outright, else — permission commonly withheld — marked with the `jiratack-deleted` label. `seedTicket` reports `deleted | marked | kept | none`.
 - Archive appends to `archivedCanvases` and keeps the auxiliary config (unarchive restores the canvas with its fields). The seed ticket gains the `jiratack-archived` label (best-effort; the record is authoritative). Neither operation touches pin tickets.
@@ -1257,7 +1257,7 @@ Payload (project): { projectKey, settings? }
 
 - All four require Jira admin.
 - `setInstallationConfig` merges `payload.projects` shallowly; the rest of the payload is assigned onto a draft, then `configVersion` and `updatedAt` are recomputed inside `mutateInstallationConfig`.
-- `setInstallationConfig` accepts `canvasTicketProject: "<KEY>"`: the key is uppercased and shape-checked, verified with Jira create metadata, then used to create or verify the `jiratack-canvas-index` master and its centered `jiratack-pin.png` media node before anything is written. Master/branding failures return their Jira error code, message and details; empty string clears the setting with no Jira write.
+- `setInstallationConfig` accepts `canvasTicketProject: "<KEY>"`: the key is uppercased and shape-checked, verified with Jira create metadata, then used to create or verify the `jiratack-canvas-index` master and its centered `jiratack-pin.png` media node before anything is written. The master transitions toward Done only after that branding lands (best-effort either way). Master/branding failures return their Jira error code, message and details; empty string clears the setting with no Jira write.
 - `getProjectConfig` returns `PROJECT_DEFAULTS` merged with the stored entry, so an unknown project reads as `{ enabled: true, filteredStatusIds: null, textFields: [], … }`.
 - The text-field **catalogue** is installation-level: `setInstallationConfig` accepts `textFields: [{ id, name }]` (drops malformed/duplicate entries, caps names at 120 chars). The per-project `textFields` from the first D41 cut is only read for migration.
 - `getProjectStatuses(context, { projectKey })` is registered beside them for the project settings page.
