@@ -117,6 +117,65 @@ test('no configured project means no master link', async () => {
   assert.equal(result.data.ticketProject, null);
 });
 
+test('the create panel is offered the ticket project first, then enabled projects', async () => {
+  seedKvs({
+    installationConfig: {
+      projects: { DEV: { enabled: true }, OLD: { enabled: false }, ET: {} },
+      canvasTicketProject: 'KAN',
+    },
+  });
+  await ensureCanvasRecord({ name: 'Seeded canvas', seedKey: 'KAN-118' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: 'Seeded canvas', canvasId: 'KAN-118', url: 'https://example.com/' }),
+    }),
+  ]);
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.createProjects, ['KAN', 'DEV', 'ET']);
+});
+
+test('lowercase config values surface as one uppercased project', async () => {
+  seedKvs({
+    installationConfig: {
+      projects: { kan: { enabled: true } },
+      canvasTicketProject: 'kan',
+    },
+  });
+  await ensureCanvasRecord({ name: 'Seeded canvas', seedKey: 'KAN-118' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: 'Seeded canvas', canvasId: 'KAN-118', url: 'https://example.com/' }),
+    }),
+  ]);
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.ticketProject, 'KAN');
+  assert.deepEqual(result.data.createProjects, ['KAN']);
+});
+
+test('no configured projects means no create options', async () => {
+  seedKvs({ installationConfig: { projects: {} } });
+  await ensureCanvasRecord({ name: 'Seeded canvas', seedKey: 'KAN-118' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: 'Seeded canvas', canvasId: 'KAN-118', url: 'https://example.com/' }),
+    }),
+  ]);
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.createProjects, []);
+});
+
 test('the label comes from the record after a rename, not from the tickets', async () => {
   const { record } = await ensureCanvasRecord({ name: 'Old name' });
   stubSearch([

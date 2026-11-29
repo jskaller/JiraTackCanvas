@@ -3,12 +3,16 @@ import { createCanvas, listAvailableTextFields } from '../api';
 import FieldPrefillEditor from './FieldPrefillEditor';
 
 /**
- * Inline create-canvas panel (D42): name, URL and the field ↔ value map.
- * No project picker — the seed ticket uses the installation's default project.
+ * Inline create-canvas panel (D42): name, URL, project and the field ↔ value map.
+ * The project picker offers the installation's canvas-ticket project first,
+ * then the enabled configured projects; Jira enforces the admin's own access.
  */
-export default function CreateCanvasPanel({ onCancel, onCreated }) {
+export default function CreateCanvasPanel({ projects, onCancel, onCreated }) {
   const [canvasName, setCanvasName] = useState('');
   const [targetUrl, setTargetUrl] = useState('');
+  const [projectKey, setProjectKey] = useState('');
+  const options = Array.isArray(projects) ? projects.filter(Boolean) : [];
+  const resolvedProject = projectKey || options[0] || '';
   const [availableFields, setAvailableFields] = useState([]);
   const [fieldsLoading, setFieldsLoading] = useState(true);
   const [fieldsError, setFieldsError] = useState(null);
@@ -64,7 +68,7 @@ export default function CreateCanvasPanel({ onCancel, onCreated }) {
     setBusy(true);
     setError(null);
     try {
-      const result = await createCanvas(canvasName.trim(), targetUrl.trim(), prefillFields);
+      const result = await createCanvas(canvasName.trim(), targetUrl.trim(), prefillFields, resolvedProject || undefined);
       if (result && result.ok && result.data) {
         if (onCreated) onCreated(result.data);
       } else {
@@ -99,6 +103,20 @@ export default function CreateCanvasPanel({ onCancel, onCreated }) {
             placeholder="https://example.com/page"
           />
         </label>
+        {options.length > 0 && (
+          <label className="jt-form-field">
+            <span>Project</span>
+            <select
+              className="jt-input"
+              value={resolvedProject}
+              onChange={(event) => setProjectKey(event.target.value)}
+            >
+              {options.map((key) => (
+                <option key={key} value={key}>{key}</option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
 
       <details className="jt-accordion">

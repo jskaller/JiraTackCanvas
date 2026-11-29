@@ -1026,6 +1026,18 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/lib/canvas.js`, `src/lib/canvasTickets.js`, `src/resolvers/actions/admin.js`, `src/lib/canvasSeed.test.js`, `src/lib/canvasTickets.test.js`, `src/resolvers/actions/admin.test.js`; SPEC §8.1; CONTRACTS §§3.9, 4.8.
 
+### D60 — Per-canvas project choice at creation
+
+**Status:** Resolved (2026-11-29)
+
+**Question:** once the canvas-ticket project was configured, every new canvas silently filed its seed there — the New canvas panel never sent the `projectKey` the backend already accepted, so there was no way to place a canvas in another project.
+
+**Resolution:** the panel offers a project dropdown sourced from KVS config only (canvas-ticket project first, then enabled configured projects); the explicit choice flows through the existing `projectKey` path, where Jira enforces the admin's own access natively. Omitting it (no options configured) keeps the previous default. Existing canvases are untouched — their seeds already exist in their projects, and Jira has no single-issue move to relocate them.
+
+**Rejected alternatives:** listing every visible Jira project via a live project search (a new Jira call on every dashboard load for a rarely-changed catalogue); moving existing seeds between projects (no single-issue move endpoint; recreating tickets orphans history).
+
+**Applies to:** `src/resolvers/actions/dashboard.js`, `src/custom-ui/dashboard/App.jsx`, `src/custom-ui/dashboard/api.js`, `src/custom-ui/dashboard/components/CreateCanvasPanel.jsx`; SPEC §8.1; CONTRACTS §4.2.
+
 ## How to update this file
 
 When a decision is resolved:

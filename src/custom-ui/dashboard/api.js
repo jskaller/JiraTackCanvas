@@ -20,11 +20,12 @@ export function generateGuestToken({ permittedCanvases, guestName, guestEmail })
   return invoke('generateGuestToken', { permittedCanvases, guestName, guestEmail });
 }
 
-export function createCanvas(canvasName, targetUrl, prefillFields) {
+export function createCanvas(canvasName, targetUrl, prefillFields, projectKey) {
   return invoke('createCanvas', {
     canvasName,
     targetUrl,
     prefillFields: prefillFields || [],
+    ...(projectKey ? { projectKey } : {}),
   });
 }
 

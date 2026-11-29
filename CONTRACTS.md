@@ -1009,7 +1009,7 @@ Payload: { canvasName: string, scope: "create" | "view" }
 dashboardAggregate(context) → { ok, data: {
   canvases: [CanvasSummary], configVersion, hasAccess, isAdmin, jiraBaseUrl,
   masterTicket: { key, project } | null, ticketProject: string | null,
-  ticketProjects: [string],
+  ticketProjects: [string], createProjects: [string],
   store: { chrome, firefox },
   meter: { users, guests, total, windowMinutes, unavailable }
 } }
@@ -1021,6 +1021,7 @@ CanvasSummary: { canvasName, ticketCount, openCount, urlCount,
                  seedKey: string | null, seedProject: string | null }
 ```
 `seedKey`/`seedProject` and `masterTicket`/`ticketProjects` are read from KVS only (Phase 5, D58): the record key is the seed ticket for created canvases, and the `canvasMasterTicket:<project>` guard row names the index ticket. A missing guard or a non-Jira record key yields nulls — display only, never a list failure.
+`createProjects` (D60) lists the New-canvas project options from KVS config only: the canvas-ticket project first, then the enabled configured projects. The dashboard `createCanvas` resolver already accepted `projectKey` and now receives the admin's explicit choice (Jira enforces access natively); omitting it keeps the previous default.
 
 - Query: `labels = "jiratack"` with properties, `ORDER BY created DESC`, pages of 100, cap 2,000.
 - Group by `metadata.pin.canvas`; `openCount` counts status category ≠ `done`; `urls` counts per normalised URL, sorted by count then URL; `participants` is capped at 5 (assignee and reporter).

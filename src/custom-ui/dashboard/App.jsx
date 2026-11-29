@@ -117,6 +117,7 @@ export default function App() {
   const [project, setProject] = useState('');
   const [masterTicket, setMasterTicket] = useState(null);
   const [ticketProjects, setTicketProjects] = useState([]);
+  const [createProjects, setCreateProjects] = useState([]);
   const [route, setRoute] = useState(readRouteKey);
 
   useEffect(() => {
@@ -140,6 +141,7 @@ export default function App() {
         setJiraBaseUrl(aggregateResult.data.jiraBaseUrl || null);
         setMasterTicket(aggregateResult.data.masterTicket || null);
         setTicketProjects(Array.isArray(aggregateResult.data.ticketProjects) ? aggregateResult.data.ticketProjects : []);
+        setCreateProjects(Array.isArray(aggregateResult.data.createProjects) ? aggregateResult.data.createProjects : []);
         setStore(aggregateResult.data.store || { chrome: '', firefox: '' });
         setIsAdmin(aggregateResult.data.isAdmin === true);
         setMeter(aggregateResult.data.meter || null);
@@ -612,6 +614,7 @@ export default function App() {
 
             {createOpen && !viewArchived && (
               <CreateCanvasPanel
+                projects={createProjects}
                 onCancel={() => setCreateOpen(false)}
                 onCreated={(data) => {
                   setCreateOpen(false);

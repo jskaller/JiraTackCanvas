@@ -249,14 +249,26 @@ async function computeAggregate(context) {
     // Master linkage, read from KVS only (Phase 5): the guard row written at
     // setup maps the configured project to its index ticket. Display only —
     // a missing guard never fails the list.
-    const ticketProject = typeof config.canvasTicketProject === 'string' && config.canvasTicketProject
-      ? config.canvasTicketProject
+    const ticketProject = typeof config.canvasTicketProject === 'string' && config.canvasTicketProject.trim()
+      ? config.canvasTicketProject.trim().toUpperCase()
       : null;
     const masterKey = await readMasterTicketKey(ticketProject);
     const masterTicket = masterKey && ticketProject ? { key: masterKey, project: ticketProject } : null;
     const ticketProjects = Array.from(new Set(
       summaries.map((canvas) => canvas.seedProject).filter(Boolean),
     )).sort();
+
+    // Project options for the New canvas panel (Phase 5 follow-up): the
+    // configured canvas-ticket project first, then the enabled configured
+    // projects. Read from KVS config only — no Jira lookup. Jira enforces
+    // the admin's own access natively on create.
+    const configuredProjects = Object.keys(config.projects || {}).filter((key) => {
+      const entry = config.projects[key];
+      return !entry || entry.enabled !== false;
+    }).map((key) => String(key).toUpperCase());
+    const createProjects = Array.from(new Set(
+      [...(ticketProject ? [ticketProject] : []), ...configuredProjects],
+    )).sort((a, b) => (a === ticketProject ? -1 : b === ticketProject ? 1 : a.localeCompare(b)));
 
     return {
       ok: true,
@@ -270,6 +282,7 @@ async function computeAggregate(context) {
         masterTicket,
         ticketProject,
         ticketProjects,
+        createProjects,
       },
     };
   } catch (e) {
@@ -376,6 +389,7 @@ export async function dashboardAggregate(context, payload) {
       masterTicket: snapshot.masterTicket || null,
       ticketProject: snapshot.ticketProject || null,
       ticketProjects: Array.isArray(snapshot.ticketProjects) ? snapshot.ticketProjects : [],
+      createProjects: Array.isArray(snapshot.createProjects) ? snapshot.createProjects : [],
       sdkVersion: SDK_VERSION,
       store: {
         chrome: config.chromeStoreUrl || '',
