@@ -1,12 +1,30 @@
 import html2canvas from 'html2canvas';
 import { maskRect } from './cropGeometry.js';
+import { jlog } from './jlog.js';
 
 const CROP_SIZE = 800;
 
-/** JiraTack's own chrome: excluded from every raster, never hidden from the reviewer. */
+/**
+ * JiraTack's own chrome: excluded from every raster, never hidden from the
+ * reviewer. The overlay check covers the whole subtree (pins, sidebar, toast
+ * host); the extra ids are belt and braces for nodes a host page may have
+ * moved out of tree, or a raster that visits them out of order (D61).
+ */
+const CHROME_IDS = new Set([
+  'jiratack-overlay',
+  'jiratack-viewport-bar',
+  'jiratack-sidebar',
+  'jiratack-pins',
+  'jiratack-text-preview-host',
+  'jiratack-capture-popover-host',
+  'jiratack-qa-host',
+  'jiratack-toast-container',
+]);
+
 export function isJiraTackChrome(element) {
-  if (!element || typeof element.id !== 'string') return false;
-  return element.id === 'jiratack-overlay' || element.id === 'jiratack-viewport-bar';
+  if (!element) return false;
+  const id = element.id;
+  return typeof id === 'string' && CHROME_IDS.has(id);
 }
 
 // A full-page raster of a heavy page can take many seconds. A card preview is
@@ -128,10 +146,12 @@ async function cropVisibleTab(dataUrl, clientX, clientY, options) {
 }
 
 async function captureTabScreenshot(clientX, clientY, options) {
-  // Only small chrome is hidden: the pin layer, the width bar and any page
-  // preview. The sidebar is never hidden — it is masked out of the result, so
-  // the reviewer's panel does not blink on every capture.
-  const hidden = ['jiratack-pins', 'jiratack-text-preview-host', 'jiratack-viewport-bar']
+  // Only small chrome is hidden: the pin layer, the page-preview layer, the
+  // capture popover (which now stays up as the interstitial while the capture
+  // runs, D61), the toast host, the QA host and the width bar — for the
+  // instant of the capture. The sidebar is never hidden — it is masked out of
+  // the result, so the reviewer's panel does not blink on every capture.
+  const hidden = ['jiratack-pins', 'jiratack-text-preview-host', 'jiratack-viewport-bar', 'jiratack-capture-popover-host', 'jiratack-toast-container', 'jiratack-qa-host']
     .map((id) => document.getElementById(id))
     .filter(Boolean);
   const previousVisibility = hidden.map((element) => element.style.visibility);
@@ -167,9 +187,16 @@ async function captureTabScreenshot(clientX, clientY, options) {
 }
 
 export async function captureScreenshot(clientX, clientY, options = {}) {
+  const started = Date.now();
   if (typeof options.captureTab === 'function') {
     const tabShot = await captureTabScreenshot(clientX, clientY, options);
-    if (tabShot) return tabShot;
+    if (tabShot) {
+      // The path and the cost are the diagnosis when a ticket later has no
+      // image (D61): they land in the sidebar tooltip via the log buffer.
+      jlog(`[JiraTack] screenshot: tab capture in ${Date.now() - started}ms`);
+      return tabShot;
+    }
+    jlog(`[JiraTack] screenshot: tab capture unavailable after ${Date.now() - started}ms, in-page fallback`);
     // A slow or denied tab capture must not lose evidence on ordinary pages.
     // Fall back to the in-page raster; on Trusted Types pages that raster
     // fails closed and the caller keeps its existing no-screenshot warning.
@@ -213,7 +240,10 @@ export async function captureScreenshot(clientX, clientY, options = {}) {
       ignoreElements: isJiraTackChrome,
     });
 
-    if (!canvas || canvas.width === 0 || canvas.height === 0) return null;
+    if (!canvas || canvas.width === 0 || canvas.height === 0) {
+      jlog(`[JiraTack] screenshot: in-page raster produced no pixels after ${Date.now() - started}ms`);
+      return null;
+    }
 
     const output = document.createElement('canvas');
     output.width = CROP_SIZE;
@@ -248,9 +278,10 @@ export async function captureScreenshot(clientX, clientY, options = {}) {
       dataUrl = output.toDataURL('image/png');
     }
     console.log('[JiraTack] Screenshot captured successfully');
+    jlog(`[JiraTack] screenshot: in-page raster in ${Date.now() - started}ms`);
     return dataUrl;
   } catch (e) {
-    console.log('[JiraTack] Screenshot failed', e);
+    jlog(`[JiraTack] screenshot: in-page raster failed after ${Date.now() - started}ms (${e && e.message ? e.message : String(e)})`);
     return null;
   }
 }
@@ -261,6 +292,7 @@ export async function captureScreenshot(clientX, clientY, options = {}) {
  * service and no server-side browser: the bytes come from the page itself.
  */
 export async function captureCanvasThumbnail() {
+  const started = Date.now();
   const viewportWidth = Math.max(320, document.documentElement.clientWidth || window.innerWidth);
   const viewportHeight = Math.max(200, window.innerHeight);
 
@@ -286,12 +318,14 @@ export async function captureCanvasThumbnail() {
 
     const canvas = await withinBudget(render, THUMBNAIL_RENDER_BUDGET_MS);
     if (!canvas) {
-      console.warn('[JiraTack] Canvas preview render took too long; using the ticket screenshot.');
+      jlog(`[JiraTack] thumbnail: viewport render exceeded ${THUMBNAIL_RENDER_BUDGET_MS}ms, using the ticket screenshot`);
       return null;
     }
+    jlog(`[JiraTack] thumbnail: viewport render in ${Date.now() - started}ms`);
     const dataUrl = canvas.width > 0 ? canvas.toDataURL('image/jpeg', 0.6) : null;
     return downscaleDataUrl(dataUrl, 480);
   } catch (e) {
+    jlog(`[JiraTack] thumbnail: viewport render failed after ${Date.now() - started}ms (${e && e.message ? e.message : String(e)})`);
     return null;
   }
 }

@@ -1038,6 +1038,22 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/resolvers/actions/dashboard.js`, `src/custom-ui/dashboard/App.jsx`, `src/custom-ui/dashboard/api.js`, `src/custom-ui/dashboard/components/CreateCanvasPanel.jsx`; SPEC §8.1; CONTRACTS §4.2.
 
+### D61 — Ticket evidence and save latency
+
+**Status:** Resolved (2026-11-29)
+
+**Question:** three reported defects shared one root: the save path gave no observable reason for what it did. (1) Tickets arrived without screenshots and neither the envelope nor the UI said why — the create path logged and proceeded where the move path already warned `screenshot-not-attached`. (2) The card preview could carry our own sidebar as a masked strip when the viewport render overran and the card fell back to the tab-captured ticket shot. (3) The Add-to-ticket wait showed nothing until a 300 ms-delayed toast, and the card-preview render sat serially between Create and the Jira call, so a heavy page read as a dead click.
+
+**Resolution:**
+- A sent screenshot the server cannot assemble or Jira refuses to store returns `warning: "screenshot-not-attached"` in the success envelope (CONTRACTS §3.3 step 9), and the toast says the ticket was created but its screenshot was lost. No screenshot sent (capture failed, or the reviewer removed it) stays quiet — the composer already said the ticket would have no image.
+- The seed-thumbnail `writePoints` declaration moved above the branch that counts its writes; the use-before-declaration threw a `ReferenceError` on every first-ticket create for a real-key canvas (proven in production logs), silently dropping the seed's ledger points.
+- Capture outcomes (tab vs in-page, milliseconds, failure reason) go through `jlog`, so the sidebar tooltip and `window.__jiratackLog` show the path when a ticket later has no image. The chrome raster exclusion lists every JiraTack host id explicitly instead of relying on the overlay subtree alone.
+- The capture popover stays up as the interstitial while the capture runs, with inputs frozen and a live "Preparing screenshot…" status; Cancel/Escape stay live. The card-preview render starts before the chunked uploads and runs alongside them instead of after.
+
+**Rejected alternatives:** eager capture at pin-drop (removes the Add wait entirely, but the page can change under the held bitmap and the held data URL costs memory per dropped pin); a blocking modal spinner (a modal for a wait that usually lasts under a second would flash and steal focus); warning when no screenshot was ever sent (noise — the composer already covers that case).
+
+**Applies to:** `src/webtrigger/actions/createIssue.js`, `src/webtrigger/actions/createIssue.test.js`, `src/bookmarklet/screenshot.js`, `src/bookmarklet/screenshotChrome.test.js`, `src/bookmarklet/capturePopover.js`, `src/bookmarklet/index.js`, `src/bookmarklet/form.js`, `src/bookmarklet/styles.css`; SPEC §§10.3, 19; CONTRACTS §3.3.
+
 ## How to update this file
 
 When a decision is resolved:

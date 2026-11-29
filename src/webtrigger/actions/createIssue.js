@@ -284,6 +284,12 @@ export async function createIssue(payload, claims) {
     };
   }
 
+  // Spend ledger: one point per completed Jira write (create, property,
+  // each attachment). Declared before the seed-thumbnail branch counts its
+  // writes — a declaration after that branch once threw a ReferenceError on
+  // every first-ticket create (D61).
+  let writePoints = 1;
+
   // Canvas card preview (D43): captured locally by the reviewer's browser and
   // stored on the canvas record, so it can never drift from the canvas key.
   const thumbnail = payload && payload.canvasThumbnail;
@@ -415,11 +421,8 @@ export async function createIssue(payload, claims) {
     return errorResult('INTERNAL', `Jira issue creation failed with HTTP ${attempt.status}.`, attempt.details);
   }
 
-  // Spend ledger: one point per completed Jira write (create, property,
-  // each attachment). Recorded once, at the end, for the writes that
-  // actually landed — failures keep their own warnings, not ledger rows.
-  let writePoints = 1;
-
+  // Recorded once, at the end, for the writes that actually landed —
+  // failures keep their own warnings, not ledger rows.
   const created = attempt.created;
   if (!created || !created.key) {
     return errorResult('INTERNAL', 'Issue creation failed with an unknown response.');
@@ -472,8 +475,18 @@ export async function createIssue(payload, claims) {
   }
 
   let failedAttachments = 0;
+  // A screenshot the reviewer captured but the ticket lost is a recorded
+  // reason (D61), not a silent drop: the move path already warns
+  // `screenshot-not-attached`, and creation matches it. Only an upload the
+  // client actually sent can warn — unless the capture existed and its
+  // upload failed client-side, which the client reports via
+  // `screenshotExpected` (a capture that never happened, or one the
+  // reviewer removed, carries no id and stays quiet).
+  let screenshotExpected = payload && payload.screenshotExpected === true;
+  let screenshotAttached = false;
   const screenshotUploadId = payload && payload.screenshotUploadId;
   if (typeof screenshotUploadId === 'string' && screenshotUploadId.length > 0) {
+    screenshotExpected = true;
     const shot = await readScreenshotUpload(screenshotUploadId, claims);
     if (!shot.ok) {
       console.error(
@@ -484,6 +497,7 @@ export async function createIssue(payload, claims) {
       try {
         await attachScreenshot(created.key, shot.dataUrl, shot.filename);
         writePoints += 1;
+        screenshotAttached = true;
       } catch (e) {
         console.error('[JiraTack] Screenshot attachment failed:', e);
       } finally {
@@ -528,6 +542,7 @@ export async function createIssue(payload, claims) {
   const warnings = [];
   if (!metadataResult.ok) warnings.push('metadata-not-stored');
   if (failedAttachments > 0) warnings.push('attachment-failed');
+  if (screenshotExpected && !screenshotAttached) warnings.push('screenshot-not-attached');
   if (reporterDropped) warnings.push('reporter-not-set');
   if (!prefillVerified) warnings.push('prefill-unverified');
   if (prefillFallback.some((field) => field.fieldId)) warnings.push('prefill-field-fallback');

@@ -824,7 +824,7 @@ Compact vertical layout with a sticky top bar (`New ticket` / **Cancel**), a sti
 
 The **Description** field is its own card; there is no separate CONTENT wrapper.
 
-**Screenshot timing (D36, D37, D54).** Both channels open the capture popover immediately and capture only after **Add to ticket** is pressed, once the popover is gone; the sidebar form then opens with the screenshot already resolved, or the no-screenshot warning. The extension hides JiraTack's small chrome for two frames, uses `chrome.tabs.captureVisibleTab`, and crops around the click. If that capture is slow or refused, it retries with the in-page raster on ordinary pages. The bookmarklet uses the raster directly. Pin-move screenshots follow the same rule: the extension re-captures the tab at drop time, with the raster as fallback, and the bookmarklet re-renders with html2canvas. On pages enforcing `require-trusted-types-for 'script'` the in-page rasterizer cannot run (its iframe `document.write` has no TrustedHTML), so the bookmarklet files the ticket without a screenshot and says so. The extension's tab-capture path is unaffected because it never touches the DOM; if that capture also fails on such a page, the fallback raster fails closed and the same no-screenshot warning remains. No Trusted Types policy is installed in the host page.
+**Screenshot timing (D36, D37, D54, D61).** Both channels open the capture popover immediately and capture only after **Add to ticket** is pressed; the popover stays up as the interstitial while the capture runs, with its inputs frozen and a live "Preparing screenshot…" status (Cancel and Escape stay live so a hung render can still be abandoned), and closes once the bitmap lands; the sidebar form then opens with the screenshot already resolved, or the no-screenshot warning. The extension hides JiraTack's small chrome for two frames, uses `chrome.tabs.captureVisibleTab`, and crops around the click. If that capture is slow or refused, it retries with the in-page raster on ordinary pages. The bookmarklet uses the raster directly. Pin-move screenshots follow the same rule: the extension re-captures the tab at drop time, with the raster as fallback, and the bookmarklet re-renders with html2canvas. On pages enforcing `require-trusted-types-for 'script'` the in-page rasterizer cannot run (its iframe `document.write` has no TrustedHTML), so the bookmarklet files the ticket without a screenshot and says so. The extension's tab-capture path is unaffected because it never touches the DOM; if that capture also fails on such a page, the fallback raster fails closed and the same no-screenshot warning remains. No Trusted Types policy is installed in the host page.
 
 | Field | Notes |
 | --- | --- |
@@ -1195,8 +1195,9 @@ The project's hidden-status list is the **default** show/hide rule; the reviewer
 | No pins match the selected mode, but a wider mode has pins | Empty list plus "Show all N on this page", which switches to Whole page |
 | `createIssue` validation failure | Field errors plus Jira's messages |
 | Metadata write failure | `warning: "metadata-not-stored"`; the toast says the pin could not be saved |
-| Screenshot attach failure | Logged; ticket still created |
-| Screenshot upload expired (15 min) | Logged; ticket created without the image |
+| Screenshot attach failure, or a sent screenshot the server cannot assemble | `warning: "screenshot-not-attached"`; the toast says the ticket was created but its screenshot was lost |
+| Screenshot upload expired (15 min) | Same as above — the expired id is a sent screenshot the server cannot assemble |
+| No screenshot sent (capture failed, or the reviewer removed it) | No warning; the composer already said the ticket would have no image |
 | `updateIssue` failure | Revert plus toast |
 | Selector miss, absolute mismatch | Detached cluster; never silently skipped |
 | Console buffer empty | Console checkbox not rendered |

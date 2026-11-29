@@ -225,14 +225,20 @@ function injectStyles() {
 
 function showToast(message) {
   const container = document.getElementById('jiratack-toast-container');
-  if (!container) return;
+  if (!container) return () => {};
   const toast = document.createElement('div');
   toast.className = 'jiratack-toast';
   toast.textContent = message;
   container.appendChild(toast);
-  window.setTimeout(() => {
+  const timer = window.setTimeout(() => {
     toast.remove();
   }, 4000);
+  // Callers with a follow-up (the QA capture wait, D61) dismiss early so a
+  // stale notice never outlives the state it described.
+  return () => {
+    window.clearTimeout(timer);
+    toast.remove();
+  };
 }
 
 /**
@@ -1422,7 +1428,12 @@ async function raiseQaFinding({ tool, finding }) {
     finding.url || window.location.href,
   ].filter(Boolean).join('\n');
 
+  // The QA finding has no popover to hold the wait, so the toast is
+  // immediate here — not delayed like the old capture path — and dismissed
+  // the moment the form opens, so it never outlives the wait (D61).
+  const dismissPreparing = showToast('Preparing screenshot…');
   const screenshotDataUrl = await captureForTicket(clientX, clientY);
+  try { dismissPreparing(); } catch (e) { /* already gone */ }
   if (!current) return;
 
   openTicketForm({
@@ -1724,7 +1735,11 @@ function openTicketForm(options) {
       if (result.deduplicated === true) {
         showToast(`Already on ${result.key} — no second ticket was filed.`);
       } else if (result.warning === 'metadata-not-stored') {
-        showToast(`${result.key} was created but its pin could not be saved. Recreate it or contact an admin.`);
+        const lostShot = Array.isArray(result.warnings) && result.warnings.includes('screenshot-not-attached');
+        showToast(`${result.key} was created but its pin could not be saved. Recreate it or contact an admin.${lostShot ? ' Its screenshot was lost too.' : ''}`);
+      } else if (result.warning === 'screenshot-not-attached'
+        || (Array.isArray(result.warnings) && result.warnings.includes('screenshot-not-attached'))) {
+        showToast(`${result.key} was created but its screenshot was lost. The capture log is in the sidebar tooltip.`);
       } else {
         showToast(`Created ${result.key}`);
       }
@@ -1760,12 +1775,27 @@ async function handleCapture(capture) {
       bottom: capture.clientY,
     },
     onAdd: async ({ summary, description }) => {
-      if (!current) return;
-      current.capturePopover = null;
-      const slowNotice = window.setTimeout(() => showToast('Preparing screenshot…'), 300);
-      screenshotDataUrl = await captureForTicket(capture.clientX, capture.clientY);
-      window.clearTimeout(slowNotice);
-      if (!current || current.canvasName !== canvasAtStart) return;
+      // The popover stays up as the interstitial while the capture runs
+      // (D61): take it out of the slot so teardown cannot double-close it,
+      // then close it once the bitmap lands. No delayed toast — the card
+      // itself is the notice from the first millisecond.
+      const pop = current ? current.capturePopover : null;
+      if (current) current.capturePopover = null;
+      else return;
+      let captured = null;
+      try {
+        captured = await captureForTicket(capture.clientX, capture.clientY);
+      } catch (e) {
+        jlog(`[JiraTack] screenshot: capture threw (${e && e.message ? e.message : String(e)})`);
+        captured = null;
+      }
+      const cancelled = !current || current.canvasName !== canvasAtStart
+        || (pop && typeof pop.isClosed === 'function' && pop.isClosed());
+      if (pop) {
+        try { pop.destroy(); } catch (e) { /* already gone */ }
+      }
+      if (cancelled) return;
+      screenshotDataUrl = captured;
       openTicketForm({
         capture,
         screenshotDataUrl,
@@ -1825,11 +1855,24 @@ async function handleTextSuggest(suggestion) {
     submitLabel: 'Add to ticket',
     onAdd: async ({ replacement }) => {
       if (!current) return;
-      current.capturePopover = null;
-      const slowNotice = window.setTimeout(() => showToast('Preparing screenshot…'), 300);
-      screenshotDataUrl = await captureForTicket(suggestion.clientX, suggestion.clientY);
-      window.clearTimeout(slowNotice);
-      if (!current || current.canvasName !== canvasAtStart) return;
+      // Same interstitial contract as the pin popover (D61).
+      const pop = current ? current.capturePopover : null;
+      if (current) current.capturePopover = null;
+      else return;
+      let captured = null;
+      try {
+        captured = await captureForTicket(suggestion.clientX, suggestion.clientY);
+      } catch (e) {
+        jlog(`[JiraTack] screenshot: capture threw (${e && e.message ? e.message : String(e)})`);
+        captured = null;
+      }
+      const cancelled = !current || current.canvasName !== canvasAtStart
+        || (pop && typeof pop.isClosed === 'function' && pop.isClosed());
+      if (pop) {
+        try { pop.destroy(); } catch (e) { /* already gone */ }
+      }
+      if (cancelled) return;
+      screenshotDataUrl = captured;
       openTicketForm({
         capture,
         screenshotDataUrl,

@@ -24,6 +24,7 @@ import { serializeToAdf } from '../shared/adfSerializer.js';
 import { normalizeUrl, stripDeepLinkParams } from '../shared/urlNormalize.js';
 import { submitSignature } from '../shared/submitSig.js';
 import { formatConsoleLog } from './consoleProxy.js';
+import { jlog } from './jlog.js';
 
 const PARENT_KEY_RE = /^[A-Z][A-Z0-9_]+-\d+$/;
 
@@ -73,6 +74,10 @@ export function renderTicketForm(container, options) {
   }
   let screenshotDataUrl = options.screenshotDataUrl || null;
   let screenshotFailed = Boolean(options.screenshotFailed);
+  // A capture that existed but whose chunked upload failed still expects a
+  // screenshot on the ticket: the create call says so and the envelope can
+  // warn instead of dropping it silently (D61).
+  let screenshotUploadFailed = false;
   let submitting = false;
   let destroyed = false;
   const pageUrl = normalizeUrl(stripDeepLinkParams(window.location.href));
@@ -340,7 +345,13 @@ export function renderTicketForm(container, options) {
         preview: textPreview,
         submitLabel: 'Save',
         onAdd: ({ replacement }) => {
+          // The popover stays up for async captures elsewhere, so every
+          // caller closes it: this synchronous save closes at once (D61).
+          const composer = textComposer;
           textComposer = null;
+          if (composer) {
+            try { composer.destroy(); } catch (e) { /* already gone */ }
+          }
           textChangeState = { original: textChangeState.original, suggested: replacement };
           suggested.textContent = replacement;
           suggested.title = replacement;
@@ -1090,6 +1101,21 @@ export function renderTicketForm(container, options) {
       const sizeError = validateAttachmentSizes(draft.files, videoDataUrl, videoBlob);
       if (sizeError) throw new Error(sizeError);
 
+      // The card preview render is independent of the uploads; start it
+      // first and let it run alongside them instead of after (D61). On a
+      // heavy page the render can take seconds, and it used to sit on the
+      // critical path between Create and the Jira call.
+      let thumbnailPromise = null;
+      if (options.needsCanvasThumbnail && typeof options.captureCanvasThumbnail === 'function') {
+        const capture = options.captureCanvasThumbnail;
+        thumbnailPromise = Promise.resolve()
+          .then(() => capture())
+          .catch((e) => ({
+            failed: true,
+            note: `Page capture failed: ${e && e.message ? e.message : String(e)}`,
+          }));
+      }
+
       // The uploads are independent; wait for the slowest, not the sum.
       const [screenshotUploadId, videoUploadId, ...fileUploadIds] = await Promise.all([
         uploadScreenshotIfAny(screenshotDataUrl),
@@ -1102,12 +1128,13 @@ export function renderTicketForm(container, options) {
       // The first ticket on a canvas also supplies its card preview (D43).
       let canvasThumbnail = null;
       let canvasThumbnailNote = null;
-      if (options.needsCanvasThumbnail && typeof options.captureCanvasThumbnail === 'function') {
-        try {
-          canvasThumbnail = await options.captureCanvasThumbnail();
-        } catch (e) {
+      if (thumbnailPromise) {
+        const rendered = await thumbnailPromise;
+        if (rendered && typeof rendered === 'object' && rendered.failed) {
           canvasThumbnail = null;
-          canvasThumbnailNote = `Page capture failed: ${e && e.message ? e.message : String(e)}`;
+          canvasThumbnailNote = rendered.note;
+        } else {
+          canvasThumbnail = rendered || null;
         }
         // The page capture can be refused (CSP, a capture race, a page that
         // html2canvas cannot render). The ticket's own screenshot is still a
@@ -1132,6 +1159,7 @@ export function renderTicketForm(container, options) {
         summary,
         descriptionAdf,
         screenshotUploadId,
+        screenshotExpected: screenshotUploadFailed,
         canvasThumbnail,
         canvasThumbnailNote,
         attachmentUploadIds: attachmentIds,
@@ -1216,7 +1244,11 @@ export function renderTicketForm(container, options) {
       return await uploadScreenshot(config, session, dataUrl);
     } catch (e) {
       // Screenshots are optional; never block the ticket on upload failure.
-      console.error('[JiraTack] Screenshot upload failed:', e);
+      // The failure is still recorded: the create call carries
+      // `screenshotExpected` so the envelope can warn (D61), and the reason
+      // lands in the sidebar tooltip via the log buffer.
+      screenshotUploadFailed = screenshotUploadFailed || Boolean(dataUrl);
+      jlog(`[JiraTack] screenshot: upload failed (${e && e.code ? `${e.code}: ` : ''}${e && e.message ? e.message : String(e)})`);
       return null;
     }
   }

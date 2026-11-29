@@ -209,3 +209,94 @@ test('a completed ticket records its Jira points in the ledger', async () => {
   // create (1) + property (1); no attachments on this ticket.
   assert.equal(await readHourSpend('inst-9'), 2);
 });
+
+test('a first ticket on a seed canvas counts the seed thumbnail writes (D61)', async () => {
+  // The seed-thumbnail branch once read `writePoints` before its declaration
+  // and threw a ReferenceError on every first-ticket create for a real-key
+  // canvas. The throw was caught, so the ticket still succeeded — but the
+  // seed's ledger points were lost. Counting the full write set pins the fix.
+  const { readHourSpend } = await import('../../lib/spendLedger.js');
+  await ensureCanvasRecord({ name: 'Seeded canvas', seedKey: 'KAN-118' });
+  onPath('/rest/api/3/issue/KAN-118?fields=description', () => jsonResponse(200, {
+    key: 'KAN-118',
+    fields: {
+      description: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Seed' }] }] },
+      attachment: [],
+    },
+  }));
+  onPath('/rest/api/3/issue/KAN-118/attachments', () => jsonResponse(201, [{ id: '10000' }]), { method: 'POST' });
+  onPath('/rest/api/3/attachment/content/10000', () => jsonResponse(303, '', {
+    location: 'https://api.media.atlassian.com/file/11111111-2222-4333-8444-555555555555/binary?token=x',
+  }));
+  onPath('/rest/api/3/issue/KAN-118', () => jsonResponse(204, ''), { method: 'PUT' });
+
+  const result = await createIssue(
+    payload({ canvasId: 'KAN-118', canvasThumbnail: THUMBNAIL }),
+    { ...CREATE_CLAIMS, aud: 'inst-tdz' },
+  );
+
+  assert.equal(result.ok, true);
+  // create (1) + seed attach (1) + seed describe (1) + property (1).
+  assert.equal(await readHourSpend('inst-tdz'), 4);
+});
+
+test('a sent screenshot the server cannot assemble warns instead of vanishing (D61)', async () => {
+  // A well-formed upload id with no chunks (expired, or assembled under a
+  // different owner) used to log and proceed with no trace in the envelope.
+  const result = await createIssue(
+    payload({ screenshotUploadId: 'a'.repeat(32) }),
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, true);
+  assert.ok(result.data.warnings.includes('screenshot-not-attached'));
+  assert.equal(result.data.warning, 'screenshot-not-attached');
+});
+
+test('a screenshot Jira refuses to store warns instead of vanishing (D61)', async () => {
+  const { beginScreenshotUpload, uploadScreenshotChunk } = await import('./screenshotUpload.js');
+  const begun = await beginScreenshotUpload({ mimeType: 'image/png', size: 8 }, CREATE_CLAIMS);
+  assert.equal(begun.ok, true);
+  const chunked = await uploadScreenshotChunk(
+    { uploadId: begun.data.uploadId, index: 0, data: 'iVBORw0K' },
+    CREATE_CLAIMS,
+  );
+  assert.equal(chunked.ok, true);
+  resetApi();
+  onPath('/rest/api/3/issue?', () => jsonResponse(201, {
+    id: '10001',
+    key: 'TEST-9',
+    self: 'https://stub.atlassian.net/rest/api/3/issue/10001',
+  }), { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-9/attachments', () => jsonResponse(500, {
+    errorMessages: ['Attachment store unavailable'],
+  }), { method: 'POST' });
+  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+
+  const result = await createIssue(
+    payload({ screenshotUploadId: begun.data.uploadId }),
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, true);
+  assert.ok(result.data.warnings.includes('screenshot-not-attached'));
+});
+
+test('a capture whose upload failed client-side still warns (D61)', async () => {
+  // The client sends no id it could not finish uploading; `screenshotExpected`
+  // carries the loss so the envelope can warn instead of staying quiet.
+  const result = await createIssue(
+    payload({ screenshotExpected: true }),
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, true);
+  assert.ok(result.data.warnings.includes('screenshot-not-attached'));
+});
+
+test('a ticket with no screenshot sent carries no screenshot warning', async () => {
+  const result = await createIssue(payload(), CREATE_CLAIMS);
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.warnings, []);
+});

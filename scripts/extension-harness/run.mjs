@@ -3868,6 +3868,24 @@ async function main() {
           sidebarHides === 0,
           `${sidebarHides} hidden state(s)`,
         );
+        // The raster excludes JiraTack chrome by ignoring the overlay subtree
+        // (D61): any chrome node mounted outside it would leak into the card
+        // preview and the ticket evidence.
+        const chromeOutside = await page.evaluate(`(() => {
+          const out = [];
+          document.querySelectorAll('[id^="jiratack-"]').forEach((el) => {
+            if (/^(STYLE|SCRIPT|LINK|META)$/.test(el.tagName || '')) return;
+            if (el.id === 'jiratack-overlay' || el.id === 'jiratack-viewport-bar') return;
+            if (el.closest && el.closest('#jiratack-overlay')) return;
+            out.push(el.id);
+          });
+          return out;
+        })()`);
+        record(
+          'chrome: all JiraTack nodes live under the ignored overlay',
+          Array.isArray(chromeOutside) && chromeOutside.length === 0,
+          Array.isArray(chromeOutside) ? (chromeOutside.join(',') || 'none outside') : 'no result',
+        );
         record(
           'form: create carries project, type, assignee, parent and screenshot',
           Boolean(created)

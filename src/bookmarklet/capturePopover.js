@@ -77,6 +77,29 @@ function errorLine(card) {
   };
 }
 
+/**
+ * Interstitial for the screenshot wait (D61): Add no longer destroys the
+ * popover and leaves nothing on screen while the capture runs. The card
+ * stays anchored at the click point with its inputs frozen and a live
+ * status line, so a slow render never reads as a dead click. Cancel and
+ * Escape stay live so a hung capture can still be abandoned.
+ */
+function busyLine(card) {
+  const line = make('div', 'jiratack-capture-busy');
+  line.setAttribute('role', 'status');
+  line.style.display = 'none';
+  const spinner = make('span', 'jiratack-capture-spinner');
+  spinner.setAttribute('aria-hidden', 'true');
+  const label = make('span', 'jiratack-capture-busy-label', 'Preparing screenshot…');
+  line.appendChild(spinner);
+  line.appendChild(label);
+  card.appendChild(line);
+  return {
+    show() { line.style.display = 'flex'; },
+    hide() { line.style.display = 'none'; },
+  };
+}
+
 function makeSwitch(labelText) {
   const button = make('button', 'jiratack-switch jiratack-capture-switch');
   button.type = 'button';
@@ -111,11 +134,22 @@ export function openPinPopover(options = {}) {
   card.appendChild(field('Summary', summary));
   card.appendChild(field('Description', description));
   const error = errorLine(card);
+  const busy = busyLine(card);
 
   let closed = false;
+  let busyOn = false;
+  function setBusy(on) {
+    busyOn = on === true;
+    if (busyOn) busy.show();
+    else busy.hide();
+    summary.disabled = busyOn;
+    description.disabled = busyOn;
+    buttons.submit.disabled = busyOn;
+  }
   function destroy() {
     if (closed) return;
     closed = true;
+    setBusy(false);
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', reposition);
     card.remove();
@@ -126,7 +160,7 @@ export function openPinPopover(options = {}) {
     if (onCancel) onCancel();
   }
   function submit() {
-    if (closed) return;
+    if (closed || busyOn) return;
     error.clear();
     const summaryValue = summary.value.trim();
     if (summaryValue.length < 3) {
@@ -135,7 +169,9 @@ export function openPinPopover(options = {}) {
       return;
     }
     const values = { summary: summaryValue, description: description.value };
-    destroy();
+    // The popover stays up as the interstitial while the caller captures:
+    // destroying it here is what left a dead click on slow renders.
+    setBusy(true);
     if (onAdd) onAdd(values);
   }
   function onKey(event) {
@@ -152,7 +188,7 @@ export function openPinPopover(options = {}) {
     if (!closed) positionCard(card, anchor);
   }
 
-  actions(card, 'Add to ticket', submit, cancel);
+  const buttons = actions(card, 'Add to ticket', submit, cancel);
   card.style.visibility = '';
   positionCard(card, anchor);
   summary.focus({ preventScroll: true });
@@ -160,7 +196,7 @@ export function openPinPopover(options = {}) {
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('resize', reposition);
 
-  return { destroy, element: card };
+  return { destroy, element: card, isClosed: () => closed };
 }
 
 export function openTextPopover(options = {}) {
@@ -250,10 +286,20 @@ export function openTextPopover(options = {}) {
   });
 
   let destroyed = false;
+  let busyOn = false;
+  const busy = busyLine(card);
+  function setBusy(on) {
+    busyOn = on === true;
+    if (busyOn) busy.show();
+    else busy.hide();
+    replacement.disabled = busyOn;
+    buttons.submit.disabled = busyOn;
+  }
   function destroy() {
     if (destroyed) return;
     destroyed = true;
     closed = true;
+    setBusy(false);
     hidePreview();
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', reposition);
@@ -265,7 +311,7 @@ export function openTextPopover(options = {}) {
     if (onCancel) onCancel();
   }
   function submit() {
-    if (closed) return;
+    if (closed || busyOn) return;
     error.clear();
     const value = replacement.value.trim();
     if (!value) {
@@ -274,7 +320,8 @@ export function openTextPopover(options = {}) {
       return;
     }
     hidePreview();
-    destroy();
+    // The popover stays up as the interstitial while the caller captures.
+    setBusy(true);
     if (onAdd) onAdd({ replacement: value });
   }
   function onKey(event) {
@@ -291,7 +338,7 @@ export function openTextPopover(options = {}) {
     if (!closed) positionCard(card, anchor);
   }
 
-  actions(card, submitLabel, submit, cancel);
+  const buttons = actions(card, submitLabel, submit, cancel);
   card.style.visibility = '';
   positionCard(card, anchor);
   replacement.focus({ preventScroll: true });
@@ -299,5 +346,5 @@ export function openTextPopover(options = {}) {
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('resize', reposition);
 
-  return { destroy, element: card, isPreviewOn: () => previewOn };
+  return { destroy, element: card, isPreviewOn: () => previewOn, isClosed: () => closed };
 }

@@ -549,6 +549,8 @@ Run each as a **non-admin** Jira user from the dashboard/project-settings page, 
 6. `createIssue` with `url: "javascript:alert(1)"` → `VALIDATION_ERROR` (no ticket created).
 7. In the dashboard, a canvas/pin whose URL is `javascript:...` renders as inert text, not a link; in the bookmarklet, clicking such a pin does not navigate.
 8. `node src/shared/safeUrl.test.js` → all vectors pass.
+9. **Screenshot loss is a recorded reason (D61):** create a ticket with a bogus `screenshotUploadId` (32 hex chars, no chunks) → assert the ticket still succeeds with `warning: "screenshot-not-attached"` in the envelope, and the UI toast says the ticket was created but its screenshot was lost.
+10. **Capture interstitial (D61):** on a heavy page, press Add and assert the popover stays up with "Preparing screenshot…" and frozen inputs (Cancel still works) until the sidebar form opens — no dead click, no delayed toast.
 
 ### Sprint 2 exit criteria
 
