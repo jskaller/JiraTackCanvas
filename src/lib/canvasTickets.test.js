@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { resetKvs, seedKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, jsonResponse, apiCalls } from '../../scripts/test-support/stubs/forge-api.mjs';
-import { ensureMasterTicket, MASTER_SUMMARY } from './canvasTickets.js';
+import { ensureMasterTicket, MASTER_SUMMARY, isSeedTicketKey, projectOfSeedKey, readMasterTicketKey } from './canvasTickets.js';
 
 const JQL = '/rest/api/3/search/jql';
 
@@ -410,6 +410,30 @@ test('a 429 on delete is retryable, not silent', async () => {
 
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'RATE_LIMITED');
+});
+
+test('seed ticket keys are recognised and split into projects', async () => {
+  assert.equal(isSeedTicketKey('KAN-118'), true);
+  assert.equal(isSeedTicketKey('c-1a2b3c'), false);
+  assert.equal(isSeedTicketKey('KAN118'), false);
+  assert.equal(isSeedTicketKey(''), false);
+  assert.equal(isSeedTicketKey(null), false);
+  assert.equal(projectOfSeedKey('KAN-118'), 'KAN');
+  assert.equal(projectOfSeedKey('MY_PROJ-7'), 'MY_PROJ');
+  assert.equal(projectOfSeedKey('c-1a2b3c'), null);
+  assert.equal(projectOfSeedKey(null), null);
+});
+
+test('a master guard with a non-ticket key is not treated as a master', async () => {
+  seedKvs({ 'canvasMasterTicket:TEST': { key: 'c-1a2b3c', updatedAt: 0 } });
+
+  assert.equal(await readMasterTicketKey('TEST'), null);
+});
+
+test('a missing master guard reads as no master', async () => {
+  assert.equal(await readMasterTicketKey('TEST'), null);
+  assert.equal(await readMasterTicketKey(''), null);
+  assert.equal(await readMasterTicketKey(null), null);
 });
 
 test('a new master ticket is branded with the pin', async () => {

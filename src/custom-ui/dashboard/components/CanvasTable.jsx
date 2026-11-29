@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { formatDate } from '../api';
+import { buildBrowseUrl, formatDate } from '../api';
 import { toSafeHttpUrl } from '@shared/safeUrl';
 import { openExternal } from '../external';
 
@@ -60,7 +60,7 @@ function Participants({ participants }) {
   );
 }
 
-export default function CanvasTable({ canvases, onOpenCanvas, onOpenFields, onOpenJira, onDelete, onArchive, archivedView }) {
+export default function CanvasTable({ canvases, jiraBaseUrl, onOpenCanvas, onOpenFields, onOpenJira, onDelete, onArchive, archivedView }) {
   const [expanded, setExpanded] = useState(() => new Set());
 
   function toggle(key) {
@@ -82,6 +82,7 @@ export default function CanvasTable({ canvases, onOpenCanvas, onOpenFields, onOp
         <tr>
           <th>Canvas</th>
           <th>Key</th>
+          <th>Ticket</th>
           <th>Projects</th>
           <th>Open / total</th>
           <th>URLs</th>
@@ -118,6 +119,15 @@ export default function CanvasTable({ canvases, onOpenCanvas, onOpenFields, onOp
                   </button>
                 </td>
                 <td><span className="jt-chip">{canvas.canvasKey}</span></td>
+                <td>
+                  {canvas.seedKey && jiraBaseUrl ? (
+                    <SafeLink url={buildBrowseUrl(jiraBaseUrl, canvas.seedKey)} title={`Open ${canvas.seedKey} in Jira`}>
+                      {canvas.seedKey}
+                    </SafeLink>
+                  ) : (
+                    <span className="jt-muted">—</span>
+                  )}
+                </td>
                 <td>
                   <ProjectSpan projectKeys={canvas.projectKeys} />
                 </td>
@@ -167,7 +177,7 @@ export default function CanvasTable({ canvases, onOpenCanvas, onOpenFields, onOp
 
               {isExpanded && (
                 <tr className="jt-url-row">
-                  <td colSpan={8}>
+                  <td colSpan={9}>
                     <div className="jt-url-list">
                       <div className="jt-url-title">Pages ({urls.length})</div>
                       {urls.length === 0 ? (

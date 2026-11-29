@@ -1002,6 +1002,18 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/lib/canvasTickets.js`, `src/lib/canvasTickets.test.js`; CONTRACTS §2.1, `jiratack-canvas-index` label entry.
 
+### D58 — Dashboard and launcher read ticket linkage from KVS
+
+**Status:** Resolved (2026-11-29)
+
+**Question:** Phase 5 of the canvas-tickets plan: the dashboard/launcher should show each canvas's ticket state with filters working off KVS, not off a Jira scan — but the per-canvas ticket scan drives open/total counts and the read model stores keys only.
+
+**Resolution:** display the linkage that already lives in KVS and leave the counts on the scan. Each canvas entry carries its seed ticket key (the record key when Jira-shaped) with a Jira browse link, plus a project dropdown populated from KVS seed-key prefixes; the dashboard header links the master index ticket from the `canvasMasterTicket:<project>` guard row. All three read from KVS with no Jira lookup and fail closed to nulls (no link, no filter option). No new KVS writes, no schema change, no staleness beyond what the records already carry. The open/total counts stay on the live per-user scan — precomputing them would need per-issue status in KVS, which rots on out-of-band Jira edits and leaks cross-project visibility into a shared cache.
+
+**Rejected alternatives:** a full KVS read path for counts/filters (stale statuses, permission leakage through a shared cache, a new invalidation regime); a separate project lookup per canvas (reintroduces the Jira calls Phase 5 removes).
+
+**Applies to:** `src/resolvers/actions/dashboard.js`, `src/webtrigger/actions/listCanvasesForUser.js`, `src/custom-ui/dashboard/`; SPEC §8.1; CONTRACTS §§3.8, 4.2.
+
 ## How to update this file
 
 When a decision is resolved:

@@ -584,7 +584,8 @@ Success:  { issueTypes: [{ id, name, subtask }] }
 ```text
 Request:  { action: "listCanvasesForUser", payload: {} }
 Auth:     Bearer, scope create | view          // guests are NOT allowed
-Success:  { canvases: [{ canvasName, canvasKey, urlCount, urls: [string] }] }
+Success:  { canvases: [{ canvasName, canvasKey, seedKey, urlCount, urls: [string] }] }
+`seedKey` is the canvas's Jira seed ticket key read from the KVS record (null when the record key is not a Jira key). Display only; the pin scan is unchanged.
 ```
 
 Scans `labels = "jiratack"` with properties (pages of 100, up to 2,000) and groups by the stable canvas key: `pin.canvasId`, else the `canvasName:` index, else a record matched by name, else the label. Entries whose label matches are merged (a keyed entry wins), so one canvas is never listed twice, and the CURRENT record name is returned. Returns canvases that:
@@ -1007,6 +1008,8 @@ Payload: { canvasName: string, scope: "create" | "view" }
 ```text
 dashboardAggregate(context) → { ok, data: {
   canvases: [CanvasSummary], configVersion, hasAccess, isAdmin, jiraBaseUrl,
+  masterTicket: { key, project } | null, ticketProject: string | null,
+  ticketProjects: [string],
   store: { chrome, firefox },
   meter: { users, guests, total, windowMinutes, unavailable }
 } }
@@ -1014,8 +1017,10 @@ CanvasSummary: { canvasName, ticketCount, openCount, urlCount,
                  urls: [{ url, ticketCount }], lastUpdated,
                  projectKeys: [string],
                  participants: [{ accountId, displayName, avatarUrl }],
-                 archived: boolean }
+                 archived: boolean,
+                 seedKey: string | null, seedProject: string | null }
 ```
+`seedKey`/`seedProject` and `masterTicket`/`ticketProjects` are read from KVS only (Phase 5, D58): the record key is the seed ticket for created canvases, and the `canvasMasterTicket:<project>` guard row names the index ticket. A missing guard or a non-Jira record key yields nulls — display only, never a list failure.
 
 - Query: `labels = "jiratack"` with properties, `ORDER BY created DESC`, pages of 100, cap 2,000.
 - Group by `metadata.pin.canvas`; `openCount` counts status category ≠ `done`; `urls` counts per normalised URL, sorted by count then URL; `participants` is capped at 5 (assignee and reporter).

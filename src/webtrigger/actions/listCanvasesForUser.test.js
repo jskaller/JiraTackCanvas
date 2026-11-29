@@ -44,6 +44,27 @@ test('the launcher lists a canvas from its tickets with the current label', asyn
   assert.deepEqual(unmatchedRequests(), []);
 });
 
+test('a keyed canvas carries its seed ticket key in the launcher list', async () => {
+  await ensureCanvasRecord({ name: 'Seeded canvas', seedKey: 'KAN-118' });
+  setIssues([
+    jiraIssue({
+      key: 'KAN-118',
+      metadata: pinMetadata({
+        canvas: 'Seeded canvas',
+        canvasId: 'KAN-118',
+        url: 'https://example.com/',
+      }),
+    }),
+  ]);
+
+  const result = await listCanvasesForUser({}, CREATE_CLAIMS);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.canvases.length, 1);
+  assert.equal(result.data.canvases[0].seedKey, 'KAN-118');
+  assert.deepEqual(unmatchedRequests(), []);
+});
+
 /**
  * Opening the overlay used to rebuild the registry every time: up to 40 record
  * queries plus 100 index queries at the caps. One stamped snapshot replaces

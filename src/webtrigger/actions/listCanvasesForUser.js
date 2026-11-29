@@ -3,6 +3,7 @@ import { getInstallationConfig } from '../../lib/config.js';
 import { errorResult } from '../../lib/errors.js';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
+import { isSeedTicketKey } from '../../lib/canvasTickets.js';
 import {
   loadCanvasNameIndex,
   loadCanvasRecords,
@@ -159,6 +160,7 @@ export async function listCanvasesForUser(payload, claims) {
       .map((entry) => ({
         canvasName: entry.canvasName,
         canvasKey: entry.canvasKey,
+        seedKey: isSeedTicketKey(entry.canvasKey) ? entry.canvasKey : null,
         urlCount: entry.urls.size,
         urls: Array.from(entry.urls),
       }))

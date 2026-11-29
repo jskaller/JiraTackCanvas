@@ -2,7 +2,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { kvsStats, readKvs, resetKvs, seedKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
-import { resetApi, onPath, jsonResponse } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { resetApi, onPath, jsonResponse, apiCalls } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { ensureCanvasRecord, readCanvasRecord, setCanvasThumbnail } from '../../lib/canvasRegistry.js';
 import { dashboardAggregate } from './dashboard.js';
 import {
@@ -59,6 +59,62 @@ test('a legacy ticket joins the keyed canvas instead of forming a second one', a
   assert.equal(canvas.canvasName, 'Shopify + Example.com');
   assert.equal(canvas.ticketCount, 2);
   assert.equal(canvas.urlCount, 2);
+});
+
+test('a keyed canvas carries its seed ticket linkage from KVS', async () => {
+  await ensureCanvasRecord({ name: 'Seeded canvas', seedKey: 'KAN-118' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: 'Seeded canvas', canvasId: 'KAN-118', url: 'https://example.com/' }),
+    }),
+  ]);
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.canvases.length, 1);
+  const canvas = result.data.canvases[0];
+  assert.equal(canvas.seedKey, 'KAN-118');
+  assert.equal(canvas.seedProject, 'KAN');
+  assert.deepEqual(result.data.ticketProjects, ['KAN']);
+});
+
+test('the master ticket link comes from the KVS guard, not Jira', async () => {
+  seedKvs({
+    installationConfig: { canvasTicketProject: 'KAN', projects: {} },
+    'canvasMasterTicket:KAN': { key: 'KAN-120', updatedAt: 0 },
+  });
+  await ensureCanvasRecord({ name: 'Seeded canvas', seedKey: 'KAN-118' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: 'Seeded canvas', canvasId: 'KAN-118', url: 'https://example.com/' }),
+    }),
+  ]);
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.masterTicket, { key: 'KAN-120', project: 'KAN' });
+  assert.equal(result.data.ticketProject, 'KAN');
+  assert.ok(!apiCalls().some((c) => c.path.includes('/issue/KAN-120')), 'no Jira lookup for the master');
+});
+
+test('no configured project means no master link', async () => {
+  await ensureCanvasRecord({ name: 'Seeded canvas', seedKey: 'KAN-118' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: 'Seeded canvas', canvasId: 'KAN-118', url: 'https://example.com/' }),
+    }),
+  ]);
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.masterTicket, null);
+  assert.equal(result.data.ticketProject, null);
 });
 
 test('the label comes from the record after a rename, not from the tickets', async () => {

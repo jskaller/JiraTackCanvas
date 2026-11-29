@@ -11,6 +11,7 @@ import {
   setCanvasQaTermsEnabled,
   setCanvasQaPacks,
   setCanvasQaLanguage,
+  buildBrowseUrl,
 } from '../api';
 import FieldPrefillEditor from './FieldPrefillEditor';
 import { toSafeHttpUrl } from '@shared/safeUrl';
@@ -281,6 +282,22 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
           {canvas.openCount} open / {canvas.ticketCount} total · {canvas.urlCount} {canvas.urlCount === 1 ? 'page' : 'pages'}
           {' · '}
           preview {previewCaptured === null ? 'unknown' : (previewCaptured ? 'stored' : 'not captured')}
+          {canvas.seedKey && jiraBaseUrl && (
+            <>
+              {' · '}
+              ticket{' '}
+              <a
+                href={buildBrowseUrl(jiraBaseUrl, canvas.seedKey)}
+                title={`Open ${canvas.seedKey} in Jira`}
+                onClick={(event) => {
+                  event.preventDefault();
+                  openExternal(buildBrowseUrl(jiraBaseUrl, canvas.seedKey));
+                }}
+              >
+                {canvas.seedKey}
+              </a>
+            </>
+          )}
         </div>
       </header>
 

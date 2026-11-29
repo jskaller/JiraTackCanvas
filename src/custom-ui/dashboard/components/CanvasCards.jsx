@@ -1,5 +1,5 @@
 import React from 'react';
-import { formatDate } from '../api';
+import { buildBrowseUrl, formatDate } from '../api';
 import { openExternal } from '../external';
 
 /**
@@ -70,6 +70,22 @@ export default function CanvasCards({ canvases, archivedView, jiraBaseUrl, onOpe
                 <div className="jt-card-overlay-meta">
                   <span className="jt-card-key">{canvas.canvasKey}</span>
                   <span>{canvas.openCount} open / {canvas.ticketCount} total</span>
+                  {canvas.seedKey && jiraBaseUrl && (
+                    <span>
+                      Ticket{' '}
+                      <a
+                        className="jt-card-ticket"
+                        href={buildBrowseUrl(jiraBaseUrl, canvas.seedKey)}
+                        title={`Open ${canvas.seedKey} in Jira`}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          openExternal(buildBrowseUrl(jiraBaseUrl, canvas.seedKey));
+                        }}
+                      >
+                        {canvas.seedKey}
+                      </a>
+                    </span>
+                  )}
                   <span>{canvas.urlCount} {canvas.urlCount === 1 ? 'page' : 'pages'}</span>
                   <span>{formatDate(canvas.lastUpdated)}</span>
                 </div>

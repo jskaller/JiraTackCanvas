@@ -5,6 +5,7 @@ import { normalizeUrl, stripDeepLinkParams } from '../../shared/urlNormalize.js'
 import { trackLicensedUser } from '../../lib/license.js';
 import { SDK_VERSION } from '../../lib/version.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
+import { isSeedTicketKey, projectOfSeedKey, readMasterTicketKey } from '../../lib/canvasTickets.js';
 import {
   adoptLegacyThumbnail,
   ensureCanvasRecord,
@@ -214,6 +215,10 @@ async function computeAggregate(context) {
         canvasName: entry.canvasName,
         folder: entry.folder,
         names: entry.names,
+        // Ticket linkage, read from KVS only (Phase 5): the record key is the
+        // seed ticket key for created canvases, so no Jira lookup is needed.
+        seedKey: isSeedTicketKey(entry.canvasKey) ? entry.canvasKey : null,
+        seedProject: projectOfSeedKey(entry.canvasKey),
         ticketCount: entry.ticketCount,
         openCount: entry.openCount,
         urlCount: entry.urls.size,
@@ -241,6 +246,18 @@ async function computeAggregate(context) {
     const isAdmin = await computeIsAdmin(context);
     const jiraBaseUrl = await fetchJiraBaseUrl();
 
+    // Master linkage, read from KVS only (Phase 5): the guard row written at
+    // setup maps the configured project to its index ticket. Display only —
+    // a missing guard never fails the list.
+    const ticketProject = typeof config.canvasTicketProject === 'string' && config.canvasTicketProject
+      ? config.canvasTicketProject
+      : null;
+    const masterKey = await readMasterTicketKey(ticketProject);
+    const masterTicket = masterKey && ticketProject ? { key: masterKey, project: ticketProject } : null;
+    const ticketProjects = Array.from(new Set(
+      summaries.map((canvas) => canvas.seedProject).filter(Boolean),
+    )).sort();
+
     return {
       ok: true,
       data: {
@@ -250,6 +267,9 @@ async function computeAggregate(context) {
         hasAccess,
         isAdmin,
         jiraBaseUrl,
+        masterTicket,
+        ticketProject,
+        ticketProjects,
       },
     };
   } catch (e) {
@@ -353,6 +373,9 @@ export async function dashboardAggregate(context, payload) {
       hasAccess: snapshot.hasAccess,
       isAdmin: snapshot.isAdmin,
       jiraBaseUrl: snapshot.jiraBaseUrl,
+      masterTicket: snapshot.masterTicket || null,
+      ticketProject: snapshot.ticketProject || null,
+      ticketProjects: Array.isArray(snapshot.ticketProjects) ? snapshot.ticketProjects : [],
       sdkVersion: SDK_VERSION,
       store: {
         chrome: config.chromeStoreUrl || '',

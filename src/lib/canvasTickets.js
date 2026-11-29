@@ -22,6 +22,35 @@ export const MASTER_PIN_FILENAME = 'jiratack-pin.png';
 export const SEED_ARCHIVED_LABEL = 'jiratack-archived';
 export const SEED_DELETED_LABEL = 'jiratack-deleted';
 
+const JIRA_KEY_RE = /^[A-Z][A-Z0-9_]{1,9}-\d+$/;
+
+/** Whether a canvas key is a Jira issue key (a seed ticket), not a generated one. */
+export function isSeedTicketKey(key) {
+  return typeof key === 'string' && JIRA_KEY_RE.test(key);
+}
+
+/** Project prefix of a seed ticket key (`KAN-118` → `KAN`), or null. */
+export function projectOfSeedKey(key) {
+  if (!isSeedTicketKey(key)) return null;
+  return String(key).split('-')[0];
+}
+
+/**
+ * The master index ticket key recorded for a config project, or null. Read
+ * path only: never creates, never heals — display and filters read the
+ * linkage, they do not maintain it.
+ */
+export async function readMasterTicketKey(projectKey) {
+  if (!projectKey) return null;
+  try {
+    const guard = await kvsGet(guardKey(projectKey));
+    if (guard && typeof guard.key === 'string' && isSeedTicketKey(guard.key)) return guard.key;
+  } catch (e) {
+    // Display must never fail the list.
+  }
+  return null;
+}
+
 /**
  * Attaches the canvas page capture to the seed ticket and references it
  * centered inline in the seed description. Runs best-effort from ticket

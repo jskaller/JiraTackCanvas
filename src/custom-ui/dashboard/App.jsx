@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { router } from '@forge/bridge';
 import {
   aggregate,
+  buildBrowseUrl,
   buildJqlUrl,
   createExtensionLogin,
   deleteCanvas,
@@ -113,6 +114,9 @@ export default function App() {
   });
   const [view, setView] = useState(readView);
   const [folder, setFolder] = useState('');
+  const [project, setProject] = useState('');
+  const [masterTicket, setMasterTicket] = useState(null);
+  const [ticketProjects, setTicketProjects] = useState([]);
   const [route, setRoute] = useState(readRouteKey);
 
   useEffect(() => {
@@ -120,6 +124,10 @@ export default function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  useEffect(() => {
+    if (project && !ticketProjects.includes(project)) setProject('');
+  }, [project, ticketProjects]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -130,6 +138,8 @@ export default function App() {
         setCanvases(aggregateResult.data.canvases || []);
         setHasAccess(aggregateResult.data.hasAccess !== false);
         setJiraBaseUrl(aggregateResult.data.jiraBaseUrl || null);
+        setMasterTicket(aggregateResult.data.masterTicket || null);
+        setTicketProjects(Array.isArray(aggregateResult.data.ticketProjects) ? aggregateResult.data.ticketProjects : []);
         setStore(aggregateResult.data.store || { chrome: '', firefox: '' });
         setIsAdmin(aggregateResult.data.isAdmin === true);
         setMeter(aggregateResult.data.meter || null);
@@ -348,6 +358,7 @@ export default function App() {
 
   const filteredCanvases = visibleCanvases.filter((canvas) =>
     inFolder(canvas)
+    && (!project || canvas.seedProject === project)
     && (String(canvas.canvasName || '').toLowerCase().includes(search.trim().toLowerCase())
       || String(canvas.canvasKey || '').toLowerCase().includes(search.trim().toLowerCase())),
   );
@@ -492,6 +503,19 @@ export default function App() {
           <>
             <div className="jt-section-head">
               <h2>Canvases</h2>
+              {masterTicket && masterTicket.key && jiraBaseUrl && (
+                <span className="jt-master-link">
+                  Canvas index ticket:{' '}
+                  <button
+                    type="button"
+                    className="jt-link-button"
+                    onClick={() => router.open(buildBrowseUrl(jiraBaseUrl, masterTicket.key))}
+                    title={`Open ${masterTicket.key} in Jira`}
+                  >
+                    {masterTicket.key}
+                  </button>
+                </span>
+              )}
               <div className="jt-view-toggle" role="group" aria-label="View">
                 <button
                   type="button"
@@ -555,6 +579,19 @@ export default function App() {
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
+              {ticketProjects.length > 0 && (
+                <select
+                  className="jt-input jt-project-filter"
+                  aria-label="Filter by Jira project"
+                  value={project}
+                  onChange={(event) => setProject(event.target.value)}
+                >
+                  <option value="">All projects</option>
+                  {ticketProjects.map((key) => (
+                    <option key={key} value={key}>{key}</option>
+                  ))}
+                </select>
+              )}
               {!viewArchived && (
                 <button
                   type="button"
@@ -609,6 +646,7 @@ export default function App() {
             ) : (
               <CanvasTable
                 canvases={filteredCanvases}
+                jiraBaseUrl={jiraBaseUrl}
                 onOpenCanvas={openCanvas}
                 onOpenFields={openCanvasFields}
                 onOpenJira={handleOpenJira}

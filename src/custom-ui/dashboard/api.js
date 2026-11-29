@@ -158,3 +158,8 @@ export function buildJqlUrl(jiraBaseUrl, canvasName) {
   const jql = `jiratackCanvas = "${escaped}"`;
   return `${String(jiraBaseUrl).replace(/\/$/, '')}/issues/?jql=${encodeURIComponent(jql)}`;
 }
+
+export function buildBrowseUrl(jiraBaseUrl, issueKey) {
+  if (!jiraBaseUrl || !issueKey) return null;
+  return `${String(jiraBaseUrl).replace(/\/$/, '')}/browse/${encodeURIComponent(issueKey)}`;
+}
