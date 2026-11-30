@@ -129,9 +129,12 @@ export function recordCurrentTab(options = {}) {
 
     if (data.type === 'jiratack-record-trace-result') {
       const trace = data.trace;
-      if (trace && trace.step) {
+      // The worker's breadcrumb is overwritten by every API call, so it is
+      // usually just the last successful request, not a death. Report it as
+      // activity and say nothing when it is only API traffic (D65).
+      if (trace && trace.step && trace.step.indexOf('api:') !== 0) {
         const when = trace.at ? new Date(trace.at).toISOString().slice(11, 19) : '?';
-        jlog(`[JiraTack] recording: previous attempt died at "${trace.step}"${trace.detail ? ` (${trace.detail})` : ''} at ${when}`);
+        jlog(`[JiraTack] recording: last extension activity "${trace.step}"${trace.detail ? ` (${trace.detail})` : ''} at ${when}`);
       }
       return;
     }

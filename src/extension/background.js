@@ -1241,18 +1241,39 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   if (message.type === 'jiratack-capture-tab' && sender && sender.tab) {
     // captureVisibleTab always captures the active tab; make sure it is the
     // tab that owns this overlay, even if the reviewer switched away.
-    chrome.tabs.update(sender.tab.id, { active: true }, function () {
+    var captureTabId = sender.tab.id;
+    var captureRequestId = message.requestId;
+    // The first capture commonly loses the race against the tab/window
+    // activation just requested (the log showed it failing after ~600 ms and
+    // falling back to a 5.5 s in-page raster). Retry once after the frame
+    // lands; the page keeps its own timeout either way.
+    function captureAttempt(remaining) {
+      chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: 'png' }, function (dataUrl) {
+        var error = chrome.runtime.lastError;
+        if (!error && dataUrl) {
+          sendToTab(captureTabId, {
+            type: 'jiratack-capture-tab-result',
+            requestId: captureRequestId,
+            dataUrl: dataUrl,
+          });
+          return;
+        }
+        if (remaining > 0) {
+          setTimeout(function () { captureAttempt(remaining - 1); }, 120);
+          return;
+        }
+        sendToTab(captureTabId, {
+          type: 'jiratack-capture-tab-result',
+          requestId: captureRequestId,
+          dataUrl: null,
+        });
+      });
+    }
+    chrome.tabs.update(captureTabId, { active: true }, function () {
       void chrome.runtime.lastError;
       chrome.windows.update(sender.tab.windowId, { focused: true }, function () {
         void chrome.runtime.lastError;
-        chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: 'png' }, function (dataUrl) {
-          var error = chrome.runtime.lastError;
-          sendToTab(sender.tab.id, {
-            type: 'jiratack-capture-tab-result',
-            requestId: message.requestId,
-            dataUrl: error ? null : (dataUrl || null),
-          });
-        });
+        captureAttempt(1);
       });
     });
     return;
