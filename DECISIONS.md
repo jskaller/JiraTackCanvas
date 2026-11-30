@@ -1182,6 +1182,18 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/bookmarklet/form.js`, `src/bookmarklet/index.js`; SPEC §10.5.
 
+### D72 — Bound the recording by scaling the capture
+
+**Status:** Resolved (2026-11-30)
+
+**Question:** a 10-second silent recording came back as 6.0 MB base64 (~4.5 MB binary, ~3.6 Mbps) although the recorder was configured for 1.5 Mbps. `videoBitsPerSecond` is only a hint and tab capture ignored it, so a 60-second clip would be ~27 MB — about 135 upload chunks, and the reason saves with video feel heavy.
+
+**Resolution:** the captured surface is capped at the source — `maxWidth: 1280`, `maxHeight: 720`, `maxFrameRate: 15` on the tab stream — because bytes scale with pixels, and that is the only lever the platform honours. `videoBitsPerSecond` stays as a hint. The chosen stream settings are recorded in the breadcrumb (`gum-resolved … WxH@fps`) and the page log prints `recording: captured X MB` and `recording: source WxH, Ns`, so the effect is verifiable after one recording instead of assumed.
+
+**Rejected alternatives:** relying on `videoBitsPerSecond` alone (proven ignored); re-encoding through a canvas each frame (full control of size, but a per-frame draw plus a second `captureStream` is a new moving part in the path that just stopped crashing).
+
+**Applies to:** `src/extension/offscreen.js`, `src/bookmarklet/form.js`; SPEC §10.5.
+
 ## How to update this file
 
 When a decision is resolved:

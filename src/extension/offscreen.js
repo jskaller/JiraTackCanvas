@@ -255,15 +255,28 @@ function raceTimeout(promise, ms) {
 }
 
 function openStream(message, streamId) {
+  // Cap the captured surface (D72). `videoBitsPerSecond` alone is advisory and
+  // tab capture ignored it: a 10-second clip came back at ~3.6 Mbps. Scaling
+  // the source down is what actually bounds the bytes — 1280x720 at 15 fps is
+  // a fraction of a retina viewport, and evidence stays readable.
   var video = {
     mandatory: {
       chromeMediaSource: 'tab',
       chromeMediaSourceId: streamId,
+      maxWidth: 1280,
+      maxHeight: 720,
+      maxFrameRate: 15,
     },
   };
 
   function startRecording(mediaStream, mode) {
-    trace('gum-resolved', mode);
+    try {
+      var track = mediaStream.getVideoTracks()[0];
+      var settings = (track && track.getSettings && track.getSettings()) || {};
+      trace('gum-resolved', mode + ' ' + (settings.width || '?') + 'x' + (settings.height || '?') + '@' + (settings.frameRate || '?'));
+    } catch (e) {
+      trace('gum-resolved', mode);
+    }
     if (!request || request.requestId !== message.requestId) {
       // Superseded by a stop while the stream was opening: release it
       // instead of recording into the void (D64).

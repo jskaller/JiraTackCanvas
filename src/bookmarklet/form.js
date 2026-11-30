@@ -535,6 +535,13 @@ export function renderTicketForm(container, options) {
   videoPreview.controls = true;
   videoPreview.style.display = 'none';
   videoPreview.style.maxWidth = '100%';
+  videoPreview.addEventListener('loadedmetadata', () => {
+    try {
+      jlog(`[JiraTack] recording: source ${videoPreview.videoWidth}x${videoPreview.videoHeight}, ${Math.round(videoPreview.duration || 0)}s`);
+    } catch (e) {
+      // Metadata is advisory.
+    }
+  });
   evidenceList.appendChild(videoStatus);
   evidenceList.appendChild(videoPreview);
 
@@ -570,6 +577,9 @@ export function renderTicketForm(container, options) {
     videoPreview.style.display = 'block';
     const bytes = Math.round((dataUrl.length * 3) / 4);
     videoStatus.textContent = `Recorded ${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    // The size is the number that matters for upload time; log it so a
+    // recorder setting change is verifiable instead of assumed (D72).
+    jlog(`[JiraTack] recording: captured ${(bytes / 1024 / 1024).toFixed(1)} MB`);
   }
 
   function setRecordedBlob(blob) {
