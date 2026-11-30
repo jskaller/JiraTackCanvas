@@ -1112,7 +1112,7 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Question:** breadcrumbs (D65) showed an attempt dying at `offscreen-start-sent` — the worker dispatched the start and the offscreen document never replied. Minting the id inside the offscreen document instead settled it: it failed immediately with "The current tab could not be captured", so **that document cannot call `tabCapture`** in Brave, and the worker's id was never the problem.
 
-**Resolution:** the worker mints the stream id again (`getMediaStreamId-ok` always appeared in the traces) and the offscreen document uses it directly, keeping its own mint only for builds where none was supplied. The real hang was `getUserMedia({ audio: true, video: tab })`: tab audio needs extra consent and in some Chromium builds the call **hangs instead of rejecting**, which is why the document never answered and why an already-rejected-audio fallback never ran. Audio now gets 2 s and then the recorder takes **video-only**, which is the evidence that matters; a late audio stream is released rather than leaked. Remaining timeouts: 8 s for the video-only open, 3 s for a fallback mint, 12 s in the worker. Every offscreen step writes an `offscreen:*` breadcrumb, so any future failure names the line instead of timing out.
+**Resolution:** the worker mints the stream id (it works there) and the offscreen document uses it directly, keeping its own mint only for builds where none was supplied. The hang was `getUserMedia` on the tab stream; the eventual cause is D70 — **tab audio kills the renderer**, so the silent recorder now requests video only. The audio-attempt race described in the original revision was removed with the audio request itself. Remaining timeouts: 8 s for the video-only open, 3 s for a fallback mint, 12 s in the worker. Every offscreen step writes an `offscreen:*` breadcrumb, so any future failure names the line instead of timing out.
 
 **Rejected alternatives:** video-only always (loses tab audio where it works); raising the audio timeout (it hung indefinitely, so any bound is the same fix with more waiting); moving the recorder into the worker (service workers have no DOM or `MediaRecorder`).
 
@@ -1156,19 +1156,19 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/bookmarklet/index.js`, `src/bookmarklet/recording.js`, `src/bookmarklet/form.js`; SPEC §10.5.
 
-### D70 — Bisecting the silent recorder
+### D70 — Tab audio was killing the renderer
 
-**Status:** Open — bisect shipped, cause not yet known (2026-11-30)
+**Status:** Resolved (2026-11-30)
 
-**Question:** the extension crashes **at Record screen** in plain Chrome, before any ticket exists. The picker inside the same extension works, so the browser, the bridge, the chunked upload and the server are all exonerated; the fault is in `tabCapture` → offscreen start. Two things happen there, and they need separating: `chrome.tabCapture.getMediaStreamId` in the worker, and `getUserMedia({ audio, video: tab })` in the offscreen document.
+**Question:** the extension crashed at **Record screen** in plain Chrome, before any ticket existed. The picker inside the same extension worked, exonerating the browser, the bridge, the chunked upload and the server.
 
-**Resolution (of the diagnosis so far):** two probes behind the existing query parameter:
-- `?jiratack_record=probe` obtains the stream id and reports **without** calling `getUserMedia`. A crash here means the `tabCapture` API itself is fatal; survival means the stream open is.
-- `?jiratack_record=videoonly` skips the tab-audio request, which is the other thing known to kill a tab stream.
+**Resolution:** two probes behind the existing query parameter split the two calls. `?jiratack_record=probe` (stream id obtained, no `getUserMedia`) survived, so `chrome.tabCapture.getMediaStreamId` is sound. `?jiratack_record=videoonly` also survived, so the fatal call was `getUserMedia({ audio: true, video: tab })` — **requesting tab audio kills the renderer**, before any MediaRecorder exists. The silent recorder is now **video-only, unconditionally**: a crash cannot be caught, timed out or retried, so the request is gone rather than guarded. The picker path keeps audio because the browser asks the reviewer for it.
 
-**Rejected alternatives:** defaulting to the picker (removes a working silent path on a hunch — rejected by the reviewer, correctly); more timeouts (the failure is an immediate process death, not a hang).
+The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is now simply the default behaviour.
 
-**Applies to:** `src/bookmarklet/index.js`, `src/bookmarklet/recording.js`, `src/bookmarklet/form.js`, `src/extension/bridge.js`, `src/extension/background.js`, `src/extension/offscreen.js`; SPEC §10.5.
+**Rejected alternatives:** keeping audio behind a timeout (the failure is an immediate process death, so no timeout can run); keeping audio behind an opt-in flag (it crashes the browser; there is no safe way to offer it from the silent path).
+
+**Applies to:** `src/extension/offscreen.js`, `src/extension/background.js`, `src/extension/bridge.js`, `src/bookmarklet/recording.js`, `src/bookmarklet/form.js`, `src/bookmarklet/index.js`; SPEC §10.5; CONTRACTS §5.2.
 
 ## How to update this file
 

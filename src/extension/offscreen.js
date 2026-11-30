@@ -306,54 +306,25 @@ function openStream(message, streamId) {
     });
   }
 
-  // Tab audio needs extra consent and, in some Chromium builds, its
-  // getUserMedia HANGS instead of rejecting — which is what left every
-  // recording silent (D66). Give audio 2 s; then take video-only, which is
-  // the evidence that matters, rather than hanging on it.
-  // Tab audio needs extra consent, and requesting it on a tab stream is one
-  // of the two things that can kill the tab outright (D70) — the probe modes
-  // exist to tell them apart. `videoonly` skips the audio attempt entirely.
-  if (message.mode === 'videoonly') {
-    trace('gum-calling', 'video-only (mode)');
-    raceTimeout(navigator.mediaDevices.getUserMedia({ audio: false, video: video }), 8000)
-      .then(function (only) {
-        if (only.value) {
-          startRecording(only.value, 'video-only');
-          return;
-        }
-        if (!request || request.requestId !== message.requestId) return;
-        failStart(
-          message.requestId,
-          message.tabId,
-          only.timeout ? 'The current tab could not be captured.' : ((only.error && only.error.message) || 'The current tab could not be recorded.'),
-        );
-      });
-    return;
-  }
-
-  trace('gum-calling', 'audio+video');
-  raceTimeout(navigator.mediaDevices.getUserMedia({ audio: true, video: video }), 2000)
-    .then(function (first) {
-      if (first.value) {
-        startRecording(first.value, 'audio+video');
+  // Video only, always (D70). Requesting tab audio on a tab stream killed the
+  // renderer outright in plain Chrome — before any MediaRecorder existed — and
+  // a crash cannot be caught, timed out or retried, so the request is gone
+  // rather than guarded. The picker path still offers audio because the
+  // browser asks the reviewer for it.
+  trace('gum-calling', 'video-only');
+  raceTimeout(navigator.mediaDevices.getUserMedia({ audio: false, video: video }), 8000)
+    .then(function (only) {
+      if (only.value) {
+        startRecording(only.value, 'video-only');
         return;
       }
-      trace('gum-audio-fallback', first.timeout ? 'audio timed out' : ((first.error && first.error.message) || 'audio refused'));
       if (!request || request.requestId !== message.requestId) return;
-      return raceTimeout(navigator.mediaDevices.getUserMedia({ audio: false, video: video }), 8000)
-        .then(function (second) {
-          if (second.value) {
-            startRecording(second.value, 'video-only');
-            return;
-          }
-          trace('gum-failed', second.timeout ? 'video timed out' : ((second.error && second.error.message) || ''));
-          if (!request || request.requestId !== message.requestId) return;
-          failStart(
-            message.requestId,
-            message.tabId,
-            second.timeout ? 'The current tab could not be captured.' : ((second.error && second.error.message) || 'The current tab could not be recorded.'),
-          );
-        });
+      trace('gum-failed', only.timeout ? 'video timed out' : ((only.error && only.error.message) || ''));
+      failStart(
+        message.requestId,
+        message.tabId,
+        only.timeout ? 'The current tab could not be captured.' : ((only.error && only.error.message) || 'The current tab could not be recorded.'),
+      );
     })
     .catch(function (error) {
       if (!request || request.requestId !== message.requestId) return;
