@@ -554,6 +554,7 @@ Run each as a **non-admin** Jira user from the dashboard/project-settings page, 
 11. **Pin-form home project (D62):** open a canvas whose seed lives in project B while the last ticket used project A → assert the pin form's project dropdown preselects B. With no seed project, the previous last-used → sole-permitted rules still apply.
 12. **Warm lookups (D62):** drop a pin and press Add → assert the issue-type dropdown resolves without a visible "Loading…" state on a repeat ticket (first open may still load live).
 13. **Long recording (D63):** record a near-60 s video and attach it → assert the ticket carries `jiratack-recording-<epoch>.webm`, the extension stays alive (no reload from `chrome://extensions`), and the tooltip log shows the chunked relay completing. On a setup where tab recording is unavailable, the first failure falls back to the display picker and the next attempt goes straight to it with no 6-second hang. A hung start (D64) errors explicitly within ~12 s and never wedges later attempts behind "already in progress".
+14. **Crash evidence (D65):** after any record-start crash and an extension reload, press Record once → assert `__jiratackLog` contains `recording: previous attempt died at "<step>"`, naming the worker call that killed it (`received`, `offscreen-ready`, `getMediaStreamId-calling`, …).
 
 ### Sprint 2 exit criteria
 

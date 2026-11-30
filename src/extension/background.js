@@ -788,6 +788,24 @@ function sendToTab(tabId, payload) {
 var RECORD_START_TIMEOUT_MS = 12000;
 var pendingRecordStarts = {};
 
+/**
+ * Crash-surviving breadcrumb (D65). A dying service worker takes its console
+ * with it, which is why a recording crash produced no evidence. chrome.storage
+ * outlives the worker: each step writes here before it runs, so after a crash
+ * the last row names the call that killed it.
+ */
+function recordBreadcrumb(step, detail) {
+  try {
+    chrome.storage.local.set({
+      jiratackRecordTrace: { step: String(step), detail: detail ? String(detail) : '', at: Date.now() },
+    }, function () {
+      void chrome.runtime.lastError;
+    });
+  } catch (e) {
+    // Storage may be unavailable during teardown; the step is still in memory.
+  }
+}
+
 function clearPendingRecordStart(requestId) {
   var pending = requestId && pendingRecordStarts[requestId];
   if (pending) {
@@ -1237,7 +1255,9 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   if (message.type === 'jiratack-record-start' && sender && sender.tab) {
     var tabId = sender.tab.id;
     var requestId = message.requestId;
+    recordBreadcrumb('received', 'tab ' + tabId);
     ensureOffscreen(function (ok) {
+      recordBreadcrumb(ok ? 'offscreen-ready' : 'offscreen-failed');
       if (!ok) {
         sendToTab(tabId, {
           type: 'jiratack-record-error',
@@ -1247,6 +1267,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         return;
       }
       if (!chrome.tabCapture) {
+        recordBreadcrumb('no-tabcapture-api');
         sendToTab(tabId, {
           type: 'jiratack-record-error',
           requestId: requestId,
@@ -1254,9 +1275,11 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         });
         return;
       }
+      recordBreadcrumb('getMediaStreamId-calling');
       chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, function (streamId) {
         var error = chrome.runtime.lastError;
         if (error || !streamId) {
+          recordBreadcrumb('getMediaStreamId-failed', error ? error.message : 'no stream id');
           sendToTab(tabId, {
             type: 'jiratack-record-error',
             requestId: requestId,
@@ -1264,6 +1287,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
           });
           return;
         }
+        recordBreadcrumb('getMediaStreamId-ok');
         watchPendingRecordStart(requestId, tabId);
         chrome.runtime.sendMessage({
           type: 'jiratack-offscreen-start',
@@ -1273,6 +1297,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         }, function () {
           void chrome.runtime.lastError;
         });
+        recordBreadcrumb('offscreen-start-sent');
       });
     });
     return;
@@ -1292,11 +1317,27 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     return;
   }
 
+  if (message.type === 'jiratack-record-trace' && sender && sender.tab) {
+    // The previous attempt's last breadcrumb survives a worker crash, so the
+    // page can report where a crashed attempt died (D65).
+    chrome.storage.local.get(['jiratackRecordTrace'], function (result) {
+      void chrome.runtime.lastError;
+      var trace = result && result.jiratackRecordTrace ? result.jiratackRecordTrace : null;
+      sendToTab(sender.tab.id, {
+        type: 'jiratack-record-trace-result',
+        requestId: message.requestId,
+        trace: trace,
+      });
+    });
+    return;
+  }
+
   if (message.type === 'jiratack-offscreen-started'
     || message.type === 'jiratack-offscreen-result'
     || message.type === 'jiratack-offscreen-result-chunk'
     || message.type === 'jiratack-offscreen-error') {
     clearPendingRecordStart(message.requestId);
+    recordBreadcrumb(message.type.replace('jiratack-offscreen-', 'offscreen-'), message.message || '');
     sendToTab(message.tabId, {
       type: message.type.replace('jiratack-offscreen-', 'jiratack-record-'),
       requestId: message.requestId,

@@ -1094,6 +1094,18 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/extension/offscreen.js`, `src/extension/background.js`, `src/bookmarklet/recording.js`, `src/bookmarklet/recording.test.js`; CONTRACTS §5.2.
 
+### D65 — Crash-surviving breadcrumbs for record start
+
+**Status:** Resolved (2026-11-30)
+
+**Question:** a recording crash produced no evidence at all. The service worker dies with its console, so the page's log showed only `start posted` and then silence — enough to know the chain stopped, not which call killed it. Three rounds of fixes were aimed at state-machine guesses because the failing step was unobservable.
+
+**Resolution:** the worker writes one `jiratackRecordTrace` row to `chrome.storage.local` before each step of record-start (`received`, `offscreen-ready`/`offscreen-failed`, `no-tabcapture-api`, `getMediaStreamId-calling`/`-ok`/`-failed`, `offscreen-start-sent`, plus each `offscreen-*` reply). Storage outlives the worker, so the last row names the call that killed it. Every record attempt first posts `record-trace`; the bridge forwards `jiratack-record-trace-result` and the page logs `previous attempt died at "<step>"` into `__jiratackLog`. Cost is one storage write per step, only on the record path.
+
+**Rejected alternatives:** console logging alone (lost with the worker — the original problem); a page-side ring buffer (the page survives, but it cannot see which worker call failed); reading the trace from the service-worker console only (requires the user to open the right console after a reload, and the earlier tooltip advice already proved that too fragile).
+
+**Applies to:** `src/extension/background.js`, `src/extension/bridge.js`, `src/bookmarklet/recording.js`; CONTRACTS §5.2.
+
 ## How to update this file
 
 When a decision is resolved:

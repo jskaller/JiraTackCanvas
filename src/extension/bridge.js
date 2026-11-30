@@ -11,6 +11,21 @@ window.addEventListener('message', function (event) {
   var data = event.data;
   if (!data || data.source !== 'jiratack') return;
 
+  if (data.type === 'record-trace') {
+    if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
+    try {
+      chrome.runtime.sendMessage({
+        type: 'jiratack-record-trace',
+        requestId: data.requestId,
+      }, function () {
+        void chrome.runtime.lastError;
+      });
+    } catch (e) {
+      // The extension was reloaded; the caller times out.
+    }
+    return;
+  }
+
   if (data.type === 'record-start' || data.type === 'record-stop' || data.type === 'capture-tab') {
     if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
     var messageType = data.type === 'record-start'
@@ -423,6 +438,7 @@ chrome.runtime.onMessage.addListener(function (message) {
     index: message.index,
     total: message.total,
     data: message.data,
+    trace: message.trace,
     message: message.message,
   }, '*');
 });

@@ -73,6 +73,13 @@ function useStubWorld(world) {
   };
 }
 
+// The page posts a trace request and a start per attempt, so the newest
+// request id is the last posted message's, never a fixed index.
+function lastRequestId(world) {
+  const last = world.posted[world.posted.length - 1];
+  return last ? last.requestId : null;
+}
+
 // Transient contention and mid-recording failures must NOT mark the path:
 // the flag is session-sticky, so a false mark degrades every later ticket.
 {
@@ -85,7 +92,7 @@ function useStubWorld(world) {
     let firstError = null;
     recording.recordCurrentTab({ onError: (message) => { firstError = message; } });
     world.timers[1]();
-    const firstId = world.posted[0].requestId;
+    const firstId = lastRequestId(world);
     world.listeners.message({
       source: world.stubWindow,
       data: {
@@ -101,7 +108,7 @@ function useStubWorld(world) {
     let secondError = null;
     recording.recordCurrentTab({ onError: (message) => { secondError = message; } });
     world.timers[3]();
-    const secondId = world.posted[1].requestId;
+    const secondId = lastRequestId(world);
     world.listeners.message({
       source: world.stubWindow,
       data: { source: 'jiratack', type: 'jiratack-record-started', requestId: secondId },
@@ -137,15 +144,18 @@ function useStubWorld(world) {
     // Run only the deferred start post; the start timeout stays queued.
     assert.equal(world.timers.length, 2);
     world.timers[1]();
-    assert.equal(world.posted.length, 1);
-    assert.equal(world.posted[0].type, 'record-start');
+    // The attempt posts a trace request, then the start.
+    assert.equal(world.posted.length, 2);
+    assert.equal(world.posted[0].type, 'record-trace');
+    assert.equal(world.posted[1].type, 'record-start');
+    const firstId = lastRequestId(world);
     // The worker reports tab recording unavailable: the page fails over.
     world.listeners.message({
       source: world.stubWindow,
       data: {
         source: 'jiratack',
         type: 'jiratack-record-error',
-        requestId: world.posted[0].requestId,
+        requestId: firstId,
         message: 'Current-tab recording is not available in this browser.',
       },
     });
@@ -157,7 +167,7 @@ function useStubWorld(world) {
     let secondError = null;
     const controller = recording.recordCurrentTab({ onError: (message) => { secondError = message; } });
     assert.ok(controller && typeof controller.stop === 'function');
-    assert.equal(world.posted.length, 1);
+    assert.equal(world.posted.length, 2);
     assert.equal(secondError, null);
     world.timers[world.timers.length - 1]();
     assert.ok(secondError, 'fails fast without posting');
@@ -179,9 +189,9 @@ function useStubWorld(world) {
     fresh.recordCurrentTab({ onError: (message) => { error = message; } });
     assert.equal(world.timers.length, 2);
     world.timers[1]();
-    assert.equal(world.posted.length, 1);
-    assert.equal(world.posted[0].type, 'record-start');
-    const startedId = world.posted[0].requestId;
+    assert.equal(world.posted.length, 2);
+    assert.equal(world.posted[1].type, 'record-start');
+    const startedId = lastRequestId(world);
     world.timers[0]();
     assert.ok(error, 'times out');
     assert.equal(fresh.isTabRecordingBroken(), true);

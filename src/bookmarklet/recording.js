@@ -121,6 +121,14 @@ export function recordCurrentTab(options = {}) {
     const data = event.data;
     if (!data || data.source !== 'jiratack' || data.requestId !== requestId) return;
 
+    if (data.type === 'jiratack-record-trace-result') {
+      const trace = data.trace;
+      if (trace && trace.step) {
+        const when = trace.at ? new Date(trace.at).toISOString().slice(11, 19) : '?';
+        jlog(`[JiraTack] recording: previous attempt died at "${trace.step}"${trace.detail ? ` (${trace.detail})` : ''} at ${when}`);
+      }
+      return;
+    }
     if (data.type === 'jiratack-record-started') {
       started = true;
       if (startTimer) {
@@ -197,6 +205,9 @@ export function recordCurrentTab(options = {}) {
     if (done) return;
     try {
       jlog('[JiraTack] recording: start posted to the extension');
+      // Ask where the previous attempt died before starting this one: the
+      // worker's breadcrumb survives a crash (D65).
+      window.postMessage({ source: 'jiratack', type: 'record-trace', requestId }, '*');
       window.postMessage({ source: 'jiratack', type: 'record-start', requestId }, '*');
     } catch (e) {
       fail('The current tab could not be recorded.');
