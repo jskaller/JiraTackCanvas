@@ -13,10 +13,10 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.218.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-11-30T21:31Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.219.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-11-30T21:44Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `dd55ba742141` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `f34afa3d2c60` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
 | Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-11-30.** Development runs the current tree as app **5.218.0**, SDK `dd55ba742141`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-11-30.** Development runs the current tree as app **5.219.0**, SDK `f34afa3d2c60`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
