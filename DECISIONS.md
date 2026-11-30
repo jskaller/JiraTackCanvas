@@ -1106,6 +1106,18 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/extension/background.js`, `src/extension/bridge.js`, `src/bookmarklet/recording.js`; CONTRACTS §5.2.
 
+### D66 — Mint the tab stream inside the offscreen document
+
+**Status:** Resolved (2026-11-30)
+
+**Question:** breadcrumbs (D65) proved where the crash-free hangs happened but not the last one: an attempt died at `offscreen-start-sent` — the worker had dispatched the start, and the offscreen document never replied with either `started` or an error. The stream id was minted by the worker via `chrome.tabCapture.getMediaStreamId` and then handed to the offscreen document, which is a different extension context.
+
+**Resolution:** the offscreen document now mints the stream id itself, in the same context that calls `getUserMedia`, and the worker sends only `{ targetTabId }`. The worker-minted id is kept as a fallback for builds where the document cannot call `tabCapture`. Three timeouts make every remaining failure visible instead of silent: 3 s for the stream id, 8 s for `getUserMedia`, and the existing 12 s worker watchdog. Each offscreen step writes a `offscreen:*` breadcrumb, so the next failure names the exact line rather than a timeout.
+
+**Rejected alternatives:** keeping the worker-minted id and adding only a timeout (it would turn a hang into an error without fixing the cause); moving the whole recorder into the worker (service workers have no DOM or `MediaRecorder`).
+
+**Applies to:** `src/extension/offscreen.js`, `src/extension/background.js`; CONTRACTS §5.2.
+
 ## How to update this file
 
 When a decision is resolved:

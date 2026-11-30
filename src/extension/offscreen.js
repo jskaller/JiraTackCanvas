@@ -24,6 +24,23 @@ function send(payload) {
   }
 }
 
+/**
+ * Breadcrumb shared with the worker's trace (D65/D66): the offscreen document
+ * can die or hang without telling anyone, so each step is written where a
+ * crash cannot erase it.
+ */
+function trace(step, detail) {
+  try {
+    chrome.storage.local.set({
+      jiratackRecordTrace: { step: 'offscreen:' + String(step), detail: detail ? String(detail) : '', at: Date.now() },
+    }, function () {
+      void chrome.runtime.lastError;
+    });
+  } catch (e) {
+    // Storage unavailable; nothing to record.
+  }
+}
+
 function stopStream() {
   if (stream) {
     stream.getTracks().forEach(function (track) {
@@ -128,6 +145,7 @@ function abandon() {
 }
 
 function start(message) {
+  trace('offscreen-start-received', 'tab ' + message.tabId);
   if (recorder || request) {
     send({
       type: 'jiratack-offscreen-error',
@@ -140,18 +158,99 @@ function start(message) {
   reset();
   request = { requestId: message.requestId, tabId: message.tabId };
 
+  // Mint the stream id HERE, in the context that will consume it (D66). A
+  // stream id obtained by the service worker is scoped to the caller, and
+  // handing it to this document is what left getUserMedia hanging with no
+  // reply at all. The worker still passes one as a fallback for builds where
+  // this document cannot call tabCapture.
+  obtainStreamId(message.tabId, function (ownId) {
+    var streamId = ownId || message.streamId;
+    trace('offscreen-stream-id', ownId ? 'own' : (streamId ? 'worker' : 'none'));
+    if (!streamId) {
+      failStart(message.requestId, message.tabId, 'The current tab could not be captured.');
+      return;
+    }
+    openStream(message, streamId);
+  });
+}
+
+/** Resolve a stream id from inside the offscreen document, or null. */
+function obtainStreamId(tabId, cb) {
+  if (!chrome.tabCapture || typeof chrome.tabCapture.getMediaStreamId !== 'function') {
+    cb(null);
+    return;
+  }
+  var answered = false;
+  function answer(id) {
+    if (answered) return;
+    answered = true;
+    cb(id || null);
+  }
+  // A callback that never fires must not become another silent hang.
+  setTimeout(function () { answer(null); }, 3000);
+  try {
+    chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, function (streamId) {
+      void chrome.runtime.lastError;
+      answer(streamId || null);
+    });
+  } catch (e) {
+    answer(null);
+  }
+}
+
+/** Report a start failure the same way every other failure is reported. */
+function failStart(requestId, tabId, text) {
+  request = null;
+  reset();
+  stopStream();
+  trace('offscreen-start-failed', text);
+  send({
+    type: 'jiratack-offscreen-error',
+    requestId: requestId,
+    tabId: tabId,
+    message: text,
+  });
+}
+
+function openStream(message, streamId) {
   var video = {
     mandatory: {
       chromeMediaSource: 'tab',
-      chromeMediaSourceId: message.streamId,
+      chromeMediaSourceId: streamId,
     },
   };
 
+  // getUserMedia can hang with neither resolve nor reject (a denied tab
+  // capture in some Chromium builds). Without this the document stays
+  // "pending" forever and reports nothing, which is exactly the silence that
+  // blocked diagnosis (D66).
+  var settled = false;
+  var gumTimer = setTimeout(function () {
+    if (settled) return;
+    settled = true;
+    failStart(message.requestId, message.tabId, 'The current tab could not be captured.');
+  }, 8000);
+  function done() {
+    if (settled) return false;
+    settled = true;
+    clearTimeout(gumTimer);
+    return true;
+  }
+
+  trace('gum-calling');
   navigator.mediaDevices.getUserMedia({ audio: true, video: video })
     .catch(function () {
+      trace('gum-audio-failed', 'retrying video-only');
       return navigator.mediaDevices.getUserMedia({ audio: false, video: video });
     })
     .then(function (mediaStream) {
+      if (!done()) {
+        if (mediaStream) {
+          mediaStream.getTracks().forEach(function (track) { try { track.stop(); } catch (e) {} });
+        }
+        return;
+      }
+      trace('gum-resolved');
       if (!request || request.requestId !== message.requestId) {
         // Superseded by a stop while the stream was opening: release it
         // instead of recording into the void (D64).
@@ -187,11 +286,13 @@ function start(message) {
     .catch(function (error) {
       // Like the resolve branch, this belongs to the request that opened it:
       // a late rejection must not kill a healthy successor (D64).
+      if (!done()) return;
       if (!request || request.requestId !== message.requestId) return;
       var current = request;
       reset();
       stopStream();
       request = null;
+      trace('gum-rejected', (error && error.message) || '');
       send({
         type: 'jiratack-offscreen-error',
         requestId: current.requestId,
