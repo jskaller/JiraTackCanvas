@@ -294,6 +294,47 @@ test('a capture whose upload failed client-side still warns (D61)', async () => 
   assert.ok(result.data.warnings.includes('screenshot-not-attached'));
 });
 
+test('a screenshot and a file attachment both land, and each counts (D67)', async () => {
+  const { beginScreenshotUpload, uploadScreenshotChunk } = await import('./screenshotUpload.js');
+  const { readHourSpend } = await import('../../lib/spendLedger.js');
+  async function seedUpload(data) {
+    const begun = await beginScreenshotUpload({ mimeType: 'image/png', size: data.length }, CREATE_CLAIMS);
+    assert.equal(begun.ok, true);
+    const chunked = await uploadScreenshotChunk(
+      { uploadId: begun.data.uploadId, index: 0, data },
+      CREATE_CLAIMS,
+    );
+    assert.equal(chunked.ok, true);
+    return begun.data.uploadId;
+  }
+  const shotId = await seedUpload('iVBORw0K');
+  const fileId = await seedUpload('JVBERi0x');
+  let attachmentPosts = 0;
+  resetApi();
+  onPath('/rest/api/3/issue?', () => jsonResponse(201, {
+    id: '10001',
+    key: 'TEST-9',
+    self: 'https://stub.atlassian.net/rest/api/3/issue/10001',
+  }), { method: 'POST' });
+  onPath('/rest/api/3/issue/TEST-9/attachments', () => {
+    attachmentPosts += 1;
+    return jsonResponse(200, [{ id: String(70000 + attachmentPosts) }]);
+  }, { method: 'POST' });
+  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+
+  const result = await createIssue(
+    payload({ screenshotUploadId: shotId, attachmentUploadIds: [fileId] }),
+    { ...CREATE_CLAIMS, aud: 'inst-attach' },
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(attachmentPosts, 2, 'the screenshot and the file both attach');
+  assert.ok(!result.data.warnings.includes('screenshot-not-attached'));
+  assert.ok(!result.data.warnings.includes('attachment-failed'));
+  // create (1) + property (1) + screenshot (1) + file (1).
+  assert.equal(await readHourSpend('inst-attach'), 4);
+});
+
 test('a ticket with no screenshot sent carries no screenshot warning', async () => {
   const result = await createIssue(payload(), CREATE_CLAIMS);
 

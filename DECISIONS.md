@@ -1118,6 +1118,18 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/extension/offscreen.js`, `src/extension/background.js`; CONTRACTS §5.2.
 
+### D67 — Bridge budgets and parallel attachment writes
+
+**Status:** Resolved (2026-11-30)
+
+**Question:** recording worked, then filing failed with `BRIDGE_TIMEOUT`. One flat 20 s bridge budget covered every call, and `createIssue` answers only after it has uploaded every attachment to Jira — so a video attachment pushed a healthy create past the budget and the client reported a failure for a ticket that had landed. The serial attachment loop also made the response the sum of every file.
+
+**Resolution:** bridge budgets are per action (`createIssue` 60 s, upload legs and the pin read 30–45 s, everything else 20 s) and the timeout error names the action and its budget. Attachments — the ticket screenshot and every file — now attach concurrently, each still isolated so one failure costs neither the ticket nor the other files. Ledger counting is unchanged: one point per completed write.
+
+**Rejected alternatives:** raising every call to 60 s (a stuck chunk would hold a form open for a minute); keeping the serial loop and only extending the timeout (it treats the symptom and still scales the wait with the file count).
+
+**Applies to:** `src/bookmarklet/transport.js`, `src/bookmarklet/transport.test.js`, `src/webtrigger/actions/createIssue.js`, `src/webtrigger/actions/createIssue.test.js`; CONTRACTS §3.3.
+
 ## How to update this file
 
 When a decision is resolved:

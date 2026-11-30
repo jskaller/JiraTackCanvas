@@ -45,17 +45,43 @@ function ensureListener() {
   });
 }
 
-function bridgePost(apiUrl, payload, headers, timeoutMs) {
+/**
+ * Per-action bridge timeouts (D67). One flat 20 s cap covered every call, but
+ * they do very different work: a chunk write is instant, while `createIssue`
+ * additionally uploads every attachment to Jira before it can answer. A video
+ * attachment therefore timed out the bridge even though the ticket landed.
+ */
+const BRIDGE_TIMEOUT_MS = {
+  createIssue: 60000,
+  beginScreenshotUpload: 30000,
+  uploadScreenshotChunk: 30000,
+  getPinsForCanvasAndUrl: 45000,
+  qaRaise: 45000,
+};
+const DEFAULT_BRIDGE_TIMEOUT_MS = 20000;
+
+export function bridgeTimeoutFor(action) {
+  return BRIDGE_TIMEOUT_MS[action] || DEFAULT_BRIDGE_TIMEOUT_MS;
+}
+
+function bridgePost(apiUrl, payload, headers, action) {
   ensureListener();
+  const actionName = (payload && payload.action) || action || 'request';
+  const timeoutMs = bridgeTimeoutFor(actionName);
   return new Promise((resolve, reject) => {
     sequence += 1;
     const requestId = `api-${Date.now().toString(36)}-${sequence.toString(36)}`;
     const timer = window.setTimeout(() => {
       pending.delete(requestId);
-      const error = new Error(`JiraTack could not reach ${apiUrl} through the extension bridge.`);
+      // Name the action and the budget: "could not reach" alone gave no clue
+      // which call stalled (D67).
+      const error = new Error(
+        `JiraTack could not reach ${apiUrl} through the extension bridge (${actionName} timed out after ${Math.round(timeoutMs / 1000)}s).`,
+      );
       error.code = 'BRIDGE_TIMEOUT';
+      error.action = actionName;
       reject(error);
-    }, typeof timeoutMs === 'number' ? timeoutMs : 20000);
+    }, timeoutMs);
     pending.set(requestId, { resolve, reject, timer });
     window.postMessage({
       source: 'jiratack',

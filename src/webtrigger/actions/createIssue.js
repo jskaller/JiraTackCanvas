@@ -485,49 +485,53 @@ export async function createIssue(payload, claims) {
   let screenshotExpected = payload && payload.screenshotExpected === true;
   let screenshotAttached = false;
   const screenshotUploadId = payload && payload.screenshotUploadId;
-  if (typeof screenshotUploadId === 'string' && screenshotUploadId.length > 0) {
-    screenshotExpected = true;
-    const shot = await readScreenshotUpload(screenshotUploadId, claims);
-    if (!shot.ok) {
-      console.error(
-        '[JiraTack] Screenshot upload unusable:',
-        shot.error && shot.error.error && shot.error.error.code,
-      );
-    } else {
-      try {
-        await attachScreenshot(created.key, shot.dataUrl, shot.filename);
-        writePoints += 1;
-        screenshotAttached = true;
-      } catch (e) {
-        console.error('[JiraTack] Screenshot attachment failed:', e);
-      } finally {
-        await deleteScreenshotUpload(screenshotUploadId, shot.chunkCount);
-      }
-    }
-  }
+  const hasScreenshot = typeof screenshotUploadId === 'string' && screenshotUploadId.length > 0;
+  if (hasScreenshot) screenshotExpected = true;
 
-  // Attachments (any file type) reuse the chunked upload path. Each is attached
-  // independently: one bad file must not cost the ticket or the other files.
   const attachmentUploadIds = Array.isArray(payload && payload.attachmentUploadIds)
     ? payload.attachmentUploadIds
     : [];
-  for (const uploadId of attachmentUploadIds) {
-    if (typeof uploadId !== 'string' || uploadId.length === 0) continue;
-    const file = await readScreenshotUpload(uploadId, claims);
-    if (!file.ok) {
-      console.error('[JiraTack] Attachment upload unusable:', uploadId);
-      continue;
+
+  // Attachments are independent, so they attach together (D67): a serial loop
+  // made the response — and the client's bridge budget — the sum of every
+  // file, which timed out as soon as one attachment was a video. Each one is
+  // still isolated: a single failure costs neither the ticket nor the others.
+  async function attachUpload(uploadId, { isScreenshot }) {
+    const read = await readScreenshotUpload(uploadId, claims);
+    if (!read.ok) {
+      if (isScreenshot) {
+        console.error(
+          '[JiraTack] Screenshot upload unusable:',
+          read.error && read.error.error && read.error.error.code,
+        );
+      } else {
+        console.error('[JiraTack] Attachment upload unusable:', uploadId);
+      }
+      return;
     }
     try {
-      await attachScreenshot(created.key, file.dataUrl, file.filename);
+      await attachScreenshot(created.key, read.dataUrl, read.filename);
       writePoints += 1;
+      if (isScreenshot) screenshotAttached = true;
     } catch (e) {
-      console.error('[JiraTack] Attachment failed:', e);
-      failedAttachments += 1;
+      if (isScreenshot) {
+        console.error('[JiraTack] Screenshot attachment failed:', e);
+      } else {
+        console.error('[JiraTack] Attachment failed:', e);
+        failedAttachments += 1;
+      }
     } finally {
-      await deleteScreenshotUpload(uploadId, file.chunkCount);
+      await deleteScreenshotUpload(uploadId, read.chunkCount);
     }
   }
+
+  const pendingAttachments = [];
+  if (hasScreenshot) pendingAttachments.push(attachUpload(screenshotUploadId, { isScreenshot: true }));
+  for (const uploadId of attachmentUploadIds) {
+    if (typeof uploadId !== 'string' || uploadId.length === 0) continue;
+    pendingAttachments.push(attachUpload(uploadId, { isScreenshot: false }));
+  }
+  await Promise.all(pendingAttachments);
 
   // A new pin changes counts and may create a canvas; drop the creator's cached
   // dashboard summary so it refreshes on their next visit (D43).
