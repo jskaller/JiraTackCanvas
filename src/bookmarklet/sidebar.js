@@ -1,6 +1,6 @@
 import { renderInlineEdit } from './inlineEdit.js';
 import { createQaSwitch } from './qaSwitch.js';
-import { normalizeUrl, filterPinsByUrl, countPinsByUrl } from '../shared/urlNormalize.js';
+import { normalizeUrl, stripDeepLinkParams, filterPinsByUrl, countPinsByUrl } from '../shared/urlNormalize.js';
 import { toSafeHttpUrl } from '../shared/safeUrl.js';
 import { jlog, recentJiraTackLog } from './jlog.js';
 
@@ -849,7 +849,10 @@ export function renderSidebar(container, options) {
       visiblePins.forEach((pin) => {
         const key = pin.url ? normalizeUrl(pin.url) : '__none__';
         if (!groups.has(key)) {
-          groups.set(key, { url: pin.url || 'No URL', pins: [] });
+          // Display the URL without JiraTack's own control params; older pins
+          // stored them, so a ticket filed from `?jiratack_record=…` used to
+          // label the whole group with a debug flag (D73).
+          groups.set(key, { url: pin.url ? stripDeepLinkParams(pin.url) : 'No URL', pins: [] });
         }
         groups.get(key).pins.push(pin);
       });

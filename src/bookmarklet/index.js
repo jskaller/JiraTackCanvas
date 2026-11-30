@@ -116,6 +116,9 @@ function applyLayoutMode(mode) {
   if (!current) return 'push';
   const panel = current.layoutPanelWidth || effectivePanelWidth();
   current.layoutPanelWidth = panel;
+  // State the inputs before deciding: "fit is on but the page is not fitted"
+  // gave nothing to work with, and the numbers are the whole answer (D73).
+  jlog(`[JiraTack] layout: request ${mode} (viewport ${window.innerWidth}, panel ${panel}, min ${MIN_FIT_SCALE})`);
   teardownLayout({ keepFixedShift: true });
   let effective = mode === 'fit' ? 'fit' : 'push';
   if (effective === 'fit') {
@@ -147,9 +150,13 @@ function applyLayoutMode(mode) {
       installed = null;
     }
     if (!installed) {
+      // Say why fit was refused; a silent downgrade to push reads exactly like
+      // "fit is on but nothing happened" (D73).
+      jlog(`[JiraTack] layout: fit declined (viewport ${window.innerWidth}, panel ${panel}) — using push`);
       effective = 'push';
     } else {
       current.fitScale = installed;
+      jlog(`[JiraTack] layout: fit applied at zoom ${installed.scale.toFixed(3)}`);
     }
   }
   const shiftCss = effective === 'push'

@@ -1194,6 +1194,18 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/extension/offscreen.js`, `src/bookmarklet/form.js`; SPEC §10.5.
 
+### D73 — URL groups show the canonical URL; fit states its own reason
+
+**Status:** Resolved (2026-11-30)
+
+**Question:** two reports. (1) The sidebar grouped ten tickets under a heading that carried `?jiratack_record=videoonly`, and removing the parameter from the address bar changed the heading but not the grouping — inconsistent to look at. (2) Fit page was switched on while the page plainly was not fitted.
+
+**Resolution:** the group **key** was already `normalizeUrl(pin.url)` (so grouping was correct), but the **label** used the raw stored URL, and old pins still carry the control param. The label now uses `stripDeepLinkParams(pin.url)` — the same canonical form new pins store — so old and new tickets read identically. For fit, the mode switch and the applied layout disagreed with no evidence why, so `applyLayoutMode` now logs its inputs (`request fit (viewport X, panel Y, min 0.5)`), the applied zoom, or an explicit `fit declined` line. No behaviour change: the next toggle names the cause instead of inviting another guess.
+
+**Rejected alternatives:** rewriting stored pin URLs to strip the param (mutating ticket metadata for a display concern, and the server is the source of truth); changing fit heuristically without the numbers (this is exactly the guessing that has cost the day).
+
+**Applies to:** `src/bookmarklet/sidebar.js`, `src/bookmarklet/index.js`; SPEC §10.5.
+
 ## How to update this file
 
 When a decision is resolved:
