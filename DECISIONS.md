@@ -1206,6 +1206,20 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/bookmarklet/sidebar.js`, `src/bookmarklet/index.js`; SPEC §10.5.
 
+### D74 — Fit mode was zooming without reserving space
+
+**Status:** Resolved (2026-11-30)
+
+**Question:** Fit page reported `fit applied at zoom 0.810` yet the page was plainly not fitted — it filled the window and ran under the sidebar.
+
+**Cause:** fit only set `zoom` on `<body>`. Push mode reserves the panel with `html { margin-right: 320px }`; fit never did. With `zoom: 0.81` the layout viewport becomes `innerWidth / 0.81`, so `width: 100%` still paints across the whole window — scaled, but exactly as wide as the viewport, and therefore still beneath the panel.
+
+**Resolution:** fit now reserves the panel on `<html>` (outside the zoomed body) exactly as push does, without narrowing the body — push narrows too, and doing both would reserve twice. `restorePushLayout` already restores that margin, so mode switches and teardown are unchanged.
+
+**Rejected alternatives:** narrowing the body as well (double reservation, page ends far short of the panel); scaling with `transform` instead of `zoom` (loses fixed-position layout, which is why `zoom` was chosen originally); shrinking the overlay (it must stay 1:1 for touch targets).
+
+**Applies to:** `src/bookmarklet/layout.js`, `src/bookmarklet/index.js`; SPEC §10.5.
+
 ## How to update this file
 
 When a decision is resolved:

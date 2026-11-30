@@ -22,6 +22,7 @@ import { compactPanelState, readPanelState, writePanelState } from './panelState
 import { jlog } from './jlog.js';
 import {
   SIDEBAR_WIDTH_PX,
+  applyFitLayout,
   applyPushLayout,
   getStoredLayoutMode,
   injectLayoutFix,
@@ -164,6 +165,11 @@ function applyLayoutMode(mode) {
     : panel / (current.fitScale ? current.fitScale.scale : 1);
   if (effective === 'push') {
     applyPushLayout(panel);
+    injectLayoutFix(panel);
+  } else {
+    // Fit reserves the panel too (D74): zoom does not, so the page used to
+    // scale and still slide under the sidebar.
+    applyFitLayout(panel);
     injectLayoutFix(panel);
   }
   if (current.fixedShift && typeof current.fixedShift.setShift === 'function') {

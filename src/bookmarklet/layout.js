@@ -94,6 +94,30 @@ export function applyPushLayout(width) {
   }
 }
 
+/**
+ * Reserve `width` px on the right in Fit mode.
+ *
+ * Zoom alone is not enough: `zoom: 0.81` makes the layout viewport
+ * `innerWidth / 0.81`, so `width: 100%` still paints across the whole window
+ * and slides under the sidebar. Reserving the panel on <html> (outside the
+ * zoomed body) leaves the body exactly the space beside it. The body is NOT
+ * narrowed here — push does that, and doing both would reserve twice.
+ */
+export function applyFitLayout(width) {
+  const panel = Number.isFinite(width) && width > 0 ? Math.round(width) : SIDEBAR_WIDTH_PX;
+  try {
+    const htmlEl = document.documentElement;
+    if (!htmlEl) return;
+    savedHtmlMarginRight = getInline(htmlEl, 'margin-right');
+    savedHtmlTransition = getInline(htmlEl, 'transition');
+    setInline(htmlEl, 'transition', 'margin-right 0.2s ease-in-out', 'important');
+    setInline(htmlEl, 'margin-right', `${panel}px`, 'important');
+    pushLayoutApplied = true;
+  } catch (e) {
+    // ignore — the page is still fitted, it just runs under the panel
+  }
+}
+
 /** Give the reserved space back, restoring whatever was there before. */
 export function restorePushLayout() {
   if (!pushLayoutApplied) return;
