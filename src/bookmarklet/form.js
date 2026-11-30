@@ -538,18 +538,52 @@ export function renderTicketForm(container, options) {
   evidenceList.appendChild(videoStatus);
   evidenceList.appendChild(videoPreview);
 
+  // A recording is held as a base64 string, which is ~1.4x the video and two
+  // bytes per character in memory. Capped at 60s and 1.5 Mbps that reached
+  // ~15 MB, and copying it into the preview, the draft and the chunker took
+  // the whole browser down (D68). 20s at 700 kbps stays under ~2 MB, which is
+  // ample evidence and cannot exhaust memory.
+  const MAX_RECORDING_CHARS = 3500000;
+
   function setRecordedDataUrl(dataUrl) {
+    if (dataUrl.length > MAX_RECORDING_CHARS) {
+      videoDataUrl = null;
+      videoBlob = null;
+      videoPreview.removeAttribute('src');
+      videoPreview.style.display = 'none';
+      showError('That recording is too large to attach. Record a shorter clip (about 20 seconds).');
+      return;
+    }
     videoDataUrl = dataUrl;
     videoBlob = null;
-    videoPreview.src = dataUrl;
+    // An object URL keeps the binary out of the DOM: assigning the data URL
+    // itself held a second copy of the whole string.
+    try {
+      const comma = dataUrl.indexOf(',');
+      const binary = window.atob(dataUrl.slice(comma + 1));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      videoPreview.src = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }));
+    } catch (e) {
+      videoPreview.removeAttribute('src');
+    }
     videoPreview.style.display = 'block';
     const bytes = Math.round((dataUrl.length * 3) / 4);
     videoStatus.textContent = `Recorded ${(bytes / 1024 / 1024).toFixed(1)} MB`;
   }
 
   function setRecordedBlob(blob) {
+    if (blob.size > 2600000) {
+      videoBlob = null;
+      videoDataUrl = null;
+      videoPreview.removeAttribute('src');
+      videoPreview.style.display = 'none';
+      showError('That recording is too large to attach. Record a shorter clip (about 20 seconds).');
+      return;
+    }
     videoBlob = blob;
     videoDataUrl = null;
+    // A Blob URL never materialises the video as a string at all.
     videoPreview.src = URL.createObjectURL(blob);
     videoPreview.style.display = 'block';
     videoStatus.textContent = `Recorded ${(blob.size / 1024 / 1024).toFixed(1)} MB`;
@@ -583,7 +617,7 @@ export function renderTicketForm(container, options) {
         if (state === 'recording') {
           started = true;
           setRecordButtonRecording();
-          videoStatus.textContent = 'Recording the current tab. Stops after 60 seconds.';
+          videoStatus.textContent = 'Recording the current tab. Stops after 20 seconds.';
         } else if (state === 'stopping') {
           videoButton.disabled = true;
           videoStatus.textContent = 'Finishing recording…';
@@ -643,7 +677,7 @@ export function renderTicketForm(container, options) {
       return;
     }
 
-    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 1500000 });
+    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 700000 });
     const chunks = [];
     recorder.addEventListener('dataavailable', (event) => {
       if (event.data && event.data.size) chunks.push(event.data);
@@ -682,8 +716,8 @@ export function renderTicketForm(container, options) {
     stream.getVideoTracks().forEach((track) => track.addEventListener('ended', stop));
     recorder.start();
     setRecordButtonRecording();
-    videoStatus.textContent = 'Recording… stops after 60 seconds.';
-    pickerStopTimer = window.setTimeout(stop, 60000);
+    videoStatus.textContent = 'Recording… stops after 20 seconds.';
+    pickerStopTimer = window.setTimeout(stop, 20000);
   }
 
   videoButton.addEventListener('click', () => {
@@ -1100,6 +1134,13 @@ export function renderTicketForm(container, options) {
     try {
       const sizeError = validateAttachmentSizes(draft.files, videoDataUrl, videoBlob);
       if (sizeError) throw new Error(sizeError);
+
+      // Sizes go in the log: a crash that correlates with one of these is a
+      // memory problem, and the numbers settle it without guesswork (D68).
+      const recordingBytes = videoDataUrl
+        ? Math.round((videoDataUrl.length * 3) / 4)
+        : (videoBlob ? videoBlob.size : 0);
+      jlog(`[JiraTack] save: starting (recording ${(recordingBytes / 1024 / 1024).toFixed(1)} MB, files ${draft.files.length})`);
 
       // The card preview render is independent of the uploads; start it
       // first and let it run alongside them instead of after (D61). On a

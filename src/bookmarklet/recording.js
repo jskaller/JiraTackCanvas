@@ -137,11 +137,11 @@ export function recordCurrentTab(options = {}) {
       }
       jlog('[JiraTack] recording: tab capture started');
       if (onStatus) onStatus('recording');
-      // The offscreen recorder caps at 60s; allow a margin for encoding.
+      // The offscreen recorder caps at 20s; allow a margin for encoding.
       watchdog = window.setTimeout(() => {
         jlog('[JiraTack] recording: result timed out waiting for the extension');
         fail('The recording did not finish. Try again.');
-      }, 70000);
+      }, 30000);
       return;
     }
     if (data.type === 'jiratack-record-result') {

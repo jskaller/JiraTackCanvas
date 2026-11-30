@@ -1130,6 +1130,18 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/bookmarklet/transport.js`, `src/bookmarklet/transport.test.js`, `src/webtrigger/actions/createIssue.js`, `src/webtrigger/actions/createIssue.test.js`; CONTRACTS §3.3.
 
+### D68 — Recording size is bounded, and the API relay cannot kill the worker
+
+**Status:** Resolved (2026-11-30)
+
+**Question:** a create with a video attached took the **whole browser** down. A 60-second recording at 1.5 Mbps becomes a ~15 MB WebM, which is ~20 MB as base64 and roughly 40 MB as a JavaScript string; the form held it, copied it into the video preview via `src`, copied it into the draft, then sliced it into chunks that each crossed the page→bridge→worker hop. That is memory exhaustion, not a logic error.
+
+**Resolution:** the recording is bounded at the source and at the door — 20 seconds and 700 kbps in both recorders, a hard refusal above ~2.6 MB with a message telling the reviewer to record a shorter clip, and the preview uses an object URL so the binary never sits in the DOM as a string. The save log states the recording size, so any future crash can be correlated instead of guessed. Separately, the worker's API relay gained the missing handler for a failed `response.text()`, and every non-chunk API call writes a breadcrumb (`api:<action>`), so a worker death during a save names the call.
+
+**Rejected alternatives:** disabling recording entirely (it works now; the fix is bounding it); keeping 60 seconds and only lowering bitrate (a busy page blows past any bitrate assumption); waiting for a streaming upload design first (this is the stop-the-bleeding change; streaming remains the proper follow-up).
+
+**Applies to:** `src/extension/offscreen.js`, `src/extension/background.js`, `src/bookmarklet/form.js`, `src/bookmarklet/recording.js`; SPEC §10.5.
+
 ## How to update this file
 
 When a decision is resolved:

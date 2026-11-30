@@ -806,6 +806,12 @@ function recordBreadcrumb(step, detail) {
   }
 }
 
+/** Breadcrumb for API relay legs; chunk traffic is skipped (D68). */
+function apiBreadcrumb(action, outcome) {
+  if (action === 'uploadScreenshotChunk' || action === 'beginScreenshotUpload') return;
+  recordBreadcrumb('api:' + action, String(outcome));
+}
+
 function clearPendingRecordStart(requestId) {
   var pending = requestId && pendingRecordStarts[requestId];
   if (pending) {
@@ -1372,6 +1378,11 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     var apiTabId = sender.tab.id;
     var apiRequestId = message.requestId;
     var apiUrl = typeof message.apiUrl === 'string' ? message.apiUrl : '';
+    var action = (message.payload && message.payload.action) || 'unknown';
+    // Chunk traffic is frequent and already bounded; everything else is
+    // breadcrumbed so a worker death during a save names the call (D68).
+    var isChunk = action === 'uploadScreenshotChunk' || action === 'beginScreenshotUpload';
+    if (!isChunk) recordBreadcrumb('api:' + action, 'sent');
     withConfig(function (stored) {
       // Only the configured endpoint: a page cannot use this as an open proxy.
       if (!stored || !stored.apiUrl || apiUrl !== stored.apiUrl) {
@@ -1390,6 +1401,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         return response.text().then(function (text) {
           var body = null;
           try { body = JSON.parse(text); } catch (e) { body = null; }
+          apiBreadcrumb(action, response.status);
           sendToTab(apiTabId, {
             type: 'jiratack-api-result',
             requestId: apiRequestId,
@@ -1399,8 +1411,18 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
             text: text,
             contentType: (response.headers && response.headers.get('content-type')) || '',
           });
+        }, function (error) {
+          // Reading the body can fail on its own; unhandled, it terminates the
+          // worker mid-request (D68). Report it like any other failure.
+          apiBreadcrumb(action, 'body-failed');
+          sendToTab(apiTabId, {
+            type: 'jiratack-api-result',
+            requestId: apiRequestId,
+            error: (error && error.message) || 'The response could not be read.',
+          });
         });
       }, function (error) {
+        apiBreadcrumb(action, 'fetch-failed');
         sendToTab(apiTabId, {
           type: 'jiratack-api-result',
           requestId: apiRequestId,
