@@ -72,6 +72,9 @@ const stripVectors = [
   ['https://example.com/?jiratack_ticket=KAN-15', 'https://example.com/'],
   ['https://example.com/page?jiratack_ticket=KAN-15&foo=bar', 'https://example.com/page?foo=bar'],
   ['https://example.com/page?jiratack_canvas=Q3&foo=bar', 'https://example.com/page?foo=bar'],
+  // A recorder control param is not page content: it must never reach a
+  // ticket's URL or its identity (D72).
+  ['https://example.com/page?jiratack_record=videoonly&foo=bar', 'https://example.com/page?foo=bar'],
   ['https://example.com/page?foo=bar', 'https://example.com/page?foo=bar'],
 ];
 

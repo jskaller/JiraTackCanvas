@@ -1,4 +1,4 @@
-export const DEEP_LINK_PARAMS = ['jiratack_ticket', 'jiratack_canvas'];
+export const DEEP_LINK_PARAMS = ['jiratack_ticket', 'jiratack_canvas', 'jiratack_record'];
 
 /**
  * Page identity is decided in three steps, deliberately in this order:
