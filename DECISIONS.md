@@ -1212,9 +1212,9 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Question:** Fit page reported `fit applied at zoom 0.810` yet the page was plainly not fitted — it filled the window and ran under the sidebar.
 
-**Cause:** fit only set `zoom` on `<body>`. Push mode reserves the panel with `html { margin-right: 320px }`; fit never did. With `zoom: 0.81` the layout viewport becomes `innerWidth / 0.81`, so `width: 100%` still paints across the whole window — scaled, but exactly as wide as the viewport, and therefore still beneath the panel.
+**Cause:** fit only set `zoom` on `<body>`. Push mode reserves the panel with `html { margin-right: 320px }`; fit never did. Zoom alone does neither of the two things Fit is for: `width: 100%` still paints across the whole window (running under the panel), and the body lays out at `innerWidth / zoom` — a *wider* width than the window — so breakpoints move. Both symptoms are the ones Fit exists to prevent: observing the page at its real layout width, and keeping elements from landing under the panel.
 
-**Resolution:** fit now reserves the panel on `<html>` (outside the zoomed body) exactly as push does, without narrowing the body — push narrows too, and doing both would reserve twice. `restorePushLayout` already restores that margin, so mode switches and teardown are unchanged.
+**Resolution:** fit now reserves the panel on `<html>` (outside the zoomed body) exactly as push does, without narrowing the body — push narrows too, and doing both would reserve twice. With the reservation the body lays out at exactly `innerWidth` (`(innerWidth − panel) / zoom`) and paints at `innerWidth − panel`, so the layout width is preserved and the page clears the panel. `restorePushLayout` already restores that margin, so mode switches and teardown are unchanged.
 
 **Rejected alternatives:** narrowing the body as well (double reservation, page ends far short of the panel); scaling with `transform` instead of `zoom` (loses fixed-position layout, which is why `zoom` was chosen originally); shrinking the overlay (it must stay 1:1 for touch targets).
 
