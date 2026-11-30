@@ -1082,12 +1082,10 @@ export function renderTicketForm(container, options) {
     });
     if (options.findRecentSubmit) {
       const recent = options.findRecentSubmit(submitSig);
-      // A completed duplicate is NOT refused here (D71). The server dedupe is
-      // authoritative and returns the existing ticket, which the pending card
-      // already reports — blocking in the form only duplicated that answer as
-      // an error and stopped the reviewer filing anything else at that pin.
-      // Only a save still in flight is refused, because that is this tab's own
-      // double-submit, not a judgement about the ticket.
+      if (recent && recent.key) {
+        showError(`This exact ticket was already filed as ${recent.key}.`);
+        return;
+      }
       if (recent && recent.pending) {
         showError('A ticket with these details is still saving. One moment.');
         return;

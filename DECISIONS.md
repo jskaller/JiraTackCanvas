@@ -1170,17 +1170,17 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/extension/offscreen.js`, `src/extension/background.js`, `src/extension/bridge.js`, `src/bookmarklet/recording.js`, `src/bookmarklet/form.js`, `src/bookmarklet/index.js`; SPEC §10.5; CONTRACTS §5.2.
 
-### D71 — The form no longer refuses a completed duplicate
+### D71 — Reverted: the form's duplicate refusal was not the problem
 
-**Status:** Resolved (2026-11-30)
+**Status:** Reverted (2026-11-30)
 
-**Question:** pressing Create on a capture identical to one filed minutes earlier produced *"This exact ticket was already filed as KAN-134."* and blocked the form. The reviewer had a completed ticket in hand; the block added nothing they could act on and stopped them filing anything else from that pin.
+**What was changed:** the form stopped refusing a completed duplicate, leaving the decision to the server.
 
-**Resolution:** the client-side guard now refuses **only** a save still in flight (this tab's own double-submit). A completed duplicate is submitted normally and the server dedupe answers — the pending card becomes the real ticket, exactly as it does for a fresh one. Duplicate protection is unchanged: the same canvas, URL, summary, text change, selector and position within 30 minutes still collapses to one ticket, because the server decides that, not the form. Filing a second, genuinely different ticket from the same pin means changing the summary or the element, as before.
+**Why it was wrong:** it answered a question nobody asked. The report was a duplicate being detected at all, not the wording of the refusal. Changing the behaviour also hid the symptom instead of explaining it, so it has been reverted and the form refuses a completed duplicate exactly as before.
 
-**Rejected alternatives:** keeping the error (reports a decision the reviewer cannot act on, and blocks unrelated work); shortening the dedupe window (weakens the lost-reply protection, which is the reason the dedupe exists); adding a "file anyway" bypass (the reviewer's intent and a retry are indistinguishable at submit time — that is precisely what the dedupe is for).
+**Still open (the real question):** why did the guard report a duplicate on a **single** submission? The guard fires only when the stored `jiratack:last-submit` signature equals the new one, and the signature covers canvas, URL, summary, text change and `place` (`selector || pinPosition`). Every other field — description, project, issue type, priority, assignee, parent, files and the recording — is invisible to it. Whether the stored signature matched legitimately or the guard is comparing something stale is not yet established; the next step is to log both sides on a hit rather than change behaviour.
 
-**Applies to:** `src/bookmarklet/form.js`, `src/bookmarklet/index.js`; SPEC §10.5; CONTRACTS §3.3.
+**Applies to:** `src/bookmarklet/form.js`, `src/bookmarklet/index.js`; SPEC §10.5.
 
 ## How to update this file
 
