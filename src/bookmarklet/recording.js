@@ -45,8 +45,35 @@ export function supportsTabRecording(config) {  return Boolean(
   );
 }
 
+// The tab path can be dead while the worker otherwise lives (tab-media calls
+// that never answer: no error, no result). Retrying it every ticket means a
+// 6-second hang per attempt — and repeated pokes at whatever is crashing.
+// Once it proves broken, fail fast for the rest of the page session so the
+// caller falls back to the picker at once (D63). A page reload resets it.
+let tabRecordingBroken = false;
+
+export function isTabRecordingBroken() {
+  return tabRecordingBroken === true;
+}
+
 export function recordCurrentTab(options = {}) {
   const { onStatus, onResult, onError } = options;
+  if (tabRecordingBroken) {
+    // Deferred like every other failure: the caller assigns the returned
+    // controller first, and a synchronous onError would corrupt it (the form
+    // keeps a truthy dummy and the picker it opened is orphaned).
+    jlog('[JiraTack] recording: tab path known-broken this session, failing fast');
+    let cancelled = false;
+    if (onError) {
+      window.setTimeout(() => {
+        if (!cancelled) onError('The current tab could not be recorded.');
+      }, 0);
+    }
+    return {
+      stop() { cancelled = true; },
+      destroy() { cancelled = true; },
+    };
+  }
   const requestId = `rec-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   let done = false;
   let started = false;
@@ -135,7 +162,15 @@ export function recordCurrentTab(options = {}) {
       return;
     }
     if (data.type === 'jiratack-record-error') {
-      fail(data.message || 'Recording failed.');
+      const reason = data.message || 'Recording failed.';
+      // The worker says tab recording is unavailable here (or never answers
+      // at all): remember it so the next ticket skips the 6-second hang and
+      // the repeated poke at the broken path (D63). Transient contention
+      // ("already in progress") and mid-recording failures never mark it.
+      if (/not available|could not be (captured|recorded)/i.test(reason)) {
+        tabRecordingBroken = true;
+      }
+      fail(reason);
     }
   }
 
@@ -144,6 +179,7 @@ export function recordCurrentTab(options = {}) {
   startTimer = window.setTimeout(() => {
     if (!started) {
       jlog('[JiraTack] recording: start timed out waiting for the extension');
+      tabRecordingBroken = true;
       fail('The current tab could not be recorded.');
     }
   }, START_TIMEOUT_MS);
