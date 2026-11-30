@@ -1170,6 +1170,18 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/extension/offscreen.js`, `src/extension/background.js`, `src/extension/bridge.js`, `src/bookmarklet/recording.js`, `src/bookmarklet/form.js`, `src/bookmarklet/index.js`; SPEC §10.5; CONTRACTS §5.2.
 
+### D71 — The form no longer refuses a completed duplicate
+
+**Status:** Resolved (2026-11-30)
+
+**Question:** pressing Create on a capture identical to one filed minutes earlier produced *"This exact ticket was already filed as KAN-134."* and blocked the form. The reviewer had a completed ticket in hand; the block added nothing they could act on and stopped them filing anything else from that pin.
+
+**Resolution:** the client-side guard now refuses **only** a save still in flight (this tab's own double-submit). A completed duplicate is submitted normally and the server dedupe answers — the pending card becomes the real ticket, exactly as it does for a fresh one. Duplicate protection is unchanged: the same canvas, URL, summary, text change, selector and position within 30 minutes still collapses to one ticket, because the server decides that, not the form. Filing a second, genuinely different ticket from the same pin means changing the summary or the element, as before.
+
+**Rejected alternatives:** keeping the error (reports a decision the reviewer cannot act on, and blocks unrelated work); shortening the dedupe window (weakens the lost-reply protection, which is the reason the dedupe exists); adding a "file anyway" bypass (the reviewer's intent and a retry are indistinguishable at submit time — that is precisely what the dedupe is for).
+
+**Applies to:** `src/bookmarklet/form.js`, `src/bookmarklet/index.js`; SPEC §10.5; CONTRACTS §3.3.
+
 ## How to update this file
 
 When a decision is resolved:
