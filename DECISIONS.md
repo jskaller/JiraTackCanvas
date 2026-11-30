@@ -1106,15 +1106,15 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/extension/background.js`, `src/extension/bridge.js`, `src/bookmarklet/recording.js`; CONTRACTS §5.2.
 
-### D66 — Mint the tab stream inside the offscreen document
+### D66 — Recording start: worker-minted stream, bounded audio
 
 **Status:** Resolved (2026-11-30)
 
-**Question:** breadcrumbs (D65) proved where the crash-free hangs happened but not the last one: an attempt died at `offscreen-start-sent` — the worker had dispatched the start, and the offscreen document never replied with either `started` or an error. The stream id was minted by the worker via `chrome.tabCapture.getMediaStreamId` and then handed to the offscreen document, which is a different extension context.
+**Question:** breadcrumbs (D65) showed an attempt dying at `offscreen-start-sent` — the worker dispatched the start and the offscreen document never replied. Minting the id inside the offscreen document instead settled it: it failed immediately with "The current tab could not be captured", so **that document cannot call `tabCapture`** in Brave, and the worker's id was never the problem.
 
-**Resolution:** the offscreen document now mints the stream id itself, in the same context that calls `getUserMedia`, and the worker sends only `{ targetTabId }`. The worker-minted id is kept as a fallback for builds where the document cannot call `tabCapture`. Three timeouts make every remaining failure visible instead of silent: 3 s for the stream id, 8 s for `getUserMedia`, and the existing 12 s worker watchdog. Each offscreen step writes a `offscreen:*` breadcrumb, so the next failure names the exact line rather than a timeout.
+**Resolution:** the worker mints the stream id again (`getMediaStreamId-ok` always appeared in the traces) and the offscreen document uses it directly, keeping its own mint only for builds where none was supplied. The real hang was `getUserMedia({ audio: true, video: tab })`: tab audio needs extra consent and in some Chromium builds the call **hangs instead of rejecting**, which is why the document never answered and why an already-rejected-audio fallback never ran. Audio now gets 2 s and then the recorder takes **video-only**, which is the evidence that matters; a late audio stream is released rather than leaked. Remaining timeouts: 8 s for the video-only open, 3 s for a fallback mint, 12 s in the worker. Every offscreen step writes an `offscreen:*` breadcrumb, so any future failure names the line instead of timing out.
 
-**Rejected alternatives:** keeping the worker-minted id and adding only a timeout (it would turn a hang into an error without fixing the cause); moving the whole recorder into the worker (service workers have no DOM or `MediaRecorder`).
+**Rejected alternatives:** video-only always (loses tab audio where it works); raising the audio timeout (it hung indefinitely, so any bound is the same fix with more waiting); moving the recorder into the worker (service workers have no DOM or `MediaRecorder`).
 
 **Applies to:** `src/extension/offscreen.js`, `src/extension/background.js`; CONTRACTS §5.2.
 

@@ -158,19 +158,20 @@ function start(message) {
   reset();
   request = { requestId: message.requestId, tabId: message.tabId };
 
-  // Mint the stream id HERE, in the context that will consume it (D66). A
-  // stream id obtained by the service worker is scoped to the caller, and
-  // handing it to this document is what left getUserMedia hanging with no
-  // reply at all. The worker still passes one as a fallback for builds where
-  // this document cannot call tabCapture.
+  // The worker mints the stream id (it works there, D66); this document only
+  // mints its own when the worker could not supply one.
+  if (message.streamId) {
+    trace('offscreen-stream-id', 'worker');
+    openStream(message, message.streamId);
+    return;
+  }
   obtainStreamId(message.tabId, function (ownId) {
-    var streamId = ownId || message.streamId;
-    trace('offscreen-stream-id', ownId ? 'own' : (streamId ? 'worker' : 'none'));
-    if (!streamId) {
+    trace('offscreen-stream-id', ownId ? 'own' : 'none');
+    if (!ownId) {
       failStart(message.requestId, message.tabId, 'The current tab could not be captured.');
       return;
     }
-    openStream(message, streamId);
+    openStream(message, ownId);
   });
 }
 
@@ -212,6 +213,38 @@ function failStart(requestId, tabId, text) {
   });
 }
 
+/**
+ * Race a promise against a timeout without leaking a late stream (D66).
+ * Resolves `{ value }`, `{ error }` or `{ timeout: true }` exactly once.
+ */
+function raceTimeout(promise, ms) {
+  return new Promise(function (resolve) {
+    var settled = false;
+    var timer = setTimeout(function () {
+      if (settled) return;
+      settled = true;
+      resolve({ timeout: true });
+    }, ms);
+    promise.then(function (value) {
+      if (settled) {
+        // Arrived after we gave up: release it instead of leaking a stream.
+        if (value && typeof value.getTracks === 'function') {
+          value.getTracks().forEach(function (track) { try { track.stop(); } catch (e) { /* ignore */ } });
+        }
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      resolve({ value: value });
+    }, function (error) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ error: error });
+    });
+  });
+}
+
 function openStream(message, streamId) {
   var video = {
     mandatory: {
@@ -220,85 +253,82 @@ function openStream(message, streamId) {
     },
   };
 
-  // getUserMedia can hang with neither resolve nor reject (a denied tab
-  // capture in some Chromium builds). Without this the document stays
-  // "pending" forever and reports nothing, which is exactly the silence that
-  // blocked diagnosis (D66).
-  var settled = false;
-  var gumTimer = setTimeout(function () {
-    if (settled) return;
-    settled = true;
-    failStart(message.requestId, message.tabId, 'The current tab could not be captured.');
-  }, 8000);
-  function done() {
-    if (settled) return false;
-    settled = true;
-    clearTimeout(gumTimer);
-    return true;
+  function startRecording(mediaStream, mode) {
+    trace('gum-resolved', mode);
+    if (!request || request.requestId !== message.requestId) {
+      // Superseded by a stop while the stream was opening: release it
+      // instead of recording into the void (D64).
+      mediaStream.getTracks().forEach(function (track) { try { track.stop(); } catch (e) { /* ignore */ } });
+      return;
+    }
+    stream = mediaStream;
+    var mimeType = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm']
+      .find(function (type) { return MediaRecorder.isTypeSupported(type); });
+    if (!mimeType) {
+      finish();
+      return;
+    }
+    try {
+      recorder = new MediaRecorder(stream, { mimeType: mimeType, videoBitsPerSecond: 1500000 });
+    } catch (e) {
+      failStart(message.requestId, message.tabId, 'This browser could not start the recorder.');
+      return;
+    }
+    chunks = [];
+    recorder.addEventListener('dataavailable', function (event) {
+      if (event.data && event.data.size) chunks.push(event.data);
+    });
+    recorder.addEventListener('stop', finish);
+    stream.getVideoTracks().forEach(function (track) {
+      track.addEventListener('ended', stop);
+    });
+    try {
+      recorder.start();
+    } catch (e) {
+      failStart(message.requestId, message.tabId, 'This browser could not start the recorder.');
+      return;
+    }
+    timer = setTimeout(stop, 60000);
+    trace('recording-started', mode);
+    send({
+      type: 'jiratack-offscreen-started',
+      requestId: request.requestId,
+      tabId: request.tabId,
+    });
   }
 
-  trace('gum-calling');
-  navigator.mediaDevices.getUserMedia({ audio: true, video: video })
-    .catch(function () {
-      trace('gum-audio-failed', 'retrying video-only');
-      return navigator.mediaDevices.getUserMedia({ audio: false, video: video });
-    })
-    .then(function (mediaStream) {
-      if (!done()) {
-        if (mediaStream) {
-          mediaStream.getTracks().forEach(function (track) { try { track.stop(); } catch (e) {} });
-        }
+  // Tab audio needs extra consent and, in some Chromium builds, its
+  // getUserMedia HANGS instead of rejecting — which is what left every
+  // recording silent (D66). Give audio 2 s; then take video-only, which is
+  // the evidence that matters, rather than hanging on it.
+  trace('gum-calling', 'audio+video');
+  raceTimeout(navigator.mediaDevices.getUserMedia({ audio: true, video: video }), 2000)
+    .then(function (first) {
+      if (first.value) {
+        startRecording(first.value, 'audio+video');
         return;
       }
-      trace('gum-resolved');
-      if (!request || request.requestId !== message.requestId) {
-        // Superseded by a stop while the stream was opening: release it
-        // instead of recording into the void (D64).
-        if (mediaStream) {
-          mediaStream.getTracks().forEach(function (track) { try { track.stop(); } catch (e) {} });
-        }
-        return;
-      }
-      stream = mediaStream;
-      var mimeType = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm']
-        .find(function (type) { return MediaRecorder.isTypeSupported(type); });
-      if (!mimeType) {
-        finish();
-        return;
-      }
-      recorder = new MediaRecorder(stream, { mimeType: mimeType, videoBitsPerSecond: 1500000 });
-      chunks = [];
-      recorder.addEventListener('dataavailable', function (event) {
-        if (event.data && event.data.size) chunks.push(event.data);
-      });
-      recorder.addEventListener('stop', finish);
-      stream.getVideoTracks().forEach(function (track) {
-        track.addEventListener('ended', stop);
-      });
-      recorder.start();
-      timer = setTimeout(stop, 60000);
-      send({
-        type: 'jiratack-offscreen-started',
-        requestId: request.requestId,
-        tabId: request.tabId,
-      });
+      trace('gum-audio-fallback', first.timeout ? 'audio timed out' : ((first.error && first.error.message) || 'audio refused'));
+      if (!request || request.requestId !== message.requestId) return;
+      return raceTimeout(navigator.mediaDevices.getUserMedia({ audio: false, video: video }), 8000)
+        .then(function (second) {
+          if (second.value) {
+            startRecording(second.value, 'video-only');
+            return;
+          }
+          trace('gum-failed', second.timeout ? 'video timed out' : ((second.error && second.error.message) || ''));
+          if (!request || request.requestId !== message.requestId) return;
+          failStart(
+            message.requestId,
+            message.tabId,
+            second.timeout ? 'The current tab could not be captured.' : ((second.error && second.error.message) || 'The current tab could not be recorded.'),
+          );
+        });
     })
     .catch(function (error) {
-      // Like the resolve branch, this belongs to the request that opened it:
-      // a late rejection must not kill a healthy successor (D64).
-      if (!done()) return;
       if (!request || request.requestId !== message.requestId) return;
-      var current = request;
-      reset();
-      stopStream();
-      request = null;
-      trace('gum-rejected', (error && error.message) || '');
-      send({
-        type: 'jiratack-offscreen-error',
-        requestId: current.requestId,
-        tabId: current.tabId,
-        message: (error && error.message) || 'The current tab could not be recorded.',
-      });
+      trace('gum-threw', (error && error.message) || '');
+      failStart(message.requestId, message.tabId, (error && error.message) || 'The current tab could not be recorded.');
     });
 }
 

@@ -1275,19 +1275,33 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         });
         return;
       }
-      recordBreadcrumb('offscreen-will-mint-stream-id');
-      watchPendingRecordStart(requestId, tabId);
-      // No getMediaStreamId here (D66): the offscreen document mints the id
-      // in the same context that calls getUserMedia. An id minted by the
-      // worker is scoped to the worker and left the handoff hanging.
-      chrome.runtime.sendMessage({
-        type: 'jiratack-offscreen-start',
-        requestId: requestId,
-        tabId: tabId,
-      }, function () {
-        void chrome.runtime.lastError;
+      // Mint here as well: the worker-minted id is the one that works (D66
+      // proved the offscreen document cannot mint in Brave), and the
+      // document's own attempt is only a fallback.
+      recordBreadcrumb('getMediaStreamId-calling');
+      chrome.tabCapture.getMediaStreamId({ targetTabId: tabId }, function (streamId) {
+        var error = chrome.runtime.lastError;
+        if (error || !streamId) {
+          recordBreadcrumb('getMediaStreamId-failed', error ? error.message : 'no stream id');
+          sendToTab(tabId, {
+            type: 'jiratack-record-error',
+            requestId: requestId,
+            message: error ? error.message : 'The current tab could not be captured.',
+          });
+          return;
+        }
+        recordBreadcrumb('getMediaStreamId-ok');
+        watchPendingRecordStart(requestId, tabId);
+        chrome.runtime.sendMessage({
+          type: 'jiratack-offscreen-start',
+          streamId: streamId,
+          requestId: requestId,
+          tabId: tabId,
+        }, function () {
+          void chrome.runtime.lastError;
+        });
+        recordBreadcrumb('offscreen-start-sent');
       });
-      recordBreadcrumb('offscreen-start-sent');
     });
     return;
   }
