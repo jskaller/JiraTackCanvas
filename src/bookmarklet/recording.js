@@ -180,6 +180,13 @@ export function recordCurrentTab(options = {}) {
     if (!started) {
       jlog('[JiraTack] recording: start timed out waiting for the extension');
       tabRecordingBroken = true;
+      // Release any pending offscreen start so the next attempt is not
+      // poisoned by it (the offscreen stop clears a recorder-less request).
+      try {
+        window.postMessage({ source: 'jiratack', type: 'record-stop', requestId }, '*');
+      } catch (e) {
+        // The extension is gone; the start timeout already reported it.
+      }
       fail('The current tab could not be recorded.');
     }
   }, START_TIMEOUT_MS);

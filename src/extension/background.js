@@ -782,6 +782,40 @@ function sendToTab(tabId, payload) {
   });
 }
 
+// A record start that never answers must not hang the page until its own
+// timeout, nor wedge the offscreen document: if nothing comes back, fail
+// the tab explicitly and release any pending start (D64).
+var RECORD_START_TIMEOUT_MS = 12000;
+var pendingRecordStarts = {};
+
+function clearPendingRecordStart(requestId) {
+  var pending = requestId && pendingRecordStarts[requestId];
+  if (pending) {
+    try { clearTimeout(pending.timer); } catch (e) { /* ignore */ }
+    delete pendingRecordStarts[requestId];
+  }
+}
+
+function watchPendingRecordStart(requestId, tabId) {
+  clearPendingRecordStart(requestId);
+  var timer = setTimeout(function () {
+    delete pendingRecordStarts[requestId];
+    sendToTab(tabId, {
+      type: 'jiratack-record-error',
+      requestId: requestId,
+      message: 'The recording did not start in time. Try again.',
+    });
+    try {
+      chrome.runtime.sendMessage({ type: 'jiratack-offscreen-stop', requestId: requestId, tabId: tabId }, function () {
+        void chrome.runtime.lastError;
+      });
+    } catch (e) {
+      // The offscreen document is gone; there is nothing to release.
+    }
+  }, RECORD_START_TIMEOUT_MS);
+  pendingRecordStarts[requestId] = { tabId: tabId, timer: timer };
+}
+
 function reportResize(tabId, ok, width, message) {
   sendToTab(tabId, {
     type: 'jiratack-resize-result',
@@ -1230,6 +1264,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
           });
           return;
         }
+        watchPendingRecordStart(requestId, tabId);
         chrome.runtime.sendMessage({
           type: 'jiratack-offscreen-start',
           streamId: streamId,
@@ -1244,6 +1279,9 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   if (message.type === 'jiratack-record-stop' && sender && sender.tab) {
+    // The stop supersedes any pending start for this request: disarm the
+    // watchdog so it cannot kill a successor's live recorder (D64).
+    clearPendingRecordStart(message.requestId);
     chrome.runtime.sendMessage({
       type: 'jiratack-offscreen-stop',
       requestId: message.requestId,
@@ -1258,6 +1296,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     || message.type === 'jiratack-offscreen-result'
     || message.type === 'jiratack-offscreen-result-chunk'
     || message.type === 'jiratack-offscreen-error') {
+    clearPendingRecordStart(message.requestId);
     sendToTab(message.tabId, {
       type: message.type.replace('jiratack-offscreen-', 'jiratack-record-'),
       requestId: message.requestId,

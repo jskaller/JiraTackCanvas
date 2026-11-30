@@ -115,8 +115,20 @@ function stop() {
   }
 }
 
+/**
+ * Release a start that never produced a recorder (hung or denied
+ * getUserMedia). Without this, `request` stays set forever and every later
+ * recording fails with "already in progress" — a wedged offscreen document
+ * that only a reload clears (D64).
+ */
+function abandon() {
+  reset();
+  stopStream();
+  request = null;
+}
+
 function start(message) {
-  if (recorder) {
+  if (recorder || request) {
     send({
       type: 'jiratack-offscreen-error',
       requestId: message.requestId,
@@ -140,6 +152,14 @@ function start(message) {
       return navigator.mediaDevices.getUserMedia({ audio: false, video: video });
     })
     .then(function (mediaStream) {
+      if (!request || request.requestId !== message.requestId) {
+        // Superseded by a stop while the stream was opening: release it
+        // instead of recording into the void (D64).
+        if (mediaStream) {
+          mediaStream.getTracks().forEach(function (track) { try { track.stop(); } catch (e) {} });
+        }
+        return;
+      }
       stream = mediaStream;
       var mimeType = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm']
         .find(function (type) { return MediaRecorder.isTypeSupported(type); });
@@ -165,11 +185,13 @@ function start(message) {
       });
     })
     .catch(function (error) {
+      // Like the resolve branch, this belongs to the request that opened it:
+      // a late rejection must not kill a healthy successor (D64).
+      if (!request || request.requestId !== message.requestId) return;
       var current = request;
       reset();
       stopStream();
       request = null;
-      if (!current) return;
       send({
         type: 'jiratack-offscreen-error',
         requestId: current.requestId,
@@ -217,7 +239,17 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     return;
   }
   if (message.type === 'jiratack-offscreen-stop') {
-    stop();
+    // Stops name a request: a watchdog stop for a superseded request must
+    // not kill its successor's live recorder (D64).
+    if (message.requestId && request && message.requestId !== request.requestId) {
+      sendResponse({ ok: true });
+      return;
+    }
+    // A stop with no recorder means the start never finished opening the
+    // stream: release the pending request so the next attempt is not
+    // poisoned by it (D64). A live recorder stops and reports via finish().
+    if (recorder) stop();
+    else abandon();
     sendResponse({ ok: true });
   }
 });

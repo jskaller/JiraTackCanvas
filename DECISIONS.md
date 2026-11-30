@@ -1082,6 +1082,18 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/extension/offscreen.js`, `src/extension/background.js`, `src/extension/bridge.js`, `src/bookmarklet/recording.js`, `src/bookmarklet/recording.test.js`; CONTRACTS §5.2; SPEC §10.5.
 
+### D64 — Un-wedging a hung record start
+
+**Status:** Resolved (2026-11-29)
+
+**Question:** on one setup the tab path never answers record-start at all — no error, no result — while screenshots and API calls work. A hung `getUserMedia` left the offscreen `request` set forever, so every later attempt failed instantly with "already in progress" until a reload, and the page waited out its own 6-second timeout with no explicit reason.
+
+**Resolution:** the offscreen stop now always releases a recorder-less pending start (and a late-resolving stream is released instead of recorded into the void); a start arriving while one is pending still reports "already in progress" to preserve single-flight. The worker watches each forwarded start and, after 12 seconds of silence, errors the tab explicitly and sends an offscreen stop to unwedge it. The page posts a record-stop when its own 6-second start timeout fires. None of this changes the healthy path — timers only fire when something is already wrong. Accepted cost: a start slower than 6 seconds (cold offscreen on a slow machine) fails over to the picker even though it might have succeeded, and the session-sticky flag keeps it there until reload.
+
+**Rejected alternatives:** treating "already in progress" as a broken path (it is the correct transient signal while a recording runs; the fix makes it transient again instead); shortening the page timeout below the offscreen cold-start budget (slow machines would false-positive into the picker).
+
+**Applies to:** `src/extension/offscreen.js`, `src/extension/background.js`, `src/bookmarklet/recording.js`, `src/bookmarklet/recording.test.js`; CONTRACTS §5.2.
+
 ## How to update this file
 
 When a decision is resolved:

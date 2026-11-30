@@ -167,6 +167,8 @@ function useStubWorld(world) {
 }
 
 // A start that never answers marks the path broken too (fresh module state).
+// Registration order is start timeout, then start post: run both in real
+// order and assert the stop names the same request the start did.
 {
   const world = stubPageWorld();
   const restore = useStubWorld(world);
@@ -175,10 +177,18 @@ function useStubWorld(world) {
     assert.equal(fresh.isTabRecordingBroken(), false);
     let error = null;
     fresh.recordCurrentTab({ onError: (message) => { error = message; } });
-    // Run only the start timeout; the start post stays queued behind it.
+    assert.equal(world.timers.length, 2);
+    world.timers[1]();
+    assert.equal(world.posted.length, 1);
+    assert.equal(world.posted[0].type, 'record-start');
+    const startedId = world.posted[0].requestId;
     world.timers[0]();
     assert.ok(error, 'times out');
     assert.equal(fresh.isTabRecordingBroken(), true);
+    // The timeout also releases any pending offscreen start, for the same id.
+    const stops = world.posted.filter((message) => message.type === 'record-stop');
+    assert.equal(stops.length, 1);
+    assert.equal(stops[0].requestId, startedId);
   } finally {
     restore();
   }
