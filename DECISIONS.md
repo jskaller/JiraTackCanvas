@@ -1144,6 +1144,18 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/bookmarklet/form.js`, `src/bookmarklet/recording.js`, `src/extension/background.js`; SPEC §10.5.
 
+### D69 — Recorder override for diagnosis
+
+**Status:** Resolved (2026-11-30)
+
+**Question:** a video create crashes in the extension in plain Chrome, while the bookmarklet — same server path, same chunked upload, no extension — works. That leaves two extension-only suspects, and they need separating: the silent tab capture (`tabCapture` → offscreen recorder) and the bridge carrying video-sized chunks to the worker.
+
+**Resolution:** `?jiratack_record=picker` forces the in-page recorder inside the extension (`?jiratack_record=tab` forces the silent one). The active path is logged (`recording: tab path` / `recording: picker path`). This is a permanent escape hatch, not a temporary patch: any future tab-capture fault has a working recorder one query parameter away. The default is unchanged.
+
+**Rejected alternatives:** a build that removes the silent path (destroys the feature to diagnose it — rejected by the reviewer, correctly); guessing between the two suspects (already tried, and wrong twice).
+
+**Applies to:** `src/bookmarklet/index.js`, `src/bookmarklet/recording.js`, `src/bookmarklet/form.js`; SPEC §10.5.
+
 ## How to update this file
 
 When a decision is resolved:

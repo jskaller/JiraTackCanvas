@@ -37,9 +37,15 @@ export function createRecordingAccumulator(total) {
   };
 }
 
-export function supportsTabRecording(config) {  return Boolean(
+export function supportsTabRecording(config) {
+  return Boolean(
     config
     && config.channel === 'extension'
+    // Escape hatch (D69): `?jiratack_record=picker` forces the in-page
+    // recorder inside the extension. It exists because the silent path and
+    // the bridge transport are separate failure domains, and only one of them
+    // can be exercised this way.
+    && config.recordMode !== 'picker'
     && typeof window !== 'undefined'
     && window.top === window,
   );

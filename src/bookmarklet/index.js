@@ -2423,6 +2423,16 @@ async function init(config) {
     return;
   }
 
+  // Recorder override (D69): `?jiratack_record=picker` forces the in-page
+  // picker inside the extension, which separates the silent tab capture from
+  // the bridge transport when diagnosing a recording fault.
+  try {
+    const recordMode = new URLSearchParams(window.location.search).get('jiratack_record');
+    if (recordMode === 'picker' || recordMode === 'tab') config = { ...config, recordMode };
+  } catch (e) {
+    // No URL API; keep the extension's default.
+  }
+
   // A safe, token-bearing view for the extension to enroll itself from (D39):
   // clicking the toolbar button on this page connects without any paste. The
   // bootstrap already used this token on the page, so this exposes nothing new.

@@ -608,6 +608,7 @@ export function renderTicketForm(container, options) {
   }
 
   function startTabRecording() {
+    jlog(`[JiraTack] recording: tab path (mode=${config.recordMode || 'default'})`);
     videoButton.disabled = true;
     videoStatus.textContent = 'Starting recording…';
     let started = false;
@@ -728,7 +729,11 @@ export function renderTicketForm(container, options) {
       return;
     }
     if (supportsTabRecording(config)) startTabRecording();
-    else startPickerRecording();
+    else {
+      // Say which recorder ran: the two paths fail differently (D69).
+      jlog(`[JiraTack] recording: picker path (mode=${config.recordMode || 'default'}, channel=${config.channel || 'bookmarklet'})`);
+      startPickerRecording();
+    }
   });
 
   evidenceSection.appendChild(attachRow);
