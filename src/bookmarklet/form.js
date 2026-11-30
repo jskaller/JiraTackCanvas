@@ -614,6 +614,7 @@ export function renderTicketForm(container, options) {
     let started = false;
 
     recording = recordCurrentTab({
+      mode: config.recordMode || null,
       onStatus(state) {
         if (state === 'recording') {
           started = true;
@@ -729,8 +730,7 @@ export function renderTicketForm(container, options) {
       return;
     }
     if (supportsTabRecording(config)) startTabRecording();
-    else {
-      // Say which recorder ran: the two paths fail differently (D69).
+    else {      // Say which recorder ran: the two paths fail differently (D69).
       jlog(`[JiraTack] recording: picker path (mode=${config.recordMode || 'default'}, channel=${config.channel || 'bookmarklet'})`);
       startPickerRecording();
     }

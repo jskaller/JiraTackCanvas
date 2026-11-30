@@ -35,6 +35,9 @@ window.addEventListener('message', function (event) {
       chrome.runtime.sendMessage({
         type: messageType,
         requestId: data.requestId,
+        // Diagnostic mode for the silent recorder (D70): only the values the
+        // offscreen document understands, never arbitrary page input.
+        mode: (data.mode === 'probe' || data.mode === 'videoonly') ? data.mode : null,
       }, function () {
         void chrome.runtime.lastError;
       });

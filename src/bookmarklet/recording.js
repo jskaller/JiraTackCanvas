@@ -63,7 +63,7 @@ export function isTabRecordingBroken() {
 }
 
 export function recordCurrentTab(options = {}) {
-  const { onStatus, onResult, onError } = options;
+  const { onStatus, onResult, onError, mode } = options;
   if (tabRecordingBroken) {
     // Deferred like every other failure: the caller assigns the returned
     // controller first, and a synchronous onError would corrupt it (the form
@@ -214,7 +214,7 @@ export function recordCurrentTab(options = {}) {
       // Ask where the previous attempt died before starting this one: the
       // worker's breadcrumb survives a crash (D65).
       window.postMessage({ source: 'jiratack', type: 'record-trace', requestId }, '*');
-      window.postMessage({ source: 'jiratack', type: 'record-start', requestId }, '*');
+      window.postMessage({ source: 'jiratack', type: 'record-start', requestId, mode: mode || null }, '*');
     } catch (e) {
       fail('The current tab could not be recorded.');
     }

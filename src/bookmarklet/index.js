@@ -2428,7 +2428,9 @@ async function init(config) {
   // the bridge transport when diagnosing a recording fault.
   try {
     const recordMode = new URLSearchParams(window.location.search).get('jiratack_record');
-    if (recordMode === 'picker' || recordMode === 'tab') config = { ...config, recordMode };
+    if (recordMode && ['picker', 'tab', 'probe', 'videoonly'].includes(recordMode)) {
+      config = { ...config, recordMode };
+    }
   } catch (e) {
     // No URL API; keep the extension's default.
   }

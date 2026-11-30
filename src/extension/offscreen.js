@@ -158,6 +158,15 @@ function start(message) {
   reset();
   request = { requestId: message.requestId, tabId: message.tabId };
 
+  // Diagnostic probe (D70): obtain the stream id and report, without ever
+  // calling getUserMedia. If this crashes, the tabCapture API is fatal on its
+  // own; if it survives, the stream open is what kills the tab.
+  if (message.mode === 'probe') {
+    trace('probe-start', 'tab ' + message.tabId);
+    failStart(message.requestId, message.tabId, 'Probe: stream id obtained, getUserMedia skipped.');
+    return;
+  }
+
   // The worker mints the stream id (it works there, D66); this document only
   // mints its own when the worker could not supply one.
   if (message.streamId) {
@@ -301,6 +310,27 @@ function openStream(message, streamId) {
   // getUserMedia HANGS instead of rejecting — which is what left every
   // recording silent (D66). Give audio 2 s; then take video-only, which is
   // the evidence that matters, rather than hanging on it.
+  // Tab audio needs extra consent, and requesting it on a tab stream is one
+  // of the two things that can kill the tab outright (D70) — the probe modes
+  // exist to tell them apart. `videoonly` skips the audio attempt entirely.
+  if (message.mode === 'videoonly') {
+    trace('gum-calling', 'video-only (mode)');
+    raceTimeout(navigator.mediaDevices.getUserMedia({ audio: false, video: video }), 8000)
+      .then(function (only) {
+        if (only.value) {
+          startRecording(only.value, 'video-only');
+          return;
+        }
+        if (!request || request.requestId !== message.requestId) return;
+        failStart(
+          message.requestId,
+          message.tabId,
+          only.timeout ? 'The current tab could not be captured.' : ((only.error && only.error.message) || 'The current tab could not be recorded.'),
+        );
+      });
+    return;
+  }
+
   trace('gum-calling', 'audio+video');
   raceTimeout(navigator.mediaDevices.getUserMedia({ audio: true, video: video }), 2000)
     .then(function (first) {

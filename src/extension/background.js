@@ -1303,6 +1303,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
           streamId: streamId,
           requestId: requestId,
           tabId: tabId,
+          mode: message.mode || null,
         }, function () {
           void chrome.runtime.lastError;
         });

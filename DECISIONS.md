@@ -1156,6 +1156,20 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/bookmarklet/index.js`, `src/bookmarklet/recording.js`, `src/bookmarklet/form.js`; SPEC §10.5.
 
+### D70 — Bisecting the silent recorder
+
+**Status:** Open — bisect shipped, cause not yet known (2026-11-30)
+
+**Question:** the extension crashes **at Record screen** in plain Chrome, before any ticket exists. The picker inside the same extension works, so the browser, the bridge, the chunked upload and the server are all exonerated; the fault is in `tabCapture` → offscreen start. Two things happen there, and they need separating: `chrome.tabCapture.getMediaStreamId` in the worker, and `getUserMedia({ audio, video: tab })` in the offscreen document.
+
+**Resolution (of the diagnosis so far):** two probes behind the existing query parameter:
+- `?jiratack_record=probe` obtains the stream id and reports **without** calling `getUserMedia`. A crash here means the `tabCapture` API itself is fatal; survival means the stream open is.
+- `?jiratack_record=videoonly` skips the tab-audio request, which is the other thing known to kill a tab stream.
+
+**Rejected alternatives:** defaulting to the picker (removes a working silent path on a hunch — rejected by the reviewer, correctly); more timeouts (the failure is an immediate process death, not a hang).
+
+**Applies to:** `src/bookmarklet/index.js`, `src/bookmarklet/recording.js`, `src/bookmarklet/form.js`, `src/extension/bridge.js`, `src/extension/background.js`, `src/extension/offscreen.js`; SPEC §10.5.
+
 ## How to update this file
 
 When a decision is resolved:
