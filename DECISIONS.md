@@ -1130,17 +1130,19 @@ contradicts "leave Jira alone"); gating Run as well (blocks read-only diagnosis)
 
 **Applies to:** `src/bookmarklet/transport.js`, `src/bookmarklet/transport.test.js`, `src/webtrigger/actions/createIssue.js`, `src/webtrigger/actions/createIssue.test.js`; CONTRACTS §3.3.
 
-### D68 — Recording size is bounded, and the API relay cannot kill the worker
+### D68 — Browser crash on create with a recording (open, cause unknown)
 
-**Status:** Resolved (2026-11-30)
+**Status:** Open — instrumented, not fixed (2026-11-30)
 
-**Question:** a create with a video attached took the **whole browser** down. A 60-second recording at 1.5 Mbps becomes a ~15 MB WebM, which is ~20 MB as base64 and roughly 40 MB as a JavaScript string; the form held it, copied it into the video preview via `src`, copied it into the draft, then sliced it into chunks that each crossed the page→bridge→worker hop. That is memory exhaustion, not a logic error.
+**Question:** a create with a ~12-second recording attached crashed the **whole browser**, not just the extension.
 
-**Resolution:** the recording is bounded at the source and at the door — 20 seconds and 700 kbps in both recorders, a hard refusal above ~2.6 MB with a message telling the reviewer to record a shorter clip, and the preview uses an object URL so the binary never sits in the DOM as a string. The save log states the recording size, so any future crash can be correlated instead of guessed. Separately, the worker's API relay gained the missing handler for a failed `response.text()`, and every non-chunk API call writes a breadcrumb (`api:<action>`), so a worker death during a save names the call.
+**Correction:** an earlier revision of this entry claimed memory exhaustion and capped recording at 20 s / 700 kbps. That was wrong: 12 s at 1.5 Mbps is ~2.3 MB (~3 MB base64), which cannot exhaust a browser. The caps were derived from the 60-second maximum rather than from the recording actually made, and have been **reverted** — do not re-cap duration or bitrate to chase this.
 
-**Rejected alternatives:** disabling recording entirely (it works now; the fix is bounding it); keeping 60 seconds and only lowering bitrate (a busy page blows past any bitrate assumption); waiting for a streaming upload design first (this is the stop-the-bleeding change; streaming remains the proper follow-up).
+**What is kept (useful regardless of cause):** the video preview uses an object URL, so the binary never sits in the DOM as a string; the save log reports the recording size (`save: starting (recording X MB, files N)`), so any future crash can be correlated with the actual bytes; the worker's API relay gained the missing handler for a failed `response.text()`, which could otherwise terminate it mid-request; every non-chunk API call writes an `api:<action>` breadcrumb.
 
-**Applies to:** `src/extension/offscreen.js`, `src/extension/background.js`, `src/bookmarklet/form.js`, `src/bookmarklet/recording.js`; SPEC §10.5.
+**Next evidence needed:** `brave://crashes` names the process that died (browser, renderer, extension). A page-level log cannot survive a browser crash, so the crash report — not our own logging — is the artifact that will place this.
+
+**Applies to:** `src/bookmarklet/form.js`, `src/bookmarklet/recording.js`, `src/extension/background.js`; SPEC §10.5.
 
 ## How to update this file
 

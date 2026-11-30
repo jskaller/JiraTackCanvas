@@ -538,12 +538,12 @@ export function renderTicketForm(container, options) {
   evidenceList.appendChild(videoStatus);
   evidenceList.appendChild(videoPreview);
 
-  // A recording is held as a base64 string, which is ~1.4x the video and two
-  // bytes per character in memory. Capped at 60s and 1.5 Mbps that reached
-  // ~15 MB, and copying it into the preview, the draft and the chunker took
-  // the whole browser down (D68). 20s at 700 kbps stays under ~2 MB, which is
-  // ample evidence and cannot exhaust memory.
-  const MAX_RECORDING_CHARS = 3500000;
+  // A recording is held as a base64 string, which is ~1.37x the video and two
+  // bytes per character in memory. This is only a sanity ceiling: a 12-second
+  // clip is ~2 MB and crashed the browser anyway, so size is NOT the cause
+  // (D68 was based on a wrong extrapolation). Do not re-cap duration or
+  // bitrate to chase that crash.
+  const MAX_RECORDING_CHARS = 40000000;
 
   function setRecordedDataUrl(dataUrl) {
     if (dataUrl.length > MAX_RECORDING_CHARS) {
@@ -551,7 +551,7 @@ export function renderTicketForm(container, options) {
       videoBlob = null;
       videoPreview.removeAttribute('src');
       videoPreview.style.display = 'none';
-      showError('That recording is too large to attach. Record a shorter clip (about 20 seconds).');
+      showError('That recording is too large to attach. Record a shorter clip.');
       return;
     }
     videoDataUrl = dataUrl;
@@ -573,12 +573,12 @@ export function renderTicketForm(container, options) {
   }
 
   function setRecordedBlob(blob) {
-    if (blob.size > 2600000) {
+    if (blob.size > 30000000) {
       videoBlob = null;
       videoDataUrl = null;
       videoPreview.removeAttribute('src');
       videoPreview.style.display = 'none';
-      showError('That recording is too large to attach. Record a shorter clip (about 20 seconds).');
+      showError('That recording is too large to attach. Record a shorter clip.');
       return;
     }
     videoBlob = blob;
@@ -617,7 +617,7 @@ export function renderTicketForm(container, options) {
         if (state === 'recording') {
           started = true;
           setRecordButtonRecording();
-          videoStatus.textContent = 'Recording the current tab. Stops after 20 seconds.';
+          videoStatus.textContent = 'Recording the current tab. Stops after 60 seconds.';
         } else if (state === 'stopping') {
           videoButton.disabled = true;
           videoStatus.textContent = 'Finishing recording…';
@@ -677,7 +677,7 @@ export function renderTicketForm(container, options) {
       return;
     }
 
-    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 700000 });
+    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 1500000 });
     const chunks = [];
     recorder.addEventListener('dataavailable', (event) => {
       if (event.data && event.data.size) chunks.push(event.data);
@@ -716,8 +716,8 @@ export function renderTicketForm(container, options) {
     stream.getVideoTracks().forEach((track) => track.addEventListener('ended', stop));
     recorder.start();
     setRecordButtonRecording();
-    videoStatus.textContent = 'Recording… stops after 20 seconds.';
-    pickerStopTimer = window.setTimeout(stop, 20000);
+    videoStatus.textContent = 'Recording… stops after 60 seconds.';
+    pickerStopTimer = window.setTimeout(stop, 60000);
   }
 
   videoButton.addEventListener('click', () => {
