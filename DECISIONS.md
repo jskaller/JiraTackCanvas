@@ -1172,13 +1172,13 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 ### D71 — Reverted: the form's duplicate refusal was not the problem
 
-**Status:** Reverted (2026-11-30)
+**Status:** Parked — did not reproduce (2026-11-30)
 
-**What was changed:** the form stopped refusing a completed duplicate, leaving the decision to the server.
+**What was changed:** the form's completed-duplicate refusal was briefly removed (5.212.0). That answered a question nobody asked — the report was that a duplicate was detected at all — and hid the symptom instead of explaining it, so it was reverted in 5.213.0. The form refuses a completed duplicate exactly as before.
 
-**Why it was wrong:** it answered a question nobody asked. The report was a duplicate being detected at all, not the wording of the refusal. Changing the behaviour also hid the symptom instead of explaining it, so it has been reverted and the form refuses a completed duplicate exactly as before.
+**Where it stands:** the refusal did not reproduce on a fresh attempt, so no logic was changed on an unreproducible symptom. The identity behind every submit is now logged — canvas, URL, summary, text change, selector, pin position — and a refusal adds the stored signature, its timestamp and the new one. If it recurs, those four lines name the field that matched, or show that the stored record was stale, without guesswork.
 
-**Still open (the real question):** why did the guard report a duplicate on a **single** submission? The guard fires only when the stored `jiratack:last-submit` signature equals the new one, and the signature covers canvas, URL, summary, text change and `place` (`selector || pinPosition`). Every other field — description, project, issue type, priority, assignee, parent, files and the recording — is invisible to it. Whether the stored signature matched legitimately or the guard is comparing something stale is not yet established; the next step is to log both sides on a hit rather than change behaviour.
+**What is known about the check:** it compares one stored `jiratack:last-submit` record (per tab, 30-minute window) and its signature covers only those five fields. Description, project, issue type, priority, assignee, parent, files and the recording are not part of it — so two submissions the reviewer considers different can be classified identical.
 
 **Applies to:** `src/bookmarklet/form.js`, `src/bookmarklet/index.js`; SPEC §10.5.
 
