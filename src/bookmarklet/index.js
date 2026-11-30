@@ -1654,6 +1654,32 @@ function findRecentSubmit(sig) {
 }
 
 /**
+ * Evidence for a duplicate refusal (D71). The guard compares one stored
+ * signature, so when it fires the reviewer is told "already filed" with no
+ * way to see why. Both sides go to the log: the fields that make up a
+ * signature, when the stored one was written, and the raw strings.
+ */
+function logDuplicateCheck(sig, fields, hit) {
+  try {
+    const parts = Object.keys(fields || {}).map((k) => `${k}=${JSON.stringify(fields[k])}`);
+    jlog(`[JiraTack] submit: identity ${parts.join(' ')}`);
+    if (!hit) {
+      jlog('[JiraTack] submit: no stored duplicate');
+      return;
+    }
+    const last = readLastSubmit();
+    const at = last && last.at ? new Date(last.at).toISOString() : 'unknown';
+    jlog(`[JiraTack] submit: duplicate refused against ${hit.key}, stored ${at}`);
+    if (last) {
+      jlog(`[JiraTack] submit: stored sig ${last.sig}`);
+      jlog(`[JiraTack] submit: new sig    ${sig}`);
+    }
+  } catch (e) {
+    // The log must never affect the submit.
+  }
+}
+
+/**
  * A failed response does not prove the ticket was not created: the create may
  * have succeeded and the reply been lost. Look before reopening the form, so a
  * retry cannot produce a duplicate.
@@ -1733,6 +1759,7 @@ function openTicketForm(options) {
     },
     onStartSave: (draft) => startBackgroundSave(draft),
     findRecentSubmit,
+    logDuplicateCheck,
     onSaveFailed: async ({ saveId, error, draft }) => {
       if (!current) return;
       const entry = finishPendingSave(saveId);

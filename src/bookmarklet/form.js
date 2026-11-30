@@ -1082,6 +1082,20 @@ export function renderTicketForm(container, options) {
     });
     if (options.findRecentSubmit) {
       const recent = options.findRecentSubmit(submitSig);
+      // Evidence for a refusal, not a behaviour change (D71): a single
+      // submission reported "already filed" and nothing recorded why.
+      if (options.logDuplicateCheck) {
+        options.logDuplicateCheck(submitSig, {
+          canvas: config && config.canvasId,
+          url: pageUrl,
+          summary,
+          textChange: editOriginal && editReplacement
+            ? { original: editOriginal, suggested: editReplacement }
+            : null,
+          selector: capture && capture.selector,
+          pinPosition: capture && capture.pinPosition,
+        }, recent && recent.key ? recent : null);
+      }
       if (recent && recent.key) {
         showError(`This exact ticket was already filed as ${recent.key}.`);
         return;
