@@ -8,6 +8,8 @@
  *
  * The bookmarklet has no extension APIs and keeps the display picker.
  */
+import { jlog } from './jlog.js';
+
 const START_TIMEOUT_MS = 6000;
 
 // A 60-second recording is ~15 MB base64: one `jiratack-record-result`
@@ -35,8 +37,7 @@ export function createRecordingAccumulator(total) {
   };
 }
 
-export function supportsTabRecording(config) {
-  return Boolean(
+export function supportsTabRecording(config) {  return Boolean(
     config
     && config.channel === 'extension'
     && typeof window !== 'undefined'
@@ -84,6 +85,7 @@ export function recordCurrentTab(options = {}) {
     if (done) return;
     done = true;
     cleanup();
+    jlog(`[JiraTack] recording: failed (${message || 'Recording failed.'})`);
     if (onError) onError(message);
   }
 
@@ -98,14 +100,18 @@ export function recordCurrentTab(options = {}) {
         window.clearTimeout(startTimer);
         startTimer = null;
       }
+      jlog('[JiraTack] recording: tab capture started');
       if (onStatus) onStatus('recording');
       // The offscreen recorder caps at 60s; allow a margin for encoding.
       watchdog = window.setTimeout(() => {
+        jlog('[JiraTack] recording: result timed out waiting for the extension');
         fail('The recording did not finish. Try again.');
       }, 70000);
       return;
     }
     if (data.type === 'jiratack-record-result') {
+      const bytes = typeof data.dataUrl === 'string' ? data.dataUrl.length : 0;
+      jlog(`[JiraTack] recording: single result ${(bytes / 1048576).toFixed(1)} MB`);
       finish(data.dataUrl || null);
       return;
     }
@@ -117,11 +123,13 @@ export function recordCurrentTab(options = {}) {
       if (!accumulator || accumulatorTotal !== total) {
         accumulator = createRecordingAccumulator(total);
         accumulatorTotal = total;
+        jlog(`[JiraTack] recording: receiving ${total} pieces`);
       }
       if (accumulator.add(index, data.data)) {
         const joined = accumulator.join();
         accumulator = null;
         accumulatorTotal = 0;
+        jlog(`[JiraTack] recording: relay complete ${(joined.length / 1048576).toFixed(1)} MB in ${total} pieces`);
         finish(joined || null);
       }
       return;
@@ -134,7 +142,10 @@ export function recordCurrentTab(options = {}) {
   window.addEventListener('message', onMessage);
 
   startTimer = window.setTimeout(() => {
-    if (!started) fail('The current tab could not be recorded.');
+    if (!started) {
+      jlog('[JiraTack] recording: start timed out waiting for the extension');
+      fail('The current tab could not be recorded.');
+    }
   }, START_TIMEOUT_MS);
 
   // Defer so the returned controller exists before any synchronous failure.
@@ -142,6 +153,7 @@ export function recordCurrentTab(options = {}) {
     postTimer = null;
     if (done) return;
     try {
+      jlog('[JiraTack] recording: start posted to the extension');
       window.postMessage({ source: 'jiratack', type: 'record-start', requestId }, '*');
     } catch (e) {
       fail('The current tab could not be recorded.');
@@ -153,6 +165,7 @@ export function recordCurrentTab(options = {}) {
       if (done) return;
       if (onStatus) onStatus('stopping');
       try {
+        jlog('[JiraTack] recording: stop posted to the extension');
         window.postMessage({ source: 'jiratack', type: 'record-stop', requestId }, '*');
       } catch (e) {
         // The extension was reloaded; the start timeout will report it.
