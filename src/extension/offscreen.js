@@ -269,7 +269,7 @@ function openStream(message, streamId) {
       return;
     }
     try {
-      recorder = new MediaRecorder(stream, { mimeType: mimeType, videoBitsPerSecond: 700000 });
+      recorder = new MediaRecorder(stream, { mimeType: mimeType, videoBitsPerSecond: 1500000 });
     } catch (e) {
       failStart(message.requestId, message.tabId, 'This browser could not start the recorder.');
       return;
@@ -288,7 +288,7 @@ function openStream(message, streamId) {
       failStart(message.requestId, message.tabId, 'This browser could not start the recorder.');
       return;
     }
-    timer = setTimeout(stop, 20000);
+    timer = setTimeout(stop, 60000);
     trace('recording-started', mode);
     send({
       type: 'jiratack-offscreen-started',
