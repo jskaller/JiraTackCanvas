@@ -335,6 +335,37 @@ test('a screenshot and a file attachment both land, and each counts (D67)', asyn
   assert.equal(await readHourSpend('inst-attach'), 4);
 });
 
+test('two identical creates in flight produce one ticket (D81)', async () => {
+  // The live duplicate: two submissions 2ms apart both read "no ticket yet"
+  // and both created. Only one may reach Jira.
+  let posts = 0;
+  resetApi();
+  onPath('/rest/api/3/issue?', () => {
+    posts += 1;
+    return jsonResponse(201, {
+      id: '10001',
+      key: 'TEST-9',
+      self: 'https://stub.atlassian.net/rest/api/3/issue/10001',
+    });
+  }, { method: 'POST' });
+  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+
+  const [first, second] = await Promise.all([
+    createIssue(payload(), CREATE_CLAIMS),
+    createIssue(payload(), CREATE_CLAIMS),
+  ]);
+
+  assert.equal(posts, 1, 'only one issue may be created');
+  assert.equal(first.ok, true);
+  // The loser either sees the winner's ticket or is told it is in flight; it
+  // must never create a second one.
+  if (second.ok) {
+    assert.equal(second.data.key, first.data.key);
+  } else {
+    assert.match(second.error.message, /already being created/i);
+  }
+});
+
 test('a ticket with no screenshot sent carries no screenshot warning', async () => {
   const result = await createIssue(payload(), CREATE_CLAIMS);
 

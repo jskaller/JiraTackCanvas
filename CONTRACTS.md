@@ -404,16 +404,22 @@ Server behaviour:
 
 3. `canAccessProject(claims.permittedProjects, projectKey)` → else `INSUFFICIENT_SCOPE`.
 
-4. **Idempotent capture.** Before calling Jira, the action hashes
-   `(canvas, canonical url, lower-cased summary, textChange, selector or pinPosition)`
-   and reads `pinDedupe:<hash>` in KVS. A record younger than 30 minutes answers
-   `{ ok: true, data: { key, id, configVersion, deduplicated: true, warnings: [] } }`
-   without creating anything; the client says *Already on KEY — no second ticket was
-   filed* and does not add a second pin for that key. A successful create writes
-   the record immediately after Jira accepts, before metadata and attachments.
-   Change the summary or the element to file a second ticket deliberately.
-   Both the created and the deduplicated path refresh the read-model index
-   (`rm:url:*`, `rm:canvas:*`) for the ticket's key.
+4. **Idempotent capture — a claim, not a read.** Before calling Jira, the action hashes
+   `(canvas, canonical url, lower-cased summary, textChange, selector or pinPosition)` and
+   **reserves** `pinDedupe:<hash>` with a compare-and-set (`keyPolicy: FAIL_IF_EXISTS`) carrying a
+   token; a plain read-then-write lost the race when two submissions arrived together (D81).
+   - The **winner** creates. Immediately after Jira accepts — before metadata and attachments — it
+     overwrites the row with `{ key, id, at }` (TTL 1 h).
+   - A **loser** polls the row instead of creating: a recorded ticket younger than 30 minutes is
+     answered `{ ok: true, data: { key, id, configVersion, deduplicated: true, warnings: [] } }`
+     without creating anything (the client says *Already on KEY — no second ticket was filed* and
+     does not add a second pin for that key). A row still `pending` after a 15 s wait answers
+     `INTERNAL` "That ticket is already being created" — never a second create.
+   - A create Jira **rejects** releases the claim, so a retry is not blocked; a claim older than
+     90 s is treated as a dead invocation and taken over; a recorded ticket older than the window
+     is cleared.
+   Both the created and the deduplicated path refresh the read-model index (`rm:url:*`,
+   `rm:canvas:*`) for the ticket's key.
 
 3b. When `textChange` is present it must be an object with non-empty `original` and `suggested` strings, each ≤ 2,000 chars → else `VALIDATION_ERROR`. It is normalised and stored in the property; the client also includes the pair in the description body (§8.4).
 

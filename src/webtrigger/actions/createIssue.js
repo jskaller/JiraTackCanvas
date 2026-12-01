@@ -18,7 +18,7 @@ import {
   readCanvasPrefill,
   splitPrefillForCreate,
 } from '../../lib/fieldPrefill.js';
-import { dedupeDetails, findRecentDuplicate, rememberCreatedIssue } from '../../lib/issueDedupe.js';
+import { dedupeDetails, claimDedupe, releaseDedupe, rememberCreatedIssue } from '../../lib/issueDedupe.js';
 import { recordPinInIndex } from '../../lib/readModel.js';
 import { ensureSeedThumbnail } from '../../lib/canvasTickets.js';
 import { rateLimitedResult } from '../../lib/rateLimit.js';
@@ -263,8 +263,12 @@ export async function createIssue(payload, claims) {
     selector,
     pinPosition,
   });
-  const recent = await findRecentDuplicate(dedupe);
-  if (recent) {
+  // Reserve the capture before creating anything (D81). Two submissions that
+  // arrive together both used to read "no duplicate" and both create; the
+  // compare-and-set makes the second wait for the first's answer instead.
+  const claim = await claimDedupe(dedupe);
+  if (claim && claim.duplicate) {
+    const recent = claim.duplicate;
     // The ticket predates this read — but maybe also the index. Refresh its
     // entries so a deduplicated create still heals instead of just hitting.
     try {
@@ -282,6 +286,14 @@ export async function createIssue(payload, claims) {
         warnings: [],
       },
     };
+  }
+  if (!claim || claim.ok !== true) {
+    // Another invocation is still creating this exact ticket. Refusing is the
+    // honest answer: a second create would be the duplicate we are preventing.
+    return errorResult(
+      'INTERNAL',
+      'That ticket is already being created. Give it a moment, then check the canvas.',
+    );
   }
 
   // Spend ledger: one point per completed Jira write (create, property,
@@ -409,6 +421,8 @@ export async function createIssue(payload, claims) {
   }
   if (!attempt.ok) {
     console.error('[JiraTack] Jira createIssue rejected:', attempt.details);
+    // Nothing was filed: give the reservation back so a retry is not blocked.
+    await releaseDedupe(claim);
     if (attempt.status === 400 || attempt.status === 422) {
       return errorResult('VALIDATION_ERROR', 'Jira rejected the issue payload.', attempt.details);
     }
@@ -425,6 +439,7 @@ export async function createIssue(payload, claims) {
   // failures keep their own warnings, not ledger rows.
   const created = attempt.created;
   if (!created || !created.key) {
+    await releaseDedupe(claim);
     return errorResult('INTERNAL', 'Issue creation failed with an unknown response.');
   }
   // Record the guard immediately, before metadata, attachments and the canvas

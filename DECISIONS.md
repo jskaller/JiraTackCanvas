@@ -1296,6 +1296,18 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/bookmarklet/textPreview.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.5.
 
+### D81 — The duplicate guard is a real compare-and-set
+
+**Status:** Resolved (2026-12-01)
+
+**Question:** two tickets (`KAN-144`, `KAN-145`) were created for one action. The server log showed two `createIssue` invocations **2 ms apart**. The guard did `kvs.get` → create → `kvs.set`: both invocations read "nothing recorded", both created, both recorded. A read-then-write is not a guard against a concurrent duplicate, which is the only case it exists for.
+
+**Resolution:** the guard is now a claim. Before creating, the invocation reserves the content key with `kvsSetIfAbsent` (`FAIL_IF_EXISTS`) carrying a token; the winner creates and overwrites the claim with the ticket key, and a loser polls that key instead of creating — returning the winner's ticket, or "That ticket is already being created" if the winner has not finished. Any create that Jira rejects **releases** the claim so a retry is not blocked; a claim older than 90 s is treated as a dead invocation and taken over; a recorded ticket older than the 30-minute window is cleared so it cannot block a new one. `findRecentDuplicate` is gone: its read-then-write shape was the bug, and leaving it exported would invite the same mistake.
+
+**Rejected alternatives:** a longer client guard (the two submissions were genuinely concurrent server-side); Jira JQL search before create (too slow to close a milliseconds window, and eventually consistent); a per-install lock (serialises every create for every reviewer).
+
+**Applies to:** `src/lib/issueDedupe.js`, `src/lib/issueDedupe.test.js`, `src/webtrigger/actions/createIssue.js`, `src/webtrigger/actions/createIssue.test.js`; CONTRACTS §3.3.
+
 ## How to update this file
 
 When a decision is resolved:
