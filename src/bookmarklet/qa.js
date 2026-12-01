@@ -871,6 +871,7 @@ export function createQaLauncher({
     });
     entry.details.hidden = false;
     applyRowTint(entry, true);
+    rows.forEach(applyMode);
     try {
       entry.row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     } catch (e) {
@@ -887,6 +888,7 @@ export function createQaLauncher({
       entry.details.hidden = true;
       applyRowTint(entry, false);
     });
+    rows.forEach(applyMode);
   }
 
   backButton.addEventListener('click', (event) => {
@@ -1084,11 +1086,8 @@ export function createQaLauncher({
 
   function setState(entry, kind, text) {
     entry.kind = kind;
-    entry.state.textContent = text;
+    entry.stateText = text;
     entry.state.dataset.qaKind = kind;
-    // "Not run" is what the Run button already says; the row reads cleaner
-    // with nothing there until there is something to say.
-    entry.state.hidden = kind === 'not-run';
     entry.state.style.color = kind === 'failed' ? '#bf2600'
       : kind === 'done' ? '#42526e'
         : '#6b778c';
@@ -1099,6 +1098,43 @@ export function createQaLauncher({
       // first run, and no "which one do I press".
       entry.runButton.textContent = (kind === 'done' || kind === 'failed') ? 'Rerun' : 'Run';
     }
+    applyMode(entry);
+  }
+
+  /**
+   * The index is a list, not a report (D84). It shows a quiet badge — how many
+   * findings, or Failed — and nothing else; the summary sentence, the run time
+   * and the page path belong to the tool's own workspace, where there is room
+   * and where the reviewer went to read them.
+   */
+  function applyMode(entry) {
+    if (!entry || !entry.badge) return;
+    const inWorkspace = activeToolId === entry.tool.id;
+    const kind = entry.kind || 'not-run';
+
+    entry.badge.hidden = inWorkspace || kind === 'not-run';
+    entry.badge.textContent = badgeText(entry);
+    entry.badge.dataset.qaKind = kind;
+
+    // Always populated, so a restored result is readable without opening the
+    // tool; only its visibility follows the mode.
+    entry.state.textContent = entry.stateText || '';
+    entry.state.dataset.qaKind = kind;
+    entry.state.hidden = !inWorkspace;
+
+    entry.meta.hidden = !inWorkspace || !entry.resultAt;
+  }
+
+  /** A count, not a sentence: the index answers "anything here?". */
+  function badgeText(entry) {
+    const kind = entry.kind || 'not-run';
+    if (kind === 'failed') return 'Failed';
+    if (kind === 'cancelled') return 'Cancelled';
+    if (kind === 'running') return 'Running\u2026';
+    if (kind !== 'done') return '';
+    const count = (entry.rows || []).length;
+    if (count === 0) return 'Clean';
+    return `${count} ${count === 1 ? 'finding' : 'findings'}`;
   }
 
   function renderMeta(entry) {
@@ -2268,6 +2304,7 @@ export function createQaLauncher({
     if (!open) setOpen(true);
     entry.details.hidden = false;
     applyRowTint(entry, true);
+    rows.forEach(applyMode);
     beginReview(entry, row);
     window.requestAnimationFrame(() => {
       if (!row.el || !row.el.isConnected) return;
@@ -3241,6 +3278,7 @@ export function createQaLauncher({
     entry.rowsEl.hidden = false;
     entry.details.hidden = false;
     applyRowTint(entry, true);
+    rows.forEach(applyMode);
     // The filter changes which rows exist, so the numbers on the page must be
     // redrawn to match. requestAnimationFrame keeps this off the click path.
     if (entry.previewOn) showPreview(entry);
@@ -3585,13 +3623,13 @@ export function createQaLauncher({
       ticketLink.style.cssText = 'font-size:10px;color:#0052cc;text-decoration:none;font-weight:600;';
       right.appendChild(ticketLink);
 
-      const state = document.createElement('span');
-      state.dataset.qaState = tool.id;
-      state.textContent = 'Not run';
-      state.dataset.qaKind = 'not-run';
-      state.hidden = true;
-      state.style.cssText = 'color:#6b778c;font-size:11px;';
-      right.appendChild(state);
+      const badge = document.createElement('span');
+      badge.dataset.qaBadge = tool.id;
+      badge.dataset.qaKind = 'not-run';
+      badge.hidden = true;
+      // A count, not a sentence (D84): the index answers "anything here?".
+      badge.style.cssText = 'padding:1px 7px;border-radius:9px;background:#f4f5f7;color:#42526e;font-size:11px;font-weight:600;white-space:nowrap;';
+      right.appendChild(badge);
 
       let runButton = null;
       if (tool.implemented) {
@@ -3706,13 +3744,24 @@ export function createQaLauncher({
       details.appendChild(filters);
       details.appendChild(rowsEl);
 
+      // The run's own sentence. Workspace only, but always populated so a
+      // restored result can be read without opening the tool (D84).
+      const state = document.createElement('div');
+      state.dataset.qaState = tool.id;
+      state.dataset.qaKind = 'not-run';
+      state.hidden = true;
+      state.style.cssText = 'margin-top:6px;font-size:12px;line-height:1.45;color:#42526e;min-width:0;overflow-wrap:anywhere;';
+
       row.appendChild(line);
+      row.appendChild(state);
       row.appendChild(meta);
 
       const entry = {
         tool,
         row,
         state,
+        badge,
+        stateText: '',
         meta,
         details,
         noteEl,

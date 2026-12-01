@@ -1339,6 +1339,23 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/bookmarklet/qa.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
 
+### D84 — The index shows a count, not the run
+
+**Status:** Resolved (2026-12-01)
+
+**Question:** two follow-ups from the first look at the new dock. The index still printed each run's full sentence (`24 misspellings · 45 places · 72 blocks · 35 names skipped…`) under the tool name, which both cluttered the list and pushed the Rerun button past the right edge — the row could not shrink because that text sat beside the button.
+
+**Resolution:** the index and the workspace now carry different things.
+- **Index:** a quiet count badge per tool (`5 findings`, `Clean`, `Failed`, `Running…`) and nothing else. An untouched tool shows no badge at all.
+- **Workspace:** the run's own sentence, the timestamp and the page path — the text that needs room, in the place that has it.
+- The sentence stays *populated* while hidden, so a restored result after navigation is readable without opening the tool, and existing diagnostics keep working.
+
+**Verified:** the harness asserts the badge matches `N findings` / `Clean` / `Failed`, that it is visible in the index while the sentence and meta line are hidden, and that no horizontal overflow exists at 320 px or 480 px.
+
+**Rejected alternatives:** truncating the sentence with an ellipsis in the index (still a sentence, still competes with the button); putting the whole sentence in a tooltip (invisible until hovered, and it is the first thing a reviewer wants after a run).
+
+**Applies to:** `src/bookmarklet/qa.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
+
 ## How to update this file
 
 When a decision is resolved:

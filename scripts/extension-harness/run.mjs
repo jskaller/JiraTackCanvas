@@ -455,17 +455,18 @@ async function main() {
         );
 
         // Regression pin (tranche 1): adding identity and decisions must not
-        // change what an untouched tool shows before it has run.
+        // change what an untouched tool shows before it has run. Since D84 an
+        // untouched tool shows no badge at all rather than the words "Not run".
         const qaRows = JSON.parse(await page.evaluate(`(() => {
-          const states = Array.from(document.querySelectorAll('[data-qa-state]'));
+          const badges = Array.from(document.querySelectorAll('[data-qa-badge]'));
           return JSON.stringify({
-            count: states.length,
-            notRun: states.filter((node) => node.textContent === 'Not run').length,
+            count: badges.length,
+            quiet: badges.filter((node) => node.hidden === true && !node.textContent).length,
           });
         })()`));
         record(
-          'qa: every tool row starts at Not run',
-          qaRows.count >= 12 && qaRows.notRun === qaRows.count,
+          'qa: every tool row starts quiet, with no status to report',
+          qaRows.count >= 12 && qaRows.quiet === qaRows.count,
           JSON.stringify(qaRows),
         );
 
@@ -2398,7 +2399,9 @@ async function main() {
                 const meta = document.querySelector('[data-qa-meta="spelling"]');
                 return JSON.stringify({
                   ok: true,
+                  // The badge is a count (D84); the sentence is the state text.
                   state: state.textContent,
+                  badge: (document.querySelector('[data-qa-badge="spelling"]') || {}).textContent || '',
                   kind,
                   language: label ? label.textContent : '',
                   text: rows ? rows.textContent : '',
@@ -2448,6 +2451,32 @@ async function main() {
           'qa: the Run button reads Rerun after a completed pass',
           rerunLabel === 'Rerun',
           String(rerunLabel),
+        );
+
+        // The index is a list, not a report (D84): back out of the workspace
+        // and the row shows a count badge, not the run's sentence.
+        const indexCalm = JSON.parse(await page.evaluate(`(async () => {
+          const panel = document.getElementById('jiratack-qa-panel');
+          const back = panel.querySelector('[data-qa-back]');
+          if (back) back.click();
+          await new Promise((r) => window.setTimeout(r, 100));
+          const badge = panel.querySelector('[data-qa-badge="spelling"]');
+          const sentence = panel.querySelector('[data-qa-state="spelling"]');
+          const meta = panel.querySelector('[data-qa-meta="spelling"]');
+          return JSON.stringify({
+            badge: badge ? badge.textContent : null,
+            badgeVisible: badge ? badge.hidden === false : false,
+            sentenceHidden: sentence ? sentence.hidden === true : null,
+            metaHidden: meta ? meta.hidden === true : null,
+          });
+        })()`));
+        record(
+          'qa: the index shows a count badge, not the run summary',
+          /^(\d+ findings?|Clean|Failed)$/.test(String(indexCalm.badge))
+            && indexCalm.badgeVisible === true
+            && indexCalm.sentenceHidden === true
+            && indexCalm.metaHidden === true,
+          JSON.stringify(indexCalm),
         );
 
         // More findings than the preview's old hidden 300 cap: every one is
