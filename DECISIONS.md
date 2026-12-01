@@ -1234,6 +1234,18 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `scripts/extension-harness/run.mjs`; SPEC §10.5 (unchanged behaviour).
 
+### D76 — Pin hover names the ticket; selection is blue, linkage is red
+
+**Status:** Resolved (2026-12-01)
+
+**Question:** two small usability gaps. (1) Hovering a pin showed nothing, so with several pins on a page the reviewer could not tell which ticket a pin belonged to without clicking it and reading the sidebar. An earlier stance (D33 follow-up) deliberately avoided a popup; this reverses it. (2) The hovered card and the selected card were both red — the card under the pointer looked the same as the card that had been picked.
+
+**Resolution:** a single shared label in the pin layer names the hovered pin's ticket key (`#172B4D` pill above the pin); pending pins read `Saving…` and relabel when they reconcile to a real key. One shared element rather than a per-pin child, because a child would inherit the pin's 1.3× hover scale; it is pointer-transparent (never intercepts a click or a drag) and hides when the pin is outside the viewport, since a clamped label in the corner would point at nothing. Pins keep their own language — red normally, green when Done, red ring when selected — and the **cards** take blue for selection (`#0052CC`), leaving red to mean "these two belong together" in both hover directions. A selected Done card keeps its blue selection with the Done badge carrying the status.
+
+**Rejected alternatives:** per-pin label children (inherit the hover scale, cannot be clamped without fighting it); a native `title` (a one-second delay and no control over placement); turning the selected **pin** blue as well (green already means Done, so a selected Done pin would have three competing colours and blue would mean nothing on the page).
+
+**Applies to:** `src/bookmarklet/pins.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.3.
+
 ## How to update this file
 
 When a decision is resolved:

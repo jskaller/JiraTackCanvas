@@ -755,7 +755,7 @@ click bookmarklet
 - Tickets are listed **newest first** (D45): the ticket just created is at the top of the sidebar, and within a URL group the same order holds.
 - Ticket card collapsed: key, summary (truncated), status chip, priority, assignee, reporter. A ticket created with a text change also shows `Original → Suggested` with a preview switch (D35).
 
-- Clicking a card selects the pin/card pair and scrolls both into view. Exactly one pair is selected at a time.
+- Clicking a card selects the pin/card pair and scrolls both into view. Exactly one pair is selected at a time. **Selection is blue** (`#0052CC` border and ring) while the hover linkage between a pin and its card stays **red** in both directions (D76) — with both red, the card you were pointing at looked the same as the one you had picked.
 
 - Empty state: "No pins for this canvas on this page." Write scopes add a hint about pin mode.
 
@@ -765,7 +765,7 @@ click bookmarklet
 | --- | --- |
 | Default | `#FF6B6B` dot, key badge |
 | Selected | white fill, `#E63946` ring, 1.3× |
-| Hover | scale 1.3 with ring |
+| Hover | scale 1.3 with ring, and a `#172B4D` key pill above the pin naming the ticket key (D76); pending pins read `Saving…`. The pill is pointer-transparent and hides when the pin is outside the viewport |
 | Pending (pin mode) | dashed, pulsing |
 | Done (filtered) | `#2ECC71`, opacity 0.5; hidden unless **View All** is selected |
 | Detached | cluster top-right, tooltip "Pin location lost" |

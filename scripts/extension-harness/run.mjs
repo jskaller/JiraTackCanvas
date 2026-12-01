@@ -2584,6 +2584,62 @@ async function main() {
           return count > 0 ? count : null;
         });
         record(`${fixture.path}: pins render from API data`, pins === 1, String(pins));
+
+        // Hovering a pin names its ticket (D76): the readout exists, says the
+        // key, and cannot intercept a click meant for the pin.
+        const pinLabel = JSON.parse(await page.evaluate(`(async () => {
+          const pin = document.querySelector('.jiratack-pin');
+          if (!pin) return JSON.stringify({ ok: false, reason: 'no pin' });
+          // The readout deliberately hides for a pin outside the viewport, so
+          // bring it on screen first.
+          pin.scrollIntoView({ block: 'center' });
+          await new Promise((r) => window.setTimeout(r, 150));
+          pin.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+          await new Promise((r) => window.setTimeout(r, 80));
+          const label = document.querySelector('.jiratack-pin-label');
+          if (!label) return JSON.stringify({ ok: false, reason: 'no label' });
+          const style = getComputedStyle(label);
+          return JSON.stringify({
+            ok: true,
+            key: pin.dataset.key,
+            text: label.textContent,
+            visible: style.display !== 'none' && style.visibility !== 'hidden',
+            pointerEvents: style.pointerEvents,
+          });
+        })()`));
+        record(
+          'pins: hovering a pin shows its ticket number',
+          pinLabel.ok && pinLabel.visible === true && pinLabel.text === pinLabel.key,
+          JSON.stringify(pinLabel),
+        );
+        record(
+          'pins: the hover readout never intercepts clicks',
+          pinLabel.ok && pinLabel.pointerEvents === 'none',
+          String(pinLabel.pointerEvents),
+        );
+
+        // Selection on the card is blue while hover linkage stays red (D76).
+        const selectedCard = JSON.parse(await page.evaluate(`(async () => {
+          const card = document.querySelector('.jiratack-ticket-card');
+          if (!card) return JSON.stringify({ ok: false, reason: 'no card' });
+          card.click();
+          // The card animates its border; read the settled colour, not a
+          // blend caught mid-transition.
+          await new Promise((r) => window.setTimeout(r, 400));
+          const style = getComputedStyle(card);
+          const current = document.querySelector('.jiratack-ticket-card.jiratack-ticket-selected');
+          return JSON.stringify({
+            ok: true,
+            border: style.borderTopColor,
+            selected: Boolean(current),
+          });
+        })()`));
+        record(
+          'cards: the selected card is blue, not red',
+          selectedCard.ok && selectedCard.selected === true
+            && selectedCard.border === 'rgb(0, 82, 204)',
+          JSON.stringify(selectedCard),
+        );
       }
 
       if (fixture.path === '/fallback') {

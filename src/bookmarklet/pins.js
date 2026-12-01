@@ -117,9 +117,17 @@ export function renderPins(container, pins, options = {}) {
     }
 
     el.addEventListener('mouseenter', () => {
+      // The label follows the pin itself, not the card linkage (D76): the
+      // sidebar's hover handler never pointed back at the pin layer.
+      hoveredKey = pin.key;
+      placeLabel();
       if (onHover) onHover(pin);
     });
     el.addEventListener('mouseleave', () => {
+      if (hoveredKey === pin.key) {
+        hoveredKey = null;
+        placeLabel();
+      }
       if (onHover) onHover(null);
     });
     el.addEventListener('click', (event) => {
@@ -137,7 +145,7 @@ export function renderPins(container, pins, options = {}) {
 
     entries.push({ el, pin, placement });
     elementsByKey.set(pin.key, el);
-    entriesByKey.set(pin.key, { el });
+    entriesByKey.set(pin.key, { el, pin });
     placementsByKey.set(pin.key, entries[entries.length - 1]);
 
     if (typeof options.onMove === 'function') {
@@ -155,6 +163,49 @@ export function renderPins(container, pins, options = {}) {
   });
 
   cluster.style.display = detachedCount > 0 ? 'flex' : 'none';
+
+  // One label for the whole layer, positioned beside the hovered pin (D76).
+  // A per-pin child would inherit the pin's hover scale and could not be
+  // clamped to the viewport without fighting that transform.
+  const labelEl = document.createElement('div');
+  labelEl.className = 'jiratack-pin-label';
+  labelEl.style.display = 'none';
+  container.appendChild(labelEl);
+  let hoveredKey = null;
+
+  function placeLabel() {
+    const entry = hoveredKey ? entriesByKey.get(hoveredKey) : null;
+    if (!entry) {
+      labelEl.style.display = 'none';
+      return;
+    }
+    const text = entry.pin && entry.pin.pending ? 'Saving…' : (entry.pin && entry.pin.key) || '';
+    if (!text) {
+      labelEl.style.display = 'none';
+      return;
+    }
+    if (labelEl.textContent !== text) labelEl.textContent = text;
+    labelEl.style.display = 'block';
+    const width = labelEl.offsetWidth || 60;
+    const height = labelEl.offsetHeight || 20;
+    const pinLeft = Number.parseFloat(entry.el.style.left) || 0;
+    const pinTop = Number.parseFloat(entry.el.style.top) || 0;
+    // A pin scrolled out of view (or hovered from its card) has no meaningful
+    // on-screen position; a clamped label in the corner would point at nothing.
+    if (pinLeft < -8 || pinTop < -8
+      || pinLeft > window.innerWidth + 8 || pinTop > window.innerHeight + 8) {
+      labelEl.style.display = 'none';
+      return;
+    }
+    // Centred over the pin, clamped so it never leaves the viewport.
+    const left = Math.min(
+      Math.max(8, pinLeft - width / 2),
+      Math.max(8, window.innerWidth - width - 8),
+    );
+    const top = Math.max(4, pinTop - height - 14);
+    labelEl.style.left = `${Math.round(left)}px`;
+    labelEl.style.top = `${Math.round(top)}px`;
+  }
 
   function update() {
     const positioned = [];
@@ -188,6 +239,7 @@ export function renderPins(container, pins, options = {}) {
         item.el.style.left = `${Math.round(item.x)}px`;
         item.el.style.top = `${Math.round(item.y)}px`;
         item.el.style.zIndex = item.pin.key === selectedKey ? String(SELECTED_Z_INDEX) : '';
+        if (item.pin.key === hoveredKey) placeLabel();
         return;
       }
 
@@ -196,6 +248,7 @@ export function renderPins(container, pins, options = {}) {
           item.el.style.left = `${Math.round(item.x)}px`;
           item.el.style.top = `${Math.round(item.y)}px`;
           item.el.style.zIndex = item.pin.key === selectedKey ? String(SELECTED_Z_INDEX) : '1';
+          if (item.pin.key === hoveredKey) placeLabel();
           return;
         }
 
@@ -206,6 +259,7 @@ export function renderPins(container, pins, options = {}) {
         item.el.style.zIndex = item.pin.key === selectedKey
           ? String(SELECTED_Z_INDEX)
           : String(index + 1);
+        if (item.pin.key === hoveredKey) placeLabel();
       });
     });
   }
@@ -248,9 +302,11 @@ export function renderPins(container, pins, options = {}) {
   }
 
   function setHover(key) {
+    hoveredKey = key || null;
     entriesByKey.forEach((entry, elKey) => {
       entry.el.classList.toggle(HOVERED_CLASS, elKey === key);
     });
+    placeLabel();
   }
 
   function flash(key) {
@@ -269,7 +325,11 @@ export function renderPins(container, pins, options = {}) {
     if (!pin) return false;
     const entry = entriesByKey.get(pin.key);
     if (!entry) return false;
+    entry.pin = pin;
     entry.el.classList.toggle('jiratack-pin-done', Boolean(pin.status && pin.status.category === 'done'));
+    // A pin that reconciles from a temp key to its ticket must relabel while
+    // it is under the cursor (D76).
+    if (hoveredKey === pin.key) placeLabel();
     return true;
   }
 
