@@ -2494,6 +2494,14 @@ body.jiratack-qa-docked #jiratack-sidebar {
   cursor: pointer;
 }
 
+/* A class that sets `display` outranks the UA `[hidden]` rule, so hidden
+   buttons stayed visible (Cancel beside Rerun). Be explicit. */
+#jiratack-overlay .jt-btn[hidden],
+#jiratack-overlay .jt-chip[hidden],
+#jiratack-overlay .jt-badge[hidden] {
+  display: none;
+}
+
 #jiratack-overlay .jt-btn:hover {
   border-color: var(--jt-border-strong);
 }

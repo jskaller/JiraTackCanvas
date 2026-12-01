@@ -539,6 +539,23 @@ async function main() {
             && workspace.opened.title === workspace.opened.name,
           JSON.stringify(workspace.opened || workspace),
         );
+
+        // A class that sets `display` outranks [hidden]; Cancel used to sit
+        // next to Rerun because of it (D85).
+        const hiddenControls = JSON.parse(await page.evaluate(`(() => {
+          const cancel = document.querySelector('[data-qa-cancel]');
+          const back = document.querySelector('[data-qa-back]');
+          return JSON.stringify({
+            cancelHidden: cancel ? cancel.hidden : null,
+            cancelDisplay: cancel ? getComputedStyle(cancel).display : null,
+            backDisplay: back ? getComputedStyle(back).display : null,
+          });
+        })()`));
+        record(
+          'qa: a hidden button is actually hidden',
+          hiddenControls.cancelHidden === true && hiddenControls.cancelDisplay === 'none',
+          JSON.stringify(hiddenControls),
+        );
         record(
           'qa: back returns to the full tool list',
           workspace.ok === true
