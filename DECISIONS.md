@@ -1258,6 +1258,18 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/bookmarklet/sidebar.js`, `src/bookmarklet/index.js`, `src/extension/bridge.js`, `src/extension/background.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
 
+### D78 — Resizing the QA dock re-reserves the page
+
+**Status:** Resolved (2026-12-01)
+
+**Question:** after narrowing the QA dock, whitespace appeared between the page and the panel; widening it let the page run underneath. The page reserves space for whichever panel is open (D53/D74), but the dock changed its own width without telling the layout, so the reservation kept the width from when it was opened.
+
+**Resolution:** `setWidth` — the one place the dock's width changes, used by the drag grip and by Wide/Restore — now reports the change, and the SDK re-syncs the layout through a one-per-frame scheduler (a drag fires pointer events continuously; one reflow per frame is enough). The layout's own width comparison still decides whether anything is re-applied, so a no-op resize costs nothing. Opening and closing the dock already re-synced; this closes the width case.
+
+**Rejected alternatives:** re-syncing on every pointer move (a full layout re-apply per event during a drag); re-applying only on drop (the dock visibly outruns the page while dragging, and the same bug returns for Wide/Restore, which have no drop).
+
+**Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/index.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
+
 ## How to update this file
 
 When a decision is resolved:

@@ -493,24 +493,45 @@ async function main() {
           qaShell.names.slice(0, 3).join(', '),
         );
 
-        const qaResize = JSON.parse(await page.evaluate(`(() => {
+        const qaResize = JSON.parse(await page.evaluate(`(async () => {
           const panel = document.getElementById('jiratack-qa-panel');
           const grip = document.querySelector('[data-qa-grip]');
           if (!grip) return JSON.stringify({ ok: false });
+          const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           const press = (key) => grip.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
           grip.focus();
           // The dock is on the right, so widening is ArrowLeft.
           press('ArrowLeft');
           press('ArrowLeft');
+          await frame();
+          await new Promise((r) => setTimeout(r, 350)); // let the 0.2s margin transition settle
           const grown = Number(panel.dataset.qaWidth);
           const stored = window.localStorage.getItem('jiratack:qaWidth');
+          // The page must reserve exactly the dock's width (D78); a stale
+          // reservation is the gap/overlap this assertion exists for.
+          const reservedGrown = getComputedStyle(document.documentElement).marginRight;
           press('ArrowRight');
           press('ArrowRight');
-          return JSON.stringify({ ok: true, grown, stored, reset: Number(panel.dataset.qaWidth) });
+          await frame();
+          await new Promise((r) => setTimeout(r, 350));
+          const reservedReset = getComputedStyle(document.documentElement).marginRight;
+          return JSON.stringify({
+            ok: true,
+            grown,
+            stored,
+            reset: Number(panel.dataset.qaWidth),
+            reservedGrown,
+            reservedReset,
+          });
         })()`));
         record(
           'qa: the panel width is adjustable and remembered',
           qaResize.ok === true && qaResize.grown === 520 && qaResize.stored === '520' && qaResize.reset === 480,
+          JSON.stringify(qaResize),
+        );
+        record(
+          'qa: resizing the dock re-reserves the page width',
+          qaResize.reservedGrown === '520px' && qaResize.reservedReset === '480px',
           JSON.stringify(qaResize),
         );
 

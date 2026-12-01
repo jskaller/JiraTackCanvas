@@ -113,6 +113,19 @@ function syncLayout() {
   applyLayoutMode(current.layoutMode || 'push');
 }
 
+/**
+ * Layout sync for a control that changes width continuously (a drag): one
+ * reflow per frame rather than one per pointer event (D78).
+ */
+let layoutSyncFrame = null;
+function scheduleLayoutSync() {
+  if (layoutSyncFrame !== null) return;
+  layoutSyncFrame = window.requestAnimationFrame(() => {
+    layoutSyncFrame = null;
+    syncLayout();
+  });
+}
+
 function applyLayoutMode(mode) {
   if (!current) return 'push';
   const panel = current.layoutPanelWidth || effectivePanelWidth();
@@ -2862,6 +2875,8 @@ async function init(config) {
           persistPanelState();
         }
       },
+      // Dragging the dock changes the width the page must clear (D78).
+      onWidthChange: () => scheduleLayoutSync(),
       onResult: (tool, result) => {
         if (!current || current.config.channel !== 'extension' || !current.qaPanelStateLoaded) return;
         // A run means the workspace was open; remember the result with the URL

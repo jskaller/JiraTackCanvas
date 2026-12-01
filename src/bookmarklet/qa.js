@@ -735,6 +735,7 @@ export function createQaLauncher({
   dictionary,
   bindContainer,
   onOpenChange,
+  onWidthChange,
   onResult,
   listEpics,
   findUsers,
@@ -941,6 +942,7 @@ export function createQaLauncher({
 
   function setWidth(next, persist) {
     const clamped = Math.max(WIDTH.min, Math.min(maxWidth(), Math.round(next)));
+    const changed = panel.dataset.qaWidth !== String(clamped);
     panel.style.width = `${clamped}px`;
     panel.dataset.qaWidth = String(clamped);
     widthLabel.textContent = `${clamped} px`;
@@ -948,6 +950,10 @@ export function createQaLauncher({
     grip.setAttribute('aria-valuenow', String(clamped));
     wide.textContent = clamped >= maxWidth() - 1 ? 'Restore' : 'Wide';
     if (persist) storeWidth(clamped);
+    // The page reserves space for whichever panel is open (D78). Without this
+    // the reservation kept the old width: shrinking left a gap between the
+    // page and the dock, widening let the page run underneath it.
+    if (changed && typeof onWidthChange === 'function') onWidthChange(clamped);
     return clamped;
   }
 
