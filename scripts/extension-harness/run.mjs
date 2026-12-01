@@ -494,6 +494,23 @@ async function main() {
           qaShell.names.slice(0, 3).join(', '),
         );
 
+        // D85 regression: `Wide` and the width label both claimed a left auto
+        // margin after the token conversion, so the free space split in two and
+        // the header showed a hole between them.
+        const qaHeadGap = JSON.parse(await page.evaluate(`(() => {
+          const label = document.querySelector('#jiratack-qa-panel [data-qa-width-label]');
+          const wide = document.querySelector('#jiratack-qa-panel [data-qa-wide]');
+          if (!label || !wide) return JSON.stringify({ ok: false });
+          const a = label.getBoundingClientRect();
+          const b = wide.getBoundingClientRect();
+          return JSON.stringify({ ok: true, gap: Math.round(b.left - a.right) });
+        })()`));
+        record(
+          'qa: the header controls sit together',
+          qaHeadGap.ok === true && qaHeadGap.gap >= 0 && qaHeadGap.gap <= 24,
+          JSON.stringify(qaHeadGap),
+        );
+
         // Index → workspace → back (D82). One tool takes the panel; the list is
         // out of the way, and the back bar restores it.
         const workspace = JSON.parse(await page.evaluate(`(async () => {
@@ -1561,11 +1578,18 @@ async function main() {
           await wait(300);
           const panel = document.getElementById('jiratack-qa-panel');
           const bar = document.querySelector('[data-qa-review-bar]');
+          const workspaceBar = document.querySelector('[data-qa-workspace]');
+          const details = document.querySelector('[data-qa-details="spelling"]');
           return JSON.stringify({
             ok: true,
             open: panel ? getComputedStyle(panel).display !== 'none' : false,
             barHidden: bar ? bar.hidden : true,
             count: (document.querySelector('[data-qa-review-count]') || {}).textContent || '',
+            // The finding is in the tool's workspace, not expanded inline in
+            // the tool list (D82): the back bar is visible and the rows render.
+            workspaceTitle: (document.querySelector('[data-qa-workspace-title]') || {}).textContent || '',
+            listMode: workspaceBar ? (workspaceBar.hidden === true) : null,
+            detailsOpen: details ? details.hidden === false : null,
           });
         })()`));
         record(
@@ -1575,6 +1599,14 @@ async function main() {
             && qaBadge.barHidden === false
             && /^2 of /.test(String(qaBadge.count)),
           JSON.stringify(qaBadge),
+        );
+        record(
+          'qa: a page number opens the finding inside its workspace',
+          qaBadge.ok === true
+            && qaBadge.listMode === false
+            && qaBadge.workspaceTitle === 'Spelling'
+            && qaBadge.detailsOpen === true,
+          JSON.stringify({ listMode: qaBadge.listMode, title: qaBadge.workspaceTitle, detailsOpen: qaBadge.detailsOpen }),
         );
 
         // The batch flow is unchanged for the other tools: keep a readability
@@ -2096,11 +2128,25 @@ async function main() {
           const dock = async () => JSON.parse(await page.evaluate(`(() => {
             const panel = document.querySelector('#jiratack-qa-panel');
             const state = document.querySelector('[data-qa-state="spelling"]');
+            const badge = document.querySelector('[data-qa-badge="spelling"]');
+            const details = document.querySelector('[data-qa-details="spelling"]');
+            const rowsEl = document.querySelector('[data-qa-rows="spelling"]');
+            const bar = document.querySelector('[data-qa-workspace]');
             return JSON.stringify({
               present: Boolean(panel),
               open: Boolean(panel) && getComputedStyle(panel).display !== 'none',
               spelling: state ? state.textContent : '',
               meta: (document.querySelector('[data-qa-meta="spelling"]') || {}).textContent || '',
+              // A restore lands on the tool list, not inside the last workspace
+              // (D84): the count badge is visible and the results are closed
+              // until the tool is chosen.
+              listMode: bar ? (bar.hidden === true && getComputedStyle(bar).display === 'none') : null,
+              detailsHidden: details ? details.hidden === true : null,
+              badge: badge ? badge.textContent : '',
+              badgeVisible: badge ? badge.hidden === false : false,
+              // Rendered, not merely un-hidden: rows inside a closed details
+              // block still carry their own hidden flag.
+              rowsRendered: rowsEl ? rowsEl.getClientRects().length > 0 : null,
               // The canvas the overlay came back on: the page's, not the
               // extension's enrolment default.
               header: (document.querySelector('#jiratack-sidebar') || {}).textContent || '',
@@ -2133,6 +2179,16 @@ async function main() {
             && /misspellings/.test(String(qaRestore.back.spelling))
             && /\/strict/.test(String(qaRestore.back.meta)),
           JSON.stringify(qaRestore),
+        );
+        record(
+          'qa: a restored result lands on the tool list, not an open workspace',
+          qaRestore.ok === true
+            && qaRestore.back.listMode === true
+            && qaRestore.back.detailsHidden === true
+            && qaRestore.back.rowsRendered === false
+            && /^(\d+ findings?|Clean|Failed)$/.test(String(qaRestore.back.badge))
+            && qaRestore.back.badgeVisible === true,
+          JSON.stringify(qaRestore.back || qaRestore),
         );
 
         // A third-party chat bubble is `position: fixed`. Our push-mode shift

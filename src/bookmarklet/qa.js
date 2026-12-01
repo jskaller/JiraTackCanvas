@@ -797,7 +797,6 @@ export function createQaLauncher({
   wide.title = 'Widen for a side-by-side diff';
   wide.className = 'jt-btn';
   wide.style.marginRight = 'var(--jt-space-2)';
-  wide.style.marginLeft = 'auto';
 
   const close = document.createElement('button');
   close.type = 'button';
@@ -808,6 +807,7 @@ export function createQaLauncher({
   close.style.minHeight = '24px';
   close.style.padding = '0 4px';
 
+  head.appendChild(widthLabel);
   head.appendChild(wide);
   head.appendChild(close);
 
@@ -2307,9 +2307,9 @@ export function createQaLauncher({
     const row = (entry.rows || []).find((item) => Number(item.number) === Number(number));
     if (!row) return;
     if (!open) setOpen(true);
-    entry.details.hidden = false;
-    applyRowTint(entry, true);
-    rows.forEach(applyMode);
+    // Showing the row inline while the list is on screen was the same bug as
+    // a restored result: the finding belongs to the tool's workspace.
+    openWorkspace(entry);
     beginReview(entry, row);
     window.requestAnimationFrame(() => {
       if (!row.el || !row.el.isConnected) return;
@@ -3217,7 +3217,10 @@ export function createQaLauncher({
 
     if (all.length === 0) {
       entry.rowsEl.hidden = true;
-      entry.details.hidden = !entry.note;
+      // Results are visible only in the tool's workspace (D82/D84). A restored
+      // result must not open its own row out of the list just because it has
+      // content, so this follows the mode rather than the data.
+      if (activeToolId === entry.tool.id) entry.details.hidden = !entry.note;
       return;
     }
 
@@ -3281,8 +3284,10 @@ export function createQaLauncher({
     }
 
     entry.rowsEl.hidden = false;
-    entry.details.hidden = false;
-    applyRowTint(entry, true);
+    // The same rule as the empty case: only the open workspace shows results.
+    // This is what kept a restored result expanded inline in the tool list.
+    if (activeToolId === entry.tool.id) entry.details.hidden = false;
+    applyRowTint(entry, activeToolId === entry.tool.id);
     rows.forEach(applyMode);
     // The filter changes which rows exist, so the numbers on the page must be
     // redrawn to match. requestAnimationFrame keeps this off the click path.
