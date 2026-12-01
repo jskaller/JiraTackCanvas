@@ -1356,6 +1356,25 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/bookmarklet/qa.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
 
+### D85 — One style vocabulary for the QA dock
+
+**Status:** Resolved (2026-12-01)
+
+**Question:** the dock's tools were styled with inline `style.cssText`: **290 raw hex literals**, **94 inline `font-size` declarations** and 158 `cssText` sites across 4,003 lines. Ten colours and five sizes were copied by hand into twelve tools — and 85% of that type was 10–11 px, which is why every tool read as small grey mush. Fixing one tool first would have meant copying the fix eleven more times.
+
+**Resolution:**
+- **Tokens** in `styles.css`, scoped to `#jiratack-overlay`: text/border/surface/primary/danger/warning/success colours, a five-step type scale, spacing, radii, shadow.
+- **Primitives**: `.jt-btn` (`--primary`/`--danger`/`--ghost`), `.jt-chip` (`--active`), `.jt-badge` (`--failed`), plus shell text roles (`.jt-workspace-title`, `.jt-row-name`, `.jt-row-summary`, `.jt-row-meta`).
+- **Builders** in `qaUi.js` (`button`, `chip`, `badge`, `sectionHead`) so tool code stops writing `cssText` for these.
+- **The 10 px step is gone.** Every former 10 px usage now resolves through the 11 px token; the only smaller size left is a 10 px token used by count badges. This is a real, deliberate visual change: 50 of the 94 inline sizes were 10 px.
+- **A ratchet** (`qaStyle.test.js`) fails if raw hex or inline font sizes rise: **19 hex / 0 inline sizes**, down from 290 / 84, plus assertions that every token used is defined.
+
+**Rejected alternatives:** per-tool passes first (would bake eleven variants of the same fix); a one-shot rewrite of all 4,000 lines (unreviewable, and it would have mixed a restyle with behaviour); keeping 10 px behind a token to avoid a visual change (the small text *was* the complaint).
+
+**Next:** phase 2 restyles the findings list and makes the bottom bar the single full view of a finding (hover+focus row actions, primary always visible); phase 3 walks the tools in usage order; the attribute-scanning false positives in spelling are a separate correctness fix.
+
+**Applies to:** `src/bookmarklet/styles.css`, `src/bookmarklet/qaUi.js`, `src/bookmarklet/qaStyle.test.js`, `src/bookmarklet/qa.js`; SPEC §10.6.
+
 ## How to update this file
 
 When a decision is resolved:

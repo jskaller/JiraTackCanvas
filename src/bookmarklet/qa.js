@@ -40,6 +40,7 @@ import {
 import { createTextPreview } from './textPreview.js';
 import { createQaSwitch } from './qaSwitch.js';
 import { createSelectionTracker } from './selectionTracker.js';
+import { button as qaButton, chip as qaChip, badge as qaBadge } from './qaUi.js';
 import { normalizeUrl } from '../shared/urlNormalize.js';
 
 export const QA_TOOLS = [
@@ -69,15 +70,15 @@ function maxWidth() {
 }
 
 const STATUS_COLOURS = {
-  error: '#bf2600',
-  warning: '#974f0c',
-  suggestion: '#42526e',
-  info: '#0052cc',
+  error: 'var(--jt-danger-text)',
+  warning: 'var(--jt-warning-text)',
+  suggestion: 'var(--jt-text-muted)',
+  info: 'var(--jt-primary)',
 };
 
 const DECISION_COLOURS = {
-  kept: '#0052cc',
-  stet: '#6b778c',
+  kept: 'var(--jt-primary)',
+  stet: 'var(--jt-text-faint)',
 };
 
 // Rendering cap, not a scan cap: every finding is marked and in the review
@@ -194,7 +195,7 @@ function createReferenceField({ placeholder } = {}) {
   const area = document.createElement('textarea');
   area.placeholder = placeholder || 'Paste the reference text';
   area.rows = 6;
-  area.style.cssText = 'width:100%;box-sizing:border-box;padding:5px 6px;border:1px solid #dfe1e6;border-radius:4px;background:#fff;color:#172b4d;font:inherit;font-size:11px;line-height:1.45;min-height:132px;resize:vertical;';
+  area.style.cssText = 'width:100%;box-sizing:border-box;padding:5px 6px;border:1px solid var(--jt-border);border-radius:4px;background:var(--jt-surface);color:var(--jt-text);font:inherit;font-size:var(--jt-text-xs);line-height:1.45;min-height:132px;resize:vertical;';
   area.addEventListener('click', (event) => event.stopPropagation());
   area.addEventListener('keydown', (event) => event.stopPropagation());
 
@@ -209,10 +210,10 @@ function createReferenceField({ placeholder } = {}) {
   const pick = document.createElement('button');
   pick.type = 'button';
   pick.textContent = 'Load .txt / .md';
-  pick.style.cssText = 'padding:1px 6px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+  pick.style.cssText = 'padding:1px 6px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
 
   const count = document.createElement('span');
-  count.style.cssText = 'font-size:10px;color:#6b778c;';
+  count.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-text-faint);';
 
   function words() {
     return area.value.trim() ? area.value.trim().split(/\s+/).length : 0;
@@ -297,7 +298,7 @@ function createDiffComposer({ entry, getTracker, ticketUrl }) {
   chip.dataset.qaDiffTarget = 'true';
   chip.setAttribute('role', 'status');
   chip.setAttribute('aria-live', 'polite');
-  chip.style.cssText = 'flex:1 1 auto;min-width:0;padding:3px 6px;border:1px dashed #dfe1e6;border-radius:3px;background:#fafbfc;color:#42526e;font:inherit;font-size:10px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+  chip.style.cssText = 'flex:1 1 auto;min-width:0;padding:3px 6px;border:1px dashed var(--jt-border);border-radius:3px;background:var(--jt-surface-sunken);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
 
   const clearChip = document.createElement('button');
   clearChip.type = 'button';
@@ -305,7 +306,7 @@ function createDiffComposer({ entry, getTracker, ticketUrl }) {
   clearChip.textContent = '\u00d7';
   clearChip.title = 'Clear the target';
   clearChip.hidden = true;
-  clearChip.style.cssText = 'padding:1px 6px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+  clearChip.style.cssText = 'padding:1px 6px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
 
   chipRow.appendChild(chip);
   chipRow.appendChild(clearChip);
@@ -316,14 +317,14 @@ function createDiffComposer({ entry, getTracker, ticketUrl }) {
   add.type = 'button';
   add.dataset.qaDiffAdd = 'true';
   add.textContent = '+ Add comparison';
-  add.style.cssText = 'align-self:flex-start;padding:2px 8px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:11px;cursor:pointer;';
+  add.style.cssText = 'align-self:flex-start;padding:2px 8px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
 
   const hint = document.createElement('div');
-  hint.style.cssText = 'font-size:10px;color:#6b778c;';
+  hint.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-text-faint);';
 
   const caption = document.createElement('div');
   caption.textContent = 'Run diffs every comparison into one result set.';
-  caption.style.cssText = 'font-size:10px;color:#6b778c;';
+  caption.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-text-faint);';
 
   let unsubscribe = () => {};
 
@@ -336,14 +337,14 @@ function createDiffComposer({ entry, getTracker, ticketUrl }) {
     const target = currentTarget();
     if (!target) {
       chip.textContent = 'Whole page \u2014 or select text to narrow it';
-      chip.style.color = '#6b778c';
+      chip.style.color = 'var(--jt-text-faint)';
       clearChip.hidden = true;
       return;
     }
     const words = target.text.split(/\s+/).filter(Boolean).length;
     chip.textContent = `\u201c${shortLabel(target.text)}\u201d \u00b7 ${words} words`;
     chip.title = target.text;
-    chip.style.color = '#172b4d';
+    chip.style.color = 'var(--jt-text)';
     clearChip.hidden = false;
   }
 
@@ -357,7 +358,7 @@ function createDiffComposer({ entry, getTracker, ticketUrl }) {
       const label = document.createElement('span');
       label.textContent = `\u201c${comparison.label}\u201d`;
       label.title = comparison.target ? comparison.target.text : 'Whole page';
-      label.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#42526e;';
+      label.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--jt-text-xs);color:var(--jt-text-muted);';
 
       const count = document.createElement('span');
       const result = counts.get(comparison.id);
@@ -366,13 +367,13 @@ function createDiffComposer({ entry, getTracker, ticketUrl }) {
           ? 'failed'
           : `${result.count} ${result.count === 1 ? 'difference' : 'differences'}`)
         : 'not run';
-      count.style.cssText = `flex:0 0 auto;font-size:10px;color:${result && result.status === 'failed' ? '#bf2600' : '#6b778c'};`;
+      count.style.cssText = `flex:0 0 auto;font-size:var(--jt-text-xs);color:${result && result.status === 'failed' ? 'var(--jt-danger-text)' : 'var(--jt-text-faint)'};`;
 
       // The ticket this comparison updates, or a way to attach one after a
       // reload (comparisons are page-session state, so the link is not).
       const ticket = document.createElement('span');
       ticket.dataset.qaDiffTicket = comparison.id;
-      ticket.style.cssText = 'flex:0 0 auto;font-size:10px;';
+      ticket.style.cssText = 'flex:0 0 auto;font-size:var(--jt-text-xs);';
       if (comparison.ticketKey) {
         const link = document.createElement('a');
         link.href = ticketHref(comparison.ticketKey);
@@ -380,7 +381,7 @@ function createDiffComposer({ entry, getTracker, ticketUrl }) {
         link.rel = 'noopener noreferrer';
         link.textContent = comparison.ticketKey;
         link.title = 'Open this ticket in Jira';
-        link.style.cssText = 'color:#0052cc;text-decoration:none;font-weight:600;';
+        link.style.cssText = 'color:var(--jt-primary);text-decoration:none;font-weight:600;';
         ticket.appendChild(link);
       } else {
         const attachable = pageTickets.filter((item) => item.tool === entry.tool.id);
@@ -388,7 +389,7 @@ function createDiffComposer({ entry, getTracker, ticketUrl }) {
           const select = document.createElement('select');
           select.dataset.qaDiffLink = comparison.id;
           select.title = 'Update an existing ticket instead of creating one';
-          select.style.cssText = 'padding:0 2px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;';
+          select.style.cssText = 'padding:0 2px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);';
           const fresh = document.createElement('option');
           fresh.value = '';
           fresh.textContent = 'New ticket';
@@ -413,7 +414,7 @@ function createDiffComposer({ entry, getTracker, ticketUrl }) {
       remove.dataset.qaDiffRemove = comparison.id;
       remove.textContent = '\u00d7';
       remove.title = 'Remove this comparison';
-      remove.style.cssText = 'padding:0 5px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+      remove.style.cssText = 'padding:0 5px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
       remove.addEventListener('click', (event) => {
         event.stopPropagation();
         const at = comparisons.findIndex((candidate) => candidate.id === comparison.id);
@@ -770,10 +771,10 @@ export function createQaLauncher({
   // One surface on the right (D53): the QA workspace takes the place of the
   // ticket sidebar while it is open, rather than floating over the page in the
   // opposite corner from the thing it describes.
-  panel.style.cssText = `position:fixed;right:0;top:0;bottom:0;z-index:2147483647;width:${readWidth()}px;max-width:100vw;height:100vh;display:none;flex-direction:column;border-left:1px solid #dfe1e6;border-radius:0;background:#fff;color:#172b4d;color-scheme:light;${FONT}${SHADOW}pointer-events:auto;`;
+  panel.style.cssText = `position:fixed;right:0;top:0;bottom:0;z-index:2147483647;width:${readWidth()}px;max-width:100vw;height:100vh;display:none;flex-direction:column;border-left:1px solid var(--jt-border);border-radius:0;background:var(--jt-surface);color:var(--jt-text);color-scheme:light;${FONT}${SHADOW}pointer-events:auto;`;
 
   const head = document.createElement('div');
-  head.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:16px 16px 12px;border-bottom:1px solid #f4f5f7;font-weight:700;';
+  head.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:16px 16px 12px;border-bottom:1px solid var(--jt-surface-hover);font-weight:700;';
   const viewSwitch = createQaSwitch({
     active: 'qa',
     onSelect: (view) => {
@@ -785,20 +786,27 @@ export function createQaLauncher({
   const widthLabel = document.createElement('span');
   widthLabel.dataset.qaWidthLabel = 'true';
   widthLabel.textContent = `${readWidth()} px`;
-  widthLabel.style.cssText = 'margin-left:auto;margin-right:8px;color:#6b778c;font-size:11px;font-weight:400;';
+  widthLabel.className = 'jt-row-meta';
+  widthLabel.style.margin = '0 var(--jt-space-2) 0 auto';
+  widthLabel.style.fontWeight = '400';
 
   const wide = document.createElement('button');
   wide.type = 'button';
   wide.dataset.qaWide = 'true';
   wide.textContent = 'Wide';
   wide.title = 'Widen for a side-by-side diff';
-  wide.style.cssText = 'margin-right:8px;padding:4px 10px;min-height:26px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:12px;font-weight:400;cursor:pointer;';
+  wide.className = 'jt-btn';
+  wide.style.marginRight = 'var(--jt-space-2)';
+  wide.style.marginLeft = 'auto';
 
   const close = document.createElement('button');
   close.type = 'button';
   close.textContent = '\u00d7';
   close.setAttribute('aria-label', 'Close QA tools');
-  close.style.cssText = 'border:none;background:transparent;color:#42526e;font:inherit;font-size:16px;line-height:1;cursor:pointer;';
+  close.className = 'jt-btn jt-btn--ghost';
+  close.style.fontSize = '16px';
+  close.style.minHeight = '24px';
+  close.style.padding = '0 4px';
 
   head.appendChild(wide);
   head.appendChild(close);
@@ -807,7 +815,7 @@ export function createQaLauncher({
   // raise, and shown here so the target is never a mystery.
   const containerBar = document.createElement('div');
   containerBar.dataset.qaContainer = 'true';
-  containerBar.style.cssText = 'padding:9px 12px;border-bottom:1px solid #f4f5f7;background:#fafbfc;font-size:12px;color:#42526e;';
+  containerBar.style.cssText = 'padding:9px 12px;border-bottom:1px solid var(--jt-surface-hover);background:var(--jt-surface-sunken);font-size:var(--jt-text-sm);color:var(--jt-text-muted);';
 
   const containerRowEl = document.createElement('div');
   containerRowEl.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;';
@@ -820,7 +828,7 @@ export function createQaLauncher({
   containerButton.type = 'button';
   containerButton.dataset.qaContainerOpen = 'true';
   containerButton.textContent = 'Create / join an epic';
-  containerButton.style.cssText = 'padding:4px 10px;min-height:26px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:12px;cursor:pointer;';
+  containerButton.style.cssText = 'padding:4px 10px;min-height:26px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text);font:inherit;font-size:var(--jt-text-sm);cursor:pointer;';
 
   const containerSheet = document.createElement('div');
   containerSheet.dataset.qaContainerSheet = 'true';
@@ -841,17 +849,13 @@ export function createQaLauncher({
   const workspaceBar = document.createElement('div');
   workspaceBar.dataset.qaWorkspace = 'true';
   workspaceBar.hidden = true;
-  workspaceBar.style.cssText = 'display:none;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid #f4f5f7;background:#fff;';
+  workspaceBar.style.cssText = 'display:none;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--jt-surface-hover);background:var(--jt-surface);';
 
-  const backButton = document.createElement('button');
-  backButton.type = 'button';
-  backButton.dataset.qaBack = 'true';
-  backButton.textContent = '\u2190 All tools';
-  backButton.style.cssText = 'padding:4px 10px;min-height:28px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:12px;cursor:pointer;';
+  const backButton = qaButton({ label: '\u2190 All tools', dataset: { qaBack: 'true' } });
 
   const workspaceTitle = document.createElement('span');
+  workspaceTitle.className = 'jt-workspace-title';
   workspaceTitle.dataset.qaWorkspaceTitle = 'true';
-  workspaceTitle.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600;color:#172b4d;';
 
   workspaceBar.appendChild(backButton);
   workspaceBar.appendChild(workspaceTitle);
@@ -898,18 +902,18 @@ export function createQaLauncher({
 
   const raiseBar = document.createElement('div');
   raiseBar.dataset.qaRaiseBar = 'true';
-  raiseBar.style.cssText = 'display:none;flex-direction:column;gap:6px;padding:8px 10px;border-top:1px solid #f4f5f7;background:#fafbfc;';
+  raiseBar.style.cssText = 'display:none;flex-direction:column;gap:6px;padding:8px 10px;border-top:1px solid var(--jt-surface-hover);background:var(--jt-surface-sunken);';
   raiseBar.hidden = true;
 
   // One-at-a-time review: the finding under the cursor, with the page in view.
   const reviewBar = document.createElement('div');
   reviewBar.dataset.qaReviewBar = 'true';
   reviewBar.hidden = true;
-  reviewBar.style.cssText = 'flex:0 0 auto;padding:8px 10px;border-top:1px solid #dfe1e6;background:#f7f8f9;font-size:11px;color:#172b4d;';
+  reviewBar.style.cssText = 'flex:0 0 auto;padding:8px 10px;border-top:1px solid var(--jt-border);background:#f7f8f9;font-size:var(--jt-text-xs);color:var(--jt-text);';
 
   const foot = document.createElement('div');
   foot.dataset.qaFoot = 'true';
-  foot.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid #f4f5f7;color:#6b778c;font-size:12px;';
+  foot.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--jt-surface-hover);color:var(--jt-text-faint);font-size:var(--jt-text-sm);';
 
   const footText = document.createElement('span');
   footText.textContent = 'Nothing runs until you start it.';
@@ -918,7 +922,7 @@ export function createQaLauncher({
   entryFootButton.type = 'button';
   entryFootButton.dataset.qaRaiseGroup = 'true';
   entryFootButton.hidden = true;
-  entryFootButton.style.cssText = 'margin-left:auto;padding:2px 10px;border:1px solid #0052cc;border-radius:3px;background:#0052cc;color:#fff;font:inherit;font-size:11px;font-weight:600;cursor:pointer;';
+  entryFootButton.style.cssText = 'margin-left:auto;padding:2px 10px;border:1px solid var(--jt-primary);border-radius:3px;background:var(--jt-primary);color:var(--jt-surface);font:inherit;font-size:var(--jt-text-xs);font-weight:600;cursor:pointer;';
   entryFootButton.addEventListener('click', (event) => {
     event.stopPropagation();
     if (raiseBar.hidden) openRaiseBar();
@@ -933,7 +937,7 @@ export function createQaLauncher({
 
   const epicLine = document.createElement('span');
   epicLine.dataset.qaEpic = 'true';
-  epicLine.style.cssText = 'margin-left:8px;font-size:10px;';
+  epicLine.style.cssText = 'margin-left:8px;font-size:var(--jt-text-xs);';
   epicLine.hidden = true;
   foot.appendChild(epicLine);
 
@@ -1088,9 +1092,9 @@ export function createQaLauncher({
     entry.kind = kind;
     entry.stateText = text;
     entry.state.dataset.qaKind = kind;
-    entry.state.style.color = kind === 'failed' ? '#bf2600'
-      : kind === 'done' ? '#42526e'
-        : '#6b778c';
+    entry.state.style.color = kind === 'failed' ? 'var(--jt-danger-text)'
+      : kind === 'done' ? 'var(--jt-text-muted)'
+        : 'var(--jt-text-faint)';
     if (entry.cancelButton) entry.cancelButton.hidden = kind !== 'running';
     if (entry.runButton) {
       entry.runButton.hidden = kind === 'running';
@@ -1115,6 +1119,7 @@ export function createQaLauncher({
     entry.badge.hidden = inWorkspace || kind === 'not-run';
     entry.badge.textContent = badgeText(entry);
     entry.badge.dataset.qaKind = kind;
+    entry.badge.classList.toggle('jt-badge--failed', kind === 'failed');
 
     // Always populated, so a restored result is readable without opening the
     // tool; only its visibility follows the mode.
@@ -1149,7 +1154,7 @@ export function createQaLauncher({
     const detail = entry.detail ? ` \u00b7 ${entry.detail}` : '';
     entry.meta.textContent = `${clockTime(entry.resultAt)} \u00b7 ${path}${detail}${stale ? ' \u00b7 another page' : ''}`;
     entry.meta.title = stale ? `These results belong to ${entry.resultUrl}` : (entry.resultUrl || '');
-    entry.meta.style.color = stale ? '#974f0c' : '#6b778c';
+    entry.meta.style.color = stale ? 'var(--jt-warning-text)' : 'var(--jt-text-faint)';
   }
 
   function openRowsFor(entry) {
@@ -1249,12 +1254,12 @@ export function createQaLauncher({
     link.rel = 'noopener noreferrer';
     link.textContent = `Epic ${epicKey}`;
     link.title = 'Open the QA epic in Jira';
-    link.style.cssText = 'color:#0052cc;text-decoration:none;';
+    link.style.cssText = 'color:var(--jt-primary);text-decoration:none;';
     epicLine.appendChild(link);
   }
 
   // --- the container: where tickets go (D52) -------------------------------
-  const FIELD_STYLE = 'padding:2px 5px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:11px;';
+  const FIELD_STYLE = 'padding:2px 5px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text);font:inherit;font-size:var(--jt-text-xs);';
 
   function renderContainer() {
     if (!container) {
@@ -1320,7 +1325,7 @@ export function createQaLauncher({
     if (typeof bindContainer !== 'function') {
       const note = document.createElement('div');
       note.textContent = 'Open a canvas first.';
-      note.style.cssText = 'font-size:10px;color:#974f0c;';
+      note.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-warning-text);';
       containerSheet.appendChild(note);
       return;
     }
@@ -1332,18 +1337,18 @@ export function createQaLauncher({
 
     const modeCaption = document.createElement('span');
     modeCaption.textContent = 'Tickets go to';
-    modeCaption.style.cssText = 'font-size:10px;color:#5e6c84;';
+    modeCaption.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-text-subtle);';
 
     const segments = document.createElement('div');
     segments.dataset.qaContainerSegments = 'true';
-    segments.style.cssText = 'display:flex;border:1px solid #dfe1e6;border-radius:4px;overflow:hidden;';
+    segments.style.cssText = 'display:flex;border:1px solid var(--jt-border);border-radius:4px;overflow:hidden;';
 
     let mode = container && container.mode === 'project'
       ? 'project'
       : (container && container.epicKey ? 'epic-join' : 'epic-create');
 
     const projectOnlyWrap = document.createElement('label');
-    projectOnlyWrap.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:4px;font-size:11px;color:#42526e;cursor:pointer;';
+    projectOnlyWrap.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:4px;font-size:var(--jt-text-xs);color:var(--jt-text-muted);cursor:pointer;';
     const projectOnly = document.createElement('input');
     projectOnly.type = 'checkbox';
     projectOnly.dataset.qaContainerProjectOnly = 'true';
@@ -1357,7 +1362,7 @@ export function createQaLauncher({
       button.type = 'button';
       button.dataset.qaContainerMode = id;
       button.textContent = label;
-      button.style.cssText = 'flex:1 1 0;padding:4px 6px;border:none;background:#fff;color:#42526e;font:inherit;font-size:11px;font-weight:600;cursor:pointer;';
+      button.style.cssText = 'flex:1 1 0;padding:4px 6px;border:none;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);font-weight:600;cursor:pointer;';
       button.addEventListener('click', () => {
         if (projectOnly.checked) return;
         mode = id;
@@ -1375,7 +1380,7 @@ export function createQaLauncher({
     projectWrap.style.cssText = 'display:flex;flex-direction:column;gap:2px;';
     const projectCaption = document.createElement('span');
     projectCaption.textContent = 'Project';
-    projectCaption.style.cssText = 'font-size:10px;color:#5e6c84;';
+    projectCaption.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-text-subtle);';
     projectWrap.appendChild(projectCaption);
     if (projects.length > 0) {
       const projectSelect = document.createElement('select');
@@ -1419,7 +1424,7 @@ export function createQaLauncher({
     assigneeWrap.style.cssText = 'position:relative;display:flex;flex-direction:column;gap:2px;';
     const assigneeCaption = document.createElement('span');
     assigneeCaption.textContent = 'Assign tickets to';
-    assigneeCaption.style.cssText = 'font-size:10px;color:#5e6c84;';
+    assigneeCaption.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-text-subtle);';
 
     const assigneeBox = document.createElement('div');
     assigneeBox.style.cssText = 'position:relative;display:flex;gap:4px;align-items:center;';
@@ -1435,14 +1440,14 @@ export function createQaLauncher({
     clearAssignee.type = 'button';
     clearAssignee.textContent = 'Clear';
     clearAssignee.hidden = !assignee.value;
-    clearAssignee.style.cssText = 'padding:2px 7px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+    clearAssignee.style.cssText = 'padding:2px 7px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
 
     const assigneeList = document.createElement('div');
     assigneeList.dataset.qaAssigneeList = 'true';
     assigneeList.setAttribute('role', 'listbox');
     assigneeList.hidden = true;
     // Absolute, so opening it does not shove Save and the tool list down.
-    assigneeList.style.cssText = 'position:absolute;top:calc(100% + 3px);left:0;right:0;z-index:20;max-height:180px;overflow:auto;border:1px solid #dfe1e6;border-radius:4px;background:#fff;box-shadow:0 6px 16px rgba(9,30,66,.22);';
+    assigneeList.style.cssText = 'position:absolute;top:calc(100% + 3px);left:0;right:0;z-index:20;max-height:180px;overflow:auto;border:1px solid var(--jt-border);border-radius:4px;background:var(--jt-surface);box-shadow:0 6px 16px rgba(9,30,66,.22);';
 
     assigneeBox.appendChild(assignee);
     assigneeBox.appendChild(clearAssignee);
@@ -1469,7 +1474,7 @@ export function createQaLauncher({
         const empty = document.createElement('div');
         empty.dataset.qaAssigneeEmpty = 'true';
         empty.textContent = `No assignable users match "${String(assignee.value || '').trim()}".`;
-        empty.style.cssText = 'padding:6px 8px;font-size:10px;color:#6b778c;';
+        empty.style.cssText = 'padding:6px 8px;font-size:var(--jt-text-xs);color:var(--jt-text-faint);';
         assigneeList.appendChild(empty);
         assigneeList.hidden = false;
         return;
@@ -1478,9 +1483,9 @@ export function createQaLauncher({
         const option = document.createElement('button');
         option.type = 'button';
         option.dataset.qaAssigneeOption = user.accountId;
-        option.style.cssText = 'display:flex;align-items:center;gap:7px;width:100%;text-align:left;padding:5px 8px;border:none;border-bottom:1px solid #f4f5f7;background:#fff;color:#172b4d;font:inherit;font-size:11px;cursor:pointer;';
+        option.style.cssText = 'display:flex;align-items:center;gap:7px;width:100%;text-align:left;padding:5px 8px;border:none;border-bottom:1px solid var(--jt-surface-hover);background:var(--jt-surface);color:var(--jt-text);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
         const avatar = document.createElement('span');
-        avatar.style.cssText = 'flex:0 0 auto;width:18px;height:18px;border-radius:50%;overflow:hidden;background:#deebff;color:#0747a6;font:600 9px/18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;text-align:center;';
+        avatar.style.cssText = 'flex:0 0 auto;width:18px;height:18px;border-radius:50%;overflow:hidden;background:var(--jt-primary-wash);color:var(--jt-primary-text);font:600 9px/18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;text-align:center;';
         if (user.avatarUrl) {
           const image = document.createElement('img');
           image.src = user.avatarUrl;
@@ -1545,7 +1550,7 @@ export function createQaLauncher({
 
     const error = document.createElement('div');
     error.dataset.qaContainerError = 'true';
-    error.style.cssText = 'font-size:10px;color:#bf2600;';
+    error.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-danger-text);';
     error.hidden = true;
 
     const actions = document.createElement('div');
@@ -1554,11 +1559,11 @@ export function createQaLauncher({
     save.type = 'button';
     save.dataset.qaContainerSave = 'true';
     save.textContent = 'Save';
-    save.style.cssText = 'padding:2px 10px;border:1px solid #0052cc;border-radius:3px;background:#0052cc;color:#fff;font:inherit;font-size:11px;font-weight:600;cursor:pointer;';
+    save.style.cssText = 'padding:2px 10px;border:1px solid var(--jt-primary);border-radius:3px;background:var(--jt-primary);color:var(--jt-surface);font:inherit;font-size:var(--jt-text-xs);font-weight:600;cursor:pointer;';
     const cancel = document.createElement('button');
     cancel.type = 'button';
     cancel.textContent = 'Cancel';
-    cancel.style.cssText = 'padding:2px 10px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:11px;cursor:pointer;';
+    cancel.style.cssText = 'padding:2px 10px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
     cancel.addEventListener('click', (event) => {
       event.stopPropagation();
       closeContainerSheet();
@@ -1619,7 +1624,7 @@ export function createQaLauncher({
         button.disabled = project;
         button.setAttribute('aria-pressed', on ? 'true' : 'false');
         button.style.background = on ? '#0c66e4' : '#fff';
-        button.style.color = on ? '#ffffff' : (project ? '#a5adba' : '#42526e');
+        button.style.color = on ? '#ffffff' : (project ? '#a5adba' : 'var(--jt-text-muted)');
         button.style.fontWeight = on ? '700' : '600';
       });
       const joining = !project && mode === 'epic-join';
@@ -1780,7 +1785,7 @@ export function createQaLauncher({
     const status = document.createElement('div');
     status.dataset.qaRaiseStatus = 'true';
     status.textContent = 'Creating the ticket\u2026';
-    status.style.cssText = 'font-size:11px;color:#42526e;';
+    status.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-text-muted);';
     raiseBar.appendChild(status);
 
     try {
@@ -1820,7 +1825,7 @@ export function createQaLauncher({
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.textContent = epic.key;
-        link.style.cssText = 'font-size:11px;color:#0052cc;';
+        link.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-primary);';
         status.appendChild(link);
       }
       if (failed.length > 0) {
@@ -1828,13 +1833,13 @@ export function createQaLauncher({
         warning.dataset.qaRaiseFailed = 'true';
         warning.textContent = `${failed.length} task${failed.length === 1 ? '' : 's'} failed: `
           + failed.map((item) => item.label || item.tool).join(', ');
-        warning.style.cssText = 'font-size:10px;color:#bf2600;';
+        warning.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-danger-text);';
         raiseBar.appendChild(warning);
       }
     } catch (e) {
       status.textContent = (e && e.message) || 'Could not raise the QA group.';
       status.dataset.qaRaiseStatus = 'failed';
-      status.style.color = '#bf2600';
+      status.style.color = 'var(--jt-danger-text)';
     } finally {
       raising = false;
     }
@@ -1848,7 +1853,7 @@ export function createQaLauncher({
 
     const title = document.createElement('div');
     title.textContent = 'Add the kept findings to Jira';
-    title.style.cssText = 'font-size:11px;font-weight:700;color:#172b4d;';
+    title.style.cssText = 'font-size:var(--jt-text-xs);font-weight:700;color:var(--jt-text);';
 
     // Update is the default when a work item already has a ticket; unticking
     // creates a fresh one. Items without a ticket always create.
@@ -1861,7 +1866,7 @@ export function createQaLauncher({
       return Boolean(entry.ticketKey);
     });
     const updateWrap = document.createElement('label');
-    updateWrap.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:11px;color:#42526e;';
+    updateWrap.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:var(--jt-text-xs);color:var(--jt-text-muted);';
     updateExistingEl = document.createElement('input');
     updateExistingEl.type = 'checkbox';
     updateExistingEl.dataset.qaUpdate = 'true';
@@ -1870,17 +1875,17 @@ export function createQaLauncher({
     updateWrap.appendChild(document.createTextNode('Update existing tickets where they exist'));
 
     const field = document.createElement('div');
-    field.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:11px;';
+    field.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:var(--jt-text-xs);';
 
     const label = document.createElement('span');
     label.textContent = 'Project';
-    label.style.cssText = 'color:#5e6c84;';
+    label.style.cssText = 'color:var(--jt-text-subtle);';
 
     let input;
     if (projects.length > 0) {
       input = document.createElement('select');
       input.dataset.qaProject = 'true';
-      input.style.cssText = 'flex:1 1 auto;padding:2px 4px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:11px;';
+      input.style.cssText = 'flex:1 1 auto;padding:2px 4px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text);font:inherit;font-size:var(--jt-text-xs);';
       projects.forEach((key) => {
         const option = document.createElement('option');
         option.value = key;
@@ -1893,7 +1898,7 @@ export function createQaLauncher({
       input.dataset.qaProject = 'true';
       input.placeholder = 'PROJECT';
       input.value = defaultProject || '';
-      input.style.cssText = 'flex:1 1 auto;padding:2px 4px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:11px;';
+      input.style.cssText = 'flex:1 1 auto;padding:2px 4px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text);font:inherit;font-size:var(--jt-text-xs);';
     }
 
     field.appendChild(label);
@@ -1909,7 +1914,7 @@ export function createQaLauncher({
       : 'an earlier session';
     projectHint.textContent = `Connection lists ${projects.length} project${projects.length === 1 ? '' : 's'} (from ${minted}). Missing one? Reconnect.`;
     projectHint.title = `Projects this browser can raise into, as resolved when the JiraTack connection was made (${minted}): ${projects.join(', ')}. A space created or shared since then needs a reconnect (dashboard: Connect this browser) or a freshly generated canvas link.`;
-    projectHint.style.cssText = 'font-size:10px;color:#6b778c;';
+    projectHint.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-text-faint);';
 
     const actions = document.createElement('div');
     actions.style.cssText = 'display:flex;gap:6px;';
@@ -1918,7 +1923,7 @@ export function createQaLauncher({
     submit.type = 'button';
     submit.dataset.qaRaiseSubmit = 'true';
     submit.textContent = 'Add to Jira';
-    submit.style.cssText = 'padding:2px 10px;border:1px solid #0052cc;border-radius:3px;background:#0052cc;color:#fff;font:inherit;font-size:11px;font-weight:600;cursor:pointer;';
+    submit.style.cssText = 'padding:2px 10px;border:1px solid var(--jt-primary);border-radius:3px;background:var(--jt-primary);color:var(--jt-surface);font:inherit;font-size:var(--jt-text-xs);font-weight:600;cursor:pointer;';
     submit.addEventListener('click', (event) => {
       event.stopPropagation();
       const projectKey = String(input.value || '').trim().toUpperCase();
@@ -1930,7 +1935,7 @@ export function createQaLauncher({
     cancel.type = 'button';
     cancel.dataset.qaRaiseCancel = 'true';
     cancel.textContent = 'Cancel';
-    cancel.style.cssText = 'padding:2px 10px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:11px;cursor:pointer;';
+    cancel.style.cssText = 'padding:2px 10px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
     cancel.addEventListener('click', (event) => {
       event.stopPropagation();
       raiseBar.hidden = true;
@@ -1977,7 +1982,7 @@ export function createQaLauncher({
     closeDictionaryMenu();
     const menu = document.createElement('div');
     menu.dataset.qaDictMenu = 'true';
-    menu.style.cssText = 'position:absolute;right:0;top:100%;z-index:40;width:280px;padding:8px;border:1px solid #dfe1e6;border-radius:6px;background:#fff;box-shadow:0 8px 20px rgba(9,30,66,.22);font-size:11px;color:#172b4d;';
+    menu.style.cssText = 'position:absolute;right:0;top:100%;z-index:40;width:280px;padding:8px;border:1px solid var(--jt-border);border-radius:6px;background:var(--jt-surface);box-shadow:0 8px 20px rgba(9,30,66,.22);font-size:var(--jt-text-xs);color:var(--jt-text);';
     menu.addEventListener('click', (event) => event.stopPropagation());
 
     const langLabel = document.createElement('div');
@@ -1985,7 +1990,7 @@ export function createQaLauncher({
     langLabel.style.cssText = 'font-weight:700;margin-bottom:3px;';
     const language = document.createElement('select');
     language.dataset.qaDictLanguage = 'true';
-    language.style.cssText = 'width:100%;padding:3px 4px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;font:inherit;';
+    language.style.cssText = 'width:100%;padding:3px 4px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);font:inherit;';
     const auto = document.createElement('option');
     auto.value = '';
     auto.textContent = 'Canvas default';
@@ -2007,7 +2012,7 @@ export function createQaLauncher({
     packBox.style.cssText = 'display:flex;flex-direction:column;gap:3px;max-height:150px;overflow:auto;';
     dictionaryOptions.packs.forEach((pack) => {
       const row = document.createElement('label');
-      row.style.cssText = 'display:flex;align-items:center;gap:6px;color:#42526e;';
+      row.style.cssText = 'display:flex;align-items:center;gap:6px;color:var(--jt-text-muted);';
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.dataset.qaDictPack = pack.id;
@@ -2023,16 +2028,16 @@ export function createQaLauncher({
     apply.type = 'button';
     apply.dataset.qaDictApply = 'true';
     apply.textContent = 'Apply';
-    apply.style.cssText = 'padding:2px 9px;border:1px solid #0052cc;border-radius:3px;background:#0052cc;color:#fff;font:inherit;font-weight:600;cursor:pointer;';
+    apply.style.cssText = 'padding:2px 9px;border:1px solid var(--jt-primary);border-radius:3px;background:var(--jt-primary);color:var(--jt-surface);font:inherit;font-weight:600;cursor:pointer;';
     const reset = document.createElement('button');
     reset.type = 'button';
     reset.dataset.qaDictReset = 'true';
     reset.textContent = 'Canvas defaults';
-    reset.style.cssText = 'padding:2px 9px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;cursor:pointer;';
+    reset.style.cssText = 'padding:2px 9px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;cursor:pointer;';
     const close = document.createElement('button');
     close.type = 'button';
     close.textContent = 'Close';
-    close.style.cssText = 'padding:2px 9px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;cursor:pointer;';
+    close.style.cssText = 'padding:2px 9px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;cursor:pointer;';
     close.addEventListener('click', () => closeDictionaryMenu());
     apply.addEventListener('click', () => {
       const chosenLanguage = language.value || null;
@@ -2170,7 +2175,7 @@ export function createQaLauncher({
   function skippedRow(entry, item) {
     const row = document.createElement('div');
     row.dataset.qaSkipped = item.term;
-    row.style.cssText = 'display:flex;align-items:center;gap:6px;padding:2px 0 2px 6px;border-left:2px solid #dfe1e6;color:#6b778c;font-size:10px;';
+    row.style.cssText = 'display:flex;align-items:center;gap:6px;padding:2px 0 2px 6px;border-left:2px solid var(--jt-border);color:var(--jt-text-faint);font-size:var(--jt-text-xs);';
     const text = document.createElement('span');
     text.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
     const message = item.finding && item.finding.message ? item.finding.message : 'skipped';
@@ -2195,7 +2200,7 @@ export function createQaLauncher({
       remove.title = item.source === 'dictionary'
         ? `Stop treating "${item.term}" as correct; the finding comes back`
         : `Stop ignoring "${item.term}" on this canvas; the finding comes back`;
-      remove.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+      remove.style.cssText = 'padding:0 6px;border:1px solid var(--jt-border);border-radius:9px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
       remove.addEventListener('click', async (event) => {
         event.stopPropagation();
         try {
@@ -2251,7 +2256,7 @@ export function createQaLauncher({
     closeRowMenu();
     const menu = document.createElement('div');
     menu.dataset.qaRowMenu = 'true';
-    menu.style.cssText = 'position:absolute;right:8px;top:100%;z-index:30;min-width:164px;padding:3px;border:1px solid #dfe1e6;border-radius:4px;background:#fff;box-shadow:0 6px 16px rgba(9,30,66,.22);';
+    menu.style.cssText = 'position:absolute;right:8px;top:100%;z-index:30;min-width:164px;padding:3px;border:1px solid var(--jt-border);border-radius:4px;background:var(--jt-surface);box-shadow:0 6px 16px rgba(9,30,66,.22);';
     const word = ignoredTermOf(row.finding);
     [
       ['Ignore word', 'ignore', `Hide "${word}" on this canvas`],
@@ -2262,7 +2267,7 @@ export function createQaLauncher({
       button.dataset.qaRowMenuAction = action;
       button.textContent = label;
       button.title = title;
-      button.style.cssText = 'display:block;width:100%;text-align:left;padding:4px 7px;border:none;background:#fff;color:#172b4d;font:inherit;font-size:11px;cursor:pointer;';
+      button.style.cssText = 'display:block;width:100%;text-align:left;padding:4px 7px;border:none;background:var(--jt-surface);color:var(--jt-text);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
       button.addEventListener('click', (event) => {
         event.stopPropagation();
         closeRowMenu();
@@ -2404,13 +2409,13 @@ export function createQaLauncher({
     title.textContent = `${row.number ? `${row.number}. ` : ''}${row.text}`;
     const count = document.createElement('span');
     count.dataset.qaReviewCount = 'true';
-    count.style.cssText = 'flex:0 0 auto;color:#6b778c;font-size:10px;';
+    count.style.cssText = 'flex:0 0 auto;color:var(--jt-text-faint);font-size:var(--jt-text-xs);';
     count.textContent = `${index + 1} of ${list.length}`;
     head.appendChild(title);
     head.appendChild(count);
 
     const context = document.createElement('div');
-    context.style.cssText = 'margin-top:2px;color:#6b778c;font-size:10px;line-height:1.35;';
+    context.style.cssText = 'margin-top:2px;color:var(--jt-text-faint);font-size:var(--jt-text-xs);line-height:1.35;';
     context.textContent = [sentence ? `\u201c${sentence}\u201d` : '', word && !sentence.includes(word) ? word : '']
       .filter(Boolean)
       .join(' \u00b7 ');
@@ -2422,7 +2427,7 @@ export function createQaLauncher({
     add.type = 'button';
     add.dataset.qaReviewAdd = 'true';
     add.textContent = onTicket ? 'On ticket \u2713' : 'Add to ticket';
-    add.style.cssText = `padding:2px 9px;border:1px solid ${onTicket ? '#0052cc' : '#dfe1e6'};border-radius:3px;background:${onTicket ? '#deebff' : '#fff'};color:${onTicket ? '#0747a6' : '#172b4d'};font:inherit;font-size:11px;font-weight:600;cursor:pointer;`;
+    add.style.cssText = `padding:2px 9px;border:1px solid ${onTicket ? 'var(--jt-primary)' : 'var(--jt-border)'};border-radius:3px;background:${onTicket ? 'var(--jt-primary-wash)' : '#fff'};color:${onTicket ? 'var(--jt-primary-text)' : 'var(--jt-text)'};font:inherit;font-size:var(--jt-text-xs);font-weight:600;cursor:pointer;`;
     add.addEventListener('click', () => reviewAct('add'));
 
     const ignore = document.createElement('button');
@@ -2430,7 +2435,7 @@ export function createQaLauncher({
     ignore.dataset.qaReviewIgnore = 'true';
     ignore.textContent = 'Ignore word';
     ignore.title = 'Stop flagging this word on this canvas';
-    ignore.style.cssText = 'padding:2px 9px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:11px;cursor:pointer;';
+    ignore.style.cssText = 'padding:2px 9px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
     ignore.addEventListener('click', () => reviewAct('ignore'));
 
     const prev = document.createElement('button');
@@ -2438,7 +2443,7 @@ export function createQaLauncher({
     prev.dataset.qaReviewPrev = 'true';
     prev.textContent = '\u2190';
     prev.setAttribute('aria-label', 'Previous finding');
-    prev.style.cssText = 'padding:2px 8px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:11px;cursor:pointer;';
+    prev.style.cssText = 'padding:2px 8px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
     prev.addEventListener('click', () => reviewMove(-1));
 
     const next = document.createElement('button');
@@ -2446,14 +2451,14 @@ export function createQaLauncher({
     next.dataset.qaReviewNext = 'true';
     next.textContent = '\u2192';
     next.setAttribute('aria-label', 'Next finding');
-    next.style.cssText = 'padding:2px 8px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:11px;cursor:pointer;';
+    next.style.cssText = 'padding:2px 8px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
     next.addEventListener('click', () => reviewMove(1));
 
     const done = document.createElement('button');
     done.type = 'button';
     done.dataset.qaReviewDone = 'true';
     done.textContent = 'Done';
-    done.style.cssText = 'padding:2px 9px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:11px;cursor:pointer;';
+    done.style.cssText = 'padding:2px 9px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
     done.addEventListener('click', () => reviewDone());
 
     actions.appendChild(add);
@@ -2463,7 +2468,7 @@ export function createQaLauncher({
     actions.appendChild(done);
 
     const keys = document.createElement('div');
-    keys.style.cssText = 'margin-top:5px;color:#6b778c;font-size:9px;';
+    keys.style.cssText = 'margin-top:5px;color:var(--jt-text-faint);font-size:var(--jt-text-2xs);';
     keys.textContent = 'A add \u00b7 I ignore \u00b7 \u2190 \u2192 move \u00b7 Esc done';
 
     reviewBar.appendChild(head);
@@ -2564,7 +2569,7 @@ export function createQaLauncher({
       entry.decisionText.textContent = entry.ticketKey
         ? `${count} ${noun} on ${entry.ticketKey}`
         : (count > 0 ? `${count} ${noun} to add` : 'Not on a ticket yet');
-      entry.decisionLine.style.color = '#6b778c';
+      entry.decisionLine.style.color = 'var(--jt-text-faint)';
       // Every one of these is rebuilt on each render; without this the line
       // grows a duplicate per re-render (the Review button did, then Language).
       Array.from(entry.decisionLine.querySelectorAll(
@@ -2579,7 +2584,7 @@ export function createQaLauncher({
       review.title = reviewing
         ? 'Stop walking the findings on the page'
         : 'One at a time on the page: A add, I ignore, arrow keys move, Esc done';
-      review.style.cssText = `padding:0 7px;border:1px solid ${reviewing ? '#0c66e4' : '#0052cc'};border-radius:9px;background:${reviewing ? '#deebff' : '#fff'};color:${reviewing ? '#0747a6' : '#0052cc'};font:inherit;font-size:10px;font-weight:600;cursor:pointer;`;
+      review.style.cssText = `padding:0 7px;border:1px solid ${reviewing ? '#0c66e4' : 'var(--jt-primary)'};border-radius:9px;background:${reviewing ? 'var(--jt-primary-wash)' : '#fff'};color:${reviewing ? 'var(--jt-primary-text)' : 'var(--jt-primary)'};font:inherit;font-size:var(--jt-text-xs);font-weight:600;cursor:pointer;`;
       review.addEventListener('click', (event) => {
         event.stopPropagation();
         if (reviewState && reviewState.entry === entry) reviewDone();
@@ -2594,7 +2599,7 @@ export function createQaLauncher({
       words.title = dictionaryEnabled
         ? 'Words this site treats as correct. Manage them on the canvas page in Jira.'
         : 'Custom Terms is off for this canvas, so every flag is shown. Manage it on the canvas page in Jira.';
-      words.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fafbfc;color:#42526e;font:inherit;font-size:10px;';
+      words.style.cssText = 'padding:0 6px;border:1px solid var(--jt-border);border-radius:9px;background:var(--jt-surface-sunken);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);';
       entry.decisionLine.appendChild(words);
 
       if (pageLanguage) {
@@ -2607,7 +2612,7 @@ export function createQaLauncher({
         language.title = pageLanguage.available
           ? 'The base dictionary this page is checked with.'
           : `No ${pageLanguage.name} dictionary is installed. Add one in QA settings.`;
-        language.style.cssText = `padding:0 6px;border:1px solid ${pageLanguage.available ? '#dfe1e6' : '#f5cd47'};border-radius:9px;background:${pageLanguage.available ? '#fafbfc' : '#fffae6'};color:${pageLanguage.available ? '#42526e' : '#974f0c'};font:inherit;font-size:10px;`;
+        language.style.cssText = `padding:0 6px;border:1px solid ${pageLanguage.available ? 'var(--jt-border)' : '#f5cd47'};border-radius:9px;background:${pageLanguage.available ? 'var(--jt-surface-sunken)' : '#fffae6'};color:${pageLanguage.available ? 'var(--jt-text-muted)' : 'var(--jt-warning-text)'};font:inherit;font-size:var(--jt-text-xs);`;
         entry.decisionLine.appendChild(language);
       }
 
@@ -2616,7 +2621,7 @@ export function createQaLauncher({
         packs.dataset.qaPacks = 'true';
         packs.textContent = `Glossaries: ${activePacks.map((pack) => pack.name).join(', ')}`;
         packs.title = 'Word lists switched on for this page.';
-        packs.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fafbfc;color:#42526e;font:inherit;font-size:10px;';
+        packs.style.cssText = 'padding:0 6px;border:1px solid var(--jt-border);border-radius:9px;background:var(--jt-surface-sunken);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);';
         entry.decisionLine.appendChild(packs);
       }
 
@@ -2626,7 +2631,7 @@ export function createQaLauncher({
         choose.dataset.qaDicts = 'true';
         choose.textContent = 'Dictionaries\u2026';
         choose.title = 'Choose the language and glossaries for this page; the canvas default is unchanged';
-        choose.style.cssText = 'padding:0 7px;border:1px solid #dfe1e6;border-radius:9px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+        choose.style.cssText = 'padding:0 7px;border:1px solid var(--jt-border);border-radius:9px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
         choose.addEventListener('click', (event) => {
           event.stopPropagation();
           openDictionaryMenu(entry, entry.decisionLine);
@@ -2642,7 +2647,7 @@ export function createQaLauncher({
     }
     if (entry.rows.length > 0 && !canKeep()) {
       entry.decisionText.textContent = 'Select a canvas to record decisions';
-      entry.decisionLine.style.color = '#974f0c';
+      entry.decisionLine.style.color = 'var(--jt-warning-text)';
       if (entry.saveNote) entry.saveNote.textContent = '';
       if (entry.reviewButton) entry.reviewButton.hidden = true;
       renderMuted(entry);
@@ -2657,7 +2662,7 @@ export function createQaLauncher({
     if (counts.suppressed > 0) parts.push(`${counts.suppressed} hidden by rule`);
     if (entry.saveError) parts.push('not saved');
     entry.decisionText.textContent = entry.rows.length > 0 ? parts.join(' \u00b7 ') : '';
-    entry.decisionLine.style.color = entry.saveError ? '#bf2600' : '#6b778c';
+    entry.decisionLine.style.color = entry.saveError ? 'var(--jt-danger-text)' : 'var(--jt-text-faint)';
     if (entry.saveNote) {
       entry.saveNote.textContent = entry.saveError
         ? `\u2014 ${entry.saveErrorMessage || 'the decision store refused it'}`
@@ -2681,7 +2686,7 @@ export function createQaLauncher({
       chip.type = 'button';
       chip.dataset.qaUnmute = rule;
       chip.textContent = `Unmute ${rule}`;
-      chip.style.cssText = 'padding:1px 6px;border:1px solid #dfe1e6;border-radius:10px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+      chip.style.cssText = 'padding:1px 6px;border:1px solid var(--jt-border);border-radius:10px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
       chip.addEventListener('click', (event) => {
         event.stopPropagation();
         entry.decisions = unsuppressRule(entry.decisions, rule);
@@ -2703,14 +2708,14 @@ export function createQaLauncher({
 
     const label = document.createElement('span');
     label.textContent = `Ignore "${term}" on this canvas?`;
-    label.style.cssText = 'font-size:10px;color:#974f0c;';
+    label.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-warning-text);';
 
     const add = document.createElement('button');
     add.type = 'button';
     add.dataset.qaIgnoreAdd = term;
     add.textContent = 'Add to ignore list';
     add.title = 'Shared with every reviewer of this canvas';
-    add.style.cssText = 'padding:1px 6px;border:1px solid #974f0c;border-radius:10px;background:#fff;color:#974f0c;font:inherit;font-size:10px;cursor:pointer;';
+    add.style.cssText = 'padding:1px 6px;border:1px solid var(--jt-warning-text);border-radius:10px;background:var(--jt-surface);color:var(--jt-warning-text);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
     add.addEventListener('click', async (event) => {
       event.stopPropagation();
       if (!decisionStore || typeof decisionStore.addIgnore !== 'function') return;
@@ -2736,7 +2741,7 @@ export function createQaLauncher({
     no.type = 'button';
     no.dataset.qaIgnoreNo = term;
     no.textContent = 'No';
-    no.style.cssText = 'padding:1px 6px;border:1px solid #dfe1e6;border-radius:10px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+    no.style.cssText = 'padding:1px 6px;border:1px solid var(--jt-border);border-radius:10px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
     no.addEventListener('click', (event) => {
       event.stopPropagation();
       entry.dismissedIgnore.add(term);
@@ -2805,24 +2810,24 @@ export function createQaLauncher({
     const prefix = document.createElement('span');
     prefix.textContent = 'Filter';
     prefix.title = 'Narrow the rows below';
-    prefix.style.cssText = 'align-self:center;margin-right:6px;font-size:10px;color:#6b778c;';
+    prefix.style.cssText = 'align-self:center;margin-right:6px;font-size:var(--jt-text-xs);color:var(--jt-text-faint);';
     entry.filters.appendChild(prefix);
 
-    chips.forEach((chip) => {
-      const chipEl = document.createElement('button');
-      chipEl.type = 'button';
-      chipEl.dataset.qaFilter = `${entry.tool.id}:${chip.id}`;
-      chipEl.textContent = chip.label;
-      chipEl.title = chip.id === 'all' ? 'Show every finding' : `Show only: ${chip.label}`;
-      const active = (entry.filter || 'all') === chip.id;
-      chipEl.style.cssText = `flex:0 0 auto;margin:0 4px 0 0;padding:1px 7px;border:1px solid ${active ? '#0052cc' : '#dfe1e6'};border-radius:10px;background:${active ? '#deebff' : '#fff'};color:${active ? '#0747a6' : '#42526e'};font:inherit;font-size:10px;cursor:pointer;`;
-      chipEl.addEventListener('click', (event) => {
-        event.stopPropagation();
-        entry.filter = chip.id;
-        renderChips(entry);
-        renderRows(entry);
-        if (entry.previewOn) showPreview(entry);
+    chips.forEach((chipSpec) => {
+      const active = (entry.filter || 'all') === chipSpec.id;
+      const chipEl = qaChip({
+        label: chipSpec.label,
+        active,
+        title: chipSpec.id === 'all' ? 'Show every finding' : `Show only: ${chipSpec.label}`,
+        dataset: { qaFilter: `${entry.tool.id}:${chipSpec.id}` },
+        onClick: () => {
+          entry.filter = chipSpec.id;
+          renderChips(entry);
+          renderRows(entry);
+          if (entry.previewOn) showPreview(entry);
+        },
       });
+      chipEl.style.marginRight = 'var(--jt-space-1)';
       entry.filters.appendChild(chipEl);
     });
     entry.filters.hidden = false;
@@ -2892,9 +2897,9 @@ export function createQaLauncher({
     if (entry.previewToggle) {
       entry.previewToggle.setAttribute('aria-pressed', 'false');
       entry.previewToggle.textContent = 'View on page';
-      entry.previewToggle.style.borderColor = '#dfe1e6';
+      entry.previewToggle.style.borderColor = 'var(--jt-border)';
       entry.previewToggle.style.background = '#fff';
-      entry.previewToggle.style.color = '#42526e';
+      entry.previewToggle.style.color = 'var(--jt-text-muted)';
     }
     setPreviewNote(entry, '');
     preview.hide();
@@ -3014,9 +3019,9 @@ export function createQaLauncher({
     if (entry.previewToggle) {
       entry.previewToggle.setAttribute('aria-pressed', 'true');
       entry.previewToggle.textContent = 'Hide on page';
-      entry.previewToggle.style.borderColor = '#0052cc';
-      entry.previewToggle.style.background = '#deebff';
-      entry.previewToggle.style.color = '#0747a6';
+      entry.previewToggle.style.borderColor = 'var(--jt-primary)';
+      entry.previewToggle.style.background = 'var(--jt-primary-wash)';
+      entry.previewToggle.style.color = 'var(--jt-primary-text)';
     }
     const shown = showPreview(entry);
     // Collapsing is for a replacement preview, which needs the page in view.
@@ -3034,14 +3039,14 @@ export function createQaLauncher({
     rowEl.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:6px;padding:3px 0 3px 6px;border-left:2px solid transparent;';
     rowEl.style.borderLeftColor = decision === 'kept'
       ? DECISION_COLOURS.kept
-      : decision === 'stet' ? DECISION_COLOURS.stet : (STATUS_COLOURS[row.status] || '#dfe1e6');
+      : decision === 'stet' ? DECISION_COLOURS.stet : (STATUS_COLOURS[row.status] || 'var(--jt-border)');
     rowEl.dataset.qaStatus = row.status;
     rowEl.dataset.qaDecision = decision;
     rowEl.dataset.qaKey = row.key;
     row.el = rowEl;
     if (entry.queue.currentKey === row.key) {
       rowEl.dataset.qaCurrent = 'true';
-      rowEl.style.background = '#deebff';
+      rowEl.style.background = 'var(--jt-primary-wash)';
     }
 
     if (immediate && row.number) {
@@ -3049,7 +3054,7 @@ export function createQaLauncher({
       badge.dataset.qaNumber = String(row.number);
       badge.textContent = String(row.number);
       badge.title = `Finding ${row.number} on the page`;
-      badge.style.cssText = 'flex:0 0 auto;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:#c9372c;color:#fff;font:700 9px/15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;text-align:center;box-sizing:border-box;';
+      badge.style.cssText = 'flex:0 0 auto;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--jt-danger);color:var(--jt-surface);font:700 9px/15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;text-align:center;box-sizing:border-box;';
       rowEl.appendChild(badge);
     }
 
@@ -3068,7 +3073,7 @@ export function createQaLauncher({
         lineEl.style.cssText = `flex:1 1 220px;min-width:0;padding-left:6px;border-left:2px solid ${line.kind === 'proposed' ? '#79f2c0' : '#ffbdad'};`;
         const caption = document.createElement('div');
         caption.textContent = line.kind === 'proposed' ? 'Proposed' : 'Current';
-        caption.style.cssText = 'font-size:9px;text-transform:uppercase;letter-spacing:.04em;color:#6b778c;';
+        caption.style.cssText = 'font-size:var(--jt-text-2xs);text-transform:uppercase;letter-spacing:.04em;color:var(--jt-text-faint);';
         const body = document.createElement('div');
         (line.segments || []).forEach((segment) => {
           if (segment.kind === 'removed' || segment.kind === 'added') {
@@ -3076,8 +3081,8 @@ export function createQaLauncher({
             span.textContent = segment.text;
             span.dataset.qaSeg = segment.kind;
             span.style.cssText = segment.kind === 'removed'
-              ? 'color:#bf2600;text-decoration:line-through;background:rgba(191,38,0,.08);'
-              : 'color:#006644;background:#e3fcef;';
+              ? 'color:var(--jt-danger-text);text-decoration:line-through;background:rgba(191,38,0,.08);'
+              : 'color:var(--jt-success-text);background:var(--jt-success-wash);';
             body.appendChild(span);
           } else {
             body.appendChild(document.createTextNode(segment.text));
@@ -3095,7 +3100,7 @@ export function createQaLauncher({
       const sub = document.createElement('div');
       sub.dataset.qaSubtext = 'true';
       sub.textContent = row.subtext;
-      sub.style.cssText = 'margin-top:1px;font-size:10px;color:#6b778c;line-height:1.35;';
+      sub.style.cssText = 'margin-top:1px;font-size:var(--jt-text-xs);color:var(--jt-text-faint);line-height:1.35;';
       text.appendChild(sub);
     }
     rowEl.appendChild(text);
@@ -3118,7 +3123,7 @@ export function createQaLauncher({
             : 'Add this finding to a ticket');
         toggle.setAttribute('aria-pressed', onTicket ? 'true' : 'false');
         toggle.disabled = Boolean(row.updating);
-        toggle.style.cssText = `padding:1px 6px;border:1px solid ${onTicket ? '#0052cc' : '#dfe1e6'};border-radius:3px;background:${onTicket ? '#deebff' : '#fff'};color:${onTicket ? '#0747a6' : '#42526e'};font:inherit;font-size:10px;cursor:${row.updating ? 'default' : 'pointer'};`;
+        toggle.style.cssText = `padding:1px 6px;border:1px solid ${onTicket ? 'var(--jt-primary)' : 'var(--jt-border)'};border-radius:3px;background:${onTicket ? 'var(--jt-primary-wash)' : '#fff'};color:${onTicket ? 'var(--jt-primary-text)' : 'var(--jt-text-muted)'};font:inherit;font-size:var(--jt-text-xs);cursor:${row.updating ? 'default' : 'pointer'};`;
         toggle.addEventListener('click', (event) => {
           event.stopPropagation();
           toggleFindingRow(entry, row);
@@ -3131,7 +3136,7 @@ export function createQaLauncher({
         more.textContent = '\u22ef';
         more.title = 'Ignore this word, or add it to the site dictionary';
         more.setAttribute('aria-haspopup', 'true');
-        more.style.cssText = 'padding:1px 5px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+        more.style.cssText = 'padding:1px 5px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
         more.addEventListener('click', (event) => {
           event.stopPropagation();
           openRowMenu(entry, row, rowEl);
@@ -3145,7 +3150,7 @@ export function createQaLauncher({
       keep.textContent = 'Add to ticket';
       keep.title = 'Add this finding to the ticket';
       keep.setAttribute('aria-pressed', decision === 'kept' ? 'true' : 'false');
-      keep.style.cssText = `padding:1px 6px;border:1px solid ${decision === 'kept' ? '#0052cc' : '#dfe1e6'};border-radius:3px;background:${decision === 'kept' ? '#deebff' : '#fff'};color:${decision === 'kept' ? '#0747a6' : '#42526e'};font:inherit;font-size:10px;cursor:pointer;`;
+      keep.style.cssText = `padding:1px 6px;border:1px solid ${decision === 'kept' ? 'var(--jt-primary)' : 'var(--jt-border)'};border-radius:3px;background:${decision === 'kept' ? 'var(--jt-primary-wash)' : '#fff'};color:${decision === 'kept' ? 'var(--jt-primary-text)' : 'var(--jt-text-muted)'};font:inherit;font-size:var(--jt-text-xs);cursor:pointer;`;
       keep.addEventListener('click', (event) => {
         event.stopPropagation();
         decide(entry, row, DECISION.KEPT);
@@ -3158,7 +3163,7 @@ export function createQaLauncher({
       stet.textContent = 'Leave as is';
       stet.title = 'Leave the page as it is; do not add this to the ticket';
       stet.setAttribute('aria-pressed', decision === 'stet' ? 'true' : 'false');
-      stet.style.cssText = `padding:1px 6px;border:1px solid ${decision === 'stet' ? '#6b778c' : '#dfe1e6'};border-radius:3px;background:${decision === 'stet' ? '#f4f5f7' : '#fff'};color:#42526e;font:inherit;font-size:10px;cursor:pointer;`;
+      stet.style.cssText = `padding:1px 6px;border:1px solid ${decision === 'stet' ? 'var(--jt-text-faint)' : 'var(--jt-border)'};border-radius:3px;background:${decision === 'stet' ? 'var(--jt-surface-hover)' : '#fff'};color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;`;
       stet.addEventListener('click', (event) => {
         event.stopPropagation();
         decide(entry, row, DECISION.STET);
@@ -3172,7 +3177,7 @@ export function createQaLauncher({
       raise.dataset.qaRaise = entry.tool.id;
       raise.textContent = 'Create ticket';
       raise.title = 'Create one ticket from this finding with the full form';
-      raise.style.cssText = 'padding:1px 6px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#0052cc;font:inherit;font-size:10px;cursor:pointer;';
+      raise.style.cssText = 'padding:1px 6px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-primary);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
       raise.addEventListener('click', (event) => {
         event.stopPropagation();
         onRaise({ tool: entry.tool, finding: row.finding });
@@ -3230,7 +3235,7 @@ export function createQaLauncher({
         heading.dataset.qaGroup = row.group;
         heading.textContent = row.group;
         heading.title = row.group;
-        heading.style.cssText = 'margin:6px 0 2px;font-size:10px;font-weight:700;color:#42526e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        heading.style.cssText = 'margin:6px 0 2px;font-size:var(--jt-text-xs);font-weight:700;color:var(--jt-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
         entry.rowsEl.appendChild(heading);
         lastGroup = row.group;
       }
@@ -3242,7 +3247,7 @@ export function createQaLauncher({
     if (visible.length > shown.length) {
       const more = document.createElement('div');
       more.textContent = `\u2026and ${visible.length - shown.length} more`;
-      more.style.cssText = 'padding:2px 0;color:#6b778c;';
+      more.style.cssText = 'padding:2px 0;color:var(--jt-text-faint);';
       entry.rowsEl.appendChild(more);
     }
 
@@ -3251,7 +3256,7 @@ export function createQaLauncher({
       const canvasCount = entry.skipped.length - dictionaryCount;
       const line = document.createElement('div');
       line.dataset.qaSkippedLine = 'true';
-      line.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:5px;padding-top:4px;border-top:1px dashed #dfe1e6;color:#6b778c;font-size:10px;';
+      line.style.cssText = 'display:flex;align-items:center;gap:6px;margin-top:5px;padding-top:4px;border-top:1px dashed var(--jt-border);color:var(--jt-text-faint);font-size:var(--jt-text-xs);';
       const label = document.createElement('span');
       const parts = [];
       if (dictionaryCount > 0) parts.push(`${dictionaryCount} skipped by Custom Terms`);
@@ -3261,7 +3266,7 @@ export function createQaLauncher({
       toggle.type = 'button';
       toggle.dataset.qaSkippedShow = 'true';
       toggle.textContent = entry.showSkipped ? 'hide' : 'show';
-      toggle.style.cssText = 'padding:0 6px;border:1px solid #dfe1e6;border-radius:9px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+      toggle.style.cssText = 'padding:0 6px;border:1px solid var(--jt-border);border-radius:9px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
       toggle.addEventListener('click', (event) => {
         event.stopPropagation();
         entry.showSkipped = !entry.showSkipped;
@@ -3598,7 +3603,7 @@ export function createQaLauncher({
     .forEach((tool) => {
       const row = document.createElement('div');
       row.dataset.qaRow = tool.id;
-      row.style.cssText = 'padding:10px 12px;border-bottom:1px solid #f4f5f7;';
+      row.style.cssText = 'padding:10px 12px;border-bottom:1px solid var(--jt-surface-hover);';
 
       const line = document.createElement('div');
       line.style.cssText = 'display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;min-width:0;';
@@ -3606,7 +3611,7 @@ export function createQaLauncher({
       const name = document.createElement('span');
       name.dataset.qaName = tool.id;
       name.textContent = tool.name;
-      name.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600;color:#172b4d;';
+      name.className = 'jt-row-name';
       if (IMMEDIATE_TOOLS.has(tool.id)) {
         name.title = `${tool.name}: click a finding to review it on the page. A add to ticket, I ignore the word, arrow keys move, Esc done.`;
       }
@@ -3620,35 +3625,27 @@ export function createQaLauncher({
       ticketLink.target = '_blank';
       ticketLink.rel = 'noopener noreferrer';
       ticketLink.hidden = true;
-      ticketLink.style.cssText = 'font-size:10px;color:#0052cc;text-decoration:none;font-weight:600;';
+      ticketLink.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-primary);text-decoration:none;font-weight:600;';
       right.appendChild(ticketLink);
 
-      const badge = document.createElement('span');
+      // A count, not a sentence (D84): the index answers "anything here?".
+      const badge = qaBadge('', {});
       badge.dataset.qaBadge = tool.id;
       badge.dataset.qaKind = 'not-run';
       badge.hidden = true;
-      // A count, not a sentence (D84): the index answers "anything here?".
-      badge.style.cssText = 'padding:1px 7px;border-radius:9px;background:#f4f5f7;color:#42526e;font-size:11px;font-weight:600;white-space:nowrap;';
       right.appendChild(badge);
 
       let runButton = null;
       if (tool.implemented) {
-        runButton = document.createElement('button');
-        runButton.type = 'button';
-        runButton.dataset.qaRun = tool.id;
-        runButton.textContent = 'Run';
-        runButton.style.cssText = 'padding:5px 12px;min-height:28px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:12px;font-weight:600;cursor:pointer;';
+        runButton = qaButton({ label: 'Run', dataset: { qaRun: tool.id } });
+        runButton.style.fontWeight = '600';
+        runButton.style.color = 'var(--jt-text)';
         right.appendChild(runButton);
       }
 
       let cancelButton = null;
       if (tool.implemented) {
-        cancelButton = document.createElement('button');
-        cancelButton.type = 'button';
-        cancelButton.dataset.qaCancel = tool.id;
-        cancelButton.textContent = 'Cancel';
-        cancelButton.hidden = true;
-        cancelButton.style.cssText = 'padding:5px 12px;min-height:28px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:12px;cursor:pointer;';
+        cancelButton = qaButton({ label: 'Cancel', dataset: { qaCancel: tool.id }, hidden: true });
         right.appendChild(cancelButton);
       }
 
@@ -3657,33 +3654,33 @@ export function createQaLauncher({
 
       const meta = document.createElement('div');
       meta.dataset.qaMeta = tool.id;
-      meta.style.cssText = 'margin-top:2px;font-size:11px;color:#6b778c;line-height:1.35;';
+      meta.className = 'jt-row-meta';
 
       const details = document.createElement('div');
       details.dataset.qaDetails = tool.id;
       // No inline `display` here: `hidden` is what opens and closes this, and an
       // inline `display:none` would outrank the attribute, leaving results,
       // filters and the decision line permanently invisible.
-      details.style.cssText = 'margin-top:8px;font-size:12px;color:#42526e;min-width:0;overflow-wrap:anywhere;';
+      details.style.cssText = 'margin-top:8px;font-size:var(--jt-text-sm);color:var(--jt-text-muted);min-width:0;overflow-wrap:anywhere;';
       details.hidden = true;
 
       const noteEl = document.createElement('div');
       noteEl.dataset.qaNote = tool.id;
-      noteEl.style.cssText = 'padding:2px 0;color:#974f0c;';
+      noteEl.style.cssText = 'padding:2px 0;color:var(--jt-warning-text);';
       noteEl.hidden = true;
 
       const decisionLine = document.createElement('div');
       decisionLine.dataset.qaDecisions = tool.id;
-      decisionLine.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:2px 0 4px;color:#6b778c;';
+      decisionLine.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:2px 0 4px;color:var(--jt-text-faint);';
 
       const decisionText = document.createElement('span');
-      decisionText.style.cssText = 'font-size:10px;';
+      decisionText.style.cssText = 'font-size:var(--jt-text-xs);';
 
       // Why a decision did not persist: a two-word badge with no reason is
       // undiagnosable, and the decision is reviewer work.
       const saveNote = document.createElement('span');
       saveNote.dataset.qaSaveError = tool.id;
-      saveNote.style.cssText = 'font-size:10px;color:#bf2600;';
+      saveNote.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-danger-text);';
 
       const unmute = document.createElement('span');
       unmute.dataset.qaUnmutes = tool.id;
@@ -3699,7 +3696,7 @@ export function createQaLauncher({
       reviewButton.type = 'button';
       reviewButton.dataset.qaReview = tool.id;
       reviewButton.hidden = true;
-      reviewButton.style.cssText = 'padding:1px 7px;border:1px solid #0052cc;border-radius:10px;background:#fff;color:#0052cc;font:inherit;font-size:10px;font-weight:600;cursor:pointer;';
+      reviewButton.style.cssText = 'padding:1px 7px;border:1px solid var(--jt-primary);border-radius:10px;background:var(--jt-surface);color:var(--jt-primary);font:inherit;font-size:var(--jt-text-xs);font-weight:600;cursor:pointer;';
       reviewButton.addEventListener('click', (event) => {
         event.stopPropagation();
         if (entry.reviewing) stopReview(entry);
@@ -3717,7 +3714,7 @@ export function createQaLauncher({
         previewToggle.textContent = 'View on page';
         previewToggle.setAttribute('aria-pressed', 'false');
         previewToggle.title = 'Show these differences on the page';
-        previewToggle.style.cssText = 'padding:1px 7px;border:1px solid #dfe1e6;border-radius:10px;background:#fff;color:#42526e;font:inherit;font-size:10px;cursor:pointer;';
+        previewToggle.style.cssText = 'padding:1px 7px;border:1px solid var(--jt-border);border-radius:10px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
         previewToggle.addEventListener('click', (event) => {
           event.stopPropagation();
           setPreview(entry, !entry.previewOn);
@@ -3726,13 +3723,13 @@ export function createQaLauncher({
 
       const previewNote = document.createElement('span');
       previewNote.dataset.qaPreviewNote = tool.id;
-      previewNote.style.cssText = 'font-size:10px;color:#6b778c;';
+      previewNote.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-text-faint);';
       previewNote.hidden = true;
 
       const filters = document.createElement('div');
       filters.dataset.qaFilters = tool.id;
       // A visible box, so the filter is not mistaken for another row.
-      filters.style.cssText = 'display:flex;flex-wrap:nowrap;overflow-x:auto;padding:6px;margin:2px 0 7px;border:1px solid #dfe1e6;border-radius:4px;background:#fafbfc;';
+      filters.style.cssText = 'display:flex;flex-wrap:nowrap;overflow-x:auto;padding:6px;margin:2px 0 7px;border:1px solid var(--jt-border);border-radius:4px;background:var(--jt-surface-sunken);';
       filters.hidden = true;
 
       const rowsEl = document.createElement('div');
@@ -3750,7 +3747,7 @@ export function createQaLauncher({
       state.dataset.qaState = tool.id;
       state.dataset.qaKind = 'not-run';
       state.hidden = true;
-      state.style.cssText = 'margin-top:6px;font-size:12px;line-height:1.45;color:#42526e;min-width:0;overflow-wrap:anywhere;';
+      state.className = 'jt-row-summary';
 
       row.appendChild(line);
       row.appendChild(state);

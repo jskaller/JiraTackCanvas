@@ -2431,3 +2431,161 @@ body.jiratack-qa-docked #jiratack-sidebar {
 .jiratack-qa-row-flash {
   animation: jiratack-qa-row-flash 1.2s ease-out;
 }
+
+/* ==========================================================================
+   QA dock design tokens and primitives (D85)
+   --------------------------------------------------------------------------
+   One place for colour, type and shape. Tool code should use the classes in
+   this block (or the builders in qaUi.js) rather than inline hex or px, so a
+   change here reaches every tool at once. Scoped to the overlay so nothing
+   leaks into the host page.
+   ========================================================================== */
+#jiratack-overlay {
+  --jt-text: #172b4d;
+  --jt-text-muted: #42526e;
+  --jt-text-subtle: #5e6c84;
+  --jt-text-faint: #6b778c;
+  --jt-border: #dfe1e6;
+  --jt-border-strong: #c1c7d0;
+  --jt-border-subtle: #f4f5f7;
+  --jt-surface: #ffffff;
+  --jt-surface-sunken: #fafbfc;
+  --jt-surface-hover: #f4f5f7;
+  --jt-primary: #0052cc;
+  --jt-primary-text: #0747a6;
+  --jt-primary-wash: #deebff;
+  --jt-danger: #c9372c;
+  --jt-danger-text: #bf2600;
+  --jt-warning-text: #974f0c;
+  --jt-success-text: #006644;
+  --jt-success-wash: #e3fcef;
+
+  --jt-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --jt-text-2xs: 10px;
+  --jt-text-xs: 11px;
+  --jt-text-sm: 12px;
+  --jt-text-md: 13px;
+  --jt-text-lg: 20px;
+
+  --jt-space-1: 4px;
+  --jt-space-2: 8px;
+  --jt-space-3: 12px;
+  --jt-space-4: 16px;
+  --jt-space-5: 24px;
+
+  --jt-radius-sm: 3px;
+  --jt-radius-md: 6px;
+  --jt-shadow: 0 8px 24px rgba(9, 30, 66, 0.35);
+}
+
+/* Buttons: one base, four intents. */
+#jiratack-overlay .jt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--jt-space-1);
+  min-height: 28px;
+  padding: 5px 12px;
+  border: 1px solid var(--jt-border);
+  border-radius: var(--jt-radius-sm);
+  background: var(--jt-surface);
+  color: var(--jt-text-muted);
+  font: var(--jt-text-sm)/1.4 var(--jt-font);
+  cursor: pointer;
+}
+
+#jiratack-overlay .jt-btn:hover {
+  border-color: var(--jt-border-strong);
+}
+
+#jiratack-overlay .jt-btn:focus-visible {
+  outline: 2px solid var(--jt-primary);
+  outline-offset: 1px;
+}
+
+#jiratack-overlay .jt-btn--primary {
+  border-color: var(--jt-primary);
+  background: var(--jt-primary);
+  color: var(--jt-surface);
+  font-weight: 600;
+}
+
+#jiratack-overlay .jt-btn--danger {
+  color: var(--jt-danger-text);
+}
+
+#jiratack-overlay .jt-btn--ghost {
+  min-height: 24px;
+  padding: 2px 6px;
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--jt-text-xs);
+}
+
+/* Chips: filters and status pills. */
+#jiratack-overlay .jt-chip {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border: 1px solid var(--jt-border);
+  border-radius: 10px;
+  background: var(--jt-surface);
+  color: var(--jt-text-muted);
+  font: var(--jt-text-xs)/1.5 var(--jt-font);
+  cursor: pointer;
+}
+
+#jiratack-overlay .jt-chip--active {
+  border-color: var(--jt-primary);
+  background: var(--jt-primary-wash);
+  color: var(--jt-primary-text);
+}
+
+/* Count badge: the index's answer to "anything here?". */
+#jiratack-overlay .jt-badge {
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--jt-surface-hover);
+  color: var(--jt-text-muted);
+  font: 600 var(--jt-text-xs)/1.5 var(--jt-font);
+  white-space: nowrap;
+}
+
+#jiratack-overlay .jt-badge--failed {
+  background: #ffebe6;
+  color: var(--jt-danger-text);
+}
+
+/* Shell text roles. */
+#jiratack-overlay .jt-workspace-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 var(--jt-text-md)/1.4 var(--jt-font);
+  color: var(--jt-text);
+}
+
+#jiratack-overlay .jt-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 var(--jt-text-md)/1.4 var(--jt-font);
+  color: var(--jt-text);
+}
+
+#jiratack-overlay .jt-row-summary {
+  margin-top: 6px;
+  font: var(--jt-text-sm)/1.45 var(--jt-font);
+  color: var(--jt-text-muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#jiratack-overlay .jt-row-meta {
+  margin-top: 2px;
+  font: var(--jt-text-xs)/1.35 var(--jt-font);
+  color: var(--jt-text-faint);
+}
