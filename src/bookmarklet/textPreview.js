@@ -129,19 +129,22 @@ function scrollRangeIntoView(range) {
 }
 
 /**
- * A changed sentence rendered as a word diff would be: unchanged words plain,
- * removed words struck, added words highlighted. Striking the whole sentence
- * and repeating the replacement doubles the text the reviewer has to read.
+ * The proposed sentence, with the added words marked.
+ *
+ * Removed words are not rendered at all (D80). Striking them and appending the
+ * replacement made the sentence longer than either version, which reflowed the
+ * page the reviewer is trying to observe; replacing keeps the preview at
+ * roughly the length the page will actually have. What was removed survives in
+ * the ticket card, the composer and the issue metadata.
  */
 function segmentNodes(segments) {
   const nodes = [];
-  (segments || []).forEach((segment, index) => {
+  const visible = (segments || []).filter((segment) => segment && segment.type !== 'removed');
+  visible.forEach((segment, index) => {
     if (index > 0) nodes.push(document.createTextNode(' '));
-    if (segment.type === 'removed' || segment.type === 'added') {
+    if (segment.type === 'added') {
       const span = document.createElement('span');
-      span.className = segment.type === 'removed'
-        ? 'jiratack-text-preview-original'
-        : 'jiratack-text-preview-replacement';
+      span.className = 'jiratack-text-preview-replacement';
       span.textContent = segment.text;
       nodes.push(span);
     } else {
@@ -555,13 +558,11 @@ export function createTextPreview() {
         if (change.segments && change.segments.length > 0) {
           segmentNodes(change.segments).forEach((part) => holder.appendChild(part));
         } else {
-          const original = document.createElement('span');
-          original.className = 'jiratack-text-preview-original';
-          original.textContent = full.slice(change.start, change.end);
+          // No diff available: show the replacement only. The original is in
+          // the card and the ticket; the page shows what it will look like.
           const inserted = document.createElement('span');
           inserted.className = 'jiratack-text-preview-replacement';
           inserted.textContent = change.replacement;
-          holder.appendChild(original);
           holder.appendChild(inserted);
         }
         wrapper.appendChild(holder);

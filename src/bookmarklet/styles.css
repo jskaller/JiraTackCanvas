@@ -1266,6 +1266,10 @@ body.jiratack-pin-drag-armed * {
 .jiratack-text-preview-replacement {
   color: #006644;
   background: #e3fcef;
+  /* A dotted underline marks the replacement without adding width; colour
+     alone was easy to miss on an already colourful page (D80). */
+  text-decoration: underline dotted #006644;
+  text-underline-offset: 2px;
 }
 
 .jiratack-text-preview-layer {

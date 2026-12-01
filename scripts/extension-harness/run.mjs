@@ -4167,6 +4167,8 @@ async function main() {
             originalDecoration: original ? getComputedStyle(original).textDecorationLine : null,
             originalColor: original ? getComputedStyle(original).color : null,
             replacementColor: replacement ? getComputedStyle(replacement).color : null,
+            replacementDecoration: replacement ? getComputedStyle(replacement).textDecorationLine : null,
+            replacementStyle: replacement ? getComputedStyle(replacement).textDecorationStyle : null,
             copyText: copy ? copy.textContent : null,
             bubble: !!document.querySelector('.jiratack-text-preview-bubble'),
             checked: document.querySelector('.jiratack-capture-popover[data-kind="text"] .jiratack-switch')
@@ -4175,19 +4177,28 @@ async function main() {
           });
         })()`));
         record(
-          'text: preview renders a red strikethrough inline',
-          preview.originalText === 'Original'
-            && String(preview.originalDecoration).includes('line-through')
-            && preview.originalColor === 'rgb(191, 38, 0)'
+          'text: preview replaces the original instead of striking it',
+          preview.originalText === null
+            && preview.replacementText === 'Updated'
             && preview.bubble === false,
           JSON.stringify(preview),
         );
         record(
-          'text: preview inserts the green replacement',
+          'text: the replacement is green with a dotted underline',
+          preview.replacementColor === 'rgb(0, 102, 68)'
+            && String(preview.replacementDecoration).includes('underline')
+            && preview.replacementStyle === 'dotted',
+          JSON.stringify({
+            color: preview.replacementColor,
+            decoration: preview.replacementDecoration,
+            style: preview.replacementStyle,
+          }),
+        );
+        record(
+          'text: the page reads as the proposed text',
           preview.replacementText === 'Updated'
-            && preview.replacementColor === 'rgb(0, 102, 68)'
-            && String(preview.copyText).startsWith('OriginalUpdated headline'),
-          JSON.stringify(preview),
+            && String(preview.copyText).startsWith('Updated headline'),
+          JSON.stringify(preview.copyText),
         );
         record(
           'text: the popover switch reflects the preview',
@@ -4381,8 +4392,8 @@ async function main() {
             : null,
         }))()`));
         record(
-          'text: the form switch previews the pair',
-          formPreview.original === 'Original'
+          'text: the form switch previews the replacement',
+          formPreview.original === null
             && formPreview.replacement === 'Updated'
             && formPreview.checked === 'true',
           JSON.stringify(formPreview),
@@ -4417,9 +4428,9 @@ async function main() {
         record(
           'text: the form preview re-resolves after a page re-render',
           afterRerender.checked === 'true'
-            && afterRerender.original === 'Original'
+            && afterRerender.original === null
             && afterRerender.spans > 0
-            && String(afterRerender.copyText).startsWith('OriginalUpdated headline'),
+            && String(afterRerender.copyText).startsWith('Updated headline'),
           JSON.stringify(afterRerender),
         );
 
@@ -4562,10 +4573,10 @@ async function main() {
         }))()`));
         record(
           'text: the card switch previews the stored change',
-          cardPreview.original === 'Original'
+          cardPreview.original === null
             && cardPreview.replacement === 'Updated again'
             && cardPreview.checked === 'true'
-            && String(cardPreview.copyText).startsWith('OriginalUpdated again headline'),
+            && String(cardPreview.copyText).startsWith('Updated again headline'),
           JSON.stringify(cardPreview),
         );
 
