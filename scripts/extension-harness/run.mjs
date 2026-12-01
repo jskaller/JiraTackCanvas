@@ -2543,6 +2543,37 @@ async function main() {
           } else {
             record('viewport presets: a click reaches the background with the page width', false, 'no service worker target');
           }
+
+          // Measured constraint, kept as a guard (D75): `zoom` scales what is
+          // painted but does NOT change the layout viewport, so media queries
+          // keep evaluating against the real window width. Any future attempt
+          // to emulate page widths without the debugger protocol will hit
+          // this, and this assertion says so instead of leaving it to be
+          // rediscovered.
+          const zoomProbe = await page.evaluate(`(async () => {
+            const html = document.documentElement;
+            const body = document.body;
+            const savedHtml = html.style.zoom;
+            const savedBody = body ? body.style.zoom : '';
+            const before = window.matchMedia('(min-width: 1400px)').matches;
+            html.style.setProperty('zoom', '0.5', 'important');
+            if (body) body.style.setProperty('zoom', '0.5', 'important');
+            await new Promise((r) => window.setTimeout(r, 120));
+            const after = window.matchMedia('(min-width: 1400px)').matches;
+            html.style.removeProperty('zoom');
+            if (savedHtml) html.style.zoom = savedHtml;
+            if (body) {
+              body.style.removeProperty('zoom');
+              if (savedBody) body.style.zoom = savedBody;
+            }
+            return JSON.stringify({ before, after, inner: window.innerWidth });
+          })()`);
+          const zoomResult = JSON.parse(zoomProbe);
+          record(
+            'width emulation is impossible with zoom: media queries ignore it',
+            zoomResult.after === zoomResult.before,
+            zoomProbe,
+          );
         }
         record(`${fixture.path}: sidebar filters render`, parsedBar.filter === true, String(parsedBar.filter));
       }

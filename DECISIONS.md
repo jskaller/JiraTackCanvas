@@ -1220,6 +1220,20 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/bookmarklet/layout.js`, `src/bookmarklet/index.js`; SPEC §10.5.
 
+### D75 — Page-width emulation: measured, and impossible without the debugger
+
+**Status:** Open — approach rejected by measurement; decision needed (2026-11-30)
+
+**Question:** can the viewport bar present a page at a width the display cannot show (e.g. 2000 px on a 1680 px screen, or 375 px), the way DevTools' responsive mode does?
+
+**What was measured, not assumed:** an implementation was built and tested — reserve the panel on `<html>`, set `zoom = (viewport − panel) / target` on `<body>` — on the theory that the body would lay out at the target width and breakpoints would fire. It does not. With a 756 px window and a 1600 px target: media queries still reported the real 756 px width, and the body still laid out at its normal width. Zooming the **root element** instead was also measured and behaves the same (`matchMedia('(min-width: 1400px)')` unchanged by `zoom: 0.5`). `zoom` scales what is painted; it never changes the layout viewport. The code was reverted rather than shipped looking like emulation.
+
+**What that leaves:** only the debugger protocol actually changes the emulated viewport (`Emulation.setDeviceMetricsOverride`), which requires the `debugger` permission, shows a persistent "Chrome is debugging this browser" banner, excludes DevTools from running at the same time, and does not exist in Firefox. That is a product decision, not an engineering one.
+
+**Kept:** a harness assertion recording the constraint (`width emulation is impossible with zoom: media queries ignore it`), so the next attempt meets the measurement instead of re-deriving it.
+
+**Applies to:** `scripts/extension-harness/run.mjs`; SPEC §10.5 (unchanged behaviour).
+
 ## How to update this file
 
 When a decision is resolved:
