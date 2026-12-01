@@ -2597,3 +2597,260 @@ body.jiratack-qa-docked #jiratack-sidebar {
   font: var(--jt-text-xs)/1.35 var(--jt-font);
   color: var(--jt-text-faint);
 }
+
+/* ==========================================================================
+   Workspace layout (D86)
+   --------------------------------------------------------------------------
+   One headline, one meta line, everything else behind Details; the findings
+   zone takes the height that is left instead of a fixed 220 px box, so the
+   list and the detail bar stop floating in blank space.
+   ========================================================================== */
+#jiratack-overlay .jt-tool-list {
+  display: flex;
+  flex-direction: column;
+}
+
+#jiratack-overlay .jt-row--workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+#jiratack-overlay .jt-tool-details {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* A class that sets `display` outranks the UA [hidden] rule. */
+#jiratack-overlay .jt-tool-details[hidden] {
+  display: none;
+}
+
+#jiratack-overlay .jt-workspace-head[hidden] {
+  display: none;
+}
+
+#jiratack-overlay .jt-workspace-head {
+  padding-bottom: var(--jt-space-2);
+  border-bottom: 1px solid var(--jt-border);
+}
+
+#jiratack-overlay .jt-workspace-head .jt-headline {
+  margin-top: var(--jt-space-1);
+  font: 600 var(--jt-text-lg)/1.2 var(--jt-font);
+  color: var(--jt-text);
+  overflow-wrap: anywhere;
+}
+
+#jiratack-overlay .jt-workspace-head .jt-row-meta {
+  margin-top: var(--jt-space-1);
+  color: var(--jt-text-subtle);
+}
+
+#jiratack-overlay .jt-detail-body {
+  margin-top: var(--jt-space-1);
+  font: var(--jt-text-xs)/1.5 var(--jt-font);
+  color: var(--jt-text-subtle);
+  overflow-wrap: anywhere;
+}
+
+/* A section label, not decoration: it is where a zone starts. */
+#jiratack-overlay .jt-section-head {
+  display: flex;
+  align-items: center;
+  gap: var(--jt-space-2);
+  margin: var(--jt-space-3) 0 var(--jt-space-1);
+  font: 700 var(--jt-text-xs)/1.4 var(--jt-font);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--jt-text-subtle);
+}
+
+#jiratack-overlay .jt-section-head::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--jt-border);
+}
+
+#jiratack-overlay .jt-findings {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+#jiratack-overlay .jt-findings-rows {
+  flex: 1 1 auto;
+  /* Shrink rather than spill when the window is short; it scrolls. */
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+}
+
+/* Filters are controls, not a form field: chips on the surface. */
+#jiratack-overlay .jt-chip-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--jt-space-1);
+  overflow-x: auto;
+  padding: 0 0 var(--jt-space-2);
+}
+
+#jiratack-overlay .jt-chip:focus-visible {
+  outline: 2px solid var(--jt-primary);
+  outline-offset: 1px;
+}
+
+/* A fact is not a control: no border, no background, no cursor. */
+#jiratack-overlay .jt-fact {
+  font: var(--jt-text-xs)/1.5 var(--jt-font);
+  color: var(--jt-text-subtle);
+}
+
+#jiratack-overlay .jt-fact + .jt-fact::before {
+  content: "\00b7";
+  margin-right: var(--jt-space-1);
+  color: var(--jt-text-faint);
+}
+
+/* Finding rows: actions on hover and focus; the primary action always shows. */
+#jiratack-overlay .jt-finding-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 2px 6px 6px;
+  border-left: 2px solid transparent;
+}
+
+#jiratack-overlay .jt-finding-row:hover {
+  background: var(--jt-surface-hover);
+}
+
+#jiratack-overlay .jt-finding-actions {
+  display: flex;
+  gap: var(--jt-space-1);
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+#jiratack-overlay .jt-finding-action {
+  opacity: 0;
+}
+
+#jiratack-overlay .jt-finding-row:hover .jt-finding-action,
+#jiratack-overlay .jt-finding-row:focus-within .jt-finding-action,
+#jiratack-overlay .jt-finding-row[data-qa-current] .jt-finding-action {
+  opacity: 1;
+}
+
+/* The primary action is the exception: it is always there to be found. */
+#jiratack-overlay .jt-finding-action--primary {
+  opacity: 1;
+}
+
+#jiratack-overlay .jt-row-context {
+  margin-top: 1px;
+  font: var(--jt-text-xs)/1.4 var(--jt-font);
+  color: var(--jt-text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The detail bar: the one place a finding is shown in full. */
+#jiratack-overlay .jt-detail-bar {
+  flex: 0 0 auto;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: var(--jt-space-2) var(--jt-space-3);
+  border-top: 1px solid var(--jt-border);
+  background: var(--jt-surface-sunken);
+}
+
+#jiratack-overlay .jt-detail-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--jt-space-2);
+  font: 600 var(--jt-text-sm)/1.4 var(--jt-font);
+  color: var(--jt-text);
+}
+
+#jiratack-overlay .jt-detail-count {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font: var(--jt-text-xs)/1.4 var(--jt-font);
+  color: var(--jt-text-faint);
+}
+
+#jiratack-overlay .jt-detail-context {
+  margin-top: var(--jt-space-1);
+  font: var(--jt-text-sm)/1.5 var(--jt-font);
+  color: var(--jt-text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Row buttons: compact, but still buttons. */
+#jiratack-overlay .jt-row-btn {
+  min-height: 22px;
+  padding: 1px 7px;
+  border: 1px solid var(--jt-border);
+  border-radius: var(--jt-radius-sm);
+  background: var(--jt-surface);
+  color: var(--jt-text-muted);
+  font: var(--jt-text-xs)/1.4 var(--jt-font);
+}
+
+#jiratack-overlay .jt-row-btn:hover {
+  border-color: var(--jt-border-strong);
+  background: var(--jt-surface-hover);
+}
+
+#jiratack-overlay .jt-row-btn--on {
+  border-color: var(--jt-primary);
+  background: var(--jt-primary-wash);
+  color: var(--jt-primary-text);
+}
+
+/* The finding number: a circle, big enough to read at arm's length. */
+#jiratack-overlay .jt-finding-number {
+  flex: 0 0 auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--jt-danger);
+  color: var(--jt-surface);
+  font: 700 var(--jt-text-xs)/18px var(--jt-font);
+  text-align: center;
+  box-sizing: border-box;
+}
+
+/* The section label and the filters share one line: two bands of chrome above
+   the findings cost more than the separation is worth. */
+#jiratack-overlay .jt-findings-top {
+  display: flex;
+  align-items: center;
+  gap: var(--jt-space-2);
+  min-width: 0;
+  padding-bottom: var(--jt-space-1);
+}
+
+#jiratack-overlay .jt-findings-top .jt-section-head {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+#jiratack-overlay .jt-findings-top .jt-section-head::after {
+  display: none;
+}
+
+#jiratack-overlay .jt-findings-top .jt-chip-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-bottom: 0;
+}

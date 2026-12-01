@@ -1375,6 +1375,26 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/bookmarklet/styles.css`, `src/bookmarklet/qaUi.js`, `src/bookmarklet/qaStyle.test.js`, `src/bookmarklet/qa.js`; SPEC §10.6.
 
+### D86 — A finding is read in three tiers: headline, row, detail bar
+
+**Status:** Resolved (2026-12-01)
+
+**Question:** the open tool was a wall: two lines of telemetry in body text, five equal-weight pills, a filter box that read as a text field, 2–3 line quotes in every row, roughly 48 grey-on-grey buttons for 24 findings, and about 250 px of blank panel under a hard `max-height: 220px` list. Which of that is content and which is chrome?
+
+**Resolution — three tiers, one place each:**
+- **Headline.** `state` renders only the first `·` segment of the run's summary (`24 misspellings`) at 20 px/600 in `--jt-text`. Everything after it — places, blocks, skipped names — plus the tool's own detail (dictionary, words checked, % unrecognised) goes into a **Details** disclosure (`jt-workspace-head`, `jt-detail-body`). Segments identical in both lists are stated once. The meta line keeps only when and where (`14:32 · /pricing`), and goes warning-coloured when the result belongs to another page.
+- **Sections, not boxes.** A hairline closes the header block; the `FINDINGS · n` label shares a line with the filter chips (`jt-findings-top`), because a second band of chrome costs more than it separates. Filter chips are naked on the panel surface (`jt-chip-row`) — the bordered, padded container read as an input.
+- **Rows.** Number badge 18 px/11 px, the finding, and **one line** of context (`jt-row-context`, nowrap + ellipsis). Actions: **Add to ticket is always visible** (`jt-finding-action--primary`); `⋯`, `Leave as is` and `Create ticket` are `opacity: 0` until hover, keyboard focus inside the row, or the row is current (`[data-qa-current]`). Keyboard users get the same affordances, which is why hover alone was rejected.
+- **Detail bar.** The bottom bar is the single full view of a finding: the row's whole sentence (`evidence.sentence`, not the truncated snippet), the complete action set, and prev/next only while a queue is running. It serves both queues — the spelling review cursor and the batch *Review n* cursor — and a plain selection (`selectRow`), so a batch row opens in it too. The row therefore never repeats the sentence.
+- **Height.** The list row is `flex: 1` in a flex-column list, the details block flexes, and the findings rows take what is left (`jt-findings-rows`, `max-height: none`), scrolling inside the panel. `min-height: 0` so a short window shrinks the list rather than letting it spill over the decision line.
+- **Identity.** In the workspace the top bar owns the tool's name, so the row hides its own name and keeps only its action (Rerun).
+
+**Rejected alternatives:** every row keeping its buttons visible (the density complaint was the buttons); hover-only reveal (drops the affordances for keyboard and touch); keeping the bar review-only (a batch row then had no full view, and the row had to keep its quote); a fixed taller `max-height` (the same dead space, just moved); a second heading for each zone (the label plus hairline is enough).
+
+**Evidence:** harness asserts headline content and 20 px size with statistics in the collapsed body, Details toggling, the findings area growing when the panel gives it room (`max-height: none`), primary action `opacity: 1` with a ghost action `0 → 1` on focus, a batch row opening in the bar and marking itself current, and the row context `nowrap`/`hidden` while the bar's context carries no ellipsis.
+
+**Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6. Phase 3 walks the tools themselves; the spelling attribute-scanning false positives are a separate correctness fix.
+
 ## How to update this file
 
 When a decision is resolved:

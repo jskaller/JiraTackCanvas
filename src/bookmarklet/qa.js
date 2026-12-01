@@ -841,6 +841,7 @@ export function createQaLauncher({
   containerBar.appendChild(containerSheet);
 
   const list = document.createElement('div');
+  list.className = 'jt-tool-list';
   list.style.cssText = 'overflow-y:auto;overflow-x:hidden;padding:0;flex:1 1 auto;min-height:0;';
 
   // Workspace mode (D82): one tool takes the panel, with a way back to the
@@ -874,6 +875,7 @@ export function createQaLauncher({
       if (id !== activeToolId) applyRowTint(other, false);
     });
     entry.details.hidden = false;
+    entry.row.classList.add('jt-row--workspace');
     applyRowTint(entry, true);
     rows.forEach(applyMode);
     try {
@@ -885,10 +887,13 @@ export function createQaLauncher({
 
   function closeWorkspace() {
     activeToolId = null;
+    detailState = null;
+    if (reviewState) reviewDone();
     workspaceBar.hidden = true;
     workspaceBar.style.display = 'none';
     rows.forEach((entry) => {
       entry.row.hidden = false;
+      entry.row.classList.remove('jt-row--workspace');
       entry.details.hidden = true;
       applyRowTint(entry, false);
     });
@@ -909,7 +914,8 @@ export function createQaLauncher({
   const reviewBar = document.createElement('div');
   reviewBar.dataset.qaReviewBar = 'true';
   reviewBar.hidden = true;
-  reviewBar.style.cssText = 'flex:0 0 auto;padding:8px 10px;border-top:1px solid var(--jt-border);background:#f7f8f9;font-size:var(--jt-text-xs);color:var(--jt-text);';
+  reviewBar.className = 'jt-detail-bar';
+  reviewBar.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-text);';
 
   const foot = document.createElement('div');
   foot.dataset.qaFoot = 'true';
@@ -986,6 +992,9 @@ export function createQaLauncher({
     manualPacks: false,
   };
   let reviewState = null;
+  // A row clicked outside a review queue: the detail bar shows it and the
+  // queue's keys stay disarmed (D86).
+  let detailState = null;
   let updateExistingEl = null;
 
   function setIgnored(list) {
@@ -1093,8 +1102,8 @@ export function createQaLauncher({
     entry.stateText = text;
     entry.state.dataset.qaKind = kind;
     entry.state.style.color = kind === 'failed' ? 'var(--jt-danger-text)'
-      : kind === 'done' ? 'var(--jt-text-muted)'
-        : 'var(--jt-text-faint)';
+      : kind === 'done' ? 'var(--jt-text)'
+        : 'var(--jt-text-muted)';
     if (entry.cancelButton) entry.cancelButton.hidden = kind !== 'running';
     if (entry.runButton) {
       entry.runButton.hidden = kind === 'running';
@@ -1123,11 +1132,14 @@ export function createQaLauncher({
 
     // Always populated, so a restored result is readable without opening the
     // tool; only its visibility follows the mode.
-    entry.state.textContent = entry.stateText || '';
     entry.state.dataset.qaKind = kind;
     entry.state.hidden = !inWorkspace;
-
     entry.meta.hidden = !inWorkspace || !entry.resultAt;
+    entry.headBlock.hidden = !inWorkspace;
+    // The workspace bar already says "Spelling"; repeating it beside Rerun
+    // reads as a second heading (D86).
+    entry.nameEl.hidden = inWorkspace;
+    if (inWorkspace) renderHeadline(entry);
   }
 
   /** A count, not a sentence: the index answers "anything here?". */
@@ -1151,10 +1163,42 @@ export function createQaLauncher({
     const path = pagePath(entry.resultUrl);
     const stale = Boolean(entry.resultUrl)
       && normalizeUrl(entry.resultUrl) !== normalizeUrl(window.location.href);
-    const detail = entry.detail ? ` \u00b7 ${entry.detail}` : '';
-    entry.meta.textContent = `${clockTime(entry.resultAt)} \u00b7 ${path}${detail}${stale ? ' \u00b7 another page' : ''}`;
+    // When and where. What was read — coverage, dictionary, skipped names —
+    // is provenance, so it belongs behind Details (D86), not in the meta line.
+    entry.meta.textContent = `${clockTime(entry.resultAt)} \u00b7 ${path}${stale ? ' \u00b7 another page' : ''}`;
     entry.meta.title = stale ? `These results belong to ${entry.resultUrl}` : (entry.resultUrl || '');
     entry.meta.style.color = stale ? 'var(--jt-warning-text)' : 'var(--jt-text-faint)';
+    renderHeadline(entry);
+  }
+
+  /**
+   * The headline is the first thing a run has to say ("24 misspellings"); the
+   * remainder — places, blocks, skipped names, the dictionary — is evidence of
+   * coverage, and evidence is what Details is for (D86).
+   */
+  function renderHeadline(entry) {
+    const text = String(entry.stateText || '');
+    let head = text;
+    let rest = '';
+    if (entry.kind === 'done') {
+      const parts = text.split(' \u00b7 ');
+      head = parts.shift() || text;
+      rest = parts.filter(Boolean).join(' \u00b7 ');
+    }
+    entry.state.textContent = head;
+
+    // The summary tail and the tool's own detail overlap ("72 blocks" appears
+    // in both), so identical segments are stated once.
+    const seen = new Set();
+    const segments = (rest ? rest.split(' \u00b7 ') : [])
+      .concat(entry.detail ? String(entry.detail).split(' \u00b7 ') : [])
+      .map((segment) => String(segment).trim())
+      .filter((segment) => segment && !seen.has(segment) && seen.add(segment));
+    entry.detailBody.textContent = segments.join(' \u00b7 ');
+    entry.detailToggle.hidden = segments.length === 0;
+    entry.detailToggle.textContent = entry.showDetail ? 'Details \u25be' : 'Details \u25b8';
+    entry.detailToggle.setAttribute('aria-expanded', entry.showDetail ? 'true' : 'false');
+    entry.detailBody.hidden = !entry.showDetail || segments.length === 0;
   }
 
   function openRowsFor(entry) {
@@ -2335,14 +2379,14 @@ export function createQaLauncher({
     const match = row ? list.find((item) => item.key === row.key) : list[0];
     reviewState = { entry, key: (match || list[0]).key };
     renderDecisionLine(entry);
-    renderReviewBar();
+    renderDetailBar();
   }
 
   function reviewDone() {
     const entry = reviewState ? reviewState.entry : null;
     reviewState = null;
-    reviewBar.hidden = true;
-    reviewBar.textContent = '';
+    if (detailState && entry && detailState.entry === entry) detailState = null;
+    renderDetailBar();
     preview.highlightMark(null);
     if (entry) renderDecisionLine(entry);
   }
@@ -2357,7 +2401,7 @@ export function createQaLauncher({
     const at = list.findIndex((row) => row.key === reviewState.key);
     const next = Math.max(0, Math.min(list.length - 1, (at < 0 ? 0 : at) + delta));
     reviewState.key = list[next].key;
-    renderReviewBar();
+    renderDetailBar();
   }
 
   async function reviewAct(action) {
@@ -2369,7 +2413,7 @@ export function createQaLauncher({
     const index = Math.max(0, list.findIndex((item) => item.key === row.key));
     if (action === 'add') {
       await toggleFindingRow(entry, row);
-      renderReviewBar();
+      renderDetailBar();
       return;
     }
     if (action === 'ignore') {
@@ -2380,104 +2424,218 @@ export function createQaLauncher({
         return;
       }
       reviewState.key = after[Math.min(index, after.length - 1)].key;
-      renderReviewBar();
+      renderDetailBar();
     }
   }
 
-  function renderReviewBar() {
-    if (!reviewState) return;
-    const entry = reviewState.entry;
-    const list = reviewRows(entry);
-    const row = currentReviewRow();
-    if (!row) {
-      reviewDone();
+  /**
+   * The detail bar is the single place a finding is shown in full (D86): a row
+   * carries a one-line context, and this bar carries the sentence and the
+   * complete set of actions for the row the reviewer is looking at.
+   */
+  function renderDetailBar() {
+    const context = detailContext();
+    if (!context) {
+      reviewBar.hidden = true;
+      reviewBar.textContent = '';
+      preview.highlightMark(null);
       return;
     }
+    const { entry, row, list, reviewing } = context;
+    const index = list.findIndex((item) => item.key === row.key);
+    const immediate = IMMEDIATE_TOOLS.has(entry.tool.id);
+    const onTicket = Boolean(entry.onTicket && entry.onTicket.has(row.key));
+    const decision = immediate
+      ? (onTicket ? DECISION.KEPT : DECISION.OPEN)
+      : kindOf(entry, row);
+
     reviewBar.textContent = '';
     reviewBar.hidden = false;
 
-    const index = list.findIndex((item) => item.key === row.key);
-    const onTicket = Boolean(entry.onTicket && entry.onTicket.has(row.key));
-    const evidence = (row.finding && row.finding.evidence) || {};
-    const word = String(evidence.word || '');
-    const sentence = String(evidence.sentence || '').replace(/\s+/g, ' ').trim();
-
     const head = document.createElement('div');
-    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
+    head.className = 'jt-detail-title';
     const title = document.createElement('span');
-    title.style.cssText = 'font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    title.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
     title.textContent = `${row.number ? `${row.number}. ` : ''}${row.text}`;
+    head.appendChild(title);
     const count = document.createElement('span');
     count.dataset.qaReviewCount = 'true';
-    count.style.cssText = 'flex:0 0 auto;color:var(--jt-text-faint);font-size:var(--jt-text-xs);';
-    count.textContent = `${index + 1} of ${list.length}`;
-    head.appendChild(title);
+    count.className = 'jt-detail-count';
+    count.textContent = reviewing && index >= 0 ? `${index + 1} of ${list.length}` : '';
     head.appendChild(count);
+    reviewBar.appendChild(head);
 
-    const context = document.createElement('div');
-    context.style.cssText = 'margin-top:2px;color:var(--jt-text-faint);font-size:var(--jt-text-xs);line-height:1.35;';
-    context.textContent = [sentence ? `\u201c${sentence}\u201d` : '', word && !sentence.includes(word) ? word : '']
-      .filter(Boolean)
-      .join(' \u00b7 ');
+    // The sentence in full. The row truncates it to one line, so this is the
+    // only place the reviewer can read what the finding actually sits in.
+    const full = rowFullContext(row);
+    if (full && full !== String(row.text)) {
+      const contextEl = document.createElement('div');
+      contextEl.className = 'jt-detail-context';
+      contextEl.dataset.qaDetailContext = 'true';
+      contextEl.textContent = `\u201c${full}\u201d`;
+      reviewBar.appendChild(contextEl);
+    }
 
     const actions = document.createElement('div');
-    actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;';
+    actions.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:var(--jt-space-2);margin-top:var(--jt-space-2);';
 
-    const add = document.createElement('button');
-    add.type = 'button';
-    add.dataset.qaReviewAdd = 'true';
-    add.textContent = onTicket ? 'On ticket \u2713' : 'Add to ticket';
-    add.style.cssText = `padding:2px 9px;border:1px solid ${onTicket ? 'var(--jt-primary)' : 'var(--jt-border)'};border-radius:3px;background:${onTicket ? 'var(--jt-primary-wash)' : '#fff'};color:${onTicket ? 'var(--jt-primary-text)' : 'var(--jt-text)'};font:inherit;font-size:var(--jt-text-xs);font-weight:600;cursor:pointer;`;
-    add.addEventListener('click', () => reviewAct('add'));
+    if (immediate) {
+      const add = qaButton({
+        label: onTicket ? 'On ticket \u2713' : 'Add to ticket',
+        variant: onTicket ? 'secondary' : 'primary',
+        title: onTicket ? 'Remove this finding from the ticket' : 'Add this finding to the ticket',
+        dataset: { qaReviewAdd: 'true' },
+        disabled: Boolean(row.updating),
+        onClick: async () => {
+          await toggleFindingRow(entry, row);
+          renderDetailBar();
+        },
+      });
+      if (onTicket) {
+        add.style.borderColor = 'var(--jt-primary)';
+        add.style.background = 'var(--jt-primary-wash)';
+        add.style.color = 'var(--jt-primary-text)';
+      }
+      actions.appendChild(add);
 
-    const ignore = document.createElement('button');
-    ignore.type = 'button';
-    ignore.dataset.qaReviewIgnore = 'true';
-    ignore.textContent = 'Ignore word';
-    ignore.title = 'Stop flagging this word on this canvas';
-    ignore.style.cssText = 'padding:2px 9px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
-    ignore.addEventListener('click', () => reviewAct('ignore'));
+      actions.appendChild(qaButton({
+        label: 'Ignore word',
+        title: 'Stop flagging this word on this canvas',
+        dataset: { qaReviewIgnore: 'true' },
+        onClick: () => {
+          reviewAct('ignore');
+          renderDetailBar();
+        },
+      }));
+    } else {
+      actions.appendChild(qaButton({
+        label: 'Add to ticket',
+        variant: decision === DECISION.KEPT ? 'primary' : 'secondary',
+        dataset: { qaReviewKeep: 'true' },
+        onClick: () => decide(entry, row, DECISION.KEPT),
+      }));
+      actions.appendChild(qaButton({
+        label: 'Leave as is',
+        dataset: { qaReviewStet: 'true' },
+        onClick: () => decide(entry, row, DECISION.STET),
+      }));
+      if (row.finding && typeof onRaise === 'function') {
+        actions.appendChild(qaButton({
+          label: 'Create ticket',
+          variant: 'ghost',
+          dataset: { qaReviewRaise: 'true' },
+          onClick: () => onRaise({ tool: entry.tool, finding: row.finding }),
+        }));
+      }
+    }
 
-    const prev = document.createElement('button');
-    prev.type = 'button';
-    prev.dataset.qaReviewPrev = 'true';
-    prev.textContent = '\u2190';
-    prev.setAttribute('aria-label', 'Previous finding');
-    prev.style.cssText = 'padding:2px 8px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
-    prev.addEventListener('click', () => reviewMove(-1));
+    if (reviewing) {
+      actions.appendChild(qaButton({
+        label: '\u2190',
+        variant: 'ghost',
+        title: 'Previous finding',
+        dataset: { qaReviewPrev: 'true' },
+        onClick: () => detailMove(-1),
+      }));
+      actions.appendChild(qaButton({
+        label: '\u2192',
+        variant: 'ghost',
+        title: 'Next finding',
+        dataset: { qaReviewNext: 'true' },
+        onClick: () => detailMove(1),
+      }));
+      actions.appendChild(qaButton({
+        label: 'Done',
+        variant: 'ghost',
+        dataset: { qaReviewDone: 'true' },
+        onClick: () => detailDone(),
+      }));
+    } else {
+      actions.appendChild(qaButton({
+        label: '\u00d7',
+        variant: 'ghost',
+        title: 'Close the finding',
+        dataset: { qaDetailClose: 'true' },
+        onClick: () => detailDone(),
+      }));
+    }
 
-    const next = document.createElement('button');
-    next.type = 'button';
-    next.dataset.qaReviewNext = 'true';
-    next.textContent = '\u2192';
-    next.setAttribute('aria-label', 'Next finding');
-    next.style.cssText = 'padding:2px 8px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
-    next.addEventListener('click', () => reviewMove(1));
-
-    const done = document.createElement('button');
-    done.type = 'button';
-    done.dataset.qaReviewDone = 'true';
-    done.textContent = 'Done';
-    done.style.cssText = 'padding:2px 9px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
-    done.addEventListener('click', () => reviewDone());
-
-    actions.appendChild(add);
-    actions.appendChild(ignore);
-    actions.appendChild(prev);
-    actions.appendChild(next);
-    actions.appendChild(done);
-
-    const keys = document.createElement('div');
-    keys.style.cssText = 'margin-top:5px;color:var(--jt-text-faint);font-size:var(--jt-text-2xs);';
-    keys.textContent = 'A add \u00b7 I ignore \u00b7 \u2190 \u2192 move \u00b7 Esc done';
-
-    reviewBar.appendChild(head);
-    if (context.textContent) reviewBar.appendChild(context);
     reviewBar.appendChild(actions);
-    reviewBar.appendChild(keys);
+
+    if (reviewing && IMMEDIATE_TOOLS.has(entry.tool.id)) {
+      const keys = document.createElement('div');
+      keys.style.cssText = 'margin-top:var(--jt-space-1);color:var(--jt-text-faint);font-size:var(--jt-text-2xs);';
+      keys.textContent = 'A add \u00b7 I ignore \u00b7 \u2190 \u2192 move \u00b7 Esc done';
+      reviewBar.appendChild(keys);
+    }
 
     // The mark under review is the one drawn strongest on the page.
-    preview.highlightMark(row.number);
+    if (reviewing) preview.highlightMark(row.number);
+  }
+
+  /** Which row the bar is showing: a review queue first, then a selection. */
+  function detailContext() {
+    if (reviewState) {
+      const entry = reviewState.entry;
+      const list = reviewRows(entry);
+      const row = currentReviewRow();
+      return row ? { entry, row, list, reviewing: true } : null;
+    }
+    const queueEntry = Array.from(rows.values()).find((entry) => entry.reviewing);
+    if (queueEntry) {
+      const list = openRows(queueEntry);
+      const row = list.find((item) => item.key === queueEntry.queue.currentKey) || list[0] || null;
+      return row ? { entry: queueEntry, row, list, reviewing: true } : null;
+    }
+    if (detailState) {
+      const entry = detailState.entry;
+      const row = (entry.rows || []).find((item) => item.key === detailState.key) || null;
+      const list = previewableRows(entry);
+      return row ? { entry, row, list, reviewing: false } : null;
+    }
+    return null;
+  }
+
+  /** What the finding is in, in full: the page sentence, or the row's context. */
+  function rowFullContext(row) {
+    const evidence = (row.finding && row.finding.evidence) || {};
+    const sentence = String(evidence.sentence || '').replace(/\s+/g, ' ').trim();
+    if (sentence) return sentence;
+    return String(row.subtext || '').replace(/\s+/g, ' ').trim();
+  }
+
+  /** A clicked row outside a review queue: the bar shows it, nothing runs. */
+  function selectRow(entry, row) {
+    detailState = { entry, key: row.key };
+    renderRows(entry);
+    renderDetailBar();
+  }
+
+  function detailMove(delta) {
+    if (reviewState) {
+      reviewMove(delta);
+      return;
+    }
+    const entry = Array.from(rows.values()).find((candidate) => candidate.reviewing);
+    if (entry) moveQueue(entry, delta);
+  }
+
+  function detailDone() {
+    if (reviewState) {
+      reviewDone();
+      return;
+    }
+    const entry = Array.from(rows.values()).find((candidate) => candidate.reviewing);
+    if (entry) {
+      stopReview(entry);
+      return;
+    }
+    if (detailState) {
+      const selected = detailState.entry;
+      detailState = null;
+      renderRows(selected);
+      renderDetailBar();
+    }
   }
 
   panel.addEventListener('keydown', (event) => {
@@ -2577,18 +2735,19 @@ export function createQaLauncher({
         + '[data-qa-language], [data-qa-packs], [data-qa-dicts]',
       )).forEach((node) => node.remove());
       const reviewing = Boolean(reviewState && reviewState.entry === entry);
-      const review = document.createElement('button');
-      review.type = 'button';
-      review.dataset.qaSpellReview = 'true';
-      review.textContent = reviewing ? 'Stop review' : 'Review on page';
-      review.title = reviewing
-        ? 'Stop walking the findings on the page'
-        : 'One at a time on the page: A add, I ignore, arrow keys move, Esc done';
-      review.style.cssText = `padding:0 7px;border:1px solid ${reviewing ? '#0c66e4' : 'var(--jt-primary)'};border-radius:9px;background:${reviewing ? 'var(--jt-primary-wash)' : '#fff'};color:${reviewing ? 'var(--jt-primary-text)' : 'var(--jt-primary)'};font:inherit;font-size:var(--jt-text-xs);font-weight:600;cursor:pointer;`;
-      review.addEventListener('click', (event) => {
-        event.stopPropagation();
-        if (reviewState && reviewState.entry === entry) reviewDone();
-        else beginReview(entry, null);
+      // A secondary action (D86): outlined, not a blue pill competing with the
+      // finding's own primary action.
+      const review = qaButton({
+        label: reviewing ? 'Stop review' : 'Review on page',
+        variant: reviewing ? 'primary' : 'secondary',
+        title: reviewing
+          ? 'Stop walking the findings on the page'
+          : 'One at a time on the page: A add, I ignore, arrow keys move, Esc done',
+        dataset: { qaSpellReview: 'true' },
+        onClick: () => {
+          if (reviewState && reviewState.entry === entry) reviewDone();
+          else beginReview(entry, null);
+        },
       });
       entry.decisionLine.appendChild(review);
 
@@ -2599,7 +2758,8 @@ export function createQaLauncher({
       words.title = dictionaryEnabled
         ? 'Words this site treats as correct. Manage them on the canvas page in Jira.'
         : 'Custom Terms is off for this canvas, so every flag is shown. Manage it on the canvas page in Jira.';
-      words.style.cssText = 'padding:0 6px;border:1px solid var(--jt-border);border-radius:9px;background:var(--jt-surface-sunken);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);';
+      // A fact, not a control: it says what the run used (D86).
+      words.className = 'jt-fact';
       entry.decisionLine.appendChild(words);
 
       if (pageLanguage) {
@@ -2612,7 +2772,8 @@ export function createQaLauncher({
         language.title = pageLanguage.available
           ? 'The base dictionary this page is checked with.'
           : `No ${pageLanguage.name} dictionary is installed. Add one in QA settings.`;
-        language.style.cssText = `padding:0 6px;border:1px solid ${pageLanguage.available ? 'var(--jt-border)' : '#f5cd47'};border-radius:9px;background:${pageLanguage.available ? 'var(--jt-surface-sunken)' : '#fffae6'};color:${pageLanguage.available ? 'var(--jt-text-muted)' : 'var(--jt-warning-text)'};font:inherit;font-size:var(--jt-text-xs);`;
+        language.className = 'jt-fact';
+        if (!pageLanguage.available) language.style.color = 'var(--jt-warning-text)';
         entry.decisionLine.appendChild(language);
       }
 
@@ -2621,20 +2782,18 @@ export function createQaLauncher({
         packs.dataset.qaPacks = 'true';
         packs.textContent = `Glossaries: ${activePacks.map((pack) => pack.name).join(', ')}`;
         packs.title = 'Word lists switched on for this page.';
-        packs.style.cssText = 'padding:0 6px;border:1px solid var(--jt-border);border-radius:9px;background:var(--jt-surface-sunken);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);';
+        packs.className = 'jt-fact';
         entry.decisionLine.appendChild(packs);
       }
 
       if (pageLanguage) {
-        const choose = document.createElement('button');
-        choose.type = 'button';
-        choose.dataset.qaDicts = 'true';
-        choose.textContent = 'Dictionaries\u2026';
-        choose.title = 'Choose the language and glossaries for this page; the canvas default is unchanged';
-        choose.style.cssText = 'padding:0 7px;border:1px solid var(--jt-border);border-radius:9px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
-        choose.addEventListener('click', (event) => {
-          event.stopPropagation();
-          openDictionaryMenu(entry, entry.decisionLine);
+        // Tertiary: one settings door, not a row of equal-weight pills.
+        const choose = qaButton({
+          label: 'Dictionaries\u2026',
+          variant: 'ghost',
+          title: 'Choose the language and glossaries for this page; the canvas default is unchanged',
+          dataset: { qaDicts: 'true' },
+          onClick: () => openDictionaryMenu(entry, entry.decisionLine),
         });
         entry.decisionLine.appendChild(choose);
       }
@@ -2806,13 +2965,7 @@ export function createQaLauncher({
         ? [{ id: 'open', label: `Open (${decisions.open})` }]
         : []);
 
-    // A bare row of counts reads as status text, not as controls.
-    const prefix = document.createElement('span');
-    prefix.textContent = 'Filter';
-    prefix.title = 'Narrow the rows below';
-    prefix.style.cssText = 'align-self:center;margin-right:6px;font-size:var(--jt-text-xs);color:var(--jt-text-faint);';
-    entry.filters.appendChild(prefix);
-
+    // The FINDINGS section head names the zone, so the chips need no prefix.
     chips.forEach((chipSpec) => {
       const active = (entry.filter || 'all') === chipSpec.id;
       const chipEl = qaChip({
@@ -2827,7 +2980,6 @@ export function createQaLauncher({
           if (entry.previewOn) showPreview(entry);
         },
       });
-      chipEl.style.marginRight = 'var(--jt-space-1)';
       entry.filters.appendChild(chipEl);
     });
     entry.filters.hidden = false;
@@ -2868,6 +3020,7 @@ export function createQaLauncher({
     renderDecisionLine(entry);
     if (entry.reviewing) advanceQueue(entry);
     else if (entry.previewOn) showPreview(entry);
+    renderDetailBar();
   }
 
   // --- on-page preview -----------------------------------------------------
@@ -3029,6 +3182,14 @@ export function createQaLauncher({
     if (shown && !IMMEDIATE_TOOLS.has(entry.tool.id)) setOpen(false);
   }
 
+  /** The row under the bar: a review cursor first, then a plain selection. */
+  function isCurrentRow(entry, row) {
+    if (reviewState && reviewState.entry === entry) return reviewState.key === row.key;
+    if (entry.reviewing) return entry.queue.currentKey === row.key;
+    if (detailState && detailState.entry === entry) return detailState.key === row.key;
+    return false;
+  }
+
   function rowElement(entry, row) {
     const immediate = IMMEDIATE_TOOLS.has(entry.tool.id);
     const onTicket = immediate && entry.onTicket ? entry.onTicket.has(row.key) : false;
@@ -3036,7 +3197,7 @@ export function createQaLauncher({
       ? (onTicket ? DECISION.KEPT : DECISION.OPEN)
       : kindOf(entry, row);
     const rowEl = document.createElement('div');
-    rowEl.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:6px;padding:3px 0 3px 6px;border-left:2px solid transparent;';
+    rowEl.className = 'jt-finding-row';
     rowEl.style.borderLeftColor = decision === 'kept'
       ? DECISION_COLOURS.kept
       : decision === 'stet' ? DECISION_COLOURS.stet : (STATUS_COLOURS[row.status] || 'var(--jt-border)');
@@ -3044,7 +3205,7 @@ export function createQaLauncher({
     rowEl.dataset.qaDecision = decision;
     rowEl.dataset.qaKey = row.key;
     row.el = rowEl;
-    if (entry.queue.currentKey === row.key) {
+    if (isCurrentRow(entry, row)) {
       rowEl.dataset.qaCurrent = 'true';
       rowEl.style.background = 'var(--jt-primary-wash)';
     }
@@ -3099,89 +3260,91 @@ export function createQaLauncher({
     if (typeof row.subtext === 'string' && row.subtext) {
       const sub = document.createElement('div');
       sub.dataset.qaSubtext = 'true';
+      sub.className = 'jt-row-context';
       sub.textContent = row.subtext;
-      sub.style.cssText = 'margin-top:1px;font-size:var(--jt-text-xs);color:var(--jt-text-faint);line-height:1.35;';
+      // One line here; the detail bar is where the sentence is readable.
+      sub.title = rowFullContext(row) || row.subtext;
       text.appendChild(sub);
     }
     rowEl.appendChild(text);
 
     const tools = document.createElement('span');
-    tools.style.cssText = 'display:flex;gap:3px;flex:0 0 auto;';
+    tools.className = 'jt-finding-actions';
+    // Row buttons are compact, but they are the same primitive as everywhere
+    // else: one border, one radius, one font.
+    const rowButton = (spec) => {
+      const node = qaButton(spec);
+      node.classList.add('jt-row-btn');
+      return node;
+    };
 
     if (immediate) {
       if (canKeep()) {
-        const toggle = document.createElement('button');
-        toggle.type = 'button';
-        toggle.dataset.qaToggle = row.key;
-        toggle.textContent = row.updating
-          ? 'Saving\u2026'
-          : (onTicket ? 'On ticket \u2713' : 'Add to ticket');
-        toggle.title = onTicket
-          ? 'Remove this finding from the ticket'
-          : (entry.ticketKey
-            ? `Add this finding to ${entry.ticketKey}`
-            : 'Add this finding to a ticket');
-        toggle.setAttribute('aria-pressed', onTicket ? 'true' : 'false');
-        toggle.disabled = Boolean(row.updating);
-        toggle.style.cssText = `padding:1px 6px;border:1px solid ${onTicket ? 'var(--jt-primary)' : 'var(--jt-border)'};border-radius:3px;background:${onTicket ? 'var(--jt-primary-wash)' : '#fff'};color:${onTicket ? 'var(--jt-primary-text)' : 'var(--jt-text-muted)'};font:inherit;font-size:var(--jt-text-xs);cursor:${row.updating ? 'default' : 'pointer'};`;
-        toggle.addEventListener('click', (event) => {
-          event.stopPropagation();
-          toggleFindingRow(entry, row);
+        // The primary action never hides (D86): the finding can always be
+        // added without hunting for the row's hover state.
+        const toggle = rowButton({
+          label: row.updating
+            ? 'Saving\u2026'
+            : (onTicket ? 'On ticket \u2713' : 'Add to ticket'),
+          title: onTicket
+            ? 'Remove this finding from the ticket'
+            : (entry.ticketKey
+              ? `Add this finding to ${entry.ticketKey}`
+              : 'Add this finding to a ticket'),
+          dataset: { qaToggle: row.key },
+          disabled: Boolean(row.updating),
+          onClick: () => toggleFindingRow(entry, row),
         });
+        toggle.setAttribute('aria-pressed', onTicket ? 'true' : 'false');
+        toggle.classList.add('jt-finding-action', 'jt-finding-action--primary');
+        if (onTicket) toggle.classList.add('jt-row-btn--on');
         tools.appendChild(toggle);
 
-        const more = document.createElement('button');
-        more.type = 'button';
-        more.dataset.qaMore = row.key;
-        more.textContent = '\u22ef';
-        more.title = 'Ignore this word, or add it to the site dictionary';
-        more.setAttribute('aria-haspopup', 'true');
-        more.style.cssText = 'padding:1px 5px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
-        more.addEventListener('click', (event) => {
-          event.stopPropagation();
-          openRowMenu(entry, row, rowEl);
+        const more = rowButton({
+          label: '\u22ef',
+          variant: 'ghost',
+          title: 'Ignore this word, or add it to the site dictionary',
+          dataset: { qaMore: row.key },
+          onClick: () => openRowMenu(entry, row, rowEl),
         });
+        more.setAttribute('aria-haspopup', 'true');
+        more.classList.add('jt-finding-action');
         tools.appendChild(more);
       }
     } else if (canKeep()) {
-      const keep = document.createElement('button');
-      keep.type = 'button';
-      keep.dataset.qaKeep = row.key;
-      keep.textContent = 'Add to ticket';
-      keep.title = 'Add this finding to the ticket';
-      keep.setAttribute('aria-pressed', decision === 'kept' ? 'true' : 'false');
-      keep.style.cssText = `padding:1px 6px;border:1px solid ${decision === 'kept' ? 'var(--jt-primary)' : 'var(--jt-border)'};border-radius:3px;background:${decision === 'kept' ? 'var(--jt-primary-wash)' : '#fff'};color:${decision === 'kept' ? 'var(--jt-primary-text)' : 'var(--jt-text-muted)'};font:inherit;font-size:var(--jt-text-xs);cursor:pointer;`;
-      keep.addEventListener('click', (event) => {
-        event.stopPropagation();
-        decide(entry, row, DECISION.KEPT);
+      const keep = rowButton({
+        label: 'Add to ticket',
+        title: 'Add this finding to the ticket',
+        dataset: { qaKeep: row.key },
+        onClick: () => decide(entry, row, DECISION.KEPT),
       });
+      keep.setAttribute('aria-pressed', decision === 'kept' ? 'true' : 'false');
+      keep.classList.add('jt-finding-action', 'jt-finding-action--primary');
+      if (decision === 'kept') keep.classList.add('jt-row-btn--on');
       tools.appendChild(keep);
 
-      const stet = document.createElement('button');
-      stet.type = 'button';
-      stet.dataset.qaStet = row.key;
-      stet.textContent = 'Leave as is';
-      stet.title = 'Leave the page as it is; do not add this to the ticket';
-      stet.setAttribute('aria-pressed', decision === 'stet' ? 'true' : 'false');
-      stet.style.cssText = `padding:1px 6px;border:1px solid ${decision === 'stet' ? 'var(--jt-text-faint)' : 'var(--jt-border)'};border-radius:3px;background:${decision === 'stet' ? 'var(--jt-surface-hover)' : '#fff'};color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;`;
-      stet.addEventListener('click', (event) => {
-        event.stopPropagation();
-        decide(entry, row, DECISION.STET);
+      const stet = rowButton({
+        label: 'Leave as is',
+        variant: 'ghost',
+        title: 'Leave the page as it is; do not add this to the ticket',
+        dataset: { qaStet: row.key },
+        onClick: () => decide(entry, row, DECISION.STET),
       });
+      stet.setAttribute('aria-pressed', decision === 'stet' ? 'true' : 'false');
+      stet.classList.add('jt-finding-action');
+      if (decision === 'stet') stet.classList.add('jt-row-btn--on');
       tools.appendChild(stet);
     }
 
     if (!immediate && row.finding && typeof onRaise === 'function') {
-      const raise = document.createElement('button');
-      raise.type = 'button';
-      raise.dataset.qaRaise = entry.tool.id;
-      raise.textContent = 'Create ticket';
-      raise.title = 'Create one ticket from this finding with the full form';
-      raise.style.cssText = 'padding:1px 6px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-primary);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
-      raise.addEventListener('click', (event) => {
-        event.stopPropagation();
-        onRaise({ tool: entry.tool, finding: row.finding });
+      const raise = rowButton({
+        label: 'Create ticket',
+        variant: 'ghost',
+        title: 'Create one ticket from this finding with the full form',
+        dataset: { qaRaise: entry.tool.id },
+        onClick: () => onRaise({ tool: entry.tool, finding: row.finding }),
       });
+      raise.classList.add('jt-finding-action');
       tools.appendChild(raise);
     }
 
@@ -3199,6 +3362,9 @@ export function createQaLauncher({
         beginReview(entry, row);
         return;
       }
+      // A batch row has no review queue, but it still has a full version:
+      // the detail bar holds the sentence and the decisions (D86).
+      selectRow(entry, row);
       if (!entry.previewOn) return;
       // Every difference is already drawn; a click locates this one.
       const spec = PREVIEWS[entry.tool.id](row);
@@ -3217,12 +3383,16 @@ export function createQaLauncher({
 
     if (all.length === 0) {
       entry.rowsEl.hidden = true;
+      entry.findingsHead.hidden = true;
       // Results are visible only in the tool's workspace (D82/D84). A restored
       // result must not open its own row out of the list just because it has
       // content, so this follows the mode rather than the data.
       if (activeToolId === entry.tool.id) entry.details.hidden = !entry.note;
       return;
     }
+
+    entry.findingsHead.hidden = false;
+    entry.findingsHead.textContent = `Findings \u00b7 ${visible.length}`;
 
     const shown = visible.slice(0, MAX_ROWS);
     // A single-section document would only repeat its own opening line above
@@ -3322,6 +3492,7 @@ export function createQaLauncher({
     renderChips(entry);
     renderRows(entry);
     renderDecisionLine(entry);
+    renderDetailBar();
     focusCurrent(entry);
     if (entry.previewOn) showPreview(entry);
   }
@@ -3332,6 +3503,7 @@ export function createQaLauncher({
     entry.queue.currentEl = null;
     renderRows(entry);
     renderDecisionLine(entry);
+    renderDetailBar();
   }
 
   function advanceQueue(entry) {
@@ -3343,6 +3515,7 @@ export function createQaLauncher({
     entry.queue.currentKey = pending[0].key;
     renderRows(entry);
     renderDecisionLine(entry);
+    renderDetailBar();
     focusCurrent(entry);
     if (entry.previewOn) showPreview(entry);
   }
@@ -3354,6 +3527,7 @@ export function createQaLauncher({
     const next = Math.min(pending.length - 1, Math.max(0, index + delta));
     entry.queue.currentKey = pending[next].key;
     renderRows(entry);
+    renderDetailBar();
     focusCurrent(entry);
     if (entry.previewOn) showPreview(entry);
   }
@@ -3622,7 +3796,7 @@ export function createQaLauncher({
       }
 
       const right = document.createElement('span');
-      right.style.cssText = 'display:flex;align-items:center;gap:6px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end;';
+      right.style.cssText = 'display:flex;align-items:center;gap:6px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end;margin-left:auto;';
 
       // The ticket this tool updates, once it has one.
       const ticketLink = document.createElement('a');
@@ -3666,6 +3840,7 @@ export function createQaLauncher({
       // No inline `display` here: `hidden` is what opens and closes this, and an
       // inline `display:none` would outrank the attribute, leaving results,
       // filters and the decision line permanently invisible.
+      details.className = 'jt-tool-details';
       details.style.cssText = 'margin-top:8px;font-size:var(--jt-text-sm);color:var(--jt-text-muted);min-width:0;overflow-wrap:anywhere;';
       details.hidden = true;
 
@@ -3733,18 +3908,35 @@ export function createQaLauncher({
 
       const filters = document.createElement('div');
       filters.dataset.qaFilters = tool.id;
-      // A visible box, so the filter is not mistaken for another row.
-      filters.style.cssText = 'display:flex;flex-wrap:nowrap;overflow-x:auto;padding:6px;margin:2px 0 7px;border:1px solid var(--jt-border);border-radius:4px;background:var(--jt-surface-sunken);';
+      // Chips, not a field (D86): the filters are controls, and a bordered box
+      // read as something to type into.
+      filters.className = 'jt-chip-row';
       filters.hidden = true;
 
       const rowsEl = document.createElement('div');
       rowsEl.dataset.qaRows = tool.id;
-      rowsEl.style.cssText = 'max-height:220px;overflow-y:auto;overflow-x:hidden;';
+      rowsEl.className = 'jt-findings-rows';
+
+      // A section label starts the findings zone; a zone with an edge is what
+      // separates status, findings and detail without drawing a box round them.
+      const findingsHead = document.createElement('div');
+      findingsHead.className = 'jt-section-head';
+      findingsHead.dataset.qaFindingsHead = tool.id;
+      findingsHead.textContent = 'Findings';
+
+      const findingsTop = document.createElement('div');
+      findingsTop.className = 'jt-findings-top';
+      findingsTop.appendChild(findingsHead);
+      findingsTop.appendChild(filters);
+
+      const findings = document.createElement('div');
+      findings.className = 'jt-findings';
+      findings.appendChild(findingsTop);
+      findings.appendChild(rowsEl);
 
       details.appendChild(noteEl);
       details.appendChild(decisionLine);
-      details.appendChild(filters);
-      details.appendChild(rowsEl);
+      details.appendChild(findings);
 
       // The run's own sentence. Workspace only, but always populated so a
       // restored result can be read without opening the tool (D84).
@@ -3752,19 +3944,47 @@ export function createQaLauncher({
       state.dataset.qaState = tool.id;
       state.dataset.qaKind = 'not-run';
       state.hidden = true;
-      state.className = 'jt-row-summary';
+      state.className = 'jt-headline';
+
+      // One headline, one meta line, everything else behind Details (D86).
+      // The block exists only in the workspace; the index keeps the badge.
+      const detailToggle = qaButton({
+        label: 'Details',
+        variant: 'ghost',
+        dataset: { qaDetailToggle: tool.id },
+      });
+      detailToggle.setAttribute('aria-expanded', 'false');
+
+      const detailBody = document.createElement('div');
+      detailBody.className = 'jt-detail-body';
+      detailBody.dataset.qaDetailBody = tool.id;
+      detailBody.hidden = true;
+
+      const headBlock = document.createElement('div');
+      headBlock.className = 'jt-workspace-head';
+      headBlock.dataset.qaHead = tool.id;
+      headBlock.hidden = true;
+      headBlock.appendChild(state);
+      headBlock.appendChild(meta);
+      headBlock.appendChild(detailToggle);
+      headBlock.appendChild(detailBody);
 
       row.appendChild(line);
-      row.appendChild(state);
-      row.appendChild(meta);
+      row.appendChild(headBlock);
 
       const entry = {
         tool,
         row,
+        nameEl: name,
         state,
         badge,
         stateText: '',
         meta,
+        headBlock,
+        detailToggle,
+        detailBody,
+        showDetail: false,
+        findingsHead,
         details,
         noteEl,
         decisionLine,
@@ -3823,6 +4043,12 @@ export function createQaLauncher({
       }
 
       row.appendChild(details);
+
+      detailToggle.addEventListener('click', (event) => {
+        event.stopPropagation();
+        entry.showDetail = !entry.showDetail;
+        renderHeadline(entry);
+      });
 
       if (runButton) {
         runButton.addEventListener('click', (event) => {

@@ -759,7 +759,12 @@ async function main() {
           while (Date.now() - started < 8000) {
             const state = document.querySelector('[data-qa-state="links"]');
             const text = state ? state.textContent : '';
-            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) {
+              // The headline says "2 broken"; how many pages were crawled is
+              // coverage, so it sits behind Details (D86).
+              const detail = document.querySelector('[data-qa-detail-body="links"]');
+              return text + ' \u00b7 ' + (detail ? detail.textContent : '');
+            }
             await new Promise((r) => window.setTimeout(r, 100));
           }
           return 'timeout';
@@ -795,6 +800,41 @@ async function main() {
             && qaFilter.statuses.length > 0
             && qaFilter.statuses.every((status) => status === 'error'),
           JSON.stringify(qaFilter),
+        );
+
+        // A batch finding has a full version too (D86): the row keeps one line,
+        // the detail bar carries the sentence and both decisions.
+        const qaBatchBar = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const all = document.querySelector('[data-qa-filter="links:all"]');
+          if (all) {
+            all.click();
+            await wait(150);
+          }
+          const row = document.querySelector('[data-qa-rows="links"] [data-qa-key]');
+          if (!row) return JSON.stringify({ ok: false, reason: 'no-row' });
+          row.click();
+          await wait(200);
+          const bar = document.querySelector('[data-qa-review-bar]');
+          const title = bar ? (bar.querySelector('[data-qa-review-count]') || {}).textContent : '';
+          const currentRow = document.querySelector('[data-qa-rows="links"] [data-qa-current="true"]');
+          return JSON.stringify({
+            ok: true,
+            visible: Boolean(bar) && bar.hidden === false,
+            current: Boolean(currentRow),
+            hasKeep: Boolean(bar && bar.querySelector('[data-qa-review-keep]')),
+            hasStet: Boolean(bar && bar.querySelector('[data-qa-review-stet]')),
+            count: title,
+          });
+        })()`));
+        record(
+          'qa: a batch finding opens in the detail bar and marks its row',
+          qaBatchBar.ok === true
+            && qaBatchBar.visible === true
+            && qaBatchBar.current === true
+            && qaBatchBar.hasKeep === true
+            && qaBatchBar.hasStet === true,
+          JSON.stringify(qaBatchBar),
         );
 
         // Rule suppression (2b): a noisy rule is muted for this reviewer, and
@@ -956,7 +996,10 @@ async function main() {
           while (Date.now() - started < 20000) {
             const state = document.querySelector('[data-qa-state="spelling"]');
             const text = state ? state.textContent : '';
-            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) {
+              const detail = document.querySelector('[data-qa-detail-body="spelling"]');
+              return text + ' \u00b7 ' + (detail ? detail.textContent : '');
+            }
             await new Promise((r) => window.setTimeout(r, 100));
           }
           return 'timeout';
@@ -1277,14 +1320,21 @@ async function main() {
 
         const qaChrome = JSON.parse(await page.evaluate(`(() => {
           const filters = document.querySelector('[data-qa-filters="spelling"]');
-          const border = filters ? getComputedStyle(filters).borderTopWidth : '';
+          const chips = Array.from(document.querySelectorAll('[data-qa-filters="spelling"] .jt-chip'));
           const row = document.querySelector('[data-qa-row="spelling"]');
           const tinted = row ? getComputedStyle(row).backgroundColor : '';
-          return JSON.stringify({ border, tinted });
+          return JSON.stringify({
+            chips: chips.length,
+            active: chips.filter((chip) => chip.classList.contains('jt-chip--active')).length,
+            // A bordered, padded box read as a field to type into (D86).
+            border: filters ? getComputedStyle(filters).borderTopWidth : '',
+            tinted,
+          });
         })()`));
         record(
-          'qa: the filter has its own box and the open tool is tinted',
-          qaChrome.border === '1px' && qaChrome.tinted !== 'rgba(0, 0, 0, 0)',
+          'qa: filters are chips and the open tool is tinted',
+          qaChrome.chips >= 2 && qaChrome.active === 1 && qaChrome.border === '0px'
+            && qaChrome.tinted !== 'rgba(0, 0, 0, 0)',
           JSON.stringify(qaChrome),
         );
 
@@ -1541,6 +1591,9 @@ async function main() {
           await wait(600);
           const addLabel = (document.querySelector('[data-qa-review-add]') || {}).textContent;
           const current = document.querySelectorAll('.jiratack-qa-mark-current').length;
+          const barContext = document.querySelector('[data-qa-review-bar] [data-qa-detail-context]');
+          const liveContext = document.querySelector('[data-qa-rows="spelling"] [data-qa-subtext]');
+          const rowStyle = getComputedStyle(liveContext || target);
           panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
           await wait(100);
           return JSON.stringify({
@@ -1551,6 +1604,9 @@ async function main() {
             closed: bar().hidden,
             current,
             reviewButtons: document.querySelectorAll('[data-qa-spell-review]').length,
+            barContext: barContext ? barContext.textContent : '',
+            rowWhiteSpace: rowStyle.whiteSpace,
+            rowOverflow: rowStyle.overflow,
           });
         })()`));
         record(
@@ -1560,7 +1616,13 @@ async function main() {
             && qaReview.addLabel === 'On ticket \u2713'
             && qaReview.closed === true
             && qaReview.current === 1
-            && qaReview.reviewButtons === 1,
+            && qaReview.reviewButtons === 1
+            // The row truncates, the bar does not: that is the division of
+            // labour the detail bar exists for (D86).
+            && qaReview.rowWhiteSpace === 'nowrap'
+            && qaReview.rowOverflow === 'hidden'
+            && qaReview.barContext.length > 0
+            && !/\u2026/.test(String(qaReview.barContext)),
           JSON.stringify(qaReview),
         );
 
@@ -2474,6 +2536,7 @@ async function main() {
                   ok: true,
                   // The badge is a count (D84); the sentence is the state text.
                   state: state.textContent,
+                  detail: (document.querySelector('[data-qa-detail-body="spelling"]') || {}).textContent || '',
                   badge: (document.querySelector('[data-qa-badge="spelling"]') || {}).textContent || '',
                   kind,
                   language: label ? label.textContent : '',
@@ -2507,11 +2570,108 @@ async function main() {
             && /"wrod"/.test(String(qaLong.text))
             // The summary says how much was read, so "clean" cannot hide a
             // partial scan.
-            && /· 6[0-9]{2} blocks/.test(String(qaLong.state))
+            && /· 6[0-9]{2} blocks/.test(`${qaLong.state} \u00b7 ${qaLong.detail}`)
             // A long page must not take a minute: the cost that made it do so
             // was per-block measurement and an uncached suggestion pass.
             && qaLong.ms < 20000,
           JSON.stringify(qaLong),
+        );
+
+        // Hierarchy (D86): one headline, one meta line, the rest behind
+        // Details. The number is what the reviewer came for; coverage is
+        // provenance and does not compete with it.
+        const qaHierarchy = JSON.parse(await page.evaluate(`(() => {
+          const state = document.querySelector('[data-qa-state="spelling"]');
+          const detail = document.querySelector('[data-qa-detail-body="spelling"]');
+          const toggle = document.querySelector('[data-qa-detail-toggle="spelling"]');
+          const meta = document.querySelector('[data-qa-meta="spelling"]');
+          const rows = document.querySelector('[data-qa-rows="spelling"]');
+          return JSON.stringify({
+            headline: state ? state.textContent : '',
+            headlineSize: state ? parseFloat(getComputedStyle(state).fontSize) : 0,
+            detail: detail ? detail.textContent : '',
+            detailHidden: detail ? detail.hidden : null,
+            toggleHidden: toggle ? toggle.hidden : null,
+            meta: meta ? meta.textContent : '',
+            rowsHeight: rows ? Math.round(rows.getBoundingClientRect().height) : 0,
+            maxHeight: rows ? getComputedStyle(rows).maxHeight : '',
+            // "Fills the panel" is about taking the leftover height, so the
+            // proof is that the list grows when something above it goes away.
+            growth: (() => {
+              if (!rows) return null;
+              const before = rows.getBoundingClientRect().height;
+              const containerBar = document.querySelector('[data-qa-container]');
+              const hidden = containerBar ? containerBar.style.display : null;
+              if (containerBar) containerBar.style.display = 'none';
+              const after = rows.getBoundingClientRect().height;
+              if (containerBar) containerBar.style.display = hidden || '';
+              return Math.round(after - before);
+            })(),
+          });
+        })()`));
+        record(
+          'qa: the workspace leads with a headline and hides the statistics',
+          /^\d+ misspellings?$/.test(String(qaHierarchy.headline))
+            && qaHierarchy.headlineSize >= 19
+            && !/blocks|words/.test(String(qaHierarchy.headline))
+            && /blocks/.test(String(qaHierarchy.detail))
+            && qaHierarchy.detailHidden === true
+            && qaHierarchy.toggleHidden === false
+            && /^\d{2}:\d{2} · \//.test(String(qaHierarchy.meta))
+            && !/blocks|words/.test(String(qaHierarchy.meta)),
+          JSON.stringify(qaHierarchy),
+        );
+
+        // The findings zone takes the height that is left instead of the old
+        // fixed 220 px cap, which left a quarter of the panel blank.
+        record(
+          'qa: the findings area fills the panel',
+          qaHierarchy.rowsHeight > 0
+            && qaHierarchy.maxHeight === 'none'
+            && qaHierarchy.growth > 20,
+          JSON.stringify({ rowsHeight: qaHierarchy.rowsHeight, maxHeight: qaHierarchy.maxHeight, growth: qaHierarchy.growth }),
+        );
+
+        const qaDetailsToggle = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const toggle = document.querySelector('[data-qa-detail-toggle="spelling"]');
+          const detail = document.querySelector('[data-qa-detail-body="spelling"]');
+          if (!toggle || !detail) return JSON.stringify({ ok: false });
+          toggle.click();
+          await wait(80);
+          const open = { hidden: detail.hidden, expanded: toggle.getAttribute('aria-expanded') };
+          toggle.click();
+          await wait(80);
+          return JSON.stringify({ ok: true, open, closed: { hidden: detail.hidden } });
+        })()`));
+        record(
+          'qa: Details reveals the run statistics and folds them again',
+          qaDetailsToggle.ok === true
+            && qaDetailsToggle.open.hidden === false
+            && qaDetailsToggle.open.expanded === 'true'
+            && qaDetailsToggle.closed.hidden === true,
+          JSON.stringify(qaDetailsToggle),
+        );
+
+        // Row actions (D86): the primary action is always visible; the rest
+        // appear on hover or focus so 24 findings are not 48 grey buttons.
+        const qaRowActions = JSON.parse(await page.evaluate(`(() => {
+          const row = document.querySelector('[data-qa-rows="spelling"] [data-qa-key]');
+          const primary = row ? row.querySelector('[data-qa-toggle]') : null;
+          const ghost = row ? row.querySelector('[data-qa-more]') : null;
+          const before = ghost ? getComputedStyle(ghost).opacity : null;
+          if (ghost) ghost.focus();
+          const focused = ghost ? getComputedStyle(ghost).opacity : null;
+          return JSON.stringify({
+            primary: primary ? getComputedStyle(primary).opacity : null,
+            before,
+            focused,
+          });
+        })()`));
+        record(
+          'qa: row actions reveal on focus and the primary action always shows',
+          qaRowActions.primary === '1' && qaRowActions.before === '0' && qaRowActions.focused === '1',
+          JSON.stringify(qaRowActions),
         );
 
         // One label that flips (D82): after a completed run the same button

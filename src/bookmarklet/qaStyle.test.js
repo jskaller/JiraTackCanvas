@@ -17,9 +17,10 @@ import path from 'node:path';
 
 const QA = path.resolve('src/bookmarklet/qa.js');
 
-// Recorded after phase 1 (tokens, primitives, shell conversion).
+// Recorded after phase 1 (tokens, primitives, shell conversion) and lowered
+// after phase 2 restyled the findings list and the detail bar.
 const CEILINGS = {
-  hex: 19,
+  hex: 10,
   fontSize: 0,
 };
 
