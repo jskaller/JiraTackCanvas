@@ -833,7 +833,7 @@ export function createQaLauncher({
   containerBar.appendChild(containerSheet);
 
   const list = document.createElement('div');
-  list.style.cssText = 'overflow:auto;padding:0;flex:1 1 auto;min-height:0;';
+  list.style.cssText = 'overflow-y:auto;overflow-x:hidden;padding:0;flex:1 1 auto;min-height:0;';
 
   // Workspace mode (D82): one tool takes the panel, with a way back to the
   // list. Rows are hidden rather than moved, so every existing handler, input
@@ -872,7 +872,7 @@ export function createQaLauncher({
     entry.details.hidden = false;
     applyRowTint(entry, true);
     try {
-      entry.row.scrollIntoView({ block: 'nearest' });
+      entry.row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     } catch (e) {
       // Scrolling is an improvement, not a requirement.
     }
@@ -2272,7 +2272,7 @@ export function createQaLauncher({
     window.requestAnimationFrame(() => {
       if (!row.el || !row.el.isConnected) return;
       try {
-        row.el.scrollIntoView({ block: 'nearest' });
+        row.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       } catch (e) {
         // A detached row cannot scroll; the review bar still names it.
       }
@@ -3256,7 +3256,7 @@ export function createQaLauncher({
 
   function focusCurrent(entry) {
     if (entry.queue.currentEl && entry.queue.currentEl.scrollIntoView) {
-      entry.queue.currentEl.scrollIntoView({ block: 'nearest' });
+      entry.queue.currentEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
   }
 
@@ -3563,7 +3563,7 @@ export function createQaLauncher({
       row.style.cssText = 'padding:10px 12px;border-bottom:1px solid #f4f5f7;';
 
       const line = document.createElement('div');
-      line.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
+      line.style.cssText = 'display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;min-width:0;';
 
       const name = document.createElement('span');
       name.dataset.qaName = tool.id;
@@ -3574,7 +3574,7 @@ export function createQaLauncher({
       }
 
       const right = document.createElement('span');
-      right.style.cssText = 'display:flex;align-items:center;gap:6px;flex:0 0 auto;';
+      right.style.cssText = 'display:flex;align-items:center;gap:6px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end;';
 
       // The ticket this tool updates, once it has one.
       const ticketLink = document.createElement('a');
@@ -3626,7 +3626,7 @@ export function createQaLauncher({
       // No inline `display` here: `hidden` is what opens and closes this, and an
       // inline `display:none` would outrank the attribute, leaving results,
       // filters and the decision line permanently invisible.
-      details.style.cssText = 'margin-top:8px;font-size:12px;color:#42526e;';
+      details.style.cssText = 'margin-top:8px;font-size:12px;color:#42526e;min-width:0;overflow-wrap:anywhere;';
       details.hidden = true;
 
       const noteEl = document.createElement('div');
@@ -3699,7 +3699,7 @@ export function createQaLauncher({
 
       const rowsEl = document.createElement('div');
       rowsEl.dataset.qaRows = tool.id;
-      rowsEl.style.cssText = 'max-height:220px;overflow:auto;';
+      rowsEl.style.cssText = 'max-height:220px;overflow-y:auto;overflow-x:hidden;';
 
       details.appendChild(noteEl);
       details.appendChild(decisionLine);

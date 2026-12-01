@@ -565,6 +565,45 @@ async function main() {
           JSON.stringify(scale),
         );
 
+        // Nothing may scroll sideways, at any dock width (D82/D83). A long
+        // unbreakable token used to push the whole workspace off-panel, which
+        // reads as the tool "not fitting" rather than as overflow.
+        const widths = JSON.parse(await page.evaluate(`(async () => {
+          const panel = document.getElementById('jiratack-qa-panel');
+          const list = panel.querySelector('[data-qa-rows]') ? panel : panel;
+          const rows = Array.from(panel.querySelectorAll('[data-qa-row]'));
+          const out = [];
+          for (const width of [320, 480]) {
+            panel.dataset.qaWidth = String(width);
+            panel.style.width = width + 'px';
+            // Open the widest content: the workspace of the first tool.
+            if (rows[0]) rows[0].click();
+            await new Promise((r) => window.setTimeout(r, 80));
+            const scroller = panel.querySelector('div[style*="overflow-y"]') || list;
+            const details = panel.querySelector('[data-qa-row] [data-qa-details]');
+            out.push({
+              width,
+              panelOverflow: panel.scrollWidth - panel.clientWidth,
+              scrollerLeft: scroller ? scroller.scrollLeft : null,
+              contentOverflow: scroller ? scroller.scrollWidth - scroller.clientWidth : null,
+              detailsOverflow: details ? details.scrollWidth - details.clientWidth : null,
+            });
+            const back = panel.querySelector('[data-qa-back]');
+            if (back) back.click();
+            await new Promise((r) => window.setTimeout(r, 60));
+          }
+          return JSON.stringify(out);
+        })()`));
+        const overflowBad = widths.filter((entry) => entry.panelOverflow > 0
+          || (entry.scrollerLeft || 0) !== 0
+          || (entry.contentOverflow || 0) > 0
+          || (entry.detailsOverflow || 0) > 0);
+        record(
+          'qa: nothing scrolls sideways, even at the narrowest width',
+          widths.length === 2 && overflowBad.length === 0,
+          JSON.stringify(widths),
+        );
+
         const qaResize = JSON.parse(await page.evaluate(`(async () => {
           const panel = document.getElementById('jiratack-qa-panel');
           const grip = document.querySelector('[data-qa-grip]');

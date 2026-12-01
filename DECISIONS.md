@@ -1327,6 +1327,18 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/bookmarklet/qa.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
 
+### D83 — The workspace never scrolls sideways
+
+**Status:** Resolved (2026-12-01)
+
+**Question:** after the index/workspace split, opening a tool at a narrow dock width showed the workspace shifted left with its content clipped — reported as "not capable of fitting at smaller sizes". The list was set to `overflow: auto`, so any content wider than the panel turned the whole workspace into a horizontally scrolled surface, and `scrollIntoView({ block: 'nearest' })` then scrolled it sideways when the workspace opened.
+
+**Resolution:** the panel's scroller is vertical only (`overflow-y: auto; overflow-x: hidden`), result lists scroll inside their own box, long unbreakable tokens (hashes, URLs in findings) wrap via `overflow-wrap: anywhere` on the detail block, and every `scrollIntoView` is `inline: 'nearest'` so opening a tool cannot pan the panel. The row's headline reflows (`flex-wrap`) at 320 px rather than pushing its controls past the edge.
+
+**Verified:** the harness now opens a workspace at **320 px and 480 px** and asserts zero horizontal overflow at panel, scroller and detail level, and `scrollLeft === 0`. That check is what would have caught this before it shipped.
+
+**Applies to:** `src/bookmarklet/qa.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
+
 ## How to update this file
 
 When a decision is resolved:
