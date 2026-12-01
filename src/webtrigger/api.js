@@ -18,7 +18,6 @@ import { qaContainer } from './actions/qaContainer.js';
 import { qaToggleFinding } from './actions/qaToggleFinding.js';
 import { qaDictionary } from './actions/qaDictionary.js';
 import { qaWordPacks } from './actions/qaWordPacks.js';
-import { qaLangPack } from './actions/qaLangPack.js';
 import { qaGetTickets } from './actions/qaGetTickets.js';
 import { listCanvasesForUser } from './actions/listCanvasesForUser.js';
 import { createCanvas } from './actions/createCanvas.js';
@@ -228,13 +227,6 @@ export const handler = async (req, context) => runWithUsage(async () => {
       const auth = await authed(req, context, ['create', 'view', 'universal'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaToggleFinding(payload, auth.claims), { okStatus: true });
-    }
-
-    // Uploaded language packs: the list and one pair's text.
-    if (action === 'qaLangPack') {
-      const auth = await authed(req, context, ['create', 'view', 'universal'], payload);
-      if (!auth.ok) return finish(auth);
-      return finish(await qaLangPack(payload, auth.claims), { okStatus: true });
     }
 
     // Sector word packs: the catalogue, one pack's words, and the canvas switch.

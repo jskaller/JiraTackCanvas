@@ -2327,49 +2327,6 @@ async function main() {
           JSON.stringify(qaLong),
         );
 
-        // The uploaded French pack, fetched and parsed by the extension: every
-        // other word on this page is French, so an English fallback would flag
-        // them all. This is the bug that read as a broken checker.
-        const qaFr = await spellingOn('/fr');
-        record(
-          'qa: an uploaded dictionary is registered and used by name',
-          qaFr.ok === true
-            && qaFr.kind === 'done'
-            && /Language: French/.test(String(qaFr.language))
-            // The word count proves the pair went through the registration
-            // path rather than disappearing somewhere between page and engine.
-            && /27 words/.test(String(qaFr.language))
-            && /"bonjor"/.test(String(qaFr.text))
-            && !/"(que|les|des|tandis|chez)"/.test(String(qaFr.text))
-            // Elisions and compounds are several words to a dictionary; the
-            // whole token is not a misspelling.
-            && !/"(l'une|n'est|France-Turquie)"/.test(String(qaFr.text))
-            // A mid-sentence capital is a name, not a misspelling.
-            && !/"(Bart|De|Wever)"/.test(String(qaFr.text))
-            // Two, not three: the tokeniser needs three letters, so "De" is
-            // not a word it examines in the first place.
-            && /2 names skipped/.test(String(qaFr.state))
-            // The dictionary facts survive the run, so "checked with what" is
-            // answerable without a console.
-            && /French \u00b7 27 words/.test(String(qaFr.meta))
-            && /% unrecognised/.test(String(qaFr.meta)),
-          JSON.stringify(qaFr),
-        );
-
-        // A pack that declares a non-UTF-8 encoding was stored with an older
-        // upload path; accented words may be corrupted, so say so rather than
-        // reporting a bad dictionary.
-        const qaLegacy = await spellingOn('/it');
-        record(
-          'qa: a legacy-encoded pack is flagged by name',
-          qaLegacy.ok === true
-            && qaLegacy.kind === 'done'
-            && /declares ISO8859-1/.test(String(qaLegacy.note))
-            && /Re-upload/.test(String(qaLegacy.note))
-            && /ISO8859-1/.test(String(qaLegacy.meta)),
-          JSON.stringify(qaLegacy),
-        );
-
         // More findings than the preview's old hidden 300 cap: every one is
         // still marked, which is what "the last highlight was #300" meant.
         const qaMany = await spellingOn('/many');
@@ -2393,18 +2350,6 @@ async function main() {
             && qaSplit.marks >= 1
             && !/could not be marked/.test(String(qaSplit.note)),
           JSON.stringify(qaSplit),
-        );
-
-        // A pack that parses but is not the language is refused by name, not
-        // used to flag a whole page. This is the newspaper case, reproduced.
-        const qaPt = await spellingOn('/pt');
-        record(
-          'qa: a dictionary that is not the language is refused by name',
-          qaPt.ok === true
-            && qaPt.kind === 'failed'
-            && /This Portuguese dictionary does not know/.test(String(qaPt.state))
-            && /Re-upload a full Portuguese dictionary/.test(String(qaPt.state)),
-          JSON.stringify(qaPt),
         );
 
         // Dictionary cache: the first fetch misses the background store, the
@@ -2439,14 +2384,6 @@ async function main() {
           }, '*');
           return done;
         })()`);
-        const dictMiss = JSON.parse(await dictRoundTrip('langpack', 'qaLangPack', 'pt', '__cold__'));
-        const dictHit = JSON.parse(await dictRoundTrip('langpack', 'qaLangPack', 'pt', dictMiss.version));
-        record(
-          'qa: the background caches the uploaded pack by version',
-          dictMiss.ok === true && dictMiss.cached === false && /ola/.test(String(dictMiss.dic))
-            && dictHit.ok === true && dictHit.cached === true && dictHit.version === dictMiss.version,
-          JSON.stringify({ miss: dictMiss.cached, hit: dictHit.cached }),
-        );
         const packMiss = JSON.parse(await dictRoundTrip('wordpack', 'qaWordPacks', 'medical', '__cold__'));
         const packHit = JSON.parse(await dictRoundTrip('wordpack', 'qaWordPacks', 'medical', packMiss.version));
         record(
@@ -2475,7 +2412,7 @@ async function main() {
           'qa: a language with no dictionary fails instead of checking English',
           qaDe.ok === true
             && qaDe.kind === 'failed'
-            && /No DE dictionary is installed/.test(String(qaDe.state)),
+            && /No DE dictionary is included/.test(String(qaDe.state)),
           JSON.stringify(qaDe),
         );
       }

@@ -15,8 +15,6 @@ import {
   setCanvasQaPacks,
   setCanvasQaLanguage,
   setCanvasQaTermsEnabled,
-  uploadCanvasQaLanguage,
-  deleteCanvasQaLanguage,
   uploadQaGlossary,
   deleteQaGlossary,
 } from './admin.js';
@@ -125,49 +123,16 @@ test('the language is chosen per canvas and must exist', async () => {
   assert.equal(bogus.error.code, 'BAD_REQUEST');
 });
 
-test('an admin can add a language and it becomes selectable', async () => {
+test('languages come from the build, not from uploads', async () => {
   const canvas = await seedCanvas();
-  const uploaded = await uploadCanvasQaLanguage(ADMIN_CONTEXT, {
-    name: 'French',
-    aff: 'SET UTF-8\n',
-    dic: '1\nbonjour\n',
-    licence: 'test pair',
-  });
-  assert.equal(uploaded.ok, true);
-
   const data = await getCanvasQaTerms(ADMIN_CONTEXT, { canvasKey: canvas.key });
-  const french = data.data.languages.find((item) => item.bundled === false);
-  assert.ok(french);
-  assert.equal(french.name, 'French');
+  // Only the bundled dictionaries are selectable, and the list is generated
+  // from the shared registry so it cannot drift (D79).
+  assert.deepEqual(data.data.languages.map((item) => item.id), ['en', 'es']);
+  assert.equal(data.data.languages.every((item) => item.bundled === true), true);
 
-  // It can be selected only while it exists.
-  const set = await setCanvasQaLanguage(ADMIN_CONTEXT, { canvasKey: canvas.key, language: french.id });
-  assert.equal(set.ok, true);
-
-  const blocked = await deleteCanvasQaLanguage(ADMIN_CONTEXT, { id: french.id });
-  assert.match(String(blocked.error.message), /1 canvas use this language/);
-
-  await setCanvasQaLanguage(ADMIN_CONTEXT, { canvasKey: canvas.key, language: 'auto' });
-  const removed = await deleteCanvasQaLanguage(ADMIN_CONTEXT, { id: french.id });
-  assert.equal(removed.ok, true);
-});
-
-test('a pair that does not parse is refused', async () => {
-  const result = await uploadCanvasQaLanguage(ADMIN_CONTEXT, {
-    name: 'Broken',
-    aff: 'not aff',
-    dic: 'not dic',
-  });
-  assert.equal(result.error.code, 'VALIDATION_ERROR');
-});
-
-test('a QA user cannot add a language', async () => {
-  const result = await uploadCanvasQaLanguage(USER_CONTEXT, {
-    name: 'French',
-    aff: 'SET UTF-8\n',
-    dic: '1\nbonjour\n',
-  });
-  assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
+  const unsupported = await setCanvasQaLanguage(ADMIN_CONTEXT, { canvasKey: canvas.key, language: 'fr' });
+  assert.equal(unsupported.error.code, 'BAD_REQUEST');
 });
 
 test('QA settings list the shared objects without a canvas', async () => {

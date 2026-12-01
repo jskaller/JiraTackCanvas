@@ -922,46 +922,13 @@ Success:  { ok: true, data: {
   dictionary.
 
 
-### 3.20 `qaLangPack` (D52) — uploaded language packs
+### 3.20 Language packs — removed (D79)
 
-```text
-Request:  { action: "qaLangPack", payload: { op: "list" | "get", id? } }
-Auth:     Bearer, scope create | view | universal (guests excluded)
-Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
-Success:  { ok: true, data: { languages: [{ id, name, version, bundled, bytes? }] } }
-          { ok: true, data: { id, name, version, aff, dic } }
-```
-
-- Baseline packs (`en`, `es`) are **bundled with the engine** and are listed for completeness; only
-  uploaded packs are served here, and only when a canvas selects one.
-- Packs are installation-wide (like Custom Terms), uploaded by a **Jira admin** from QA settings,
-  and stored **chunked** because a dictionary exceeds one KVS value. The manifest carries chunk
-  counts, byte sizes, a SHA-256 and the uploader.
-- **Uploads are chunked calls**: `beginCanvasQaLanguage` (with the language `code`, e.g. `fr`) →
-  `uploadCanvasQaLanguageChunk` (≤ 200k characters each) → `finishCanvasQaLanguage`, which
-  publishes. The pack's id **is** the code, so a page with `lang="fr"` uses it with no canvas
-  configuration; one pack per code (remove first to replace). The **browser parses the pair**
-  with the same nspell build the checker uses before the first chunk is sent; the server then
-  checks structure from the first chunk of each file (`SET`, a declared word count) and never
-  reassembles the dictionary. Reading ~25 chunks and parsing 2.5 MB inside one resolver call
-  exceeded the 25 s function limit; finishing now costs four KVS reads. `uploadCanvasQaLanguage`
-  remains for small pairs and tests.
-- **Hard limits**: `.aff` ≤ 2 MB, `.dic` ≤ 6 MB, pair ≤ 6 MB, 20 packs per installation. Over the
-  limit is refused, not warned.
-- Validation is structural and real: the `.aff` must declare `SET`, the `.dic` must declare at least
-  one word, and the pair must parse with nspell and recognise its own first word. nspell parses
-  nonsense into an empty dictionary without throwing, so "it did not throw" is not validation.
-  With a known `code`, the pair must also know at least 40% of a dozen **everyday words** for that
-  language (`fr`: `que`, `les`, `des`, `une`, `est`, `pour`…; the list is in
-  `src/lib/languageValidate.js`), so a German dictionary uploaded as French — or a truncated one —
-  is refused at upload with how many common words it knew. Codes with no list fall back to the
-  structural checks.
-- **Encoding.** The browser reads the uploaded files as bytes, decodes both with the encoding the
-  `.aff` declares (`SET ISO8859-1`, `SET windows-1252`, …) and rewrites the header to `SET UTF-8`
-  before storing, because the stored text is Unicode. Reading an ISO-8859-1 pack as UTF-8 corrupts
-  every accented word, and the result is indistinguishable from a bad dictionary at check time.
-- Deleting a pack is refused while any canvas selects it (`N canvases use this language`).
-
+There is no `qaLangPack` action and no upload path. The build ships every dictionary it supports
+(English and Spanish today), a scan names only a language id, and a language without a bundled
+dictionary fails instead of being checked as English. A canvas still records a language preference
+(`auto` or one of the bundled ids); see §4.8. `setCanvasQaLanguage` accepts `auto` or a bundled id
+and refuses anything else with `BAD_REQUEST`.
 
 ---
 

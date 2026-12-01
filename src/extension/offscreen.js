@@ -399,27 +399,12 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 });
 
-// Spelling runs here, not in the page: parsing a 2.5 MB dictionary on the
-// page's main thread freezes the tab (and Chrome shows "Page Unresponsive").
-// The offscreen document has its own thread and persists between scans.
+// Spelling runs here, not in the page: parsing a megabyte-scale dictionary on
+// the page's main thread freezes the tab (and Chrome shows "Page
+// Unresponsive"). The offscreen document has its own thread and persists
+// between scans. Every supported dictionary ships with the build, so a scan
+// names only the language (D79).
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
-  if (message && message.type === 'jiratack-offscreen-dictionary') {
-    try {
-      if (typeof window.__jiratackRegisterDictionary !== 'function') {
-        sendResponse({ ok: false, error: 'The spelling engine did not load.' });
-        return false;
-      }
-      sendResponse(window.__jiratackRegisterDictionary(
-        message.language,
-        message.aff,
-        message.dic,
-      ));
-    } catch (e) {
-      sendResponse({ ok: false, error: (e && e.message) || 'The dictionary did not load.' });
-    }
-    return false;
-  }
-
   if (!message || message.type !== 'jiratack-offscreen-spelling') return;
   try {
     if (typeof window.__jiratackSpelling !== 'function') {
@@ -430,7 +415,6 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       message.blocks,
       message.packs,
       message.language,
-      message.dictionary,
     );
     // Counts as well as findings: the page uses them to tell "no typos" from
     // "this dictionary does not match the page".

@@ -178,15 +178,6 @@ export function createApiClient(options = {}) {
     return postAction(config, session, action, getPayload, true);
   }
 
-  /** Uploaded language packs: the list and one pair's text. */
-  async function getQaLangPack(config, session, payload) {
-    return postAction(config, session, 'qaLangPack', payload || { op: 'list' }, true);
-  }
-
-  async function getCachedLangPack(config, session, { id, version }) {
-    return getCachedWordList(config, session, 'langpack', 'qaLangPack', id, version, { op: 'get', id });
-  }
-
   /** Sector word packs: one pack's words, versioned. */
   async function getCachedWordPack(config, session, { id, version }) {
     return getCachedWordList(config, session, 'wordpack', 'qaWordPacks', id, version, { op: 'words', id });
@@ -326,8 +317,6 @@ export function createApiClient(options = {}) {
     toggleQaFinding,
     getQaDictionary,
     getQaWordPacks,
-    getQaLangPack,
-    getCachedLangPack,
     getCachedWordPack,
     getCachedDictionary,
     getQaTickets,
@@ -360,8 +349,6 @@ export const setQaContainer = browserClient.setQaContainer;
 export const toggleQaFinding = browserClient.toggleQaFinding;
 export const getQaDictionary = browserClient.getQaDictionary;
 export const getQaWordPacks = browserClient.getQaWordPacks;
-export const getQaLangPack = browserClient.getQaLangPack;
-export const getCachedLangPack = browserClient.getCachedLangPack;
 export const getCachedWordPack = browserClient.getCachedWordPack;
 export const getCachedDictionary = browserClient.getCachedDictionary;
 export const getQaTickets = browserClient.getQaTickets;

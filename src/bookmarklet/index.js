@@ -1,11 +1,11 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getQaLangPack, getCachedLangPack, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
 import { createQaLauncher } from './qa.js';
 import { filterSuppressedResult } from './qaFindings.js';
-import { languageOf, resolveLanguage } from '../shared/languages.js';
+import { languageOf, resolveLanguage, selectableLanguages } from '../shared/languages.js';
 import { collectNetworkFailures } from './qaNetwork.js';
 import { collectMissingAssets } from './qaAssets.js';
 import { collectPageLinks, checkLinks } from './qaLinks.js';
@@ -17,7 +17,7 @@ import { collectGrammarIssues } from './qaGrammar.js';
 import { collectLargeAssetIssues } from './qaLargeAssets.js';
 import { collectCopyDiff } from './qaDiff.js';
 import { requestProjects } from './extensionProjects.js';
-import { collectSpellingIssues, registerDictionary } from './qaSpelling.js';
+import { collectSpellingIssues } from './qaSpelling.js';
 import { compactPanelState, readPanelState, writePanelState } from './panelState.js';
 import { jlog } from './jlog.js';
 import {
@@ -883,12 +883,13 @@ function effectiveLanguage() {
 /** Push the current language and glossary choices into the panel. */
 function pushDictionaries() {
   if (!current || !current.qaLauncher) return;
-  const languages = (current.qaLanguages || []).map((item) => ({ id: item.id, name: item.name }));
+  // The languages this build ships (D79); there is no per-install list any
+  // more, so the chip and the selector cannot disagree with the registry.
+  const languages = selectableLanguages().map((item) => ({ id: item.id, name: item.name }));
   const selectedPacks = current.qaPageGlossaries || current.qaCanvasPacks || [];
   const packs = (current.qaPackCatalogue || []).map((pack) => ({ id: pack.id, name: pack.name }));
   const resolved = effectiveLanguage();
   const language = languageOf(resolved);
-  const uploaded = (current.qaLanguages || []).find((item) => item.id === resolved);
   current.qaResolvedLanguage = resolved;
   current.qaLauncher.setDictionaries({
     languages,
@@ -900,8 +901,8 @@ function pushDictionaries() {
   });
   current.qaLauncher.setLanguage({
     id: resolved,
-    name: language ? language.name : (uploaded ? uploaded.name : resolved),
-    available: Boolean(language || uploaded || current.qaPackWordCache[resolved]),
+    name: language ? language.name : resolved,
+    available: Boolean(language || current.qaPackWordCache[resolved]),
     words: (current.qaDictionaryWords || {})[resolved] || null,
     detected: !current.qaPageLanguage && (!current.qaCanvasLanguage || current.qaCanvasLanguage === 'auto'),
   });
@@ -1032,14 +1033,6 @@ function renderPinsAndSidebar() {
     if (current.qaPacksKey !== packsKey) {
       current.qaPacksKey = packsKey;
       const canvasForPacks = current.canvasName;
-      getQaLangPack(config, session, { op: 'list' })
-        .then((data) => {
-          if (!current) return;
-          current.qaLanguages = (data && Array.isArray(data.languages)) ? data.languages : [];
-        })
-        .catch(() => {
-          // The bundled languages still resolve; uploaded ones report on use.
-        });
       getQaWordPacks(config, session, { op: 'list', canvasId: canvasForPacks })
         .then((list) => {
           if (!current || current.canvasName !== canvasForPacks) return null;
@@ -2604,10 +2597,7 @@ async function init(config) {
       qaPacks: [],
       qaPacksKey: null,
       qaCanvasLanguage: 'auto',
-      qaLanguages: [],
-      qaDictionaries: {},
       qaDictionaryWords: {},
-      qaDictionaryMissing: {},
       qaPackCatalogue: [],
       qaCanvasPacks: [],
       qaPackWordCache: {},
@@ -2646,132 +2636,20 @@ async function init(config) {
         const packsForScan = current && Array.isArray(current.qaEffectivePackWords)
           ? current.qaEffectivePackWords
           : [];
-        // How the run names the language when it has to say "this page does
-        // not look Dutch": the bundled name, the uploaded pack's name, or the
-        // code as a last resort.
-        const uploadedLanguage = (current && Array.isArray(current.qaLanguages) ? current.qaLanguages : [])
-          .find((item) => item.id === language);
-        let languageName = (languageOf(language) || {}).name
-          || (uploadedLanguage && uploadedLanguage.name)
-          || String(language || '').toUpperCase();
-
-        // Bundled languages run straight away; an uploaded one is fetched
-        // once, parsed in the extension once, and then scanned by name.
-        if (languageOf(language)) {
-          return collectSpellingIssues(packsForScan, language, {
-            name: languageName,
-            words: current && current.qaDictionaryWords ? current.qaDictionaryWords[language] : null,
-          });
+        // Only the languages this build ships (D79). Anything else is reported
+        // rather than checked against a dictionary that cannot know the words.
+        const known = languageOf(language);
+        if (!known) {
+          return {
+            ok: false,
+            error: `No ${String(language || '').toUpperCase()} dictionary is included. `
+              + 'Choose another language on the canvas page, or add the words to Custom Terms.',
+          };
         }
-
-        const cached = current && current.qaDictionaries ? current.qaDictionaries[language] : null;
-        let pair = cached;
-        if (!pair) {
-          try {
-            window.dispatchEvent(new CustomEvent('jiratack:qa-phase', {
-              detail: { tool: 'spelling', label: `loading the ${languageName} dictionary` },
-            }));
-            const known = (current.qaLanguages || []).find((item) => item && item.id === language);
-            const data = await getCachedLangPack(config, session, {
-              id: language,
-              version: (known && known.version) || '',
-            });
-            if (!data || typeof data.aff !== 'string' || typeof data.dic !== 'string') {
-              throw new Error('The dictionary response was empty.');
-            }
-            pair = data;
-            // Name the dictionary by what it calls itself, not by its code: the
-            // run's row says "French · 84,172 words", which is the diagnosis.
-            languageName = data.name || languageName;
-            if (current) {
-              current.qaDictionaries = { ...(current.qaDictionaries || {}), [language]: data };
-              // A pack uploaded after this canvas loaded is still usable; keep
-              // the chip honest rather than saying "no dictionary" beside a
-              // result.
-              if (!current.qaLanguages.some((item) => item.id === language)) {
-                current.qaLanguages = [...current.qaLanguages, {
-                  id: language,
-                  name: data.name || language,
-                }];
-              }
-            }
-          } catch (e) {
-            return {
-              ok: false,
-              error: e && e.code === 'NOT_FOUND'
-                ? `No ${language.toUpperCase()} dictionary is installed. Add one in QA settings, or choose another language on the canvas page.`
-                : `The ${language.toUpperCase()} dictionary could not be loaded.`,
-            };
-          }
-        }
-
-        // A pack uploaded before encodings were handled may have been read as
-        // UTF-8 while declaring something else, which corrupts accented words.
-        // Say so; it looks exactly like a dictionary that does not know French.
-        const setMatch = /^\s*SET\s+(\S+)/m.exec(String(pair.aff || ''));
-        const packEncoding = setMatch && !/^utf-?8$/i.test(setMatch[1]) ? setMatch[1] : '';
-
-        // A dictionary is registered with the extension before any text is
-        // checked. Checking French with the English words is worse than saying
-        // there is no French dictionary, so a failure here stops the run.
-        const knownWords = current && current.qaDictionaryWords
-          ? current.qaDictionaryWords[language]
-          : null;
-        let missingCommon = [];
-        if (!knownWords) {
-          const registered = await registerDictionary(language, pair.aff, pair.dic);
-          if (!registered || registered.ok !== true) {
-            // The engine's message names the words it does not know, which is
-            // the difference between a bad dictionary and a bad page.
-            return {
-              ok: false,
-              error: (registered && registered.error)
-                || `The ${languageName} dictionary could not be loaded by the checker.`,
-            };
-          }
-          missingCommon = Array.isArray(registered.missing) ? registered.missing : [];
-          if (current) {
-            current.qaDictionaryMissing = {
-              ...(current.qaDictionaryMissing || {}),
-              [language]: missingCommon,
-            };
-            current.qaDictionaryWords = {
-              ...(current.qaDictionaryWords || {}),
-              [language]: Number(registered.words) || 0,
-            };
-            pushDictionaries();
-          }
-        } else {
-          missingCommon = (current && current.qaDictionaryMissing
-            && current.qaDictionaryMissing[language]) || [];
-        }
-
-        let result = await collectSpellingIssues(packsForScan, language, {
-          name: languageName,
+        return collectSpellingIssues(packsForScan, language, {
+          name: known.name,
           words: current && current.qaDictionaryWords ? current.qaDictionaryWords[language] : null,
         });
-        if (result && packEncoding) result.packEncoding = packEncoding;
-        if (result && missingCommon.length > 0) result.packMissing = missingCommon;
-        if (result && result.ok === false && /dictionary is loaded/i.test(result.error || '')) {
-          // The extension was reloaded and lost the parsed pair; send it once
-          // more rather than failing a reviewer over a service-worker restart.
-          const again = await registerDictionary(language, pair.aff, pair.dic);
-          if (again && again.ok === true) {
-            if (current && again.words) {
-              current.qaDictionaryWords = {
-                ...(current.qaDictionaryWords || {}),
-                [language]: Number(again.words) || 0,
-              };
-            }
-            result = await collectSpellingIssues(packsForScan, language, {
-              name: languageName,
-              words: current && current.qaDictionaryWords ? current.qaDictionaryWords[language] : null,
-            });
-            if (result && packEncoding) result.packEncoding = packEncoding;
-            if (result && missingCommon.length > 0) result.packMissing = missingCommon;
-          }
-        }
-        return result;
       }
       return { ok: false, error: 'Not built yet' };
     }

@@ -43,15 +43,6 @@ import {
 import { readCanvasQaConfig, writeCanvasQaConfig } from '../../lib/qaCanvasConfig.js';
 import { listAllPacks, deleteGlossary, saveGlossary } from '../../lib/qaGlossaries.js';
 import { selectableLanguages } from '../../shared/languages.js';
-import {
-  appendLanguageChunk,
-  beginLanguageUpload,
-  deleteLanguagePack,
-  finishLanguageUpload,
-  listLanguagePacks,
-  saveLanguagePack,
-} from '../../lib/qaLanguagePacks.js';
-import { validateLanguagePair } from '../../lib/languageValidate.js';
 
 const CANVAS_TOKEN_TTL_SECONDS = 2592000;
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
@@ -100,28 +91,17 @@ export async function getQaSettings(context) {
   const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can open QA settings.');
   if (denied) return denied;
 
-  const [words, uploaded, allPacks] = await Promise.all([
+  const [words, allPacks] = await Promise.all([
     readDictionary(),
-    listLanguagePacks(),
     listAllPacks(),
   ]);
   return {
     ok: true,
     data: {
       words,
-      languages: [
-        ...selectableLanguages(),
-        ...uploaded.map((pack) => ({
-          id: pack.id,
-          name: pack.name,
-          nativeName: pack.name,
-          bundled: false,
-          version: pack.version,
-          licence: pack.licence,
-          bytes: pack.bytes,
-          uploadedBy: pack.uploadedBy,
-        })),
-      ],
+      // Generated from the shared registry (D79): the admin uploads no longer
+      // exist, so this list cannot drift from what the build ships.
+      languages: selectableLanguages(),
       packs: allPacks,
     },
   };
@@ -140,7 +120,6 @@ export async function getCanvasQaTerms(context, payload) {
     readDictionary(),
   ]);
   const enabledPacks = new Set(config.packs);
-  const uploaded = await listLanguagePacks();
   return {
     ok: true,
     data: {
@@ -150,19 +129,7 @@ export async function getCanvasQaTerms(context, payload) {
       updatedAt: config.updatedAt,
       words,
       language: config.language,
-      languages: [
-        ...selectableLanguages(),
-        ...uploaded.map((pack) => ({
-          id: pack.id,
-          name: pack.name,
-          nativeName: pack.name,
-          bundled: false,
-          version: pack.version,
-          licence: pack.licence,
-          bytes: pack.bytes,
-          uploadedBy: pack.uploadedBy,
-        })),
-      ],
+      languages: selectableLanguages(),
       packs: (await listAllPacks()).map((pack) => ({ ...pack, enabled: enabledPacks.has(pack.id) })),
     },
   };
@@ -193,9 +160,9 @@ export async function setCanvasQaLanguage(context, payload) {
   if (denied) return denied;
 
   const requested = payload && typeof payload.language === 'string' ? payload.language.trim() : '';
-  const uploaded = await listLanguagePacks();
-  const known = selectableLanguages().some((language) => language.id === requested)
-    || uploaded.some((pack) => pack.id === requested);
+  // Only languages this build ships (D79). Customer-uploaded packs are gone, so
+  // the list is generated from the shared registry and cannot drift from it.
+  const known = selectableLanguages().some((language) => language.id === requested);
   if (requested !== 'auto' && !known) {
     return errorResult('BAD_REQUEST', 'That language is not available.');
   }
@@ -208,84 +175,6 @@ export async function setCanvasQaLanguage(context, payload) {
   if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');
   await invalidateCanvasSummary(context && context.accountId);
   return { ok: true, data: { language: written.language } };
-}
-
-export async function beginCanvasQaLanguage(context, payload) {
-  const denied = await requireAdmin(context, 'Only Jira admins can add a language.');
-  if (denied) return denied;
-
-  const begun = await beginLanguageUpload({
-    name: payload && payload.name,
-    code: payload && payload.code,
-    licence: payload && payload.licence,
-    uploadedBy: (context && (context.accountId || context.userId)) || null,
-  });
-  if (begun.error) return errorResult('VALIDATION_ERROR', begun.error);
-  return { ok: true, data: { id: begun.id } };
-}
-
-export async function uploadCanvasQaLanguageChunk(context, payload) {
-  const denied = await requireAdmin(context, 'Only Jira admins can add a language.');
-  if (denied) return denied;
-
-  const result = await appendLanguageChunk({
-    id: payload && payload.id,
-    kind: payload && payload.kind,
-    index: payload && payload.index,
-    text: payload && payload.text,
-  });
-  if (result.error) return errorResult('VALIDATION_ERROR', result.error);
-  return { ok: true, data: result };
-}
-
-export async function finishCanvasQaLanguage(context, payload) {
-  const denied = await requireAdmin(context, 'Only Jira admins can add a language.');
-  if (denied) return denied;
-
-  // The browser has already parsed the pair; the server checks structure only,
-  // so the call cannot hit the function timeout.
-  const finished = await finishLanguageUpload(payload && payload.id);
-  if (finished.error) return errorResult('VALIDATION_ERROR', finished.error);
-  await invalidateCanvasSummary(context && context.accountId);
-  return { ok: true, data: { pack: finished.pack } };
-}
-
-export async function uploadCanvasQaLanguage(context, payload) {
-  const denied = await requireAdmin(context, 'Only Jira admins can add a language.');
-  if (denied) return denied;
-
-  const name = payload && typeof payload.name === 'string' ? payload.name.trim() : '';
-  const aff = payload && typeof payload.aff === 'string' ? payload.aff : '';
-  const dic = payload && typeof payload.dic === 'string' ? payload.dic : '';
-  const licence = payload && typeof payload.licence === 'string' ? payload.licence : '';
-  const code = payload && typeof payload.code === 'string' ? payload.code.trim().toLowerCase() : '';
-  if (!name) return errorResult('BAD_REQUEST', 'A language name is required.');
-
-  const saved = await saveLanguagePack({
-    name,
-    aff,
-    dic,
-    code,
-    licence,
-    uploadedBy: (context && (context.accountId || context.userId)) || null,
-    validate: validateLanguagePair,
-  });
-  if (saved.error) return errorResult('VALIDATION_ERROR', saved.error);
-  await invalidateCanvasSummary(context && context.accountId);
-  return { ok: true, data: { pack: saved.pack } };
-}
-
-export async function deleteCanvasQaLanguage(context, payload) {
-  const denied = await requireAdmin(context, 'Only Jira admins can remove a language.');
-  if (denied) return denied;
-
-  const id = payload && typeof payload.id === 'string' ? payload.id.trim() : '';
-  if (!id) return errorResult('BAD_REQUEST', 'A language id is required.');
-
-  const removed = await deleteLanguagePack(id);
-  if (removed.error) return errorResult('VALIDATION_ERROR', removed.error);
-  await invalidateCanvasSummary(context && context.accountId);
-  return { ok: true, data: { id: removed.deleted } };
 }
 
 export async function uploadQaGlossary(context, payload) {

@@ -1270,6 +1270,20 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/index.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
 
+### D79 — Languages are shipped, not uploaded
+
+**Status:** Resolved (2026-12-01)
+
+**Question:** the spelling base dictionary was wrong for the domain — `transformative`, `scalable`, `observability`, `roadmap` and 10 of 46 other common derived/modern words were flagged — and every customer had to fix that themselves by uploading a Hunspell `.aff`/`.dic` pair per language, through a chunked upload, an offscreen parse and an 8 MB browser cache. The cost of the wrong base dictionary was pushed onto the customer, forever.
+
+**Resolution (this step):** the customer upload path is **removed** — the QA settings Languages section, `uploadCanvasQaLanguage` with its begin/chunk/finish legs, `deleteCanvasQaLanguage`, the `qaLangPack` webtrigger action, `qaLanguagePacks.js`, `languageValidate.js`, `languageWords.js` and the pack-registration relay through the worker and offscreen document. The build ships the dictionaries it supports (English and Spanish), a scan names only a language id, and the per-canvas `Language` setting picks among them (or `auto`). A language the build does not ship fails with "No <XX> dictionary is included" instead of being checked as English. QA settings now manages Custom Terms and glossaries only.
+
+**Still open, and accepted as the next step:** the base lexicon itself. `dictionary-en` remains the shipped English list, so the false positives above remain until the lexicon is replaced — generated at build time, frequency-ranked plus a domain supplement, with derived forms frozen into the data so runtime stays a pure lookup (measurements: a runtime suffix-stripping fallback accepted 3 of 50 real typos, so heuristics are rejected). Custom Terms and glossaries are unchanged and remain the per-site vocabulary layers.
+
+**Rejected alternatives:** a heavier Hunspell dictionary alone (the gap is derived forms and modern vocabulary, not headword count); runtime suffix heuristics (6% false-accept); externalising to Google suggestions (sends page content to a third party — unacceptable for QA of regulated sites — and is not a spelling API).
+
+**Applies to:** `src/resolvers/actions/admin.js`, `src/resolvers/index.js`, `src/webtrigger/api.js`, `src/bookmarklet/{index,api,qaSpelling}.js`, `src/extension/{background,bridge,offscreen,spelling-entry}.js`, `src/custom-ui/dashboard/{api.js,components/QaSettings.jsx}`, `src/shared/languages.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6; CONTRACTS §3.20.
+
 ## How to update this file
 
 When a decision is resolved:

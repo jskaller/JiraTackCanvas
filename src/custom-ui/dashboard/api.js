@@ -88,26 +88,6 @@ export function setCanvasQaTermsEnabled(canvasKey, enabled) {
   return invoke('setCanvasQaTermsEnabled', { canvasKey, enabled });
 }
 
-export function uploadCanvasQaLanguage(name, aff, dic, licence) {
-  return invoke('uploadCanvasQaLanguage', { name, aff, dic, licence: licence || '' });
-}
-
-export function beginQaLanguage(name, code, licence) {
-  return invoke('beginCanvasQaLanguage', { name, code, licence: licence || '' });
-}
-
-export function uploadQaLanguageChunk(id, kind, index, text) {
-  return invoke('uploadCanvasQaLanguageChunk', { id, kind, index, text });
-}
-
-export function finishQaLanguage(id) {
-  return invoke('finishCanvasQaLanguage', { id });
-}
-
-export function deleteCanvasQaLanguage(id) {
-  return invoke('deleteCanvasQaLanguage', { id });
-}
-
 export function setCanvasQaLanguage(canvasKey, language) {
   return invoke('setCanvasQaLanguage', { canvasKey, language });
 }

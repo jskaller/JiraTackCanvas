@@ -28,34 +28,6 @@ export const LANGUAGES = [
 
 const BY_ID = new Map(LANGUAGES.map((language) => [language.id, language]));
 
-/**
- * The codes an admin is likely to need, so the upload form can suggest rather
- * than expect them to recall ISO 639-1. The id of an uploaded pack is its code.
- */
-export const LANGUAGE_CODES = [
-  ['ar', 'Arabic'], ['bg', 'Bulgarian'], ['ca', 'Catalan'], ['cs', 'Czech'],
-  ['cy', 'Welsh'], ['da', 'Danish'], ['de', 'German'], ['el', 'Greek'],
-  ['en', 'English'], ['es', 'Spanish'], ['et', 'Estonian'], ['fi', 'Finnish'],
-  ['fr', 'French'], ['he', 'Hebrew'], ['hr', 'Croatian'], ['hu', 'Hungarian'],
-  ['id', 'Indonesian'], ['is', 'Icelandic'], ['it', 'Italian'], ['ko', 'Korean'],
-  ['lt', 'Lithuanian'], ['lv', 'Latvian'], ['nl', 'Dutch'], ['no', 'Norwegian'],
-  ['pl', 'Polish'], ['pt', 'Portuguese'], ['ro', 'Romanian'], ['ru', 'Russian'],
-  ['sk', 'Slovak'], ['sl', 'Slovenian'], ['sv', 'Swedish'], ['tr', 'Turkish'],
-  ['uk', 'Ukrainian'], ['vi', 'Vietnamese'],
-];
-
-/** A best guess at the code from a language name, for the upload form. */
-export function codeForName(name) {
-  const wanted = String(name || '').trim().toLowerCase();
-  if (!wanted) return '';
-  const hit = LANGUAGE_CODES.find(([, label]) => label.toLowerCase() === wanted);
-  if (hit) return hit[0];
-  const partial = LANGUAGE_CODES.find(([, label]) => label.toLowerCase().startsWith(wanted)
-    || wanted.startsWith(label.toLowerCase())
-    || wanted.includes(label.toLowerCase()));
-  return partial ? partial[0] : '';
-}
-
 /** `es-MX` → `es`, `en-GB` → `en`; anything unknown → ''. */
 export function normaliseLanguage(value) {
   const raw = String(value == null ? '' : value).trim().toLowerCase();
