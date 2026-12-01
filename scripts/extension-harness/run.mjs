@@ -493,6 +493,78 @@ async function main() {
           qaShell.names.slice(0, 3).join(', '),
         );
 
+        // Index → workspace → back (D82). One tool takes the panel; the list is
+        // out of the way, and the back bar restores it.
+        const workspace = JSON.parse(await page.evaluate(`(async () => {
+          const rows = Array.from(document.querySelectorAll('#jiratack-qa-panel [data-qa-row]'));
+          if (rows.length < 3) return JSON.stringify({ ok: false, reason: 'few rows' });
+          const target = rows[1];
+          target.click();
+          await new Promise((r) => window.setTimeout(r, 120));
+          const back = document.querySelector('[data-qa-back]');
+          const visibleRows = rows.filter((row) => !row.hidden).length;
+          const details = target.querySelector('[data-qa-details]');
+          const opened = {
+            title: (document.querySelector('[data-qa-workspace-title]') || {}).textContent || '',
+            name: (target.querySelector('[data-qa-name]') || {}).textContent || '',
+            visibleRows,
+            backVisible: Boolean(back) && !back.hidden,
+            detailsOpen: details ? details.hidden === false : null,
+            barVisible: (() => {
+              const bar = document.querySelector('[data-qa-workspace]');
+              return bar ? getComputedStyle(bar).display !== 'none' : false;
+            })(),
+          };
+          if (back) back.click();
+          await new Promise((r) => window.setTimeout(r, 120));
+          const barEl = document.querySelector('[data-qa-workspace]');
+          return JSON.stringify({
+            ok: true,
+            opened,
+            after: {
+              visibleRows: rows.filter((row) => !row.hidden).length,
+              barHidden: barEl ? (barEl.hidden === true && getComputedStyle(barEl).display === 'none') : null,
+              detailsClosed: details ? details.hidden === true : null,
+            },
+          });
+        })()`));
+        record(
+          'qa: a tool opens as a workspace with its own title',
+          workspace.ok === true
+            && workspace.opened.visibleRows === 1
+            && workspace.opened.backVisible === true
+            && workspace.opened.barVisible === true
+            && workspace.opened.detailsOpen === true
+            && workspace.opened.title === workspace.opened.name,
+          JSON.stringify(workspace.opened || workspace),
+        );
+        record(
+          'qa: back returns to the full tool list',
+          workspace.ok === true
+            && workspace.after.visibleRows >= 12
+            && workspace.after.barHidden === true
+            && workspace.after.detailsClosed === true,
+          JSON.stringify(workspace.after || workspace),
+        );
+
+        // Tool names are readable and Run is a real target (D82).
+        const scale = JSON.parse(await page.evaluate(`(() => {
+          const name = document.querySelector('[data-qa-name]');
+          const run = document.querySelector('[data-qa-run]');
+          const row = document.querySelector('[data-qa-row]');
+          return JSON.stringify({
+            nameSize: name ? getComputedStyle(name).fontSize : null,
+            nameWeight: name ? getComputedStyle(name).fontWeight : null,
+            runHeight: run ? Math.round(run.getBoundingClientRect().height) : null,
+            rowHeight: row ? Math.round(row.getBoundingClientRect().height) : null,
+          });
+        })()`));
+        record(
+          'qa: tool names are 13px and Run is a full-size target',
+          scale.nameSize === '13px' && String(scale.nameWeight) === '600' && scale.runHeight >= 28,
+          JSON.stringify(scale),
+        );
+
         const qaResize = JSON.parse(await page.evaluate(`(async () => {
           const panel = document.getElementById('jiratack-qa-panel');
           const grip = document.querySelector('[data-qa-grip]');
@@ -2325,6 +2397,18 @@ async function main() {
             // was per-block measurement and an uncached suggestion pass.
             && qaLong.ms < 20000,
           JSON.stringify(qaLong),
+        );
+
+        // One label that flips (D82): after a completed run the same button
+        // reads Rerun, so a second pass is one click away.
+        const rerunLabel = await page.evaluate(`(() => {
+          const run = document.querySelector('[data-qa-run="spelling"]');
+          return run ? run.textContent : null;
+        })()`);
+        record(
+          'qa: the Run button reads Rerun after a completed pass',
+          rerunLabel === 'Rerun',
+          String(rerunLabel),
         );
 
         // More findings than the preview's old hidden 300 cap: every one is

@@ -785,14 +785,14 @@ export function createQaLauncher({
   const widthLabel = document.createElement('span');
   widthLabel.dataset.qaWidthLabel = 'true';
   widthLabel.textContent = `${readWidth()} px`;
-  widthLabel.style.cssText = 'margin-left:auto;margin-right:8px;color:#6b778c;font-size:10px;font-weight:400;';
+  widthLabel.style.cssText = 'margin-left:auto;margin-right:8px;color:#6b778c;font-size:11px;font-weight:400;';
 
   const wide = document.createElement('button');
   wide.type = 'button';
   wide.dataset.qaWide = 'true';
   wide.textContent = 'Wide';
   wide.title = 'Widen for a side-by-side diff';
-  wide.style.cssText = 'margin-right:8px;padding:1px 6px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:10px;font-weight:400;cursor:pointer;';
+  wide.style.cssText = 'margin-right:8px;padding:4px 10px;min-height:26px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:12px;font-weight:400;cursor:pointer;';
 
   const close = document.createElement('button');
   close.type = 'button';
@@ -807,7 +807,7 @@ export function createQaLauncher({
   // raise, and shown here so the target is never a mystery.
   const containerBar = document.createElement('div');
   containerBar.dataset.qaContainer = 'true';
-  containerBar.style.cssText = 'padding:7px 10px;border-bottom:1px solid #f4f5f7;background:#fafbfc;font-size:11px;color:#42526e;';
+  containerBar.style.cssText = 'padding:9px 12px;border-bottom:1px solid #f4f5f7;background:#fafbfc;font-size:12px;color:#42526e;';
 
   const containerRowEl = document.createElement('div');
   containerRowEl.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;';
@@ -820,7 +820,7 @@ export function createQaLauncher({
   containerButton.type = 'button';
   containerButton.dataset.qaContainerOpen = 'true';
   containerButton.textContent = 'Create / join an epic';
-  containerButton.style.cssText = 'padding:2px 8px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:10px;cursor:pointer;';
+  containerButton.style.cssText = 'padding:4px 10px;min-height:26px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:12px;cursor:pointer;';
 
   const containerSheet = document.createElement('div');
   containerSheet.dataset.qaContainerSheet = 'true';
@@ -835,6 +835,65 @@ export function createQaLauncher({
   const list = document.createElement('div');
   list.style.cssText = 'overflow:auto;padding:0;flex:1 1 auto;min-height:0;';
 
+  // Workspace mode (D82): one tool takes the panel, with a way back to the
+  // list. Rows are hidden rather than moved, so every existing handler, input
+  // control and result node keeps working untouched.
+  const workspaceBar = document.createElement('div');
+  workspaceBar.dataset.qaWorkspace = 'true';
+  workspaceBar.hidden = true;
+  workspaceBar.style.cssText = 'display:none;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid #f4f5f7;background:#fff;';
+
+  const backButton = document.createElement('button');
+  backButton.type = 'button';
+  backButton.dataset.qaBack = 'true';
+  backButton.textContent = '\u2190 All tools';
+  backButton.style.cssText = 'padding:4px 10px;min-height:28px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:12px;cursor:pointer;';
+
+  const workspaceTitle = document.createElement('span');
+  workspaceTitle.dataset.qaWorkspaceTitle = 'true';
+  workspaceTitle.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600;color:#172b4d;';
+
+  workspaceBar.appendChild(backButton);
+  workspaceBar.appendChild(workspaceTitle);
+
+  let activeToolId = null;
+
+  /** One tool at a time, with the rest of the list out of the way. */
+  function openWorkspace(entry) {
+    if (!entry) return;
+    activeToolId = entry.tool.id;
+    workspaceBar.hidden = false;
+    workspaceBar.style.display = 'flex';
+    workspaceTitle.textContent = entry.tool.name;
+    rows.forEach((other, id) => {
+      other.row.hidden = id !== activeToolId;
+      if (id !== activeToolId) applyRowTint(other, false);
+    });
+    entry.details.hidden = false;
+    applyRowTint(entry, true);
+    try {
+      entry.row.scrollIntoView({ block: 'nearest' });
+    } catch (e) {
+      // Scrolling is an improvement, not a requirement.
+    }
+  }
+
+  function closeWorkspace() {
+    activeToolId = null;
+    workspaceBar.hidden = true;
+    workspaceBar.style.display = 'none';
+    rows.forEach((entry) => {
+      entry.row.hidden = false;
+      entry.details.hidden = true;
+      applyRowTint(entry, false);
+    });
+  }
+
+  backButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    closeWorkspace();
+  });
+
   const raiseBar = document.createElement('div');
   raiseBar.dataset.qaRaiseBar = 'true';
   raiseBar.style.cssText = 'display:none;flex-direction:column;gap:6px;padding:8px 10px;border-top:1px solid #f4f5f7;background:#fafbfc;';
@@ -848,7 +907,7 @@ export function createQaLauncher({
 
   const foot = document.createElement('div');
   foot.dataset.qaFoot = 'true';
-  foot.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid #f4f5f7;color:#6b778c;font-size:11px;';
+  foot.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid #f4f5f7;color:#6b778c;font-size:12px;';
 
   const footText = document.createElement('span');
   footText.textContent = 'Nothing runs until you start it.';
@@ -1034,7 +1093,12 @@ export function createQaLauncher({
       : kind === 'done' ? '#42526e'
         : '#6b778c';
     if (entry.cancelButton) entry.cancelButton.hidden = kind !== 'running';
-    if (entry.runButton) entry.runButton.hidden = kind === 'running';
+    if (entry.runButton) {
+      entry.runButton.hidden = kind === 'running';
+      // One label that flips (D82): no second button, no dead space before the
+      // first run, and no "which one do I press".
+      entry.runButton.textContent = (kind === 'done' || kind === 'failed') ? 'Rerun' : 'Run';
+    }
   }
 
   function renderMeta(entry) {
@@ -3391,6 +3455,9 @@ export function createQaLauncher({
 
   /** Run, taking the tool's own input control into account. */
   function runFromInput(entry) {
+    // Running always lands in the workspace (D82): progress, then findings,
+    // in the space the tool needs, with the back bar for the list.
+    openWorkspace(entry);
     if (!entry.input || typeof entry.input.collect !== 'function') {
       start(entry);
       return;
@@ -3493,7 +3560,7 @@ export function createQaLauncher({
     .forEach((tool) => {
       const row = document.createElement('div');
       row.dataset.qaRow = tool.id;
-      row.style.cssText = 'padding:6px 10px;border-bottom:1px solid #fafbfc;';
+      row.style.cssText = 'padding:10px 12px;border-bottom:1px solid #f4f5f7;';
 
       const line = document.createElement('div');
       line.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;';
@@ -3501,6 +3568,7 @@ export function createQaLauncher({
       const name = document.createElement('span');
       name.dataset.qaName = tool.id;
       name.textContent = tool.name;
+      name.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600;color:#172b4d;';
       if (IMMEDIATE_TOOLS.has(tool.id)) {
         name.title = `${tool.name}: click a finding to review it on the page. A add to ticket, I ignore the word, arrow keys move, Esc done.`;
       }
@@ -3531,7 +3599,7 @@ export function createQaLauncher({
         runButton.type = 'button';
         runButton.dataset.qaRun = tool.id;
         runButton.textContent = 'Run';
-        runButton.style.cssText = 'padding:2px 8px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:11px;cursor:pointer;';
+        runButton.style.cssText = 'padding:5px 12px;min-height:28px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#172b4d;font:inherit;font-size:12px;font-weight:600;cursor:pointer;';
         right.appendChild(runButton);
       }
 
@@ -3542,7 +3610,7 @@ export function createQaLauncher({
         cancelButton.dataset.qaCancel = tool.id;
         cancelButton.textContent = 'Cancel';
         cancelButton.hidden = true;
-        cancelButton.style.cssText = 'padding:2px 8px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:11px;cursor:pointer;';
+        cancelButton.style.cssText = 'padding:5px 12px;min-height:28px;border:1px solid #dfe1e6;border-radius:3px;background:#fff;color:#42526e;font:inherit;font-size:12px;cursor:pointer;';
         right.appendChild(cancelButton);
       }
 
@@ -3551,14 +3619,14 @@ export function createQaLauncher({
 
       const meta = document.createElement('div');
       meta.dataset.qaMeta = tool.id;
-      meta.style.cssText = 'font-size:10px;color:#6b778c;line-height:1.3;';
+      meta.style.cssText = 'margin-top:2px;font-size:11px;color:#6b778c;line-height:1.35;';
 
       const details = document.createElement('div');
       details.dataset.qaDetails = tool.id;
       // No inline `display` here: `hidden` is what opens and closes this, and an
       // inline `display:none` would outrank the attribute, leaving results,
       // filters and the decision line permanently invisible.
-      details.style.cssText = 'margin-top:4px;font-size:11px;color:#42526e;';
+      details.style.cssText = 'margin-top:8px;font-size:12px;color:#42526e;';
       details.hidden = true;
 
       const noteEl = document.createElement('div');
@@ -3718,22 +3786,18 @@ export function createQaLauncher({
         });
       }
 
-      // Results are collapsed by default; clicking the row reveals them. A tool
-      // with an input control can be opened before it has ever run, so the
-      // reviewer can reach the composer.
+      // Clicking a tool gives it the whole panel (D82); the back bar is the way
+      // out. A tool with an input control can be opened before its first run.
       row.addEventListener('click', (event) => {
         if (event.target && event.target.closest
           && event.target.closest('button, textarea, input, select')) return;
-        if (details.hidden && entry.rows.length === 0 && !entry.note && !entry.input) return;
-        details.hidden = !details.hidden;
-        applyRowTint(entry, !details.hidden);
-        if (!details.hidden) {
-          try {
-            row.scrollIntoView({ block: 'nearest' });
-          } catch (e) {
-            // Scrolling is an improvement, not a requirement.
-          }
+        if (activeToolId !== tool.id && details.hidden && entry.rows.length === 0 && !entry.note && !entry.input) {
+          // Nothing to show yet: make it active anyway, so its options and Run
+          // are reachable without running it from the index.
+          openWorkspace(entry);
+          return;
         }
+        openWorkspace(entry);
       });
 
       list.appendChild(row);
@@ -3742,6 +3806,7 @@ export function createQaLauncher({
 
   panel.appendChild(head);
   panel.appendChild(containerBar);
+  panel.appendChild(workspaceBar);
   panel.appendChild(list);
   panel.appendChild(raiseBar);
   panel.appendChild(reviewBar);
@@ -3772,6 +3837,9 @@ export function createQaLauncher({
       // The container is configuration, not a workspace: it starts folded.
       closeContainerSheet();
       refreshProjects();
+      // Opening the dock starts at the tool list, not inside whatever tool was
+      // last open before it closed (D82).
+      if (activeToolId) closeWorkspace();
     }
     if (typeof onOpenChange === 'function') onOpenChange(open);
   }

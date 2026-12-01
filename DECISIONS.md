@@ -1308,6 +1308,25 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/lib/issueDedupe.js`, `src/lib/issueDedupe.test.js`, `src/webtrigger/actions/createIssue.js`, `src/webtrigger/actions/createIssue.test.js`; CONTRACTS §3.3.
 
+### D82 — One tool at a time, at a readable size
+
+**Status:** Resolved (2026-12-01)
+
+**Question:** the QA dock put twelve tools, their statuses, their results and their actions in one 480 px column, mostly at 10–11 px. It read as scrunched and small — the product ships an accessibility checker whose own labels sat below the comfortable reading size.
+
+**Resolution:**
+- **Index / workspace.** The dock opens on the tool list. Selecting a tool (or pressing Run) gives it the whole panel, with a named workspace bar and a back control. Rows are *hidden* rather than moved, so every existing handler, input control and result node keeps working — the change is navigation, not a rewrite.
+- **Type and rhythm.** Tool names 13 px semibold, body 12 px, metadata 11 px; rows 10 px padding (~52 px tall), Run/Cancel 28 px minimum height with real padding.
+- **Run / Rerun.** One label that flips after a completed or failed pass; it always means *this page, now*, replacing the previous result and timestamp.
+
+**Deliberately unchanged:** the footer summary strip keeps counting runs and findings in both modes (the cross-tool view a pure takeover would lose), and the container bar plus the "No container yet" notice stay pinned at the top.
+
+**Rejected alternatives:** expanding rows inline (the old behaviour: three runs stacked into a scroll); a modal takeover (a second focus trap inside an overlay already docked over the page); separate Run and Rerun buttons (dead space before the first run, and a "which one" moment).
+
+**Next, not in this change:** richer per-tool workspaces (options sheets, filters, bulk actions) now that they have room, and the lexicon replacement for spelling (D79).
+
+**Applies to:** `src/bookmarklet/qa.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
+
 ## How to update this file
 
 When a decision is resolved:
