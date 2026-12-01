@@ -11,8 +11,19 @@ window.addEventListener('message', function (event) {
   var data = event.data;
   if (!data || data.source !== 'jiratack') return;
 
-  if (data.type === 'record-trace') {
-    if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
+  if (data.type === 'open-options') {
+    // The reviewer asked for the settings; only the extension can open them.
+    try {
+      chrome.runtime.sendMessage({ type: 'jiratack-open-options' }, function () {
+        void chrome.runtime.lastError;
+      });
+    } catch (e) {
+      // The extension was reloaded; nothing to open.
+    }
+    return;
+  }
+
+  if (data.type === 'record-trace') {    if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
     try {
       chrome.runtime.sendMessage({
         type: 'jiratack-record-trace',

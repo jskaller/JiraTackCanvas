@@ -953,6 +953,19 @@ function renderPinsAndSidebar() {
       + `, guest=${guest})`,
     );
   }
+  // Why the dock is hidden, in the reviewer's words (D77). The two gates fail
+  // differently and only one of them is theirs to fix.
+  const qaHint = qaGate ? null : (() => {
+    if (guest) return 'Guests never receive the QA tools.';
+    if (!session) return null;
+    if (session.qaAvailable !== true) {
+      return 'The QA pack is not enabled for this site — a Jira admin can turn it on in the JiraTack admin settings.';
+    }
+    if (config.qaTools !== true) {
+      return 'QA tools are off for this browser — enable them in the extension options (Extensions → JiraTack → Details → Extension options).';
+    }
+    return null;
+  })();
   if (current.qaLauncher) {
     current.qaLauncher.setEnabled(qaGate);
     current.qaLauncher.setAccount(session ? session.accountId || null : null);
@@ -1187,6 +1200,18 @@ function renderPinsAndSidebar() {
     onLayoutModeChange: handleLayoutModeChange,
     // D53: the ticket view carries the same QA/Tickets switch as the dock.
     qaAvailable: qaGate,
+    qaHint,
+    // Only the extension can open its own options page; the bookmarklet's
+    // config has no such switch, so its hint is explanatory only.
+    onOpenQaSettings: config.channel === 'extension'
+      ? () => {
+        try {
+          window.postMessage({ source: 'jiratack', type: 'open-options' }, '*');
+        } catch (e) {
+          // No bridge; the hint is all we can offer.
+        }
+      }
+      : undefined,
     qaCount: current.qaCount || 0,
     onShowQa: () => {
       if (current && current.qaLauncher) current.qaLauncher.setOpen(true);

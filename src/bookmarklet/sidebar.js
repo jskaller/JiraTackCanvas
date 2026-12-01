@@ -172,6 +172,28 @@ export function renderSidebar(container, options) {
     const row = make('div', 'jiratack-dock-switch');
     row.appendChild(switcher.element);
     header.appendChild(row);
+  } else if (options.qaHint) {
+    // Both gates are known, so a hidden dock can say why it is hidden (D77):
+    // a feature that vanishes without a word is indistinguishable from one
+    // that was never there. When this browser can open its own settings, the
+    // hint is the way to fix it rather than a dead explanation — the
+    // extension's ID differs per install, so instructions cannot name a URL.
+    const actionable = typeof options.onOpenQaSettings === 'function';
+    const hint = make('button', 'jiratack-qa-hint', actionable ? 'QA tools — open settings' : 'QA tools');
+    hint.type = 'button';
+    hint.title = options.qaHint;
+    hint.setAttribute('aria-label', `QA tools unavailable. ${options.qaHint}`);
+    if (actionable) {
+      hint.addEventListener('click', (event) => {
+        event.stopPropagation();
+        options.onOpenQaSettings();
+      });
+    } else {
+      hint.disabled = true;
+    }
+    const row = make('div', 'jiratack-dock-switch');
+    row.appendChild(hint);
+    header.appendChild(row);
   }
 
   if (selectorContainer) selectorContainer.textContent = '';

@@ -1246,6 +1246,18 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/bookmarklet/pins.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.3.
 
+### D77 — A closed QA gate explains itself, and can fix itself
+
+**Status:** Resolved (2026-12-01)
+
+**Question:** the QA dock vanished from the sidebar with no explanation. The gate needs the installation flag *and* a per-browser opt-in; the installation flag was on (admin page confirmed), so the missing half was `jiratackQaTools` in the extension's own storage. Nothing in the product said so, and the only way to set it was a checkbox on the extension options page — which Chrome does not surface for this unpacked build, and whose URL cannot be handed out because the extension ID differs per install (an attempt to open the Brave ID in Chrome returned `ERR_BLOCKED_BY_CLIENT`).
+
+**Resolution:** when the gate is closed for a reason the reviewer can act on, the sidebar renders the dock switch position as a hint instead of nothing: `QA tools — open settings`, with the reason as its title (browser opt-in missing vs installation flag off vs guest). Because the extension ID varies, the hint is **actionable** — it posts `open-options` through the bridge and the worker calls `chrome.runtime.openOptionsPage()`, so the reviewer lands on the exact page without ever seeing an ID. A hidden feature now names itself and offers the one click that brings it back. The two gates and the reason they are shut are also logged (`QA gate off (available=…, preference=…)`).
+
+**Rejected alternatives:** naming the options URL in the hint (the ID is per install, and the Brave→Chrome move showed how badly that fails); treating the browser preference as optional and showing the dock anyway (it must remain an explicit opt-in — the pack is a licensed extra); surfacing the preference on the Jira admin page (it is per browser, and the admin page is per site).
+
+**Applies to:** `src/bookmarklet/sidebar.js`, `src/bookmarklet/index.js`, `src/extension/bridge.js`, `src/extension/background.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
+
 ## How to update this file
 
 When a decision is resolved:

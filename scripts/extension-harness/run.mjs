@@ -2642,6 +2642,35 @@ async function main() {
         );
       }
 
+      if (fixture.path === '/plain') {
+        // Both QA gates closed by the browser preference, not the install (D77):
+        // the dock is absent, so the sidebar must say why and offer the fix.
+        await ext.evaluate('chrome.storage.local.set({ jiratackQaTools: false })');
+        await page.send('Page.reload');
+        const hintReady = await waitFor(() => page.evaluate(`(() => {
+          const hint = document.querySelector('.jiratack-qa-hint');
+          if (!hint) return null;
+          return JSON.stringify({
+            text: hint.textContent,
+            title: hint.title,
+            disabled: hint.disabled === true,
+          });
+        })()`), { timeout: 15000, interval: 200 });
+        const hint = hintReady ? JSON.parse(hintReady) : null;
+        record(
+          'qa: a closed browser gate explains itself in the sidebar',
+          Boolean(hint) && /open settings/i.test(hint.text || '')
+            && /extension options/i.test(hint.title || ''),
+          JSON.stringify(hint),
+        );
+        record(
+          'qa: the hint is actionable, not a dead explanation',
+          Boolean(hint) && hint.disabled === false,
+          JSON.stringify(hint && { disabled: hint.disabled }),
+        );
+        await ext.evaluate('chrome.storage.local.set({ jiratackQaTools: true })');
+      }
+
       if (fixture.path === '/fallback') {
         await page.evaluate("document.querySelector('.jiratack-pinmode-toggle').click()");
         const point = JSON.parse(await page.evaluate(`(() => {

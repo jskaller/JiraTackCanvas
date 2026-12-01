@@ -856,7 +856,7 @@ The **Description** field is its own card; there is no separate CONTENT wrapper.
 
 ### 10.6 QA panel (D51)
 
-A workspace docked to the right-hand edge (D53), available only when `qaAvailable` is true and the person turned the pack on for this browser. Guests never see it. Opening it replaces the ticket sidebar; the **QA tools / Tickets** switch sits at the top of both views, so switching never means hunting for a button, and there is no floating launcher. **Tickets** returns, and closing restores the sidebar. The dock overlays the page and never reflows it.
+A workspace docked to the right-hand edge (D53), available only when `qaAvailable` is true and the person turned the pack on for this browser. Guests never see it. When the gate is closed for a reason the reviewer can act on, the sidebar shows a **QA tools — open settings** hint in the same place as the switch, with the reason as its tooltip; clicking it opens the extension's options page, because the extension's ID differs per install and cannot be named in a URL (D77). Opening it replaces the ticket sidebar; the **QA tools / Tickets** switch sits at the top of both views, so switching never means hunting for a button, and there is no floating launcher. **Tickets** returns, and closing restores the sidebar. The dock overlays the page and never reflows it.
 
 - **Tools are listed alphabetically** (Q9), all twelve including the unbuilt one, each with its own state: *Running… n s*, *Done*, *Cancelled* or *Failed*. A tool that has not run says nothing beyond its **Run** button — "Not run" was noise — and is never shown as clean.
 - **Run per tool**, with a **Cancel** that stops waiting immediately: the scan may finish in the background, but its result is ignored and never rendered.

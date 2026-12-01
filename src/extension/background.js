@@ -1238,6 +1238,20 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     return true;
   }
 
+  if (message.type === 'jiratack-open-options') {
+    // Opened by the reviewer from the dock's gate hint (D77). The extension's
+    // ID is per install, so a URL cannot be handed out; the browser opens the
+    // page by itself.
+    try {
+      chrome.runtime.openOptionsPage(function () {
+        void chrome.runtime.lastError;
+      });
+    } catch (e) {
+      // Older engines without openOptionsPage: nothing more we can do here.
+    }
+    return;
+  }
+
   if (message.type === 'jiratack-capture-tab' && sender && sender.tab) {
     // captureVisibleTab always captures the active tab; make sure it is the
     // tab that owns this overlay, even if the reviewer switched away.
