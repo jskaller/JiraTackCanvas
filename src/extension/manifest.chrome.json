@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "JiraTack",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "description": "Drop pins on any page and turn them into Jira tickets.",
   "permissions": [
     "storage",

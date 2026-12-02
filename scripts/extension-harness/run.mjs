@@ -780,25 +780,20 @@ async function main() {
           String(qaLinks),
         );
 
-        // Filters belong to the shell, not the tool: clicking a chip must
-        // narrow the visible rows and nothing else.
+        // One severity is one list, so the chips would only repeat the count
+        // ("All (4)  Warnings (4)"): they stay hidden (D86).
         const qaFilter = JSON.parse(await page.evaluate(`(() => {
-          const chips = Array.from(document.querySelectorAll('[data-qa-filter^="links:"]'));
-          if (chips.length === 0) return JSON.stringify({ ok: false, chips: 0 });
-          const errorChip = chips.find((chip) => chip.dataset.qaFilter === 'links:error');
-          if (errorChip) errorChip.click();
+          const filters = document.querySelector('[data-qa-filters="links"]');
           const rows = Array.from(document.querySelectorAll('[data-qa-rows="links"] [data-qa-status]'));
           return JSON.stringify({
-            ok: true,
-            chips: chips.map((chip) => chip.textContent),
+            hidden: filters ? filters.hidden : null,
             statuses: Array.from(new Set(rows.map((row) => row.dataset.qaStatus))),
+            rows: rows.length,
           });
         })()`));
         record(
-          'qa: result filters narrow the rows to their status',
-          qaFilter.ok === true
-            && qaFilter.statuses.length > 0
-            && qaFilter.statuses.every((status) => status === 'error'),
+          'qa: a single-severity result shows no filter chips',
+          qaFilter.hidden === true && qaFilter.statuses.length === 1 && qaFilter.rows > 0,
           JSON.stringify(qaFilter),
         );
 
@@ -818,12 +813,15 @@ async function main() {
           const bar = document.querySelector('[data-qa-review-bar]');
           const title = bar ? (bar.querySelector('[data-qa-review-count]') || {}).textContent : '';
           const currentRow = document.querySelector('[data-qa-rows="links"] [data-qa-current="true"]');
+          const selectedRow = document.querySelector('[data-qa-rows="links"] [data-qa-current="true"]');
           return JSON.stringify({
             ok: true,
             visible: Boolean(bar) && bar.hidden === false,
             current: Boolean(currentRow),
-            hasKeep: Boolean(bar && bar.querySelector('[data-qa-review-keep]')),
-            hasStet: Boolean(bar && bar.querySelector('[data-qa-review-stet]')),
+            // The bar shows; it does not act. One action set, on the row.
+            barActions: bar ? bar.querySelectorAll('button[data-qa-review-add], button[data-qa-review-keep], button[data-qa-review-stet]').length : -1,
+            rowKeep: Boolean(selectedRow && selectedRow.querySelector('[data-qa-keep]')),
+            rowStet: Boolean(selectedRow && selectedRow.querySelector('[data-qa-stet]')),
             count: title,
           });
         })()`));
@@ -832,8 +830,9 @@ async function main() {
           qaBatchBar.ok === true
             && qaBatchBar.visible === true
             && qaBatchBar.current === true
-            && qaBatchBar.hasKeep === true
-            && qaBatchBar.hasStet === true,
+            && qaBatchBar.barActions === 0
+            && qaBatchBar.rowKeep === true
+            && qaBatchBar.rowStet === true,
           JSON.stringify(qaBatchBar),
         );
 
@@ -1321,19 +1320,30 @@ async function main() {
         const qaChrome = JSON.parse(await page.evaluate(`(() => {
           const filters = document.querySelector('[data-qa-filters="spelling"]');
           const chips = Array.from(document.querySelectorAll('[data-qa-filters="spelling"] .jt-chip'));
+          const section = document.querySelector('[data-qa-findings-head="spelling"]');
           const row = document.querySelector('[data-qa-row="spelling"]');
-          const tinted = row ? getComputedStyle(row).backgroundColor : '';
+          const rows = Array.from(document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-status]'));
+          const statuses = new Set(rows.map((node) => node.dataset.qaStatus));
+          const decided = rows.some((node) => node.dataset.qaDecision === 'kept'
+            || node.dataset.qaDecision === 'stet');
           return JSON.stringify({
             chips: chips.length,
             active: chips.filter((chip) => chip.classList.contains('jt-chip--active')).length,
+            hidden: filters ? filters.hidden : null,
+            // The chips earn their place only when they narrow something.
+            expected: statuses.size > 1 || decided,
             // A bordered, padded box read as a field to type into (D86).
             border: filters ? getComputedStyle(filters).borderTopWidth : '',
-            tinted,
+            section: section ? section.textContent : '',
+            tinted: row ? getComputedStyle(row).backgroundColor : '',
           });
         })()`));
         record(
-          'qa: filters are chips and the open tool is tinted',
-          qaChrome.chips >= 2 && qaChrome.active === 1 && qaChrome.border === '0px'
+          'qa: filter chips appear only when they narrow something',
+          qaChrome.hidden === !qaChrome.expected
+            && (qaChrome.hidden || (qaChrome.chips >= 2 && qaChrome.active === 1))
+            && qaChrome.border === '0px'
+            && /Findings \u00b7 \d+/.test(String(qaChrome.section))
             && qaChrome.tinted !== 'rgba(0, 0, 0, 0)',
           JSON.stringify(qaChrome),
         );
@@ -1374,13 +1384,16 @@ async function main() {
           const before = rows();
           const more = document.querySelector('[data-qa-rows="spelling"] [data-qa-more]');
           if (!more) return JSON.stringify({ ok: false, reason: 'no-menu' });
+          const trigger = more.textContent;
           more.click();
           await wait(80);
+          const items = Array.from(document.querySelectorAll('[data-qa-row-menu-action]'))
+            .map((node) => node.textContent);
           const action = document.querySelector('[data-qa-row-menu-action="dictionary"]');
           if (!action) return JSON.stringify({ ok: false, reason: 'no-dictionary-item' });
           action.click();
           for (let attempt = 0; attempt < 60; attempt += 1) {
-            if (rows() === before - 1) return JSON.stringify({ ok: true, before, after: rows() });
+            if (rows() === before - 1) return JSON.stringify({ ok: true, before, after: rows(), trigger, items });
             await wait(100);
           }
           return JSON.stringify({ ok: false, before, after: rows() });
@@ -1388,6 +1401,10 @@ async function main() {
         record(
           'qa: a word can be added to the site dictionary from a finding',
           qaDictAdd.ok === true
+            && /Not a problem/.test(String(qaDictAdd.trigger))
+            && qaDictAdd.items.length === 2
+            && qaDictAdd.items.some((item) => /Ignore on this canvas/.test(item))
+            && qaDictAdd.items.some((item) => /Add to Custom Terms/.test(item))
             && Array.isArray(servers.state.qaDictionary)
             && servers.state.qaDictionary.length === 1,
           JSON.stringify({ ...qaDictAdd, dictionary: servers.state.qaDictionary }),
@@ -1460,11 +1477,13 @@ async function main() {
         })()`));
         // The dock reads Custom Terms; managing them belongs to the canvas page.
         const qaTermsLabel = JSON.parse(await page.evaluate(`(() => {
-          const label = document.querySelector('[data-qa-dictionary-count]');
+          const label = document.querySelector('[data-qa-detail-body="spelling"]');
+          const rowFact = document.querySelector('[data-qa-decisions="spelling"] [data-qa-dictionary-count]');
           const toggle = document.querySelector('[data-qa-dictionary-enabled]');
           return JSON.stringify({
             text: label ? label.textContent : '',
             isButton: label ? label.tagName === 'BUTTON' : null,
+            inRow: Boolean(rowFact),
             toggleInDock: Boolean(toggle),
           });
         })()`));
@@ -1472,6 +1491,8 @@ async function main() {
           'qa: Custom Terms is read-only in the dock',
           /Custom Terms \(\d+\)/.test(String(qaTermsLabel.text))
             && qaTermsLabel.isButton === false
+            // On is the normal state, so it is a fact in Details, not chrome.
+            && qaTermsLabel.inRow === false
             && qaTermsLabel.toggleInDock === false,
           JSON.stringify(qaTermsLabel),
         );
@@ -1603,7 +1624,11 @@ async function main() {
           };
           panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
           await wait(600);
-          const addLabel = (document.querySelector('[data-qa-review-add]') || {}).textContent;
+          const barActionCount = bar().querySelectorAll('[data-qa-review-add], [data-qa-review-ignore], [data-qa-review-keep], [data-qa-review-stet]').length;
+          const currentRowEl = document.querySelector('[data-qa-rows="spelling"] [data-qa-current="true"]');
+          const addLabel = currentRowEl
+            ? ((currentRowEl.querySelector('[data-qa-toggle]') || {}).textContent || '')
+            : '';
           const current = document.querySelectorAll('.jiratack-qa-mark-current').length;
           const barContext = document.querySelector('[data-qa-review-bar] [data-qa-detail-context]');
           const liveContext = document.querySelector('[data-qa-rows="spelling"] [data-qa-subtext]');
@@ -1623,6 +1648,7 @@ async function main() {
             rowOverflow: rowStyle.overflow,
             selected,
             moved,
+            barActionCount,
           });
         })()`));
         record(
@@ -1632,7 +1658,8 @@ async function main() {
             && qaReview.addLabel === 'On ticket \u2713'
             && qaReview.closed === true
             && qaReview.current === 1
-            && qaReview.reviewButtons === 1
+            // Selection is review: no third entry point into triage (D86).
+            && qaReview.reviewButtons === 0
             // The row truncates, the bar does not: that is the division of
             // labour the detail bar exists for (D86).
             && qaReview.rowWhiteSpace === 'nowrap'
@@ -1645,7 +1672,9 @@ async function main() {
             && qaReview.selected.background !== 'rgba(0, 0, 0, 0)'
             && parseFloat(qaReview.selected.outline) >= 2
             && qaReview.moved.count === 1
-            && qaReview.moved.text !== qaReview.selected.text,
+            && qaReview.moved.text !== qaReview.selected.text
+            // One action set, in the row: the bar shows the finding.
+            && qaReview.barActionCount === 0,
           JSON.stringify(qaReview),
         );
 
@@ -1969,6 +1998,46 @@ async function main() {
             && qaStetPreview.before > 0
             && qaStetPreview.after === qaStetPreview.before - 1,
           JSON.stringify(qaStetPreview),
+        );
+
+        // A decision creates a second list ("Left as is"), so the chips are
+        // no longer a tautology and must come back.
+        const qaDecisionChips = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const filters = document.querySelector('[data-qa-filters="copy-diff"]');
+          const chips = () => Array.from(document.querySelectorAll('[data-qa-filters="copy-diff"] .jt-chip'));
+          const rows = () => Array.from(document.querySelectorAll('[data-qa-rows="copy-diff"] [data-qa-status]'));
+          const before = rows().length;
+          const shown = {
+            hidden: filters ? filters.hidden : null,
+            chips: chips().map((chip) => chip.textContent),
+            active: chips().filter((chip) => chip.classList.contains('jt-chip--active')).length,
+          };
+          const stetChip = chips().find((chip) => chip.dataset.qaFilter === 'copy-diff:stet');
+          if (stetChip) stetChip.click();
+          await wait(150);
+          const narrowed = rows().map((row) => row.dataset.qaDecision);
+          const allChip = chips().find((chip) => chip.dataset.qaFilter === 'copy-diff:all');
+          if (allChip) allChip.click();
+          await wait(150);
+          return JSON.stringify({
+            ...shown,
+            narrowed,
+            narrowedCount: narrowed.length,
+            restored: rows().length,
+            before,
+          });
+        })()`));
+        record(
+          'qa: a decision brings the filter chips back, and they narrow',
+          qaDecisionChips.hidden === false
+            && qaDecisionChips.chips.length >= 2
+            && qaDecisionChips.active === 1
+            && qaDecisionChips.narrowedCount > 0
+            && qaDecisionChips.narrowedCount < qaDecisionChips.before
+            && qaDecisionChips.narrowed.every((decision) => decision === 'stet')
+            && qaDecisionChips.restored === qaDecisionChips.before,
+          JSON.stringify(qaDecisionChips),
         );
 
         // The ticket gets the two sentences it needs, not just the changed words.
@@ -2557,7 +2626,8 @@ async function main() {
               fallback.textContent = '<picture><source srcset="/static/d1bc2e4b.jpg 1x, /static/bde-kamara-2x.jpg 2x"></picture>';
               block.appendChild(fallback);
               block.appendChild(document.createTextNode(
-                'See https://example.com/static/bde-kamara.html for the generic and/or specific advice.',
+                'See https://example.com/static/bde-kamara.html for the generic and/or specific advice,'
+                + ' or write to Einsteinmed.edu and CHAM.org.',
               ));
               document.body.appendChild(block);
 
@@ -2747,6 +2817,8 @@ async function main() {
           'qa: markup and addresses are not spell-checked',
           qaMarkup.rawHasMarkup === true
             && !/srcset|d1bc2e4b|bde|kamara/.test(String(qaMarkup.rows))
+            // A bare domain is an address too: `edu` and `org` are not words.
+            && !/["“]edu|["“]org|Einsteinmed/.test(String(qaMarkup.rows))
             && /recieve/.test(String(qaMarkup.rows)),
           JSON.stringify({ rawHasMarkup: qaMarkup.rawHasMarkup, rows: String(qaMarkup.rows).slice(0, 160) }),
         );

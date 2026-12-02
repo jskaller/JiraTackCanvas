@@ -2863,3 +2863,16 @@ body.jiratack-qa-docked #jiratack-sidebar {
   outline-offset: -2px;
   border-radius: 2px;
 }
+
+/* The bar's title takes the room; the position and the arrows sit right. */
+#jiratack-overlay .jt-detail-title {
+  align-items: center;
+}
+
+#jiratack-overlay .jt-detail-title > span:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

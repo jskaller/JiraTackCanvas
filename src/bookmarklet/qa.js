@@ -1193,11 +1193,22 @@ export function createQaLauncher({
 
     // The summary tail and the tool's own detail overlap ("72 blocks" appears
     // in both), so identical segments are stated once.
+    const segments = [];
     const seen = new Set();
-    const segments = (rest ? rest.split(' \u00b7 ') : [])
-      .concat(entry.detail ? String(entry.detail).split(' \u00b7 ') : [])
-      .map((segment) => String(segment).trim())
-      .filter((segment) => segment && !seen.has(segment) && seen.add(segment));
+    const add = (value) => {
+      const text = String(value || '').trim();
+      if (text && !seen.has(text)) {
+        seen.add(text);
+        segments.push(text);
+      }
+    };
+    (rest ? rest.split(' \u00b7 ') : []).forEach(add);
+    (entry.detail ? String(entry.detail).split(' \u00b7 ') : []).forEach(add);
+    // A list that is on is the normal state; it is stated in Details. When it
+    // is off the row says so, because that changes what the run reported.
+    if (IMMEDIATE_TOOLS.has(entry.tool.id) && dictionaryEnabled) {
+      add(`Custom Terms (${dictionaryWords.length})`);
+    }
     entry.detailBody.textContent = segments.join(' \u00b7 ');
     entry.detailToggle.hidden = segments.length === 0;
     entry.detailToggle.textContent = entry.showDetail ? 'Details \u25be' : 'Details \u25b8';
@@ -2307,8 +2318,8 @@ export function createQaLauncher({
     menu.style.cssText = 'position:absolute;right:8px;top:100%;z-index:30;min-width:164px;padding:3px;border:1px solid var(--jt-border);border-radius:4px;background:var(--jt-surface);box-shadow:0 6px 16px rgba(9,30,66,.22);';
     const word = ignoredTermOf(row.finding);
     [
-      ['Ignore word', 'ignore', `Hide "${word}" on this canvas`],
-      ['Add to dictionary', 'dictionary', `Treat "${word}" as correct everywhere on this site`],
+      ['Ignore on this canvas', 'ignore', `Hide "${word}" on this canvas`],
+      ['Add to Custom Terms', 'dictionary', `Treat "${word}" as correct everywhere on this site`],
     ].forEach(([label, action, title]) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -2450,10 +2461,6 @@ export function createQaLauncher({
     const { entry, row, list, reviewing } = context;
     const index = list.findIndex((item) => item.key === row.key);
     const immediate = IMMEDIATE_TOOLS.has(entry.tool.id);
-    const onTicket = Boolean(entry.onTicket && entry.onTicket.has(row.key));
-    const decision = immediate
-      ? (onTicket ? DECISION.KEPT : DECISION.OPEN)
-      : kindOf(entry, row);
 
     reviewBar.textContent = '';
     reviewBar.hidden = false;
@@ -2461,14 +2468,47 @@ export function createQaLauncher({
     const head = document.createElement('div');
     head.className = 'jt-detail-title';
     const title = document.createElement('span');
-    title.style.cssText = 'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
     title.textContent = `${row.number ? `${row.number}. ` : ''}${row.text}`;
     head.appendChild(title);
+
     const count = document.createElement('span');
     count.dataset.qaReviewCount = 'true';
     count.className = 'jt-detail-count';
     count.textContent = reviewing && index >= 0 ? `${index + 1} of ${list.length}` : '';
     head.appendChild(count);
+
+    // The bar shows the finding; the row it describes is where it is acted on.
+    if (reviewing) {
+      head.appendChild(qaButton({
+        label: '\u2190',
+        variant: 'ghost',
+        title: 'Previous finding',
+        dataset: { qaReviewPrev: 'true' },
+        onClick: () => detailMove(-1),
+      }));
+      head.appendChild(qaButton({
+        label: '\u2192',
+        variant: 'ghost',
+        title: 'Next finding',
+        dataset: { qaReviewNext: 'true' },
+        onClick: () => detailMove(1),
+      }));
+      head.appendChild(qaButton({
+        label: 'Done',
+        variant: 'ghost',
+        title: 'Stop reviewing (Esc)',
+        dataset: { qaReviewDone: 'true' },
+        onClick: () => detailDone(),
+      }));
+    } else {
+      head.appendChild(qaButton({
+        label: '\u00d7',
+        variant: 'ghost',
+        title: 'Close the finding',
+        dataset: { qaDetailClose: 'true' },
+        onClick: () => detailDone(),
+      }));
+    }
     reviewBar.appendChild(head);
 
     // The sentence in full. The row truncates it to one line, so this is the
@@ -2482,93 +2522,7 @@ export function createQaLauncher({
       reviewBar.appendChild(contextEl);
     }
 
-    const actions = document.createElement('div');
-    actions.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:var(--jt-space-2);margin-top:var(--jt-space-2);';
-
-    if (immediate) {
-      const add = qaButton({
-        label: onTicket ? 'On ticket \u2713' : 'Add to ticket',
-        variant: onTicket ? 'secondary' : 'primary',
-        title: onTicket ? 'Remove this finding from the ticket' : 'Add this finding to the ticket',
-        dataset: { qaReviewAdd: 'true' },
-        disabled: Boolean(row.updating),
-        onClick: async () => {
-          await toggleFindingRow(entry, row);
-          renderDetailBar();
-        },
-      });
-      if (onTicket) {
-        add.style.borderColor = 'var(--jt-primary)';
-        add.style.background = 'var(--jt-primary-wash)';
-        add.style.color = 'var(--jt-primary-text)';
-      }
-      actions.appendChild(add);
-
-      actions.appendChild(qaButton({
-        label: 'Ignore word',
-        title: 'Stop flagging this word on this canvas',
-        dataset: { qaReviewIgnore: 'true' },
-        onClick: () => {
-          reviewAct('ignore');
-          renderDetailBar();
-        },
-      }));
-    } else {
-      actions.appendChild(qaButton({
-        label: 'Add to ticket',
-        variant: decision === DECISION.KEPT ? 'primary' : 'secondary',
-        dataset: { qaReviewKeep: 'true' },
-        onClick: () => decide(entry, row, DECISION.KEPT),
-      }));
-      actions.appendChild(qaButton({
-        label: 'Leave as is',
-        dataset: { qaReviewStet: 'true' },
-        onClick: () => decide(entry, row, DECISION.STET),
-      }));
-      if (row.finding && typeof onRaise === 'function') {
-        actions.appendChild(qaButton({
-          label: 'Create ticket',
-          variant: 'ghost',
-          dataset: { qaReviewRaise: 'true' },
-          onClick: () => onRaise({ tool: entry.tool, finding: row.finding }),
-        }));
-      }
-    }
-
-    if (reviewing) {
-      actions.appendChild(qaButton({
-        label: '\u2190',
-        variant: 'ghost',
-        title: 'Previous finding',
-        dataset: { qaReviewPrev: 'true' },
-        onClick: () => detailMove(-1),
-      }));
-      actions.appendChild(qaButton({
-        label: '\u2192',
-        variant: 'ghost',
-        title: 'Next finding',
-        dataset: { qaReviewNext: 'true' },
-        onClick: () => detailMove(1),
-      }));
-      actions.appendChild(qaButton({
-        label: 'Done',
-        variant: 'ghost',
-        dataset: { qaReviewDone: 'true' },
-        onClick: () => detailDone(),
-      }));
-    } else {
-      actions.appendChild(qaButton({
-        label: '\u00d7',
-        variant: 'ghost',
-        title: 'Close the finding',
-        dataset: { qaDetailClose: 'true' },
-        onClick: () => detailDone(),
-      }));
-    }
-
-    reviewBar.appendChild(actions);
-
-    if (reviewing && IMMEDIATE_TOOLS.has(entry.tool.id)) {
+    if (reviewing && immediate) {
       const keys = document.createElement('div');
       keys.style.cssText = 'margin-top:var(--jt-space-1);color:var(--jt-text-faint);font-size:var(--jt-text-2xs);';
       keys.textContent = 'A add \u00b7 I ignore \u00b7 \u2190 \u2192 move \u00b7 Esc done';
@@ -2742,33 +2696,16 @@ export function createQaLauncher({
         '[data-qa-dictionary-count], [data-qa-dictionary-list], [data-qa-spell-review], '
         + '[data-qa-language], [data-qa-packs], [data-qa-dicts]',
       )).forEach((node) => node.remove());
-      const reviewing = Boolean(reviewState && reviewState.entry === entry);
-      // A secondary action (D86): outlined, not a blue pill competing with the
-      // finding's own primary action.
-      const review = qaButton({
-        label: reviewing ? 'Stop review' : 'Review on page',
-        variant: reviewing ? 'primary' : 'secondary',
-        title: reviewing
-          ? 'Stop walking the findings on the page'
-          : 'One at a time on the page: A add, I ignore, arrow keys move, Esc done',
-        dataset: { qaSpellReview: 'true' },
-        onClick: () => {
-          if (reviewState && reviewState.entry === entry) reviewDone();
-          else beginReview(entry, null);
-        },
-      });
-      entry.decisionLine.appendChild(review);
-
-      // Read-only: the list and its switch are managed on the Jira canvas page.
-      const words = document.createElement('span');
-      words.dataset.qaDictionaryCount = 'true';
-      words.textContent = `Custom Terms (${dictionaryWords.length})${dictionaryEnabled ? '' : ' \u00b7 off'}`;
-      words.title = dictionaryEnabled
-        ? 'Words this site treats as correct. Manage them on the canvas page in Jira.'
-        : 'Custom Terms is off for this canvas, so every flag is shown. Manage it on the canvas page in Jira.';
-      // A fact, not a control: it says what the run used (D86).
-      words.className = 'jt-fact';
-      entry.decisionLine.appendChild(words);
+      // Only the state that changes the result is stated in the row; the
+      // count is a fact and lives in Details.
+      if (!dictionaryEnabled) {
+        const words = document.createElement('span');
+        words.dataset.qaDictionaryCount = 'true';
+        words.textContent = `Custom Terms (${dictionaryWords.length}) \u00b7 off`;
+        words.title = 'Custom Terms is off for this canvas, so every flag is shown. Manage it on the canvas page in Jira.';
+        words.className = 'jt-fact';
+        entry.decisionLine.appendChild(words);
+      }
 
       if (pageLanguage) {
         const language = document.createElement('span');
@@ -2960,6 +2897,17 @@ export function createQaLauncher({
 
     const statuses = statusCounts(entry);
     const decisions = decisionCounts(entry);
+    const groups = ['error', 'warning', 'suggestion', 'info'].filter((status) => statuses[status] > 0);
+    const decided = decisions.kept > 0 || decisions.stet > 0;
+    // `All (4)` beside `Warnings (4)` is the same list stated twice. With one
+    // group and no decisions the chips narrow nothing, so the FINDINGS label
+    // carries the count on its own.
+    if (groups.length <= 1 && !decided) {
+      entry.filter = 'all';
+      entry.filters.hidden = true;
+      return;
+    }
+
     const chips = [{ id: 'all', label: `All (${rowsTotal})` }]
       .concat(['error', 'warning', 'suggestion', 'info']
         .filter((status) => statuses[status] > 0)
@@ -3332,10 +3280,12 @@ export function createQaLauncher({
         if (onTicket) toggle.classList.add('jt-row-btn--on');
         tools.appendChild(toggle);
 
+        // One named decision with two outcomes, rather than an ellipsis that
+        // hides them (D86).
         const more = rowButton({
-          label: '\u22ef',
+          label: 'Not a problem \u25be',
           variant: 'ghost',
-          title: 'Ignore this word, or add it to the site dictionary',
+          title: 'Ignore this word here, or accept it everywhere on this site',
           dataset: { qaMore: row.key },
           onClick: () => openRowMenu(entry, row, rowEl),
         });

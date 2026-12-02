@@ -46,15 +46,23 @@ const INLINE_LEVEL = new Set([
 // A stray tag, a URL, or a path. Attribute values only ever reach here as
 // markup text or as a visible URL; neither is something to spell-check.
 const TAGS = /<\/?[a-zA-Z][\w:-]*(?:\s[^<>]*)?>/g;
+const EMAILS = /\b[\w.+-]+@[\w.-]+\b/g;
 const URLS = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+// A bare domain or filename (`Einsteinmed.edu`, `report.pdf`). The final label
+// is lower case on purpose: that keeps `End.The` and `Version 1.2.3` intact.
+const DOMAINS = /\b(?:[\w-]+\.)+[a-z]{2,24}\b/g;
 const PATHS = /\/(?:[\w.-]+\/)+[\w.-]+|\/[\w.-]*\.[a-z]{2,5}\b|\b[\w.-]+\/[\w.-]*\.[a-z]{2,5}\b/gi;
 
 /** Strip markup and addresses from a block's text. Pure, so it is unit-tested. */
 export function cleanProseText(text) {
   return String(text || '')
     .replace(TAGS, ' ')
+    .replace(EMAILS, ' ')
     .replace(URLS, ' ')
+    // Paths before domains: a path's last segment is a filename, and stripping
+    // the filename first would leave the directory behind.
     .replace(PATHS, ' ')
+    .replace(DOMAINS, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }

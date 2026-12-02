@@ -34,6 +34,16 @@ test('URLs and file paths are not words to check', () => {
   assert.equal(cleanProseText('/static/bde-kamara-2x.jpg'), '');
 });
 
+test('domains are addresses, not words', () => {
+  assert.equal(cleanProseText('Einsteinmed.edu CHAM.org'), '');
+  assert.equal(cleanProseText('Write to care@einsteinmed.edu today'), 'Write to today');
+});
+
+test('sentence punctuation is not a domain', () => {
+  assert.equal(cleanProseText('The end.The next'), 'The end.The next');
+  assert.equal(cleanProseText('Version 1.2.3 shipped'), 'Version 1.2.3 shipped');
+});
+
 test('ordinary prose survives untouched', () => {
   const prose = 'Please recieve the accomodation details seperately.';
   assert.equal(cleanProseText(prose), prose);
