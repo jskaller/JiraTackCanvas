@@ -153,8 +153,14 @@ function checkBlock(block, packs, spell, cache, budget) {
 
     const capitalised = /^\p{Lu}/u.test(word);
     const next = tokens[index + 1] ? tokens[index + 1][0] : '';
+    // "Lisa Y. Follett, DO" and "Hertzberg, MD": a credential is the strongest
+    // sign that what precedes it is a person's name. DO and MD are shorter than
+    // the tokeniser's three-letter minimum, so the name-phrase test cannot see
+    // them — which is why those two names were flagged while `DPM` saved the
+    // colleague beside them.
+    const credential = /^\s*,\s*\p{Lu}{2,6}\b/u.test(text.slice(at + word.length));
     const namePhrase = capitalised
-      && (!atSentenceStart(text, at) || /^\p{Lu}/u.test(next));
+      && (!atSentenceStart(text, at) || /^\p{Lu}/u.test(next) || credential);
     if (status === 'name' || namePhrase) {
       names += 1;
       continue;

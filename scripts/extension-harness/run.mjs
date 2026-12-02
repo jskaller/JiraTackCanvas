@@ -2646,6 +2646,20 @@ async function main() {
               headline.textContent = 'Montefiore Einstein Orthopedic Surgery physcians';
               card.appendChild(headline);
               document.body.appendChild(card);
+
+              // Staff cards: a name at the start of its block whose only
+              // follower is a two-letter credential the tokeniser ignores.
+              const names = document.createElement('p');
+              names.id = 'names-card';
+              names.textContent = 'Lisa Y. Follett, DO and Hertzberg, MD attended the clinic.';
+              document.body.appendChild(names);
+
+              // The control: a real typo at the start of a sentence is still a
+              // typo, so the name rule must not swallow it.
+              const typo = document.createElement('p');
+              typo.id = 'typo-control';
+              typo.textContent = 'Teh cat sat quietly on the mat.';
+              document.body.appendChild(typo);
             }
             const run = document.querySelector('[data-qa-run="spelling"]');
             if (!run) return JSON.stringify({ ok: false, reason: 'no-run' });
@@ -2821,6 +2835,19 @@ async function main() {
             && !/["“]edu|["“]org|Einsteinmed/.test(String(qaMarkup.rows))
             && /recieve/.test(String(qaMarkup.rows)),
           JSON.stringify({ rawHasMarkup: qaMarkup.rawHasMarkup, rows: String(qaMarkup.rows).slice(0, 160) }),
+        );
+
+        // A name followed by a short credential is a name, not a typo. The
+        // tokeniser needs three letters, so "DO" and "MD" are invisible to the
+        // name-phrase test.
+        record(
+          'qa: a name followed by a short credential is not a typo',
+          !/Follett|Hertzberg/.test(String(qaMarkup.rows))
+            && /"Teh"/i.test(String(qaMarkup.rows)),
+          JSON.stringify({
+            names: String(qaMarkup.rows).match(/Follett|Hertzberg/g),
+            typo: String(qaMarkup.rows).match(/"Teh"/i),
+          }),
         );
 
         // Two boxes on separate lines are two words: a missing text node
