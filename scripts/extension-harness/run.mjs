@@ -2522,6 +2522,22 @@ async function main() {
             if (!switchButton) return JSON.stringify({ ok: false, reason: 'no-qa-switch' });
             switchButton.click();
             await wait(300);
+            // A real page's lazy-image fallback: with scripting on, the
+            // noscript content is raw text, so its srcset used to reach the
+            // checker as prose. The visible URL is the second leak. Built with
+            // DOM calls, not innerHTML, because some fixtures enforce Trusted
+            // Types.
+            if (${path === '/long'} && !document.getElementById('markup-fallbacks')) {
+              const block = document.createElement('p');
+              block.id = 'markup-fallbacks';
+              const fallback = document.createElement('noscript');
+              fallback.textContent = '<picture><source srcset="/static/d1bc2e4b.jpg 1x, /static/bde-kamara-2x.jpg 2x"></picture>';
+              block.appendChild(fallback);
+              block.appendChild(document.createTextNode(
+                'See https://example.com/static/bde-kamara.html for the generic and/or specific advice.',
+              ));
+              document.body.appendChild(block);
+            }
             const run = document.querySelector('[data-qa-run="spelling"]');
             if (!run) return JSON.stringify({ ok: false, reason: 'no-run' });
             run.click();
@@ -2672,6 +2688,24 @@ async function main() {
           'qa: row actions reveal on focus and the primary action always shows',
           qaRowActions.primary === '1' && qaRowActions.before === '0' && qaRowActions.focused === '1',
           JSON.stringify(qaRowActions),
+        );
+
+        // Attributes and addresses are not prose: `srcset`, the path segments
+        // and the domain parts were reported as misspellings on a real page.
+        const qaMarkup = JSON.parse(await page.evaluate(`(() => {
+          const block = document.getElementById('markup-fallbacks');
+          const rows = document.querySelector('[data-qa-rows="spelling"]');
+          return JSON.stringify({
+            rawHasMarkup: /srcset/.test(String(block ? block.textContent : '')),
+            rows: rows ? rows.textContent : '',
+          });
+        })()`));
+        record(
+          'qa: markup and addresses are not spell-checked',
+          qaMarkup.rawHasMarkup === true
+            && !/srcset|d1bc2e4b|bde|kamara/.test(String(qaMarkup.rows))
+            && /recieve/.test(String(qaMarkup.rows)),
+          JSON.stringify({ rawHasMarkup: qaMarkup.rawHasMarkup, rows: String(qaMarkup.rows).slice(0, 160) }),
         );
 
         // One label that flips (D82): after a completed run the same button

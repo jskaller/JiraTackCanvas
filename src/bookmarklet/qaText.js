@@ -21,6 +21,52 @@ export const MAX_BLOCK_TEXT = 4000;
 const MIN_SELECTION = 8;
 
 /**
+ * Elements whose text is not prose even when `textContent` returns it.
+ *
+ * With scripting on, a `<noscript>` fallback is a *raw text* node: its
+ * `textContent` is the markup itself, so a `<picture><source srcset=...>` block
+ * arrived at the checker as prose and `srcset`, `static`, `bde` and `kamara`
+ * were reported as misspellings. A `<script>` is code and a `<style>` is CSS for
+ * the same reason; `code`, `pre` and friends are technical content where a
+ * dictionary word list does not apply.
+ */
+const NON_PROSE = 'script, style, noscript, template, svg, math, textarea, select, option, code, pre, kbd, samp';
+
+// A stray tag, a URL, or a path. Attribute values only ever reach here as
+// markup text or as a visible URL; neither is something to spell-check.
+const TAGS = /<\/?[a-zA-Z][\w:-]*(?:\s[^<>]*)?>/g;
+const URLS = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+const PATHS = /\/(?:[\w.-]+\/)+[\w.-]+|\/[\w.-]*\.[a-z]{2,5}\b|\b[\w.-]+\/[\w.-]*\.[a-z]{2,5}\b/gi;
+
+/** Strip markup and addresses from a block's text. Pure, so it is unit-tested. */
+export function cleanProseText(text) {
+  return String(text || '')
+    .replace(TAGS, ' ')
+    .replace(URLS, ' ')
+    .replace(PATHS, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The text nodes of an element, excluding the ones that are not prose. */
+function proseOf(element) {
+  if (!element || typeof document === 'undefined' || typeof document.createTreeWalker !== 'function') {
+    return String(element && element.textContent ? element.textContent : '');
+  }
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, null);
+  const parts = [];
+  let node = walker.nextNode();
+  while (node) {
+    const parent = node.parentElement;
+    if (parent && !parent.closest(NON_PROSE)) parts.push(node.nodeValue || '');
+    node = walker.nextNode();
+  }
+  // No synthetic separator: `textContent` did not insert one, and a word split
+  // across inline elements must not gain a space.
+  return parts.join('');
+}
+
+/**
  * The nearest heading that encloses the block, as a reader would name it.
  *
  * A CSS selector ("li.hidden") tells a reviewer nothing — it may not even be
@@ -179,7 +225,7 @@ export function collectTextBlocks(options = {}) {
   if (selection.length >= MIN_SELECTION) {
     const blocks = [{
       label: 'selection',
-      text: selection.slice(0, textLimit),
+      text: cleanProseText(selection).slice(0, textLimit),
       selection: true,
       element: null,
     }];
@@ -205,7 +251,9 @@ export function collectTextBlocks(options = {}) {
       skipped += 1;
       continue;
     }
-    const text = (nodes[index].textContent || '').replace(/\s+/g, ' ').trim();
+    // `textContent` is not enough: it includes script bodies and `<noscript>`
+    // markup. Read text nodes, then strip addresses.
+    const text = cleanProseText(proseOf(nodes[index]));
     if (text.length < minLength) continue;
     blocks.push({
       label: labelOf(nodes[index]),

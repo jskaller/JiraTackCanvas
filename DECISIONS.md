@@ -1395,6 +1395,28 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6. Phase 3 walks the tools themselves; the spelling attribute-scanning false positives are a separate correctness fix.
 
+### D87 — The text tools check prose, not source
+
+**Status:** Resolved (2026-12-02)
+
+**Question:** spelling reported `srcset`, `picture`, `source`, `static`, `bde` and `kamara` on a real page, with sentences that were literally `<picture><source srcset="/static/d1bc… 1x, /static/bde-kamara-2x.jpg 2x">`. Attributes are not text nodes, so where did they come from?
+
+**Cause:** `collectTextBlocks` read `element.textContent`. That is not "the text a reader sees":
+
+- With scripting on, a `<noscript>` fallback is a **raw text node**, so its `textContent` is the markup itself. A lazy-image fallback inside a `<p>`, `<li>` or `<td>` therefore arrived at the checker as prose. (A `<script>` body does the same for JS.)
+- A **visible URL** reached the tokeniser too, so `example`, `com`, `static`, `bde` and `kamara` were checked as words.
+
+**Resolution — one owner, `src/bookmarklet/qaText.js`:**
+- Blocks are built from **text nodes** via a `TreeWalker`, skipping subtrees of `script, style, noscript, template, svg, math, textarea, select, option, code, pre, kbd, samp`. Text nodes are joined without a synthetic separator, so a word split across inline elements does not gain a space.
+- `cleanProseText` then removes stray tags, absolute and relative URLs, and paths (`/static/x.jpg`, `static/x.jpg`). It is pure and unit-tested (`qaText.test.js`); `and/or` survives because a single segment with no extension is not a path.
+- Every text tool inherits this (spelling, grammar, readability, copy doc), because they share the collector.
+
+**Rejected alternatives:** filtering the *engine's* word list (too late — the sentence shown to the reviewer was still markup, and every tool would need the same filter); skipping only `noscript` (script bodies and visible URLs are the same class of non-prose); ignoring words that look like identifiers (guessing at a page's conventions rather than reading what is actually prose).
+
+**Evidence:** harness case `qa: markup and addresses are not spell-checked` injects the real failure shape — a `<noscript>` picture fallback plus a visible URL beside a genuine typo — and fails on the old `textContent` extraction (`rawHasMarkup: true`, findings present) while passing now (`recieve` still found, no `srcset`/`bde`/`kamara`). Unit tests cover markup, tags around real text, URLs, paths, `and/or` and ordinary prose.
+
+**Applies to:** `src/bookmarklet/qaText.js`, `src/bookmarklet/qaText.test.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
+
 ## How to update this file
 
 When a decision is resolved:
