@@ -1393,7 +1393,9 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Evidence:** harness asserts headline content and 20 px size with statistics in the collapsed body, Details toggling, the findings area growing when the panel gives it room (`max-height: none`), primary action `opacity: 1` with a ghost action `0 → 1` on focus, a batch row opening in the bar and marking itself current, and the row context `nowrap`/`hidden` while the bar's context carries no ellipsis.
 
-**Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6. Phase 3 walks the tools themselves; the spelling attribute-scanning false positives are a separate correctness fix.
+**Amended 2026-12-02 — the selected row is marked in the list.** Starting a review set the cursor but did not rebuild the rows, so the finding the reviewer clicked looked identical to every other finding: the mark was on the page and in the bar, but not in the list it was clicked in. `paintCurrent` sets `data-qa-current` on the row under the cursor, clears it from the rest, and scrolls it into view when the cursor moves; the row renders as a wash plus a 2 px outline, so the status colour on its left edge still reads. A harness assertion clicks a row, checks the wash and outline, then moves the cursor and checks the mark followed.
+
+**Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6. Phase 3 walks the tools themselves.
 
 ### D87 — The text tools check prose, not source
 
@@ -1414,6 +1416,8 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 **Rejected alternatives:** filtering the *engine's* word list (too late — the sentence shown to the reviewer was still markup, and every tool would need the same filter); skipping only `noscript` (script bodies and visible URLs are the same class of non-prose); ignoring words that look like identifiers (guessing at a page's conventions rather than reading what is actually prose).
 
 **Evidence:** harness case `qa: markup and addresses are not spell-checked` injects the real failure shape — a `<noscript>` picture fallback plus a visible URL beside a genuine typo — and fails on the old `textContent` extraction (`rawHasMarkup: true`, findings present) while passing now (`recieve` still found, no `srcset`/`bde`/`kamara`). Unit tests cover markup, tags around real text, URLs, paths, `and/or` and ordinary prose.
+
+**Amended 2026-12-02 — a line break separates words.** Text nodes were joined directly, so two *boxes* with no whitespace text node between them were welded: a card's `Read more` link followed by its block headline became `Read moreMontefiore`. Text is now read as boxes: a child whose computed display is not inline-level (or a `<br>`) contributes a space at each side, while inline children still join directly so `trans<em>forma</em>tive` stays one word. Display is memoised per collection pass. Consequence: a sentence that used to be welded is now different text, so its findings get new keys and any stored decision for the old key does not follow — correct, because the reviewer was judging a word that did not exist.
 
 **Applies to:** `src/bookmarklet/qaText.js`, `src/bookmarklet/qaText.test.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
 

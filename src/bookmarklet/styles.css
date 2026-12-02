@@ -2854,3 +2854,12 @@ body.jiratack-qa-docked #jiratack-sidebar {
   min-width: 0;
   padding-bottom: 0;
 }
+
+/* The finding under examination. A wash says "this one"; the outline says it
+   across the whole row, including the status colour on the left edge. */
+#jiratack-overlay .jt-finding-row[data-qa-current="true"] {
+  background: var(--jt-primary-wash);
+  outline: 2px solid var(--jt-primary);
+  outline-offset: -2px;
+  border-radius: 2px;
+}

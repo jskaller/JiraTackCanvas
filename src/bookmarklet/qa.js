@@ -889,6 +889,10 @@ export function createQaLauncher({
     activeToolId = null;
     detailState = null;
     if (reviewState) reviewDone();
+    rows.forEach((entry) => {
+      entry.paintedKey = null;
+      paintCurrent(entry);
+    });
     workspaceBar.hidden = true;
     workspaceBar.style.display = 'none';
     rows.forEach((entry) => {
@@ -2386,7 +2390,9 @@ export function createQaLauncher({
     const entry = reviewState ? reviewState.entry : null;
     reviewState = null;
     if (detailState && entry && detailState.entry === entry) detailState = null;
+    if (entry) entry.paintedKey = null;
     renderDetailBar();
+    if (entry) paintCurrent(entry);
     preview.highlightMark(null);
     if (entry) renderDecisionLine(entry);
   }
@@ -2569,8 +2575,10 @@ export function createQaLauncher({
       reviewBar.appendChild(keys);
     }
 
-    // The mark under review is the one drawn strongest on the page.
+    // The mark under review is the one drawn strongest on the page, and the
+    // row it belongs to is outlined in the list.
     if (reviewing) preview.highlightMark(row.number);
+    paintCurrent(entry);
   }
 
   /** Which row the bar is showing: a review queue first, then a selection. */
@@ -3182,6 +3190,33 @@ export function createQaLauncher({
     if (shown && !IMMEDIATE_TOOLS.has(entry.tool.id)) setOpen(false);
   }
 
+  /**
+   * Mark the row under examination in the list.
+   *
+   * Starting a review did not rebuild the rows, so the finding the reviewer
+   * clicked looked exactly like every other finding: the mark was on the page
+   * and in the bar, but not in the list it was clicked in.
+   */
+  function paintCurrent(entry) {
+    if (!entry) return;
+    (entry.rows || []).forEach((row) => {
+      const el = row.el;
+      if (!el || !el.isConnected) return;
+      if (!isCurrentRow(entry, row)) {
+        delete el.dataset.qaCurrent;
+        return;
+      }
+      el.dataset.qaCurrent = 'true';
+      if (entry.paintedKey === row.key) return;
+      entry.paintedKey = row.key;
+      try {
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      } catch (e) {
+        // Scrolling is an improvement, not a requirement.
+      }
+    });
+  }
+
   /** The row under the bar: a review cursor first, then a plain selection. */
   function isCurrentRow(entry, row) {
     if (reviewState && reviewState.entry === entry) return reviewState.key === row.key;
@@ -3205,10 +3240,7 @@ export function createQaLauncher({
     rowEl.dataset.qaDecision = decision;
     rowEl.dataset.qaKey = row.key;
     row.el = rowEl;
-    if (isCurrentRow(entry, row)) {
-      rowEl.dataset.qaCurrent = 'true';
-      rowEl.style.background = 'var(--jt-primary-wash)';
-    }
+    if (isCurrentRow(entry, row)) rowEl.dataset.qaCurrent = 'true';
 
     if (immediate && row.number) {
       const badge = document.createElement('span');

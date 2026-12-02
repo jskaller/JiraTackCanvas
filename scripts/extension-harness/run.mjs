@@ -1584,9 +1584,23 @@ async function main() {
             });
           }
           const first = (bar().querySelector('[data-qa-review-count]') || {}).textContent;
+          const currentRow = () => document.querySelector('[data-qa-rows="spelling"] [data-qa-current="true"]');
+          const selectedEl = currentRow();
+          const selectedStyle = selectedEl ? getComputedStyle(selectedEl) : null;
+          const selected = {
+            count: document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-current="true"]').length,
+            background: selectedStyle ? selectedStyle.backgroundColor : '',
+            outline: selectedStyle ? selectedStyle.outlineWidth : '',
+            text: selectedEl ? selectedEl.textContent.slice(0, 24) : '',
+          };
           panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
           await wait(150);
           const second = (document.querySelector('[data-qa-review-count]') || {}).textContent;
+          const movedEl = currentRow();
+          const moved = {
+            count: document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-current="true"]').length,
+            text: movedEl ? movedEl.textContent.slice(0, 24) : '',
+          };
           panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
           await wait(600);
           const addLabel = (document.querySelector('[data-qa-review-add]') || {}).textContent;
@@ -1607,6 +1621,8 @@ async function main() {
             barContext: barContext ? barContext.textContent : '',
             rowWhiteSpace: rowStyle.whiteSpace,
             rowOverflow: rowStyle.overflow,
+            selected,
+            moved,
           });
         })()`));
         record(
@@ -1622,7 +1638,14 @@ async function main() {
             && qaReview.rowWhiteSpace === 'nowrap'
             && qaReview.rowOverflow === 'hidden'
             && qaReview.barContext.length > 0
-            && !/\u2026/.test(String(qaReview.barContext)),
+            && !/\u2026/.test(String(qaReview.barContext))
+            // The finding under examination is marked in the list as well as
+            // on the page, and the mark follows the cursor.
+            && qaReview.selected.count === 1
+            && qaReview.selected.background !== 'rgba(0, 0, 0, 0)'
+            && parseFloat(qaReview.selected.outline) >= 2
+            && qaReview.moved.count === 1
+            && qaReview.moved.text !== qaReview.selected.text,
           JSON.stringify(qaReview),
         );
 
@@ -2537,6 +2560,22 @@ async function main() {
                 'See https://example.com/static/bde-kamara.html for the generic and/or specific advice.',
               ));
               document.body.appendChild(block);
+
+              // The real shape: the link text and the headline are separate
+              // boxes with no text node between them, so textContent produced
+              // "Read moreMontefiore".
+              const card = document.createElement('a');
+              card.id = 'boundary-card';
+              card.href = '#';
+              card.appendChild(document.createTextNode('Read more'));
+              const headline = document.createElement('span');
+              headline.style.display = 'block';
+              // Lower case on purpose: a capitalised word mid-sentence is
+              // treated as a name and skipped, which would hide the block
+              // instead of testing the boundary.
+              headline.textContent = 'Montefiore Einstein Orthopedic Surgery physcians';
+              card.appendChild(headline);
+              document.body.appendChild(card);
             }
             const run = document.querySelector('[data-qa-run="spelling"]');
             if (!run) return JSON.stringify({ ok: false, reason: 'no-run' });
@@ -2695,9 +2734,13 @@ async function main() {
         const qaMarkup = JSON.parse(await page.evaluate(`(() => {
           const block = document.getElementById('markup-fallbacks');
           const rows = document.querySelector('[data-qa-rows="spelling"]');
+          const card = document.getElementById('boundary-card');
           return JSON.stringify({
             rawHasMarkup: /srcset/.test(String(block ? block.textContent : '')),
             rows: rows ? rows.textContent : '',
+            cardText: card ? card.textContent : '',
+            cardInner: card ? card.innerText : '',
+            cardRects: card ? card.getClientRects().length : null,
           });
         })()`));
         record(
@@ -2706,6 +2749,23 @@ async function main() {
             && !/srcset|d1bc2e4b|bde|kamara/.test(String(qaMarkup.rows))
             && /recieve/.test(String(qaMarkup.rows)),
           JSON.stringify({ rawHasMarkup: qaMarkup.rawHasMarkup, rows: String(qaMarkup.rows).slice(0, 160) }),
+        );
+
+        // Two boxes on separate lines are two words: a missing text node
+        // between "Read more" and the headline must not weld them together.
+        record(
+          'qa: a line break between boxes separates words',
+          /Read more Montefiore/.test(String(qaMarkup.rows))
+            && /physcians/.test(String(qaMarkup.rows))
+            && !/moreMontefiore/.test(String(qaMarkup.rows)),
+          JSON.stringify({
+            found: String(qaMarkup.rows).match(/Read more[^\u201d]{0,40}/),
+            cardText: qaMarkup.cardText,
+            cardInner: qaMarkup.cardInner,
+            cardRects: qaMarkup.cardRects,
+            checked: /physcians/.test(String(qaMarkup.rows)),
+            sample: String(qaMarkup.rows).slice(0, 300),
+          }),
         );
 
         // One label that flips (D82): after a completed run the same button

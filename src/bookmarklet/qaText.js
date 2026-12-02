@@ -30,7 +30,18 @@ const MIN_SELECTION = 8;
  * the same reason; `code`, `pre` and friends are technical content where a
  * dictionary word list does not apply.
  */
-const NON_PROSE = 'script, style, noscript, template, svg, math, textarea, select, option, code, pre, kbd, samp';
+const NON_PROSE = new Set([
+  'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'MATH',
+  'TEXTAREA', 'SELECT', 'OPTION', 'CODE', 'PRE', 'KBD', 'SAMP',
+]);
+
+// Display values that do not start a new box. Everything else is a boundary,
+// so "Read more" (a link) followed by a block headline is two words — with
+// `textContent` the two boxes were welded into "Read moreMontefiore".
+const INLINE_LEVEL = new Set([
+  'inline', 'inline-block', 'inline-flex', 'inline-grid', 'inline-table',
+  'contents', 'ruby', 'ruby-base', 'ruby-text', 'ruby-text-container',
+]);
 
 // A stray tag, a URL, or a path. Attribute values only ever reach here as
 // markup text or as a visible URL; neither is something to spell-check.
@@ -48,21 +59,51 @@ export function cleanProseText(text) {
     .trim();
 }
 
-/** The text nodes of an element, excluding the ones that are not prose. */
-function proseOf(element) {
-  if (!element || typeof document === 'undefined' || typeof document.createTreeWalker !== 'function') {
+/** Computed display, memoised for one collection pass (it forces layout). */
+function displayOf(element, cache) {
+  if (!element) return 'inline';
+  if (cache.has(element)) return cache.get(element);
+  let display = 'inline';
+  try {
+    display = window.getComputedStyle(element).display || 'inline';
+  } catch (e) {
+    display = 'inline';
+  }
+  cache.set(element, display);
+  return display;
+}
+
+/**
+ * The text of an element as boxes, not as a character stream.
+ *
+ * Text nodes inside inline boxes join directly, so a word split by `<em>` stays
+ * one word; a block-level box (or a `<br>`) is a boundary, so two lines are two
+ * words. Elements that are not prose are skipped entirely.
+ */
+function proseOf(element, cache) {
+  if (!element || typeof document === 'undefined') {
     return String(element && element.textContent ? element.textContent : '');
   }
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, null);
   const parts = [];
-  let node = walker.nextNode();
-  while (node) {
-    const parent = node.parentElement;
-    if (parent && !parent.closest(NON_PROSE)) parts.push(node.nodeValue || '');
-    node = walker.nextNode();
-  }
-  // No synthetic separator: `textContent` did not insert one, and a word split
-  // across inline elements must not gain a space.
+  const visit = (node, root) => {
+    if (node.nodeType === 3) {
+      parts.push(node.nodeValue || '');
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const tag = node.tagName;
+    if (!root && NON_PROSE.has(tag)) return;
+    if (tag === 'BR') {
+      parts.push(' ');
+      return;
+    }
+    const block = root ? false : !INLINE_LEVEL.has(displayOf(node, cache));
+    if (!root && displayOf(node, cache) === 'none') return;
+    if (block) parts.push(' ');
+    for (let child = node.firstChild; child; child = child.nextSibling) visit(child, false);
+    if (block) parts.push(' ');
+  };
+  visit(element, true);
   return parts.join('');
 }
 
@@ -234,6 +275,7 @@ export function collectTextBlocks(options = {}) {
   }
 
   const blocks = [];
+  const displayCache = new Map();
   let skipped = 0;
   let scanned = 0;
   const nodes = document.body ? document.body.querySelectorAll(selector) : [];
@@ -253,7 +295,7 @@ export function collectTextBlocks(options = {}) {
     }
     // `textContent` is not enough: it includes script bodies and `<noscript>`
     // markup. Read text nodes, then strip addresses.
-    const text = cleanProseText(proseOf(nodes[index]));
+    const text = cleanProseText(proseOf(nodes[index], displayCache));
     if (text.length < minLength) continue;
     blocks.push({
       label: labelOf(nodes[index]),
