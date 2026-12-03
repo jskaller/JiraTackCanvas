@@ -1410,6 +1410,39 @@ async function main() {
           JSON.stringify({ ...qaDictAdd, dictionary: servers.state.qaDictionary }),
         );
 
+        // The dock can also take a word the page never flagged: a product name
+        // known before a run. Adding is a reviewing act; removing is not (D88).
+        const qaTermTyped = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const open = document.querySelector('[data-qa-dicts]');
+          if (!open) return JSON.stringify({ ok: false, reason: 'no-menu-button' });
+          open.click();
+          await wait(80);
+          const input = document.querySelector('[data-qa-term-input]');
+          const add = document.querySelector('[data-qa-term-add]');
+          if (!input || !add) return JSON.stringify({ ok: false, reason: 'no-term-control' });
+          input.value = 'Montefiore';
+          add.click();
+          for (let attempt = 0; attempt < 60; attempt += 1) {
+            const note = document.querySelector('[data-qa-term-note]');
+            if (note && !note.hidden && /Montefiore/.test(note.textContent)) {
+              const count = (document.querySelector('[data-qa-term-count]') || {}).textContent || '';
+              document.body.click();
+              return JSON.stringify({ ok: true, note: note.textContent, count });
+            }
+            await wait(100);
+          }
+          return JSON.stringify({ ok: false, reason: 'timeout' });
+        })()`));
+        record(
+          'qa: a word can be typed into Custom Terms from the dock',
+          qaTermTyped.ok === true
+            && /Custom Terms \(\d+\)/.test(String(qaTermTyped.count))
+            && Array.isArray(servers.state.qaDictionary)
+            && servers.state.qaDictionary.some((entry) => entry.word === 'montefiore'),
+          JSON.stringify({ ...qaTermTyped, dictionary: servers.state.qaDictionary }),
+        );
+
         const qaDictRerun = JSON.parse(await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
           const run = document.querySelector('[data-qa-run="spelling"]');
@@ -1510,7 +1543,11 @@ async function main() {
             && Array.isArray(auditSkipped)
             && auditSkipped.includes(qaAudit.word)
             && Array.isArray(servers.state.qaDictionary)
-            && servers.state.qaDictionary.length === 0
+            // Undo removes that word, and only that word: another term added
+            // earlier stays (D88 makes removal admin-only, but a removal is
+            // still targeted).
+            && !servers.state.qaDictionary.some((entry) => entry.word === qaAudit.word)
+            && servers.state.qaDictionary.some((entry) => entry.word === 'montefiore')
             && qaAudit.rowsAfter > 0,
           JSON.stringify({ audit: qaAudit, skippedOnTicket: auditSkipped, dictionary: servers.state.qaDictionary }),
         );
@@ -2865,6 +2902,21 @@ async function main() {
             checked: /physcians/.test(String(qaMarkup.rows)),
             sample: String(qaMarkup.rows).slice(0, 300),
           }),
+        );
+
+        // en-GB is a shipped variant, not a fallback: its own dictionary and
+        // the shared supplement mean British spellings and modern words are
+        // not flagged, while a real typo still is.
+        const qaGb = await spellingOn('/en-gb');
+        record(
+          'qa: a British page is checked with the UK dictionary',
+          qaGb.ok === true
+            && qaGb.kind === 'done'
+            && /Language: English \(UK\)/.test(String(qaGb.language))
+            && /"recieve"/.test(String(qaGb.text))
+            // The sentence is the context; a finding is the quoted word.
+            && !/"(orthopaedic|prioritise|paediatric|transformative)"/i.test(String(qaGb.text)),
+          JSON.stringify(qaGb),
         );
 
         // One label that flips (D82): after a completed run the same button

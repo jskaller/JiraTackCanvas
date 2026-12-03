@@ -30,7 +30,11 @@ test('the dictionary is read, extended and pruned', async () => {
   assert.equal(again.data.words.length, 1);
   assert.equal(again.data.words[0].addedBy, 'acc-qa');
 
-  const removed = await qaDictionary({ op: 'remove', word: 'Montefiore' }, reviewer());
+  // Removing is admin-only: it changes what every reviewer sees (D88).
+  const blocked = await qaDictionary({ op: 'remove', word: 'Montefiore' }, reviewer());
+  assert.equal(blocked.error.code, 'INSUFFICIENT_SCOPE');
+
+  const removed = await qaDictionary({ op: 'remove', word: 'Montefiore' }, reviewer({ isAdmin: true }));
   assert.deepEqual(removed.data.words, []);
 });
 
@@ -57,7 +61,7 @@ test('a CSV import reports what it did', async () => {
   const result = await qaDictionary({
     op: 'import',
     csv: 'word,definition\nMontefiore,Health system\nTaxol,Drug\n"two words",Phrase\n',
-  }, reviewer());
+  }, reviewer({ isAdmin: true }));
 
   assert.equal(result.ok, true);
   assert.equal(result.data.added, 2);

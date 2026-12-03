@@ -37,7 +37,7 @@ test('an admin sees the list and the canvas switch', async () => {
   assert.deepEqual(empty.data.words, []);
 });
 
-test('a QA seat can edit terms; a plain user cannot', async () => {
+test('a QA seat can add terms but only an admin can remove them', async () => {
   const canvas = await seedCanvas();
 
   const denied = await addCanvasQaTerm(USER_CONTEXT, { canvasKey: canvas.key, word: 'Montefiore' });
@@ -55,7 +55,12 @@ test('a QA seat can edit terms; a plain user cannot', async () => {
   assert.equal(added.data.words[0].addedBy, 'acc-user');
   assert.equal(added.data.words[0].definition, 'Health system');
 
-  const removed = await removeCanvasQaTerm(USER_CONTEXT, { canvasKey: canvas.key, word: 'Montefiore' });
+  // Removal changes what every reviewer sees and is the way a hidden flag
+  // comes back: admin-only (D88).
+  const blockedRemove = await removeCanvasQaTerm(USER_CONTEXT, { canvasKey: canvas.key, word: 'Montefiore' });
+  assert.equal(blockedRemove.error.code, 'INSUFFICIENT_SCOPE');
+
+  const removed = await removeCanvasQaTerm(ADMIN_CONTEXT, { canvasKey: canvas.key, word: 'Montefiore' });
   assert.equal(removed.ok, true);
   assert.deepEqual(removed.data.words, []);
 });
@@ -111,7 +116,7 @@ test('the language is chosen per canvas and must exist', async () => {
 
   const before = await getCanvasQaTerms(ADMIN_CONTEXT, { canvasKey: canvas.key });
   assert.equal(before.data.language, 'auto');
-  assert.deepEqual(before.data.languages.map((item) => item.id), ['en', 'es']);
+  assert.deepEqual(before.data.languages.map((item) => item.id), ['en', 'en-GB', 'es']);
 
   const set = await setCanvasQaLanguage(ADMIN_CONTEXT, { canvasKey: canvas.key, language: 'es' });
   assert.equal(set.data.language, 'es');
@@ -128,7 +133,7 @@ test('languages come from the build, not from uploads', async () => {
   const data = await getCanvasQaTerms(ADMIN_CONTEXT, { canvasKey: canvas.key });
   // Only the bundled dictionaries are selectable, and the list is generated
   // from the shared registry so it cannot drift (D79).
-  assert.deepEqual(data.data.languages.map((item) => item.id), ['en', 'es']);
+  assert.deepEqual(data.data.languages.map((item) => item.id), ['en', 'en-GB', 'es']);
   assert.equal(data.data.languages.every((item) => item.bundled === true), true);
 
   const unsupported = await setCanvasQaLanguage(ADMIN_CONTEXT, { canvasKey: canvas.key, language: 'fr' });
@@ -138,7 +143,7 @@ test('languages come from the build, not from uploads', async () => {
 test('QA settings list the shared objects without a canvas', async () => {
   const result = await getQaSettings(ADMIN_CONTEXT);
   assert.equal(result.ok, true);
-  assert.deepEqual(result.data.languages.slice(0, 2).map((item) => item.id), ['en', 'es']);
+  assert.deepEqual(result.data.languages.map((item) => item.id), ['en', 'en-GB', 'es']);
   assert.ok(result.data.packs.length >= 2);
   assert.ok(Array.isArray(result.data.words));
 });
@@ -174,6 +179,11 @@ test('a QA user can add a glossary, and it appears in QA settings and on a canva
   const set = await setCanvasQaPacks(USER_CONTEXT, { canvasKey: canvas.key, packs: [glossaryId] });
   assert.deepEqual(set.data.packs, [glossaryId]);
 
+  // A QA seat can add a glossary; removing one is admin-only (D88). An admin
+  // still cannot delete one a canvas is using.
   const blocked = await deleteQaGlossary(USER_CONTEXT, { id: glossaryId });
-  assert.match(String(blocked.error.message), /1 canvas use this glossary/);
+  assert.equal(blocked.error.code, 'INSUFFICIENT_SCOPE');
+
+  const inUse = await deleteQaGlossary(ADMIN_CONTEXT, { id: glossaryId });
+  assert.match(String(inUse.error.message), /1 canvas use this glossary/);
 });

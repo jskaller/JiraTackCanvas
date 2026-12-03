@@ -2044,6 +2044,81 @@ export function createQaLauncher({
     menu.style.cssText = 'position:absolute;right:0;top:100%;z-index:40;width:280px;padding:8px;border:1px solid var(--jt-border);border-radius:6px;background:var(--jt-surface);box-shadow:0 8px 20px rgba(9,30,66,.22);font-size:var(--jt-text-xs);color:var(--jt-text);';
     menu.addEventListener('click', (event) => event.stopPropagation());
 
+    // Custom Terms is the one installation-wide write a reviewer can make from
+    // here. It is shared with every canvas, so it is labelled as such and sits
+    // apart from the per-page overrides below. Removing or importing is
+    // admin-only and stays in QA settings (D88).
+    const termsLabel = document.createElement('div');
+    termsLabel.dataset.qaTermCount = 'true';
+    termsLabel.textContent = `Custom Terms (${dictionaryWords.length})`;
+    termsLabel.style.cssText = 'font-weight:700;margin-bottom:3px;';
+
+    const termRow = document.createElement('div');
+    termRow.style.cssText = 'display:flex;gap:4px;';
+
+    const termInput = document.createElement('input');
+    termInput.type = 'text';
+    termInput.dataset.qaTermInput = 'true';
+    termInput.placeholder = 'Add a word or product name';
+    termInput.maxLength = 40;
+    termInput.style.cssText = 'flex:1 1 auto;min-width:0;padding:3px 5px;border:1px solid var(--jt-border);border-radius:3px;font:inherit;';
+    termInput.addEventListener('click', (event) => event.stopPropagation());
+    termInput.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        addCustomTerm();
+      }
+    });
+
+    const termNote = document.createElement('div');
+    termNote.dataset.qaTermNote = 'true';
+    termNote.hidden = true;
+    termNote.style.cssText = 'margin-top:4px;color:var(--jt-text-faint);';
+
+    async function addCustomTerm() {
+      const word = termInput.value.trim();
+      if (!word || !dictionary || typeof dictionary.add !== 'function') return;
+      termAdd.disabled = true;
+      try {
+        setDictionary(await dictionary.add(word));
+        // The flags it produced are now accepted: clear them from this run so
+        // the count and the rows agree with what the checker will do next.
+        dropWord(word, 'dictionary');
+        termInput.value = '';
+        termsLabel.textContent = `Custom Terms (${dictionaryWords.length})`;
+        termNote.hidden = false;
+        termNote.textContent = `"${word}" is correct everywhere on this site.`;
+      } catch (e) {
+        termNote.hidden = false;
+        termNote.textContent = `Could not add "${word}".`;
+      } finally {
+        termAdd.disabled = false;
+      }
+    }
+
+    const termAdd = qaButton({
+      label: 'Add',
+      dataset: { qaTermAdd: 'true' },
+      onClick: () => addCustomTerm(),
+    });
+    termAdd.style.minHeight = '24px';
+
+    const termHint = document.createElement('div');
+    termHint.textContent = 'Shared with every canvas.';
+    termHint.style.cssText = 'margin-top:3px;color:var(--jt-text-faint);';
+
+    termRow.appendChild(termInput);
+    termRow.appendChild(termAdd);
+    menu.appendChild(termsLabel);
+    menu.appendChild(termRow);
+    menu.appendChild(termNote);
+    menu.appendChild(termHint);
+
+    const divider = document.createElement('div');
+    divider.style.cssText = 'margin:9px 0;height:1px;background:var(--jt-border);';
+    menu.appendChild(divider);
+
     const langLabel = document.createElement('div');
     langLabel.textContent = 'Language for this page';
     langLabel.style.cssText = 'font-weight:700;margin-bottom:3px;';

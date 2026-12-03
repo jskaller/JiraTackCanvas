@@ -17,6 +17,14 @@ export const LANGUAGES = [
     licence: 'MIT AND BSD',
   },
   {
+    id: 'en-GB',
+    name: 'English (UK)',
+    nativeName: 'English (UK)',
+    bundled: true,
+    version: 2020,
+    licence: 'public domain, BSD and MIT (SCOWL 2020.12.07)',
+  },
+  {
     id: 'es',
     name: 'Spanish',
     nativeName: 'Espa\u00f1ol',
@@ -26,18 +34,35 @@ export const LANGUAGES = [
   },
 ];
 
-const BY_ID = new Map(LANGUAGES.map((language) => [language.id, language]));
+const BY_ID = new Map(LANGUAGES.map((language) => [language.id.toLowerCase(), language]));
 
-/** `es-MX` → `es`, `en-GB` → `en`; anything unknown → ''. */
+/** The region matters for English: en-GB is a different dictionary. */
+const ALIASES = new Map([
+  ['en-us', 'en'],
+  ['en', 'en'],
+  ['es', 'es'],
+]);
+
+/**
+ * `es-MX` → `es`, `en-US` → `en`, `en-GB` → `en-GB`; anything unknown → ''.
+ *
+ * A variant is only preserved when this build ships it, so an `en-AU` page is
+ * checked with the American list rather than silently treated as British or
+ * skipped.
+ */
 export function normaliseLanguage(value) {
-  const raw = String(value == null ? '' : value).trim().toLowerCase();
+  const raw = String(value == null ? '' : value).trim().toLowerCase().replace('_', '-');
   if (!raw) return '';
+  if (ALIASES.has(raw)) return ALIASES.get(raw);
+  if (BY_ID.has(raw)) return BY_ID.get(raw).id;
   const base = raw.split(/[-_]/)[0];
   return /^[a-z]{2,3}$/.test(base) ? base : '';
 }
 
 export function languageOf(id) {
-  return BY_ID.get(normaliseLanguage(id)) || null;
+  // The map is keyed by lower case, while `normaliseLanguage` returns the
+  // canonical id (`en-GB`), so the lookup must fold case too.
+  return BY_ID.get(String(normaliseLanguage(id)).toLowerCase()) || null;
 }
 
 /**

@@ -886,15 +886,14 @@ raise, and how does changing it behave?
    ignore list, which had the same effect and would have been a second audit trail. A CSV import
    is a bulk add to the same list, not a second object.
 7. **Per-page dictionaries are a reviewing act.** The dock's *Dictionaries…* control overrides the language and glossaries for the page being reviewed, marked `(manual)`, reset by *Canvas defaults*, and discarded on navigation. It never writes to the canvas; a page in another language is a property of the page, not something to reconfigure the canvas for.
-8. **Site-level objects live in QA settings; the canvas only applies them.** Custom Terms, language
-   packs (including uploads) and the sector-pack catalogue are edited on a QA settings page in the
-   dashboard, visible to admins and QA-seat users, with language upload/delete admin-only. The
-   canvas Words tab holds only its own choices (language, Custom Terms switch, pack ticks) and links
-   to the settings page. This removes the earlier oddity of installing a global language from one
-   canvas page, where the controls would vanish if that canvas were deleted. Custom Terms are read, added,
-   removed, imported and switched on the Jira canvas page (Words tab), by an admin or a holder of
-   a QA seat. The dock shows a read-only summary; the finding menu and the audit remain the places
-   to add or remove a term at the moment it is noticed.
+8. **Site-level objects live in QA settings; the canvas only applies them.** Custom Terms, the
+   sector-pack catalogue and custom glossaries are edited on the QA settings page in the dashboard
+   (`#/qa`), visible to admins and QA-seat users. Languages are not edited at all: the build ships
+   `en`, `en-GB` and `es` and the catalogue is code (D79, D88), so QA settings shows them read-only.
+   The canvas Words tab holds only its own choices (language, Custom Terms switch, pack ticks) and
+   links to QA settings. The dock can **add** a term (from a finding, or typed into its
+   *Dictionaries…* menu) because that is the reviewing act; **remove and import are admin-only**
+   (D89), and the dock never offers them.
 9. **Glossaries are data, enabled per canvas.** Provided packs and customer-uploaded glossaries are
    the same object: a named word list, installation-wide, enabled per canvas, checked before the
    dictionary. The customer-uploaded form is a "custom glossary". A pack is a versioned word list served from the
@@ -1431,6 +1430,48 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 **Amended 2026-12-02 — a line break separates words.** Text nodes were joined directly, so two *boxes* with no whitespace text node between them were welded: a card's `Read more` link followed by its block headline became `Read moreMontefiore`. Text is now read as boxes: a child whose computed display is not inline-level (or a `<br>`) contributes a space at each side, while inline children still join directly so `trans<em>forma</em>tive` stays one word. Display is memoised per collection pass. Consequence: a sentence that used to be welded is now different text, so its findings get new keys and any stored decision for the old key does not follow — correct, because the reviewer was judging a word that did not exist.
 
 **Applies to:** `src/bookmarklet/qaText.js`, `src/bookmarklet/qaText.test.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
+
+### D88 — The dictionary data: keep the official list, add a supplement and a UK variant
+
+**Status:** Resolved (2026-12-03)
+
+**Question:** spelling flagged valid words (`transformative`, `scalable`, `onboarding`, `roadmap`, `orthopaedic`) on real pages. Should the base English dictionary be replaced?
+
+**What the base actually is:** the official **SCOWL `en_US` 2020.12.07** (size 60), byte-size identical to LibreOffice's `en_US.dic` and licensed public-domain/BSD/MIT. The gaps are not the engine: `transform` carries `BSZGMDR` but not `V`, so the `-ive` rule in the `.aff` cannot derive `transformative`, while `create/KADSGNV` derives `creative`. A bigger *list* does not fix a missing *flag*.
+
+**Measured with `scripts/lexicon-score.mjs`** — four fixed lists (general prose must stay complete, modern vocabulary is the win, a typo list must stay unknown, names informational). A candidate that accepts a listed typo is disqualified, because a QA gate that approves `recieve` is worse than one that flags a rare valid word:
+
+| Candidate | Modern | Typos accepted | Size | Parse |
+| --- | --- | --- | --- | --- |
+| SCOWL `en_US` (current) | 25/50 | 0/48 | 542 KB | ~60 ms |
+| SCOWL `en_US-large` (size 70) | n/a | n/a | — | — |
+| LibreOffice `en_GB` | 42/50 | **1 (`calender`)** | 1245 KB | ~410 ms |
+| SCOWL `en_GB-ise` (built with SCOWL's own tooling) | 30/50 | 0/48 | 542 KB | ~50 ms |
+| `en_US` + supplement | **50/50** | **0/48** | 543 KB | ~50 ms |
+
+`en_US-large` is not in LibreOffice's repository and must be generated; its own README warns it is less carefully checked and accepts words such as `ort` and `calender` — the typo list is the guard that ruled it out as a replacement. LibreOffice's `en_GB` is **LGPL**, and inlining an LGPL data file into a bundle is a licensing question not worth taking for a variant we can generate permissively.
+
+**Resolution:**
+- Keep the official `en_US` as the base.
+- Add **`en-GB`** (SCOWL `en_GB-ise`, built with SCOWL's `make-hunspell-dict`, same permissive licence) as a third bundled language, not as a replacement. It keeps its region through `normaliseLanguage`; other `en-*` locales use the US list.
+- Ship `en.supplement.dic`, a plain personal dictionary loaded with `nspell.personal()` for both English variants. It contains the modern/domain words the base lacks and no variant-specific invention. `spell.dictionary()` was tried and **rejected**: in nspell 2.1.5 it makes every word correct once called, which the scorer caught.
+- `scripts/lexicon-score.mjs` stays as the evidence tool: a candidate dictionary is judged on coverage, false negatives, size and parse time, not on a hunch.
+
+**Rejected:** replacing the base with a larger list (trades false positives for silently accepted typos); LGPL `en_GB` (licence obligation for no functional gain); runtime suffix-stripping (measured earlier: accepted 3 of 50 real typos); a paid dictionary (not on the table).
+
+**Applies to:** `src/extension/dictionary/*`, `src/extension/spelling-entry.js`, `src/shared/languages.js`, `scripts/lexicon-score.mjs`; SPEC §10.6.
+
+### D89 — Custom Terms: any seat holder may add, only an admin may remove
+
+**Status:** Resolved (2026-12-03)
+
+**Question:** the shared word list was writable by any QA-seat holder for every operation. Adding a word is the reviewing act the finding menu exists for; removing one, or importing a file over the list, changes what every reviewer sees and is the only way to bring a hidden flag back.
+
+**Resolution:** `add` stays open to any holder of the pack (`claims.qaAvailable`). `remove`, `import` and glossary deletion require **admin**: the webtrigger checks `claims.isAdmin` (resolved at issuance, D21), the dashboard uses `requireAdmin`, and QA settings hides Remove/Import/Delete from non-admins. Adding a glossary remains a seat-holder act (it is additive and attributed); deleting one is admin-only.
+
+**Also:** the front end gained the missing way to add a word the page never flagged — a **Custom Terms** box in the dock's *Dictionaries…* menu (typed, shared with every canvas, existing flags cleared from the current run). QA settings remains the only place to remove, import and manage glossaries.
+
+**Applies to:** `src/webtrigger/actions/qaDictionary.js`, `src/resolvers/actions/admin.js`, `src/custom-ui/dashboard/components/QaSettings.jsx`, `src/bookmarklet/qa.js`; CONTRACTS §3.18, SPEC §10.6.
 
 ## How to update this file
 

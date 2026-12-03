@@ -22,6 +22,7 @@ import {
 export default function QaSettings({ isAdmin, onBack }) {
   const [words, setWords] = useState([]);
   const [packs, setPacks] = useState([]);
+  const [languages, setLanguages] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [note, setNote] = useState(null);
@@ -47,6 +48,7 @@ export default function QaSettings({ isAdmin, onBack }) {
       if (result && result.ok && result.data) {
         setWords(result.data.words || []);
         setPacks(result.data.packs || []);
+        setLanguages(result.data.languages || []);
       } else {
         setError(messageOf(result, 'QA settings could not be loaded.'));
       }
@@ -224,19 +226,22 @@ export default function QaSettings({ isAdmin, onBack }) {
                 <span className="jt-url-count">
                   {[term.addedBy || 'unknown', term.source || 'manual'].join(' \u00b7 ')}
                 </span>
-                <button
-                  type="button"
-                  className="jt-link-button"
-                  disabled={busy}
-                  onClick={() => handleRemoveWord(term.word)}
-                >
-                  Remove
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="jt-link-button"
+                    disabled={busy}
+                    onClick={() => handleRemoveWord(term.word)}
+                  >
+                    Remove
+                  </button>
+                )}
               </div>
             ))
           )}
         </div>
 
+        {isAdmin && (
         <label className="jt-form-field">
           <span>Import a glossary (CSV: word,definition)</span>
           <input type="file" accept=".csv,text/csv" onChange={handleImportFile} />
@@ -250,6 +255,8 @@ export default function QaSettings({ isAdmin, onBack }) {
             }}
           />
         </label>
+        )}
+        {isAdmin && (
         <div className="jt-rename-row">
           <button type="button" disabled={busy || !importText.trim()} onClick={() => handleImport(true)}>
             Preview
@@ -257,7 +264,7 @@ export default function QaSettings({ isAdmin, onBack }) {
           <button type="button" disabled={busy || !importText.trim()} onClick={() => handleImport(false)}>
             Import
           </button>
-        </div>
+        </div>)}
         {importReport && (
           <p className="jt-muted">
             {`${importReport.added} added \u00b7 ${importReport.duplicates} already there`}
@@ -270,6 +277,32 @@ export default function QaSettings({ isAdmin, onBack }) {
             {importReport.preview ? ' \u2014 preview only' : ''}
           </p>
         )}
+      </section>
+
+      <section className="jt-section">
+        <h3>Languages</h3>
+        <p className="jt-muted">
+          The dictionaries this build ships. A canvas picks one, and the dock can
+          override it for a single page. There is nothing to upload: a language that
+          is not listed here is not checked rather than checked as English.
+        </p>
+        <div className="jt-term-list">
+          {languages.length === 0 ? (
+            <div className="jt-muted">No languages reported.</div>
+          ) : (
+            languages.map((language) => (
+              <div className="jt-url-item" key={language.id}>
+                <span>
+                  <strong>{language.name}</strong>
+                  {` \u2014 ${language.id}`}
+                </span>
+                <span className="jt-url-count">
+                  {[`version ${language.version}`, language.licence].filter(Boolean).join(' \u00b7 ')}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
       </section>
 
       <section className="jt-section">
@@ -305,14 +338,16 @@ export default function QaSettings({ isAdmin, onBack }) {
                   <strong>{pack.name}</strong>
                   {` \u2014 ${pack.wordCount} words`}
                 </span>
-                <button
-                  type="button"
-                  className="jt-link-button"
-                  disabled={busy}
-                  onClick={() => handleDeleteGlossary(pack.id)}
-                >
-                  Remove
-                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="jt-link-button"
+                    disabled={busy}
+                    onClick={() => handleDeleteGlossary(pack.id)}
+                  >
+                    Remove
+                  </button>
+                )}
               </div>
             ))}
           </div>

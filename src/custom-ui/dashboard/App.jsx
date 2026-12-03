@@ -12,6 +12,7 @@ import CanvasTable from './components/CanvasTable';
 import CanvasCards from './components/CanvasCards';
 import CanvasDetail from './components/CanvasDetail';
 import QaSettings from './components/QaSettings';
+import { parseRoute } from './route.js';
 import CreateCanvasPanel from './components/CreateCanvasPanel';
 import BookmarkletModal from './components/BookmarkletModal';
 import ConfirmDialog from './components/ConfirmDialog';
@@ -31,19 +32,7 @@ function readView() {
 }
 
 function readRouteKey() {
-  const hash = String(window.location.hash || '');
-  // The installation-level QA settings are a route, not a canvas.
-  if (hash === '#/qa' || hash.startsWith('#/qa/')) return { key: null, tab: null, qa: true };
-  const prefix = '#/canvas/';
-  if (!hash.startsWith(prefix)) return { key: null, tab: null, qa: false };
-  const rest = hash.slice(prefix.length);
-  const [rawKey, tab] = rest.split('/');
-  try {
-    const key = decodeURIComponent(rawKey) || null;
-    return { key, tab: key && tab === 'fields' ? 'fields' : null, qa: false };
-  } catch (e) {
-    return { key: null, tab: null, qa: false };
-  }
+  return parseRoute(String(window.location.hash || ''));
 }
 
 /**
@@ -209,7 +198,7 @@ export default function App() {
   }
 
   function closeCanvas() {
-    window.location.hash = '';
+    window.location.hash = '#/canvases';
   }
 
   function handleUniversalBookmarklet() {
@@ -383,9 +372,9 @@ export default function App() {
           )}
         </div>
         <nav className="jt-anchors" aria-label="Sections">
-          <a href="#install">Install</a>
-          <a href="#canvases">Canvases</a>
-          <a href="#/qa">QA settings</a>
+          <a href="#/install" aria-current={route.view === 'install' ? 'page' : undefined}>Install</a>
+          <a href="#/canvases" aria-current={route.view === 'canvases' ? 'page' : undefined}>Canvases</a>
+          <a href="#/qa" aria-current={route.view === 'qa' ? 'page' : undefined}>QA settings</a>
         </nav>
       </header>
 
@@ -398,7 +387,7 @@ export default function App() {
 
       {error && <div className="jt-banner jt-banner-error">{error}</div>}
 
-      <section className="jt-section" id="install">
+      <section className="jt-section" id="install" hidden={route.view !== 'install'}>
         <h2>Install JiraTack</h2>
         <div className="jt-install-grid">
           <article className="jt-install-card">
@@ -477,18 +466,18 @@ export default function App() {
         </div>
       </section>
 
-      {route.qa && (
+      {route.view === 'qa' && (
         <section className="jt-section" id="qa">
           <QaSettings
             isAdmin={isAdmin}
             onBack={() => {
-              window.location.hash = '';
+              window.location.hash = '#/canvases';
             }}
           />
         </section>
       )}
 
-      <section className="jt-section" id="canvases" hidden={Boolean(route.qa)}>
+      <section className="jt-section" id="canvases" hidden={route.view !== 'canvases'}>
         {routedCanvas ? (
           <CanvasDetail
             canvas={routedCanvas}

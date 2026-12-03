@@ -195,7 +195,7 @@ export async function uploadQaGlossary(context, payload) {
 }
 
 export async function deleteQaGlossary(context, payload) {
-  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can remove a glossary.');
+  const denied = await requireAdmin(context, 'Only Jira admins can remove a glossary.');
   if (denied) return denied;
 
   const id = payload && typeof payload.id === 'string' ? payload.id.trim() : '';
@@ -239,7 +239,9 @@ export async function addCanvasQaTerm(context, payload) {
 }
 
 export async function removeCanvasQaTerm(context, payload) {
-  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can remove a term.');
+  // Removing a shared term changes what every reviewer sees, and is the one
+  // way to make a hidden flag come back: admin-only (D88).
+  const denied = await requireAdmin(context, 'Only Jira admins can remove a term.');
   if (denied) return denied;
 
   const word = payload && typeof payload.word === 'string' ? payload.word.trim() : '';
@@ -250,7 +252,8 @@ export async function removeCanvasQaTerm(context, payload) {
 }
 
 export async function importCanvasQaTerms(context, payload) {
-  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can import terms.');
+  // A bulk import is a bulk write to the shared list: admin-only (D88).
+  const denied = await requireAdmin(context, 'Only Jira admins can import terms.');
   if (denied) return denied;
 
   const csv = payload && typeof payload.csv === 'string' ? payload.csv : '';

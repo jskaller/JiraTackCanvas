@@ -629,6 +629,17 @@ body {
   color: #0c66e4;
 }
 
+/* One pill, one view: the active one says where you are. */
+.jt-anchors a[aria-current="page"] {
+  border-color: #0c66e4;
+  background: #0c66e4;
+  color: #ffffff;
+}
+
+.jt-anchors a[aria-current="page"]:hover {
+  color: #ffffff;
+}
+
 .jt-section {
   scroll-margin-top: 16px;
 }

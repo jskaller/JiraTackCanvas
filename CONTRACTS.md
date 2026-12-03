@@ -865,6 +865,21 @@ Success:  { ok: true, data: {
 - A storage failure after a successful write returns `ok` with a `warning`, rather than pretending
   the link was kept.
 
+### 3.17a Language catalogue — `selectableLanguages()` (D79, D88)
+
+```text
+Build-shipped ids: "en" (English, US), "en-GB" (English, UK), "es" (Spanish)
+Shape:             { id, name, nativeName, bundled: true, version, licence }
+```
+
+- The list is **code, not data**: the build ships the `.aff`/`.dic` pairs and the catalogue is
+  generated from `src/shared/languages.js`, so a canvas selector, the dock override and QA settings
+  cannot disagree.
+- `normaliseLanguage` keeps a region only when the build ships that variant (`en-GB` stays
+  `en-GB`; `en-AU` and `en-US` fall back to `en`). `languageOf` is case-insensitive.
+- There is no upload, delete or enable/disable. A language the build does not ship fails the scan
+  with a message instead of being checked as English (D79).
+
 ### 3.18 `qaDictionary` (D52) — Custom Terms
 
 ```text
@@ -896,6 +911,11 @@ Success:  { ok: true, data: {
   time. The report says `added`, `duplicates` and `rejected[{row, reason, value}]`; `dryRun`
   returns the same report without writing. Caps: 1 MB upload, 500 words, 40 chars per word.
 - `op: "setEnabled"` requires a canvas and writes the per-canvas switch.
+- `op: "add"` is a reviewing act: any seat holder with `qaAvailable` may add a word (it is the same
+  write as *Add to Custom Terms* on a finding). `op: "remove"` and `op: "import"` change what every
+  reviewer sees and are **admin-only**: `claims.isAdmin` must be true, else `INSUFFICIENT_SCOPE`
+  (D89). The dashboard enforces the same split server-side (`requireAdmin`), and hides the controls
+  from non-admins.
 - Guests never reach it; a missing `canvasId` on `setEnabled` → `BAD_REQUEST`.
 
 ### 3.19 `qaWordPacks` (D52) — sector packs

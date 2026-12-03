@@ -1,5 +1,6 @@
 import { errorResult } from '../../lib/errors.js';
 import { canAccessCanvas } from '../middleware/scope.js';
+import { claimsAreAdmin } from '../../lib/access.js';
 import {
   addDictionaryWord,
   importDictionaryCsv,
@@ -48,6 +49,13 @@ function validate(payload, claims) {
 
   if (op === 'setEnabled' && !canvasId) {
     return { error: errorResult('BAD_REQUEST', 'canvasId is required to change this for a canvas.') };
+  }
+  // Adding a word is a reviewing act any seat holder can take (it is the same
+  // write as "Add to Custom Terms" on a finding). Removing or bulk-importing
+  // the shared list is an admin act: it changes what everyone sees, and it is
+  // the way a hidden flag is brought back (D88).
+  if ((op === 'remove' || op === 'import') && !claimsAreAdmin(claims)) {
+    return { error: errorResult('INSUFFICIENT_SCOPE', 'Only Jira admins can change the shared list.') };
   }
   if ((op === 'add' || op === 'remove') && !word) {
     return { error: errorResult('BAD_REQUEST', 'A word is required.') };

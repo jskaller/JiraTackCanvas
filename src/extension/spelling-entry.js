@@ -21,6 +21,9 @@ import affEn from './dictionary/en.aff?raw';
 import dicEn from './dictionary/en.dic?raw';
 import affEs from './dictionary/es.aff?raw';
 import dicEs from './dictionary/es.dic?raw';
+import affEnGb from './dictionary/en-GB.aff?raw';
+import dicEnGb from './dictionary/en-GB.dic?raw';
+import supplementEn from './dictionary/en.supplement.dic?raw';
 
 // One instance per language, built the first time that language is used: a
 // reviewer checking English never pays for the Spanish dictionary, and vice
@@ -32,9 +35,17 @@ function engineFor(language) {
   // Bundled languages only. Anything else is an error rather than a silent
   // fall back to English, which would flag every word of a foreign page and
   // look like a broken checker (D79).
-  if (id === 'en' || id === 'es') {
+  if (id === 'en' || id === 'en-gb' || id === 'es') {
     if (engines.has(id)) return engines.get(id);
-    const spell = id === 'es' ? nspell(affEs, dicEs) : nspell(affEn, dicEn);
+    const spell = id === 'es'
+      ? nspell(affEs, dicEs)
+      : id === 'en-gb' ? nspell(affEnGb, dicEnGb) : nspell(affEn, dicEn);
+    // The base list is the official SCOWL en_US. It is carefully checked but
+    // its per-stem flags leave common modern words out (`transform` has no
+    // `V`, so `transformative` is unknown). The supplement adds exactly that
+    // layer; a personal dictionary is plain words, so it cannot make a
+    // misspelling correct (scripts/lexicon-score.mjs keeps it honest).
+    if (id !== 'es') spell.personal(supplementEn);
     engines.set(id, spell);
     return spell;
   }

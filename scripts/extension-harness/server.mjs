@@ -175,6 +175,19 @@ function pageServer() {
       return;
     }
 
+    if (url.pathname === '/en-gb') {
+      // British English: en-GB is a different dictionary from en-US, and both
+      // share the supplement for modern vocabulary.
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
+      res.end(`<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>Orthopaedic clinic</title></head>
+        <body>
+          <h1>Orthopaedic clinic</h1>
+          <p id="en-gb-copy">We prioritise transformative care for every paediatric patient; please recieve the details.</p>
+          <script nonce="abc" src="/page.js"></script>
+        </body></html>`);
+      return;
+    }
+
     if (url.pathname === '/inline') {
       // montefiore shape: inline allowed, no nonce, no default-src
       res.writeHead(200, {
