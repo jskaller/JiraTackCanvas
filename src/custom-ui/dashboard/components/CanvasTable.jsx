@@ -60,7 +60,7 @@ function Participants({ participants }) {
   );
 }
 
-export default function CanvasTable({ canvases, jiraBaseUrl, onOpenCanvas, onOpenFields, onOpenJira, onDelete, onArchive, archivedView }) {
+export default function CanvasTable({ canvases, jiraBaseUrl, onOpenCanvas, onOpenFields, onOpenJira, onDelete, onArchive, archivedView, onSelectFolder }) {
   const [expanded, setExpanded] = useState(() => new Set());
 
   function toggle(key) {
@@ -81,6 +81,7 @@ export default function CanvasTable({ canvases, jiraBaseUrl, onOpenCanvas, onOpe
       <thead>
         <tr>
           <th>Canvas</th>
+          <th>Folder</th>
           <th>Key</th>
           <th>Ticket</th>
           <th>Projects</th>
@@ -116,6 +117,16 @@ export default function CanvasTable({ canvases, jiraBaseUrl, onOpenCanvas, onOpe
                     title="Open canvas"
                   >
                     {canvas.canvasName}
+                  </button>
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    className="jt-folder-chip"
+                    title={canvas.folder ? `Show the ${canvas.folder} folder` : 'Show canvases with no folder'}
+                    onClick={() => onSelectFolder && onSelectFolder(canvas.folder || '')}
+                  >
+                    {canvas.folder || 'No folder'}
                   </button>
                 </td>
                 <td><span className="jt-chip">{canvas.canvasKey}</span></td>
@@ -177,7 +188,7 @@ export default function CanvasTable({ canvases, jiraBaseUrl, onOpenCanvas, onOpe
 
               {isExpanded && (
                 <tr className="jt-url-row">
-                  <td colSpan={9}>
+                  <td colSpan={10}>
                     <div className="jt-url-list">
                       <div className="jt-url-title">Pages ({urls.length})</div>
                       {urls.length === 0 ? (

@@ -21,7 +21,7 @@ function hostOf(url) {
   }
 }
 
-export default function CanvasCards({ canvases, archivedView, jiraBaseUrl, onOpenCanvas, onOpenFields, onOpenJira, onArchive, onDelete }) {
+export default function CanvasCards({ canvases, archivedView, jiraBaseUrl, onOpenCanvas, onOpenFields, onOpenJira, onArchive, onDelete, onSelectFolder }) {
   if (!canvases || canvases.length === 0) {
     return <div className="jt-empty">No canvases match.</div>;
   }
@@ -47,6 +47,17 @@ export default function CanvasCards({ canvases, archivedView, jiraBaseUrl, onOpe
             ) : (
               <span className="jt-card-title">{canvas.canvasName}</span>
             )}
+
+            <div className="jt-card-folder">
+              <button
+                type="button"
+                className="jt-folder-chip"
+                title={canvas.folder ? `Show the ${canvas.folder} folder` : 'Show canvases with no folder'}
+                onClick={() => onSelectFolder && onSelectFolder(canvas.folder || '')}
+              >
+                {canvas.folder || 'No folder'}
+              </button>
+            </div>
 
             <div className="jt-card-shot">
               {canvas.thumbnail ? (

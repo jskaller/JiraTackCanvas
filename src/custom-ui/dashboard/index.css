@@ -1172,40 +1172,215 @@ body {
 
 /* Folders (D43): an implicit label on each canvas, surfaced as a rail. */
 .jt-folder-rail {
+  position: sticky;
+  top: 12px;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 10px;
+  flex-direction: column;
+  gap: 2px;
+  max-height: calc(100vh - 160px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid #dfe1e6;
+  border-radius: 8px;
+  background: #fafbfc;
+}
+
+.jt-folder-filter {
+  margin-bottom: 4px;
 }
 
 .jt-folder {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border: 1px solid #dfe1e6;
-  border-radius: 999px;
-  background: #ffffff;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   color: #42526e;
   font: inherit;
   font-size: 12px;
+  text-align: left;
   cursor: pointer;
 }
 
 .jt-folder:hover {
-  border-color: #4c9aff;
+  background: #eef4ff;
 }
 
 .jt-folder-active {
   background: #e9f2ff;
-  border-color: #0c66e4;
   color: #0c66e4;
   font-weight: 600;
 }
 
+.jt-folder-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .jt-folder-count {
+  flex: 0 0 auto;
   color: #6b778c;
   font-variant-numeric: tabular-nums;
+}
+
+.jt-canvas-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+}
+
+.jt-canvas-actions .jt-muted {
+  font-size: 12px;
+}
+
+.jt-canvases-layout {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.jt-canvases-layout--plain {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.jt-canvases-content {
+  min-width: 0;
+}
+
+.jt-card-folder {
+  margin: 2px 0 8px;
+}
+
+.jt-folder-chip {
+  padding: 1px 7px;
+  border: 1px solid #dfe1e6;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #5e6c84;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.jt-folder-chip:hover {
+  border-color: #4c9aff;
+  color: #0c66e4;
+}
+
+/* The canvas tutorial: one line until it is opened. */
+.jt-tutorial {
+  margin: 0 0 14px;
+  border: 1px solid #dfe1e6;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.jt-tutorial > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-weight: 600;
+  color: #172b4d;
+  cursor: pointer;
+  list-style: none;
+}
+
+.jt-tutorial > summary::-webkit-details-marker {
+  display: none;
+}
+
+.jt-tutorial > summary::before {
+  content: "\25B8";
+  color: #0c66e4;
+}
+
+.jt-tutorial[open] > summary::before {
+  content: "\25BE";
+}
+
+.jt-tutorial-body {
+  padding: 0 14px 14px;
+}
+
+.jt-tutorial-body > .jt-muted {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.jt-tutorial-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin: 12px 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.jt-tutorial-steps li {
+  padding: 10px;
+  border: 1px solid #dfe1e6;
+  border-radius: 8px;
+  background: #fafbfc;
+}
+
+.jt-tutorial-steps svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 8px;
+}
+
+.jt-tutorial-steps strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+
+.jt-tutorial-steps p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #5e6c84;
+}
+
+.jt-tutorial-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.jt-tutorial-action .jt-muted {
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .jt-canvases-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .jt-folder-rail {
+    position: static;
+    flex-direction: row;
+    max-height: none;
+    overflow-x: auto;
+  }
+
+  .jt-folder {
+    width: auto;
+    white-space: nowrap;
+  }
 }
 
 .jt-folder-row {

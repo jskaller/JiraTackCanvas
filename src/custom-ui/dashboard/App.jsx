@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { router } from '@forge/bridge';
 import {
   aggregate,
@@ -13,6 +13,7 @@ import CanvasCards from './components/CanvasCards';
 import CanvasDetail from './components/CanvasDetail';
 import QaSettings from './components/QaSettings';
 import InstallDiagram from './components/InstallDiagram';
+import CanvasTutorial from './components/CanvasTutorial';
 import { parseRoute } from './route.js';
 import CreateCanvasPanel from './components/CreateCanvasPanel';
 import BookmarkletModal from './components/BookmarkletModal';
@@ -103,6 +104,9 @@ export default function App() {
     displayName: null,
   });
   const [view, setView] = useState(readView);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const tutorialTouched = useRef(false);
+  const [folderFilter, setFolderFilter] = useState('');
   const [folder, setFolder] = useState('');
   const [project, setProject] = useState('');
   const [masterTicket, setMasterTicket] = useState(null);
@@ -338,9 +342,41 @@ export default function App() {
     return map;
   }, new Map());
 
-  const folderNames = Array.from(folderCounts.keys())
-    .filter((name) => name)
-    .sort((a, b) => a.localeCompare(b));
+  // A folder is a label on the record, so it exists while any canvas — active
+  // or archived — carries it. Counting from the current view only made folders
+  // disappear when their last canvas was archived.
+  const folderNames = Array.from(new Set(
+    canvases.map((canvas) => canvas.folder).filter(Boolean),
+  )).sort((a, b) => a.localeCompare(b));
+
+  const shownFolders = folderFilter.trim()
+    ? folderNames.filter((name) => name.toLowerCase().includes(folderFilter.trim().toLowerCase()))
+    : folderNames;
+
+  const unfiledCount = folderCounts.get('') || 0;
+
+  const selectFolder = (name) => {
+    setFolder(name ? name : '__unfiled__');
+  };
+
+  const startCreate = () => {
+    setViewArchived(false);
+    setCreateOpen(true);
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById('canvas-create');
+      if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+
+  const onTutorialToggle = (event) => {
+    tutorialTouched.current = true;
+    setTutorialOpen(event.currentTarget.open);
+  };
+
+  useEffect(() => {
+    if (loading || viewArchived || tutorialTouched.current) return;
+    if (visibleCanvases.length === 0) setTutorialOpen(true);
+  }, [loading, viewArchived, visibleCanvases.length]);
 
   const inFolder = (canvas) => {
     if (!folder) return true;
@@ -587,42 +623,29 @@ export default function App() {
               </div>
             </div>
 
-            {route.key && !routedCanvas && !loading && (
-              <div className="jt-banner jt-banner-error">
-                That canvas is not available. <button type="button" className="jt-link-button" onClick={closeCanvas}>Show all canvases</button>
-              </div>
-            )}
-
-            {folderNames.length > 0 && (
-              <nav className="jt-folder-rail" aria-label="Folders">
+            {/* The action the view exists for, out of the filter row. */}
+            <div className="jt-canvas-actions">
+              {!viewArchived && (
                 <button
                   type="button"
-                  className={`jt-folder${folder === '' ? ' jt-folder-active' : ''}`}
-                  onClick={() => setFolder('')}
+                  className="jt-button jt-button-primary"
+                  onClick={() => setCreateOpen((current) => !current)}
                 >
-                  All canvases <span className="jt-folder-count">{visibleCanvases.length}</span>
+                  {createOpen ? 'Close' : 'New canvas'}
                 </button>
-                {folderCounts.get('') > 0 && (
-                  <button
-                    type="button"
-                    className={`jt-folder${folder === '__unfiled__' ? ' jt-folder-active' : ''}`}
-                    onClick={() => setFolder('__unfiled__')}
-                  >
-                    Unfiled <span className="jt-folder-count">{folderCounts.get('')}</span>
-                  </button>
-                )}
-                {folderNames.map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    className={`jt-folder${folder === name ? ' jt-folder-active' : ''}`}
-                    onClick={() => setFolder(name)}
-                  >
-                    {name} <span className="jt-folder-count">{folderCounts.get(name)}</span>
-                  </button>
-                ))}
-              </nav>
-            )}
+              )}
+              <span className="jt-muted">
+                {viewArchived
+                  ? 'Archived canvases keep their tickets and pages.'
+                  : 'Create a canvas for a page or a project you are reviewing.'}
+              </span>
+            </div>
+
+            <CanvasTutorial
+              open={tutorialOpen}
+              onToggle={onTutorialToggle}
+              onCreate={startCreate}
+            />
 
             <div className="jt-toolbar">
               <input
@@ -645,15 +668,6 @@ export default function App() {
                   ))}
                 </select>
               )}
-              {!viewArchived && (
-                <button
-                  type="button"
-                  className="jt-button jt-button-primary"
-                  onClick={() => setCreateOpen((current) => !current)}
-                >
-                  {createOpen ? 'Close' : 'New canvas'}
-                </button>
-              )}
               <button
                 type="button"
                 className="jt-button"
@@ -664,51 +678,107 @@ export default function App() {
             </div>
 
             {createOpen && !viewArchived && (
-              <CreateCanvasPanel
-                projects={createProjects}
-                onCancel={() => setCreateOpen(false)}
-                onCreated={(data) => {
-                  setCreateOpen(false);
-                  load().then(() => {
-                    if (data && data.canvasKey) {
-                      window.location.hash = `#/canvas/${encodeURIComponent(data.canvasKey)}`;
-                    }
-                  });
-                }}
-              />
+              <div id="canvas-create">
+                <CreateCanvasPanel
+                  projects={createProjects}
+                  onCancel={() => setCreateOpen(false)}
+                  onCreated={(data) => {
+                    setCreateOpen(false);
+                    load().then(() => {
+                      if (data && data.canvasKey) {
+                        window.location.hash = `#/canvas/${encodeURIComponent(data.canvasKey)}`;
+                      }
+                    });
+                  }}
+                />
+              </div>
             )}
 
-            {loading ? (
-              <div className="jt-empty">Loading canvases…</div>
-            ) : visibleCanvases.length === 0 ? (
-              <div className="jt-empty">
-                {viewArchived
-                  ? 'No archived canvases.'
-                  : 'No canvases yet. Use New canvas to make your first one.'}
+            {route.key && !routedCanvas && !loading && (
+              <div className="jt-banner jt-banner-error">
+                That canvas is not available. <button type="button" className="jt-link-button" onClick={closeCanvas}>Show all canvases</button>
               </div>
-            ) : view === 'cards' ? (
-              <CanvasCards
-                canvases={filteredCanvases}
-                archivedView={viewArchived}
-                jiraBaseUrl={jiraBaseUrl}
-                onOpenCanvas={openCanvas}
-                onOpenFields={openCanvasFields}
-                onOpenJira={handleOpenJira}
-                onArchive={handleArchiveCanvas}
-                onDelete={handleDeleteCanvas}
-              />
-            ) : (
-              <CanvasTable
-                canvases={filteredCanvases}
-                jiraBaseUrl={jiraBaseUrl}
-                onOpenCanvas={openCanvas}
-                onOpenFields={openCanvasFields}
-                onOpenJira={handleOpenJira}
-                onDelete={handleDeleteCanvas}
-                onArchive={handleArchiveCanvas}
-                archivedView={viewArchived}
-              />
             )}
+
+            <div className={`jt-canvases-layout${folderNames.length > 0 ? '' : ' jt-canvases-layout--plain'}`}>
+              {folderNames.length > 0 && (
+                <nav className="jt-folder-rail" aria-label="Folders">
+                  {folderNames.length > 8 && (
+                    <input
+                      className="jt-input jt-folder-filter"
+                      type="search"
+                      placeholder="Filter folders…"
+                      value={folderFilter}
+                      onChange={(event) => setFolderFilter(event.target.value)}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className={`jt-folder${folder === '' ? ' jt-folder-active' : ''}`}
+                    onClick={() => setFolder('')}
+                  >
+                    All canvases <span className="jt-folder-count">{visibleCanvases.length}</span>
+                  </button>
+                  {unfiledCount > 0 && (
+                    <button
+                      type="button"
+                      className={`jt-folder${folder === '__unfiled__' ? ' jt-folder-active' : ''}`}
+                      onClick={() => setFolder('__unfiled__')}
+                    >
+                      No folder <span className="jt-folder-count">{unfiledCount}</span>
+                    </button>
+                  )}
+                  {shownFolders.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      className={`jt-folder${folder === name ? ' jt-folder-active' : ''}`}
+                      onClick={() => setFolder(name)}
+                      title={name}
+                    >
+                      <span className="jt-folder-name">{name}</span>
+                      <span className="jt-folder-count">{folderCounts.get(name) || 0}</span>
+                    </button>
+                  ))}
+                </nav>
+              )}
+
+              <div className="jt-canvases-content">
+                {loading ? (
+                  <div className="jt-empty">Loading canvases…</div>
+                ) : visibleCanvases.length === 0 ? (
+                  <div className="jt-empty">
+                    {viewArchived
+                      ? 'No archived canvases.'
+                      : 'No canvases yet. Use New canvas above to make your first one.'}
+                  </div>
+                ) : view === 'cards' ? (
+                  <CanvasCards
+                    canvases={filteredCanvases}
+                    archivedView={viewArchived}
+                    jiraBaseUrl={jiraBaseUrl}
+                    onOpenCanvas={openCanvas}
+                    onOpenFields={openCanvasFields}
+                    onOpenJira={handleOpenJira}
+                    onArchive={handleArchiveCanvas}
+                    onDelete={handleDeleteCanvas}
+                    onSelectFolder={selectFolder}
+                  />
+                ) : (
+                  <CanvasTable
+                    canvases={filteredCanvases}
+                    jiraBaseUrl={jiraBaseUrl}
+                    onOpenCanvas={openCanvas}
+                    onOpenFields={openCanvasFields}
+                    onOpenJira={handleOpenJira}
+                    onDelete={handleDeleteCanvas}
+                    onArchive={handleArchiveCanvas}
+                    archivedView={viewArchived}
+                    onSelectFolder={selectFolder}
+                  />
+                )}
+              </div>
+            </div>
           </>
         )}
       </section>
