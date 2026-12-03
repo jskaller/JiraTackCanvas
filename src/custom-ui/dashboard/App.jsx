@@ -7,6 +7,8 @@ import {
   createExtensionLogin,
   deleteCanvas,
   archiveCanvas,
+  createCanvasFolder,
+  deleteCanvasFolder,
 } from './api';
 import CanvasTable from './components/CanvasTable';
 import CanvasCards from './components/CanvasCards';
@@ -19,6 +21,7 @@ import CreateCanvasPanel from './components/CreateCanvasPanel';
 import BookmarkletModal from './components/BookmarkletModal';
 import ConfirmDialog from './components/ConfirmDialog';
 import GuestLinkModal from './components/GuestLinkModal';
+import MoveCanvasModal from './components/MoveCanvasModal';
 import BookmarkScopeDrawer from './components/BookmarkScopeDrawer';
 
 const VIEW_KEY = 'jiratack:dashboardView';
@@ -85,6 +88,7 @@ export default function App() {
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [canvases, setCanvases] = useState([]);
+  const [registryFolders, setRegistryFolders] = useState([]);
   const [hasAccess, setHasAccess] = useState(true);
   const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
   const [store, setStore] = useState({ chrome: '', firefox: '' });
@@ -107,6 +111,11 @@ export default function App() {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const tutorialTouched = useRef(false);
   const [folderFilter, setFolderFilter] = useState('');
+  const [moveCanvas, setMoveCanvas] = useState(null);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [folderBusy, setFolderBusy] = useState(false);
+  const [folderError, setFolderError] = useState(null);
   const [folder, setFolder] = useState('');
   const [project, setProject] = useState('');
   const [masterTicket, setMasterTicket] = useState(null);
@@ -131,6 +140,7 @@ export default function App() {
       const aggregateResult = await aggregate();
       if (aggregateResult && aggregateResult.ok && aggregateResult.data) {
         setCanvases(aggregateResult.data.canvases || []);
+        setRegistryFolders(Array.isArray(aggregateResult.data.folders) ? aggregateResult.data.folders : []);
         setHasAccess(aggregateResult.data.hasAccess !== false);
         setJiraBaseUrl(aggregateResult.data.jiraBaseUrl || null);
         setMasterTicket(aggregateResult.data.masterTicket || null);
@@ -306,12 +316,63 @@ export default function App() {
     });
   }
 
+  async function handleCreateFolder(event) {
+    if (event && event.preventDefault) event.preventDefault();
+    const name = newFolderName.trim();
+    if (!name) return;
+    setFolderBusy(true);
+    setFolderError(null);
+    try {
+      const result = await createCanvasFolder(name);
+      if (!result || !result.ok) {
+        setFolderError((result && result.error && result.error.message) || 'That folder could not be created.');
+        return;
+      }
+      setNewFolderName('');
+      setNewFolderOpen(false);
+      await load();
+    } catch (e) {
+      setFolderError(e && e.message ? e.message : 'That folder could not be created.');
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
+  function handleDeleteFolder(name) {
+    setConfirm({
+      kind: 'folder',
+      folder: name,
+      title: 'Delete folder',
+      message:
+        'The folder is removed from the list. A folder can only be deleted once its canvases have been moved out; the canvases and their tickets are never touched.',
+      confirmLabel: 'Delete folder',
+      destructive: true,
+    });
+  }
+
   async function confirmAction() {
     if (!confirm) return;
     const canvas = confirm.canvas;
     const kind = confirm.kind;
+    const folderName = confirm.folder;
     setConfirm(null);
     setActionError(null);
+
+    if (kind === 'folder') {
+      try {
+        const result = await deleteCanvasFolder(folderName);
+        if (!result || !result.ok) {
+          setFolderError((result && result.error && result.error.message) || 'That folder could not be deleted.');
+          return;
+        }
+        if (folder === folderName) setFolder('');
+        await load();
+      } catch (e) {
+        setFolderError(e && e.message ? e.message : 'That folder could not be deleted.');
+      }
+      return;
+    }
+
     try {
       const result = kind === 'archive'
         ? await archiveCanvas(canvas)
@@ -345,9 +406,10 @@ export default function App() {
   // A folder is a label on the record, so it exists while any canvas — active
   // or archived — carries it. Counting from the current view only made folders
   // disappear when their last canvas was archived.
-  const folderNames = Array.from(new Set(
-    canvases.map((canvas) => canvas.folder).filter(Boolean),
-  )).sort((a, b) => a.localeCompare(b));
+  const folderNames = Array.from(new Map(
+    [...registryFolders, ...canvases.map((canvas) => canvas.folder).filter(Boolean)]
+      .map((name) => [String(name).toLowerCase(), name]),
+  ).values()).sort((a, b) => a.localeCompare(b));
 
   const shownFolders = folderFilter.trim()
     ? folderNames.filter((name) => name.toLowerCase().includes(folderFilter.trim().toLowerCase()))
@@ -700,48 +762,98 @@ export default function App() {
               </div>
             )}
 
-            <div className={`jt-canvases-layout${folderNames.length > 0 ? '' : ' jt-canvases-layout--plain'}`}>
-              {folderNames.length > 0 && (
-                <nav className="jt-folder-rail" aria-label="Folders">
-                  {folderNames.length > 8 && (
-                    <input
-                      className="jt-input jt-folder-filter"
-                      type="search"
-                      placeholder="Filter folders…"
-                      value={folderFilter}
-                      onChange={(event) => setFolderFilter(event.target.value)}
-                    />
-                  )}
+            <div className="jt-canvases-layout">
+              <nav className="jt-folder-rail" aria-label="Folders">
+                {folderNames.length > 8 && (
+                  <input
+                    className="jt-input jt-folder-filter"
+                    type="search"
+                    placeholder="Filter folders…"
+                    value={folderFilter}
+                    onChange={(event) => setFolderFilter(event.target.value)}
+                  />
+                )}
+                <button
+                  type="button"
+                  className={`jt-folder${folder === '' ? ' jt-folder-active' : ''}`}
+                  onClick={() => setFolder('')}
+                >
+                  All canvases <span className="jt-folder-count">{visibleCanvases.length}</span>
+                </button>
+                {unfiledCount > 0 && (
                   <button
                     type="button"
-                    className={`jt-folder${folder === '' ? ' jt-folder-active' : ''}`}
-                    onClick={() => setFolder('')}
+                    className={`jt-folder${folder === '__unfiled__' ? ' jt-folder-active' : ''}`}
+                    onClick={() => setFolder('__unfiled__')}
                   >
-                    All canvases <span className="jt-folder-count">{visibleCanvases.length}</span>
+                    No folder <span className="jt-folder-count">{unfiledCount}</span>
                   </button>
-                  {unfiledCount > 0 && (
+                )}
+                {shownFolders.map((name) => (
+                  <div
+                    key={name}
+                    className={`jt-folder-item${folder === name ? ' jt-folder-item--active' : ''}`}
+                  >
                     <button
                       type="button"
-                      className={`jt-folder${folder === '__unfiled__' ? ' jt-folder-active' : ''}`}
-                      onClick={() => setFolder('__unfiled__')}
-                    >
-                      No folder <span className="jt-folder-count">{unfiledCount}</span>
-                    </button>
-                  )}
-                  {shownFolders.map((name) => (
-                    <button
-                      key={name}
-                      type="button"
-                      className={`jt-folder${folder === name ? ' jt-folder-active' : ''}`}
+                      className="jt-folder"
                       onClick={() => setFolder(name)}
                       title={name}
                     >
                       <span className="jt-folder-name">{name}</span>
                       <span className="jt-folder-count">{folderCounts.get(name) || 0}</span>
                     </button>
-                  ))}
-                </nav>
-              )}
+                    <button
+                      type="button"
+                      className="jt-folder-delete"
+                      title={`Delete the ${name} folder`}
+                      aria-label={`Delete the ${name} folder`}
+                      onClick={() => handleDeleteFolder(name)}
+                    >
+                      &times;
+                    </button>
+                  </div>
+                ))}
+
+                {newFolderOpen ? (
+                  <form className="jt-folder-new" onSubmit={handleCreateFolder}>
+                    <input
+                      className="jt-input"
+                      type="text"
+                      value={newFolderName}
+                      maxLength={60}
+                      placeholder="New folder"
+                      onChange={(event) => setNewFolderName(event.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="jt-button jt-button-primary"
+                      disabled={folderBusy || !newFolderName.trim()}
+                    >
+                      {folderBusy ? '…' : 'Add'}
+                    </button>
+                    <button
+                      type="button"
+                      className="jt-button"
+                      onClick={() => {
+                        setNewFolderOpen(false);
+                        setNewFolderName('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    className="jt-folder jt-folder-add"
+                    onClick={() => setNewFolderOpen(true)}
+                  >
+                    + New folder
+                  </button>
+                )}
+                {folderError && <div className="jt-folder-error">{folderError}</div>}
+              </nav>
 
               <div className="jt-canvases-content">
                 {loading ? (
@@ -751,6 +863,36 @@ export default function App() {
                     {viewArchived
                       ? 'No archived canvases.'
                       : 'No canvases yet. Use New canvas above to make your first one.'}
+                  </div>
+                ) : filteredCanvases.length === 0 ? (
+                  <div className="jt-empty">
+                    <p>
+                      {folder && folder !== '__unfiled__'
+                        ? `No canvases in "${folder}".`
+                        : 'No canvases match the current filters.'}
+                    </p>
+                    <div className="jt-empty-actions">
+                      <button
+                        type="button"
+                        className="jt-button"
+                        onClick={() => {
+                          setFolder('');
+                          setSearch('');
+                          setProject('');
+                        }}
+                      >
+                        Show all canvases
+                      </button>
+                      {folder && folder !== '__unfiled__' && (
+                        <button
+                          type="button"
+                          className="jt-button jt-button-danger"
+                          onClick={() => handleDeleteFolder(folder)}
+                        >
+                          Delete folder
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : view === 'cards' ? (
                   <CanvasCards
@@ -763,6 +905,7 @@ export default function App() {
                     onArchive={handleArchiveCanvas}
                     onDelete={handleDeleteCanvas}
                     onSelectFolder={selectFolder}
+                    onMove={setMoveCanvas}
                   />
                 ) : (
                   <CanvasTable
@@ -775,6 +918,7 @@ export default function App() {
                     onArchive={handleArchiveCanvas}
                     archivedView={viewArchived}
                     onSelectFolder={selectFolder}
+                    onMove={setMoveCanvas}
                   />
                 )}
               </div>
@@ -799,6 +943,18 @@ export default function App() {
 
       {modal && (
         <BookmarkletModal data={modal.data} scope={modal.scope} onClose={() => setModal(null)} />
+      )}
+
+      {moveCanvas && (
+        <MoveCanvasModal
+          canvas={moveCanvas}
+          folders={folderNames}
+          onClose={() => setMoveCanvas(null)}
+          onMoved={() => {
+            setMoveCanvas(null);
+            load();
+          }}
+        />
       )}
 
       {confirm && (

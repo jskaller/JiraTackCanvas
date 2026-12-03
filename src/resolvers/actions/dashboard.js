@@ -1,4 +1,5 @@
 import api, { route } from '@forge/api';
+import { mergeFolderNames, readCanvasFolders } from '../../lib/canvasFolders.js';
 import { getInstallationConfig } from '../../lib/config.js';
 import { errorResult } from '../../lib/errors.js';
 import { normalizeUrl, stripDeepLinkParams } from '../../shared/urlNormalize.js';
@@ -295,10 +296,19 @@ async function computeAggregate(context) {
     )).filter((key) => !disabledProjects.has(key) || key === ticketProject)
       .sort((a, b) => (a === ticketProject ? -1 : b === ticketProject ? 1 : a.localeCompare(b)));
 
+    // Folders exist independently of the canvases that use them (D90): the
+    // registry carries empty ones, and canvas labels carry the rest.
+    const registryFolders = await readCanvasFolders();
+    const folders = mergeFolderNames([
+      registryFolders,
+      summaries.map((entry) => entry.folder),
+    ]);
+
     return {
       ok: true,
       data: {
         canvases: summaries,
+        folders,
         previews,
         configVersion: config.configVersion || '',
         hasAccess,
@@ -415,6 +425,9 @@ export async function dashboardAggregate(context, payload) {
       ticketProject: snapshot.ticketProject || null,
       ticketProjects: Array.isArray(snapshot.ticketProjects) ? snapshot.ticketProjects : [],
       createProjects: Array.isArray(snapshot.createProjects) ? snapshot.createProjects : [],
+      // Registry folders travel with the summary, so an empty folder survives
+      // the cache and the list can offer it (D90).
+      folders: Array.isArray(snapshot.folders) ? snapshot.folders : [],
       sdkVersion: SDK_VERSION,
       store: {
         chrome: config.chromeStoreUrl || '',

@@ -1473,6 +1473,23 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/webtrigger/actions/qaDictionary.js`, `src/resolvers/actions/admin.js`, `src/custom-ui/dashboard/components/QaSettings.jsx`, `src/bookmarklet/qa.js`; CONTRACTS §3.18, SPEC §10.6.
 
+### D90 — Folders are a registry, not just a label
+
+**Status:** Resolved (2026-12-03)
+
+**Question:** folders were only a string on each canvas record. That made an empty folder impossible — there is no canvas to carry the name — so a folder created before its first canvas, or left behind when its last canvas moved, did not exist, could not be selected, and could not be deleted. The rail could only ever list names that some canvas already had.
+
+**Resolution:**
+- A KVS registry, `canvasFolders` (`{ names, updatedBy, updatedAt }`), holds folder names independently of canvases. `mergeFolderNames` unions the registry with labels still present on records, so data written before this change keeps working and duplicate names differing only in case collapse to one.
+- **Create** (`createCanvasFolder`) adds an empty folder; **delete** (`deleteCanvasFolder`) refuses while any canvas record — active or archived — still uses it, with the count in the message. **Move** (`assignCanvasFolder`) registers the target name, so typing a new folder while moving creates it in the same step.
+- The dashboard's canvases view always renders the rail (so *+ New folder* is reachable with zero folders), offers delete on each folder row and in the empty-folder state, and adds a **Move** action to every card and row using a small dialog (existing folder, *No folder*, or a new name).
+- The aggregate returns `folders` so the client does not have to infer them from canvases; registry names travel through the cached summary.
+- Folder operations are admin-only (`requireAdmin`), matching the existing move rule: organising the shared list is configuration.
+
+**Rejected:** inferring folders from canvases and calling an empty one impossible (the status quo); a folder record with an id and rename/migration (more model than the feature needs — the name is the identity, as it was).
+
+**Applies to:** `src/lib/canvasFolders.js`, `src/resolvers/actions/{admin,dashboard}.js`, `src/custom-ui/dashboard/{App.jsx,components/MoveCanvasModal.jsx}`, `src/custom-ui/dashboard/components/{CanvasCards,CanvasTable}.jsx`; SPEC §8.1.
+
 ## How to update this file
 
 When a decision is resolved:

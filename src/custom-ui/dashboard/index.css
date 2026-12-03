@@ -1479,3 +1479,88 @@ body {
   margin-left: 0;
   align-items: flex-start;
 }
+
+/* A folder row is a filter plus its own delete, so an empty one can go. */
+.jt-folder-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 4px;
+}
+
+.jt-folder-item:hover,
+.jt-folder-item--active {
+  background: #eef4ff;
+}
+
+.jt-folder-item--active .jt-folder {
+  background: #e9f2ff;
+  color: #0c66e4;
+  font-weight: 600;
+}
+
+.jt-folder-item .jt-folder {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.jt-folder-delete {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #6b778c;
+  font-size: 14px;
+  line-height: 22px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.jt-folder-item:hover .jt-folder-delete,
+.jt-folder-item:focus-within .jt-folder-delete {
+  opacity: 1;
+}
+
+.jt-folder-delete:hover {
+  background: #ffebe6;
+  color: #bf2600;
+}
+
+.jt-folder-new {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  margin-top: 4px;
+  border-top: 1px dashed #dfe1e6;
+}
+
+.jt-folder-new .jt-button {
+  width: 100%;
+}
+
+.jt-folder-add {
+  margin-top: 4px;
+  color: #0c66e4;
+  font-weight: 600;
+}
+
+.jt-folder-error {
+  margin-top: 6px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: #ffebe6;
+  color: #bf2600;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.jt-empty-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 10px;
+}

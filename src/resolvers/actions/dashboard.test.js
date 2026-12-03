@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { kvsStats, readKvs, resetKvs, seedKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, jsonResponse, apiCalls } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { addCanvasFolder } from '../../lib/canvasFolders.js';
 import { ensureCanvasRecord, readCanvasRecord, setCanvasThumbnail } from '../../lib/canvasRegistry.js';
 import { dashboardAggregate } from './dashboard.js';
 import {
@@ -271,6 +272,14 @@ test('deleted canvases are filtered out of the aggregate', async () => {
   const result = await dashboardAggregate(ADMIN_CONTEXT, {});
 
   assert.deepEqual(result.data.canvases, []);
+});
+
+test('the aggregate carries folders that hold no canvas', async () => {
+  await addCanvasFolder('Empty folder');
+  stubSearch([]);
+  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.folders, ['Empty folder']);
 });
 
 test('open counts ignore Done tickets', async () => {

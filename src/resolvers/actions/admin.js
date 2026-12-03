@@ -28,6 +28,12 @@ import {
   setCanvasFolder,
   setCanvasStyleGuide as setCanvasStyleGuideRecord,
 } from '../../lib/canvasRegistry.js';
+import {
+  addCanvasFolder,
+  mergeFolderNames,
+  readCanvasFolders,
+  removeCanvasFolder,
+} from '../../lib/canvasFolders.js';
 import { createInvite } from '../../lib/invites.js';
 import { tokenReference } from '../../lib/tokenRef.js';
 import { isJiraAdmin, requireAdmin } from '../../lib/access.js';
@@ -438,11 +444,58 @@ export async function assignCanvasFolder(context, payload) {
   try {
     const updated = await setCanvasFolder(canvasKey, folder);
     if (!updated) return errorResult('NOT_FOUND', 'That canvas is not known.');
+    if (folder) await addCanvasFolder(folder, { by: (context && (context.accountId || context.userId)) || null });
     await invalidateCanvasSummary(context && context.accountId);
     return { ok: true, data: { canvasKey, folder: updated.folder || null } };
   } catch (e) {
     return errorResult('INTERNAL', e && e.message ? e.message : String(e));
   }
+}
+
+/**
+ * Folders are a registry (D90): an empty folder has no canvas to carry its
+ * name, so the name is stored on its own and merged with canvas labels for
+ * display. Creating is additive; deleting is refused while any canvas — active
+ * or archived — still uses the folder.
+ */
+export async function createCanvasFolder(context, payload) {
+  const denied = await requireAdmin(context, 'Only Jira admins can organise canvases.');
+  if (denied) return denied;
+
+  const name = payload && typeof payload.name === 'string' ? payload.name : '';
+  const result = await addCanvasFolder(name, {
+    by: (context && (context.accountId || context.userId)) || null,
+  });
+  if (result.error) return errorResult('BAD_REQUEST', result.error);
+  await invalidateCanvasSummary(context && context.accountId);
+  return { ok: true, data: { folders: result.folders, added: result.added || null } };
+}
+
+export async function deleteCanvasFolder(context, payload) {
+  const denied = await requireAdmin(context, 'Only Jira admins can organise canvases.');
+  if (denied) return denied;
+
+  const rawName = payload && typeof payload.name === 'string' ? payload.name.trim() : '';
+  if (!rawName) return errorResult('BAD_REQUEST', 'A folder name is required.');
+
+  const records = await loadCanvasRecords();
+  const needle = rawName.toLowerCase();
+  const inUse = [...records.values()].filter(
+    (record) => record && typeof record.folder === 'string' && record.folder.toLowerCase() === needle,
+  );
+  if (inUse.length > 0) {
+    return errorResult(
+      'BAD_REQUEST',
+      inUse.length === 1
+        ? 'One canvas is still in this folder. Move it first.'
+        : `${inUse.length} canvases are still in this folder. Move them first.`,
+    );
+  }
+
+  const result = await removeCanvasFolder(rawName);
+  if (result.error) return errorResult('BAD_REQUEST', result.error);
+  await invalidateCanvasSummary(context && context.accountId);
+  return { ok: true, data: { folders: result.folders, removed: result.removed || null } };
 }
 
 /**
