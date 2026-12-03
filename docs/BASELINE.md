@@ -13,8 +13,8 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.241.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-03T19:47Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.242.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-03T19:52Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
 | SDK hash (deployed) | `faad669487a9` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-03.** Development runs the current tree as app **5.241.0**, SDK `faad669487a9`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-03.** Development runs the current tree as app **5.242.0**, SDK `faad669487a9`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
