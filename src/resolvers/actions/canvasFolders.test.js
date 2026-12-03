@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
-import { ensureCanvasRecord, readCanvasRecord } from '../../lib/canvasRegistry.js';
+import { ensureCanvasRecord, readCanvasRecord, setCanvasArchived } from '../../lib/canvasRegistry.js';
 import { readCanvasFolders } from '../../lib/canvasFolders.js';
 import { ADMIN_CONTEXT, USER_CONTEXT } from '../../../scripts/test-support/fixtures.mjs';
 import {
@@ -41,20 +41,29 @@ test('only an admin can create or delete a folder', async () => {
   assert.equal(removed.error.code, 'INSUFFICIENT_SCOPE');
 });
 
-test('moving a canvas registers the folder, and deleting the folder detaches it', async () => {
+test('an empty live folder can be deleted; a live canvas blocks it; an archived one does not', async () => {
   const canvas = await seedCanvas();
 
   const moved = await assignCanvasFolder(ADMIN_CONTEXT, { canvasKey: canvas.key, folder: 'Design' });
   assert.equal(moved.ok, true);
   assert.deepEqual(await readCanvasFolders(), ['Design']);
 
-  // Deleting a folder never refuses: a record the list cannot show (no
-  // tickets, archived) must not block a folder that reads "0".
+  const blocked = await deleteCanvasFolder(ADMIN_CONTEXT, { name: 'Design' });
+  assert.equal(blocked.error.code, 'BAD_REQUEST');
+  assert.match(String(blocked.error.message), /still in this folder/);
+
+  // Archiving is the other way to empty the live folder: the canvas leaves
+  // the live list, and the folder can go.
+  await setCanvasArchived(canvas.key, true);
   const removed = await deleteCanvasFolder(ADMIN_CONTEXT, { name: 'Design' });
   assert.equal(removed.ok, true);
-  assert.equal(removed.data.detached, 1);
   assert.deepEqual(await readCanvasFolders(), []);
-  assert.equal((await readCanvasRecord(canvas.key)).folder, null);
+
+  // Archived canvases are dealt with separately: deleting the live folder does
+  // not touch their label, so the archived view keeps its grouping.
+  const archived = await readCanvasRecord(canvas.key);
+  assert.equal(archived.archived, true);
+  assert.equal(archived.folder, 'Design');
 });
 
 test('a canvas can be moved into a folder that already exists', async () => {

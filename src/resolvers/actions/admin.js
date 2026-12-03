@@ -494,23 +494,31 @@ export async function deleteCanvasFolder(context, payload) {
   const rawName = payload && typeof payload.name === 'string' ? payload.name.trim() : '';
   if (!rawName) return errorResult('BAD_REQUEST', 'A folder name is required.');
 
-  // Deleting a folder moves its canvases to No folder; it never refuses.
-  //
-  // Refusing while any record used the folder looked safe but created a dead
-  // end: the list only shows canvases that have tickets, so a record with no
-  // visible tickets (archived, or its issues gone) blocked a folder that read
-  // "0" and could not be found to move. Detaching is also what a label does.
+  // Only an empty *live* folder can be deleted (D90). Archived canvases are a
+  // separate world: they keep their folder label, so the archived view keeps
+  // showing it, and they never block a live delete.
+  const config = await getInstallationConfig();
+  const archivedNames = new Set(
+    (Array.isArray(config.archivedCanvases) ? config.archivedCanvases : [])
+      .map((name) => String(name).trim().toLowerCase()),
+  );
   const records = await loadCanvasRecords();
   const needle = rawName.toLowerCase();
-  const inUse = [...records.values()].filter(
+  const inFolder = [...records.values()].filter(
     (record) => record && typeof record.folder === 'string' && record.folder.toLowerCase() === needle,
   );
-  for (const record of inUse) {
-    try {
-      await setCanvasFolder(record.key, null);
-    } catch (e) {
-      return errorResult('INTERNAL', 'A canvas could not be moved out of the folder.');
-    }
+  const live = inFolder.filter((record) => {
+    if (record.archived === true) return false;
+    const names = Array.isArray(record.names) ? record.names : [record.name];
+    return !names.some((name) => archivedNames.has(String(name).trim().toLowerCase()));
+  });
+  if (live.length > 0) {
+    return errorResult(
+      'BAD_REQUEST',
+      live.length === 1
+        ? 'One canvas is still in this folder. Move it out or archive it first.'
+        : `${live.length} canvases are still in this folder. Move them out or archive them first.`,
+    );
   }
 
   const result = await removeCanvasFolder(rawName);
@@ -518,20 +526,8 @@ export async function deleteCanvasFolder(context, payload) {
   await patchCanvasSummary(context && context.accountId, (snapshot) => ({
     ...snapshot,
     folders: result.folders,
-    canvases: Array.isArray(snapshot.canvases)
-      ? snapshot.canvases.map((canvas) => (
-        canvas.folder && canvas.folder.toLowerCase() === needle ? { ...canvas, folder: null } : canvas
-      ))
-      : snapshot.canvases,
   }));
-  return {
-    ok: true,
-    data: {
-      folders: result.folders,
-      removed: result.removed || null,
-      detached: inUse.length,
-    },
-  };
+  return { ok: true, data: { folders: result.folders, removed: result.removed || null } };
 }
 
 /**

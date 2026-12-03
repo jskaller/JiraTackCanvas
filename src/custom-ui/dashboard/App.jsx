@@ -346,7 +346,7 @@ export default function App() {
       folder: name,
       title: 'Delete folder',
       message:
-        'The folder is removed from the list. Any canvases in it move to No folder — nothing is deleted, and tickets are never touched.',
+        'Only an empty live folder can be deleted. Move its canvases out, or archive them, first. Archived canvases keep their folder and are not affected.',
       confirmLabel: 'Delete folder',
       destructive: true,
     });
@@ -368,14 +368,6 @@ export default function App() {
           return;
         }
         applyFolderNames(result.data && result.data.folders);
-        // The server detached the folder from its canvases; mirror that here
-        // so their chips update without a reload.
-        const needle = String(folderName || '').toLowerCase();
-        setCanvases((list) => list.map((canvas) => (
-          canvas.folder && String(canvas.folder).toLowerCase() === needle
-            ? { ...canvas, folder: null }
-            : canvas
-        )));
         if (folder === folderName) setFolder('');
       } catch (e) {
         setFolderError(e && e.message ? e.message : 'That folder could not be deleted.');
@@ -413,19 +405,36 @@ export default function App() {
     return map;
   }, new Map());
 
-  // A folder is a label on the record, so it exists while any canvas — active
-  // or archived — carries it. Counting from the current view only made folders
-  // disappear when their last canvas was archived.
-  const folderNames = Array.from(new Map(
-    [...registryFolders, ...canvases.map((canvas) => canvas.folder).filter(Boolean)]
+  // Live and archived folders are separate worlds (D90): the live rail is the
+  // registry plus live labels (so an empty folder can be kept), while the
+  // archived rail is only what archived canvases carry. Deleting a live folder
+  // therefore cannot disturb an archived grouping.
+  const mergeNames = (lists) => Array.from(new Map(
+    lists
+      .flat()
+      .filter(Boolean)
       .map((name) => [String(name).toLowerCase(), name]),
   ).values()).sort((a, b) => a.localeCompare(b));
+
+  const liveCanvases = canvases.filter((canvas) => canvas.archived !== true);
+  const archivedCanvases = canvases.filter((canvas) => canvas.archived === true);
+  const liveFolderNames = mergeNames([registryFolders, liveCanvases.map((canvas) => canvas.folder)]);
+  const archivedFolderNames = mergeNames([archivedCanvases.map((canvas) => canvas.folder)]);
+  const allFolderNames = mergeNames([liveFolderNames, archivedFolderNames]);
+  const folderNames = viewArchived ? archivedFolderNames : liveFolderNames;
 
   const shownFolders = folderFilter.trim()
     ? folderNames.filter((name) => name.toLowerCase().includes(folderFilter.trim().toLowerCase()))
     : folderNames;
 
   const unfiledCount = folderCounts.get('') || 0;
+
+  const toggleArchivedView = () => {
+    const next = !viewArchived;
+    setViewArchived(next);
+    const nextFolders = next ? archivedFolderNames : liveFolderNames;
+    if (folder && folder !== '__unfiled__' && !nextFolders.includes(folder)) setFolder('');
+  };
 
   const selectFolder = (name) => {
     setFolder(name ? name : '__unfiled__');
@@ -676,7 +685,7 @@ export default function App() {
             onRefresh={load}
             onOpenJira={handleOpenJira}
             onGuestLink={() => openGuest()}
-            folders={folderNames}
+            folders={allFolderNames}
           />
         ) : (
           <>
@@ -761,7 +770,7 @@ export default function App() {
               <button
                 type="button"
                 className="jt-button"
-                onClick={() => setViewArchived((current) => !current)}
+                onClick={toggleArchivedView}
               >
                 {viewArchived ? 'View active' : 'View archived'}
               </button>
@@ -831,15 +840,17 @@ export default function App() {
                       <span className="jt-folder-name">{name}</span>
                       <span className="jt-folder-count">{folderCounts.get(name) || 0}</span>
                     </button>
-                    <button
-                      type="button"
-                      className="jt-folder-delete"
-                      title={`Delete the ${name} folder`}
-                      aria-label={`Delete the ${name} folder`}
-                      onClick={() => handleDeleteFolder(name)}
-                    >
-                      &times;
-                    </button>
+                    {!viewArchived && (
+                      <button
+                        type="button"
+                        className="jt-folder-delete"
+                        title={`Delete the ${name} folder`}
+                        aria-label={`Delete the ${name} folder`}
+                        onClick={() => handleDeleteFolder(name)}
+                      >
+                        &times;
+                      </button>
+                    )}
                   </div>
                 ))}
 
@@ -911,7 +922,7 @@ export default function App() {
                       >
                         Show all canvases
                       </button>
-                      {folder && folder !== '__unfiled__' && (
+                      {!viewArchived && folder && folder !== '__unfiled__' && (
                         <button
                           type="button"
                           className="jt-button jt-button-danger"
@@ -976,7 +987,7 @@ export default function App() {
       {moveCanvas && (
         <MoveCanvasModal
           canvas={moveCanvas}
-          folders={folderNames}
+          folders={allFolderNames}
           onClose={() => setMoveCanvas(null)}
           onMoved={(result) => {
             const target = (result && result.folder) || null;
