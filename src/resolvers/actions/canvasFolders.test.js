@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
-import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
+import { ensureCanvasRecord, readCanvasRecord } from '../../lib/canvasRegistry.js';
 import { readCanvasFolders } from '../../lib/canvasFolders.js';
 import { ADMIN_CONTEXT, USER_CONTEXT } from '../../../scripts/test-support/fixtures.mjs';
 import {
@@ -41,23 +41,20 @@ test('only an admin can create or delete a folder', async () => {
   assert.equal(removed.error.code, 'INSUFFICIENT_SCOPE');
 });
 
-test('moving a canvas registers the folder, and the folder cannot be deleted while it is used', async () => {
+test('moving a canvas registers the folder, and deleting the folder detaches it', async () => {
   const canvas = await seedCanvas();
 
   const moved = await assignCanvasFolder(ADMIN_CONTEXT, { canvasKey: canvas.key, folder: 'Design' });
   assert.equal(moved.ok, true);
   assert.deepEqual(await readCanvasFolders(), ['Design']);
 
-  const refused = await deleteCanvasFolder(ADMIN_CONTEXT, { name: 'Design' });
-  assert.equal(refused.error.code, 'BAD_REQUEST');
-  assert.match(String(refused.error.message), /still in this folder/);
-
-  // Empty the folder, and deletion is allowed again.
-  const cleared = await assignCanvasFolder(ADMIN_CONTEXT, { canvasKey: canvas.key, folder: '' });
-  assert.equal(cleared.ok, true);
+  // Deleting a folder never refuses: a record the list cannot show (no
+  // tickets, archived) must not block a folder that reads "0".
   const removed = await deleteCanvasFolder(ADMIN_CONTEXT, { name: 'Design' });
   assert.equal(removed.ok, true);
+  assert.equal(removed.data.detached, 1);
   assert.deepEqual(await readCanvasFolders(), []);
+  assert.equal((await readCanvasRecord(canvas.key)).folder, null);
 });
 
 test('a canvas can be moved into a folder that already exists', async () => {

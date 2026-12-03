@@ -346,7 +346,7 @@ export default function App() {
       folder: name,
       title: 'Delete folder',
       message:
-        'The folder is removed from the list. A folder can only be deleted once its canvases have been moved out; the canvases and their tickets are never touched.',
+        'The folder is removed from the list. Any canvases in it move to No folder — nothing is deleted, and tickets are never touched.',
       confirmLabel: 'Delete folder',
       destructive: true,
     });
@@ -368,6 +368,14 @@ export default function App() {
           return;
         }
         applyFolderNames(result.data && result.data.folders);
+        // The server detached the folder from its canvases; mirror that here
+        // so their chips update without a reload.
+        const needle = String(folderName || '').toLowerCase();
+        setCanvases((list) => list.map((canvas) => (
+          canvas.folder && String(canvas.folder).toLowerCase() === needle
+            ? { ...canvas, folder: null }
+            : canvas
+        )));
         if (folder === folderName) setFolder('');
       } catch (e) {
         setFolderError(e && e.message ? e.message : 'That folder could not be deleted.');

@@ -494,24 +494,44 @@ export async function deleteCanvasFolder(context, payload) {
   const rawName = payload && typeof payload.name === 'string' ? payload.name.trim() : '';
   if (!rawName) return errorResult('BAD_REQUEST', 'A folder name is required.');
 
+  // Deleting a folder moves its canvases to No folder; it never refuses.
+  //
+  // Refusing while any record used the folder looked safe but created a dead
+  // end: the list only shows canvases that have tickets, so a record with no
+  // visible tickets (archived, or its issues gone) blocked a folder that read
+  // "0" and could not be found to move. Detaching is also what a label does.
   const records = await loadCanvasRecords();
   const needle = rawName.toLowerCase();
   const inUse = [...records.values()].filter(
     (record) => record && typeof record.folder === 'string' && record.folder.toLowerCase() === needle,
   );
-  if (inUse.length > 0) {
-    return errorResult(
-      'BAD_REQUEST',
-      inUse.length === 1
-        ? 'One canvas is still in this folder. Move it first.'
-        : `${inUse.length} canvases are still in this folder. Move them first.`,
-    );
+  for (const record of inUse) {
+    try {
+      await setCanvasFolder(record.key, null);
+    } catch (e) {
+      return errorResult('INTERNAL', 'A canvas could not be moved out of the folder.');
+    }
   }
 
   const result = await removeCanvasFolder(rawName);
   if (result.error) return errorResult('BAD_REQUEST', result.error);
-  await patchCanvasSummary(context && context.accountId, (snapshot) => ({ ...snapshot, folders: result.folders }));
-  return { ok: true, data: { folders: result.folders, removed: result.removed || null } };
+  await patchCanvasSummary(context && context.accountId, (snapshot) => ({
+    ...snapshot,
+    folders: result.folders,
+    canvases: Array.isArray(snapshot.canvases)
+      ? snapshot.canvases.map((canvas) => (
+        canvas.folder && canvas.folder.toLowerCase() === needle ? { ...canvas, folder: null } : canvas
+      ))
+      : snapshot.canvases,
+  }));
+  return {
+    ok: true,
+    data: {
+      folders: result.folders,
+      removed: result.removed || null,
+      detached: inUse.length,
+    },
+  };
 }
 
 /**
