@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import { generateGuestToken } from '../api';
 
-export default function GuestLinkModal({ canvases, defaultCanvas, mode, onClose }) {
+export default function GuestLinkModal({ canvases, defaultCanvas, mode: initialMode, onClose }) {
+  // The inviter chooses how the guest will add it; extension is the better
+  // experience (recording + QA tools), the bookmarklet works anywhere.
+  const [mode, setMode] = useState(initialMode === 'bookmark' ? 'bookmark' : 'extension');
   const extension = mode === 'extension';
   const [selected, setSelected] = useState(() => new Set(defaultCanvas ? [defaultCanvas] : []));
   const [guestName, setGuestName] = useState('');
@@ -115,7 +118,7 @@ export default function GuestLinkModal({ canvases, defaultCanvas, mode, onClose 
         onClick={(event) => event.stopPropagation()}
         onSubmit={handleSubmit}
       >
-        <h2>{extension ? 'Guest extension link' : 'Guest bookmark link'}</h2>
+        <h2>{result ? 'Guest review link' : 'Invite a guest reviewer'}</h2>
 
         {result ? (
           <>
@@ -159,9 +162,37 @@ export default function GuestLinkModal({ canvases, defaultCanvas, mode, onClose 
         ) : (
           <>
             <p className="jt-modal-canvas">
-              Name the reviewer, then choose which canvases they can view and add pins to.
-              {extension ? ' The link also connects the JiraTack browser extension.' : ''}
+              For someone who is <strong>not in Jira</strong>: they get a link, not a seat, and only
+              the canvases you choose. Name them, then choose what they can see.
             </p>
+
+            <fieldset className="jt-choice">
+              <legend className="jt-form-label">How should they add it?</legend>
+              <label className="jt-choice-row">
+                <input
+                  type="radio"
+                  name="guest-mode"
+                  checked={extension}
+                  onChange={() => setMode('extension')}
+                />
+                <span>
+                  <strong>Extension (recommended)</strong> — recording and the QA tools, plus strict-site
+                  support.
+                </span>
+              </label>
+              <label className="jt-choice-row">
+                <input
+                  type="radio"
+                  name="guest-mode"
+                  checked={!extension}
+                  onChange={() => setMode('bookmark')}
+                />
+                <span>
+                  <strong>Bookmarklet</strong> — nothing to install; works in any browser, including
+                  Safari.
+                </span>
+              </label>
+            </fieldset>
             <input
               className="jt-input"
               type="search"

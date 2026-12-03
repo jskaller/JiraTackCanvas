@@ -611,9 +611,12 @@ Jira 400/422 is mapped to `VALIDATION_ERROR` with Jira's `errorMessages` and `er
 
 ### 8.1 Canvas dashboard (`jira:globalPage`, Custom UI)
 
-The header has three pills — **Install**, **Canvases** and **QA settings** — and they are one model: each is a route (`#/install`, `#/canvases`, `#/qa`) that shows its own view, with the active pill marked. A canvas detail lives inside Canvases (`#/canvas/<key>`), and an empty or unknown hash lands on Canvases. Install is no longer an anchor that leaves the other views on screen.
+The header has three pills — **Get started**, **Canvases** and **QA settings** — and they are one model: each is a route (`#/install`, `#/canvases`, `#/qa`) that shows its own view, with the active pill marked. A canvas detail lives inside Canvases (`#/canvas/<key>`), and an empty or unknown hash lands on Canvases.
 
-The page separates its two jobs with an anchor nav: **Install JiraTack** and **Canvases** (D42).
+**Get started** explains the product in two sentences with a diagram (a pin on a page → a ticket with the evidence → the team's board), then splits into the two audiences:
+
+- **Use JiraTack yourself** — anyone with a Jira account. The **extension is offered first and recommended**: it adds screencast recording and the QA tools pack (spelling, links, accessibility and the rest) and keeps working where a page's security policy blocks the bookmarklet. The **bookmarklet** is the fallback, for an IT-managed browser, no store access, a browser with no extension build, or a preference not to install one; it needs nothing and works anywhere bookmarks do. A browser note states that the extension ships for Chrome and Firefox, that other Chromium browsers can usually install the Chrome build, and that **Safari has no extension build and must use the bookmarklet**.
+- **Invite a guest reviewer** — for people **not in Jira**: clients, agencies or stakeholders with no Jira account and no JiraTack seat. They receive a link limited to the canvases the inviter chooses, and the inviter chooses whether they add the extension (recommended) or the bookmarklet. One **Invite a guest** action replaces the old per-route guest buttons.
 
 **Install JiraTack (`#install`)** — two cards, each with its own actions (D43):
 - **Bookmarklet:** *Get bookmark* (a scope drawer: selected canvases — the default — or all canvases, always current) and *Create a guest bookmark*.

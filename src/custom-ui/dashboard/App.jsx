@@ -12,6 +12,7 @@ import CanvasTable from './components/CanvasTable';
 import CanvasCards from './components/CanvasCards';
 import CanvasDetail from './components/CanvasDetail';
 import QaSettings from './components/QaSettings';
+import InstallDiagram from './components/InstallDiagram';
 import { parseRoute } from './route.js';
 import CreateCanvasPanel from './components/CreateCanvasPanel';
 import BookmarkletModal from './components/BookmarkletModal';
@@ -205,7 +206,7 @@ export default function App() {
     setBookmarkOpen(true);
   }
 
-  function openGuest(mode) {
+  function openGuest(mode = 'extension') {
     setGuestMode(mode);
   }
 
@@ -372,7 +373,7 @@ export default function App() {
           )}
         </div>
         <nav className="jt-anchors" aria-label="Sections">
-          <a href="#/install" aria-current={route.view === 'install' ? 'page' : undefined}>Install</a>
+          <a href="#/install" aria-current={route.view === 'install' ? 'page' : undefined}>Get started</a>
           <a href="#/canvases" aria-current={route.view === 'canvases' ? 'page' : undefined}>Canvases</a>
           <a href="#/qa" aria-current={route.view === 'qa' ? 'page' : undefined}>QA settings</a>
         </nav>
@@ -388,80 +389,141 @@ export default function App() {
       {error && <div className="jt-banner jt-banner-error">{error}</div>}
 
       <section className="jt-section" id="install" hidden={route.view !== 'install'}>
-        <h2>Install JiraTack</h2>
-        <div className="jt-install-grid">
-          <article className="jt-install-card">
-            <h3>Bookmarklet</h3>
-            <p>One bookmark, every canvas you can access. Regenerate it any time.</p>
-            <div className="jt-install-actions">
-              <button
-                type="button"
-                className="jt-button jt-button-primary"
-                onClick={handleUniversalBookmarklet}
-              >
-                Get bookmark
-              </button>
-              <button
-                type="button"
-                className="jt-button"
-                disabled={!hasAccess}
-                onClick={() => openGuest('bookmark')}
-              >
-                Create a guest bookmark
-              </button>
-            </div>
+        <h2>Start using JiraTack</h2>
+        <p className="jt-lede">
+          JiraTack turns what you can see in a browser into a Jira ticket. Drop a pin on a layout
+          bug, a typo or a missing link and the ticket carries a screenshot, the page URL and the
+          element it came from — and the QA tools file a page&apos;s findings in one click.
+        </p>
+
+        <InstallDiagram />
+
+        <div className="jt-paths">
+          <article className="jt-path">
+            <h3>Use JiraTack yourself</h3>
+            <p className="jt-muted">
+              For anyone with a Jira account — if you can open Jira, you have a JiraTack seat.
+            </p>
+
+            <ol className="jt-steps">
+              <li>
+                <strong>Add it to your browser.</strong>
+                <div className="jt-way">
+                  <h4>
+                    Extension <span className="jt-recommended">Recommended</span>
+                  </h4>
+                  <p>
+                    Everything the bookmarklet does, plus what it cannot: <strong>screencast
+                    recording</strong> of the page and the <strong>QA tools pack</strong> (spelling,
+                    links, accessibility, readability and more). It also keeps working on sites whose
+                    security policy blocks the bookmarklet.
+                  </p>
+                  <div className="jt-install-actions">
+                    <button type="button" className="jt-button" onClick={() => openStore('chrome')}>
+                      Get Chrome extension
+                    </button>
+                    <button type="button" className="jt-button" onClick={() => openStore('firefox')}>
+                      Get Firefox add-on
+                    </button>
+                    <button
+                      type="button"
+                      className="jt-button jt-button-primary"
+                      disabled={!hasAccess || extension.status === 'connecting'}
+                      onClick={handleConnectExtension}
+                    >
+                      {extension.status === 'connected' ? 'Connected' : 'Connect this browser'}
+                    </button>
+                  </div>
+                  <p className={`jt-connect-status jt-connect-${extension.status}`}>
+                    {extension.status === 'connected'
+                      ? `Connected${extension.displayName ? ` as ${extension.displayName}` : ''} — this browser is signed in.`
+                      : extension.status === 'connecting'
+                        ? 'Connecting…'
+                        : extension.status === 'error'
+                          ? extension.message
+                          : extension.status === 'present'
+                            ? 'Extension detected — click Connect this browser.'
+                            : extension.status === 'absent'
+                              ? 'Extension not detected in this browser yet.'
+                              : 'Checking for the extension…'}
+                  </p>
+                  {/* TEMPORARY (D46): the unpacked fallback goes away with the store listing. */}
+                  <details className="jt-note">
+                    <summary>Installing the unpacked build</summary>
+                    <p>
+                      While the store listing is pending: Chrome → <em>Developer mode → Load
+                      unpacked</em> → <code>dist/extension-chrome</code>; Firefox →{' '}
+                      <em>about:debugging → Load Temporary Add-on</em> →{' '}
+                      <code>dist/extension-firefox/manifest.json</code>.
+                    </p>
+                  </details>
+                </div>
+
+                <div className="jt-way">
+                  <h4>Bookmarklet</h4>
+                  <p>
+                    Nothing to install. Choose it if you <strong>cannot add an extension</strong> —
+                    an IT-managed browser, no store access — if you are on a browser with no
+                    extension build, or if you would rather not install one. It works in any
+                    browser that supports bookmarks, though a page&apos;s security policy can block it
+                    on some sites.
+                  </p>
+                  <div className="jt-install-actions">
+                    <button
+                      type="button"
+                      className="jt-button jt-button-primary"
+                      onClick={handleUniversalBookmarklet}
+                    >
+                      Get bookmark
+                    </button>
+                  </div>
+                </div>
+
+                <p className="jt-muted jt-browser-note">
+                  <strong>Which browsers?</strong> Extension builds are published for Chrome and
+                  Firefox. Other Chromium browsers (Edge, Brave, Arc) can usually install the Chrome
+                  build — some need <em>Allow extensions from other stores</em>. Safari has no
+                  JiraTack extension, so use the bookmarklet there.
+                </p>
+              </li>
+              <li>
+                <strong>Open any page and click it.</strong> Sign in once; the JiraTack sidebar
+                appears beside the page.
+              </li>
+              <li>
+                <strong>Pin what is wrong.</strong> Select text to suggest an edit, or pin an
+                element for anything else — the ticket is one click away.
+              </li>
+            </ol>
           </article>
-          <article className="jt-install-card">
-            <h3>Browser extension</h3>
-            <p>
-              For sites that block the bookmarklet. Install it, come back to this tab, then
-              connect this browser.
+
+          <article className="jt-path">
+            <h3>Invite a guest reviewer</h3>
+            <p className="jt-muted">
+              For people who are <strong>not in Jira</strong> — clients, agencies, stakeholders.
+              They have no Jira account and no JiraTack seat, so they get a link instead, limited to
+              the canvases you choose.
             </p>
+
+            <ol className="jt-steps">
+              <li>Choose the canvases they may see.</li>
+              <li>Add their name and email.</li>
+              <li>
+                Send the link — they add the extension or bookmarklet in one click, and can file
+                tickets on your behalf.
+              </li>
+            </ol>
+
             <div className="jt-install-actions">
-              <button type="button" className="jt-button" onClick={() => openStore('chrome')}>
-                Get Chrome extension
-              </button>
-              <button type="button" className="jt-button" onClick={() => openStore('firefox')}>
-                Get Firefox add-on
-              </button>
               <button
                 type="button"
                 className="jt-button jt-button-primary"
-                disabled={!hasAccess || extension.status === 'connecting'}
-                onClick={handleConnectExtension}
-              >
-                {extension.status === 'connected' ? 'Connected' : 'Connect this browser'}
-              </button>
-              <button
-                type="button"
-                className="jt-button"
                 disabled={!hasAccess}
-                onClick={() => openGuest('extension')}
+                onClick={() => openGuest()}
               >
-                Create a guest extension link
+                Invite a guest
               </button>
             </div>
-            <p className={`jt-connect-status jt-connect-${extension.status}`}>
-              {extension.status === 'connected'
-                ? `Connected${extension.displayName ? ` as ${extension.displayName}` : ''} — this browser is signed in.`
-                : extension.status === 'connecting'
-                  ? 'Connecting…'
-                  : extension.status === 'error'
-                    ? extension.message
-                    : extension.status === 'present'
-                      ? 'Extension detected — click Connect this browser.'
-                      : extension.status === 'absent'
-                        ? 'Extension not detected in this browser yet.'
-                        : 'Checking for the extension…'}
-            </p>
-            {/* TEMPORARY (D46): the unpacked fallback goes away with the store listing. */}
-            <p className="jt-temp-note">
-              <strong>Temporary while the store listing is pending:</strong> install with
-              Chrome&apos;s <em>Developer mode → Load unpacked</em> → <code>dist/extension-chrome</code>,
-              or Firefox&apos;s <em>about:debugging → Load Temporary Add-on</em> →
-              <code>dist/extension-firefox/manifest.json</code>. Remove this note when the
-              listings are live.
-            </p>
           </article>
         </div>
       </section>
@@ -487,7 +549,7 @@ export default function App() {
             onBack={closeCanvas}
             onRefresh={load}
             onOpenJira={handleOpenJira}
-            onGuestLink={() => openGuest('bookmark')}
+            onGuestLink={() => openGuest()}
             folders={folderNames}
           />
         ) : (

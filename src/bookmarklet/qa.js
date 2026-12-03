@@ -3443,8 +3443,11 @@ export function createQaLauncher({
       entry.findingsHead.hidden = true;
       // Results are visible only in the tool's workspace (D82/D84). A restored
       // result must not open its own row out of the list just because it has
-      // content, so this follows the mode rather than the data.
-      if (activeToolId === entry.tool.id) entry.details.hidden = !entry.note;
+      // content, so this follows the mode rather than the data. While the
+      // workspace is open the block stays open even with nothing in it: a
+      // background refresh (a ticket list, the ignore list) must not collapse
+      // the tool the reviewer just opened.
+      if (activeToolId === entry.tool.id) entry.details.hidden = false;
       return;
     }
 
