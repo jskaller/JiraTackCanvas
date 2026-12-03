@@ -6,6 +6,7 @@ import { resetApi, onPath, jsonResponse, apiCalls } from '../../../scripts/test-
 import { addCanvasFolder } from '../../lib/canvasFolders.js';
 import { ensureCanvasRecord, readCanvasRecord, setCanvasThumbnail } from '../../lib/canvasRegistry.js';
 import { dashboardAggregate } from './dashboard.js';
+import { assignCanvasFolder } from './admin.js';
 import {
   ADMIN_CONTEXT,
   THUMBNAIL,
@@ -280,6 +281,32 @@ test('the aggregate carries folders that hold no canvas', async () => {
   const result = await dashboardAggregate(ADMIN_CONTEXT, {});
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.deepEqual(result.data.folders, ['Empty folder']);
+});
+
+test('a folder move patches the warm summary instead of rescanning', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Move me' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: 'Move me', canvasId: record.key, url: 'https://example.com/' }),
+    }),
+  ]);
+
+  const first = await dashboardAggregate(ADMIN_CONTEXT, {});
+  assert.equal(first.data.canvases[0].folder, null);
+  const searchesBefore = apiCalls().filter((call) => call.path.includes('/search/jql')).length;
+
+  const moved = await assignCanvasFolder(ADMIN_CONTEXT, { canvasKey: record.key, folder: 'Design' });
+  assert.equal(moved.ok, true);
+
+  const second = await dashboardAggregate(ADMIN_CONTEXT, {});
+  const searchesAfter = apiCalls().filter((call) => call.path.includes('/search/jql')).length;
+
+  assert.equal(second.data.canvases[0].folder, 'Design');
+  assert.ok(second.data.folders.includes('Design'));
+  // The whole point: a move updates the cached summary instead of paying for
+  // another Jira search.
+  assert.equal(searchesAfter, searchesBefore);
 });
 
 test('open counts ignore Done tickets', async () => {

@@ -338,6 +338,28 @@ export async function invalidateCanvasSummary(accountId) {
   }
 }
 
+/**
+ * Update this user's cached summary in place after a small write.
+ *
+ * Folder and move actions used to delete the cache, so the dashboard's next
+ * read re-ran the whole Jira search — a slow round trip for moving one canvas.
+ * Patching keeps the acting user's view correct without a rescan; another
+ * user's cache catches up on its TTL, which is fine for a folder name.
+ */
+export async function patchCanvasSummary(accountId, patch) {
+  if (!accountId) return;
+  const cacheKey = `${CACHE_PREFIX}${accountId}`;
+  try {
+    const cached = await kvsGet(cacheKey);
+    if (!cached || typeof cached !== 'object') return;
+    const next = patch({ ...cached });
+    if (!next) return;
+    await kvsSet(cacheKey, next, { ttl: { value: 1, unit: 'HOURS' } });
+  } catch (e) {
+    // The cache is an optimisation; a failed patch only costs a rescan.
+  }
+}
+
 export async function dashboardAggregate(context, payload) {
   await trackLicensedUser(context);
 

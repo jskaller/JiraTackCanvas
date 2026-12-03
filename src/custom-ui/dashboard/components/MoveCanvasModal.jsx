@@ -40,7 +40,7 @@ export default function MoveCanvasModal({ canvas, folders, onClose, onMoved }) {
         setError((result && result.error && result.error.message) || 'The canvas could not be moved.');
         return;
       }
-      onMoved();
+      onMoved({ folder: target });
     } catch (e) {
       setError(e && e.message ? e.message : 'The canvas could not be moved.');
     } finally {

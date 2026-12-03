@@ -330,7 +330,9 @@ export default function App() {
       }
       setNewFolderName('');
       setNewFolderOpen(false);
-      await load();
+      // The response already carries the list; a full reload would re-run the
+      // Jira search for a change that only touches folder names.
+      applyFolderNames(result.data && result.data.folders);
     } catch (e) {
       setFolderError(e && e.message ? e.message : 'That folder could not be created.');
     } finally {
@@ -365,8 +367,8 @@ export default function App() {
           setFolderError((result && result.error && result.error.message) || 'That folder could not be deleted.');
           return;
         }
+        applyFolderNames(result.data && result.data.folders);
         if (folder === folderName) setFolder('');
-        await load();
       } catch (e) {
         setFolderError(e && e.message ? e.message : 'That folder could not be deleted.');
       }
@@ -419,6 +421,24 @@ export default function App() {
 
   const selectFolder = (name) => {
     setFolder(name ? name : '__unfiled__');
+  };
+
+  const applyFolderNames = (folders) => {
+    if (Array.isArray(folders)) setRegistryFolders(folders);
+  };
+
+  const rememberFolder = (name) => {
+    if (!name) return;
+    setRegistryFolders((list) => {
+      if (list.some((item) => item.toLowerCase() === name.toLowerCase())) return list;
+      return [...list, name].sort((a, b) => a.localeCompare(b));
+    });
+  };
+
+  const applyCanvasFolder = (canvasKey, name) => {
+    setCanvases((list) => list.map((canvas) => (
+      canvas.canvasKey === canvasKey ? { ...canvas, folder: name || null } : canvas
+    )));
   };
 
   const startCreate = () => {
@@ -950,9 +970,11 @@ export default function App() {
           canvas={moveCanvas}
           folders={folderNames}
           onClose={() => setMoveCanvas(null)}
-          onMoved={() => {
+          onMoved={(result) => {
+            const target = (result && result.folder) || null;
+            if (moveCanvas) applyCanvasFolder(moveCanvas.canvasKey, target);
+            if (target) rememberFolder(target);
             setMoveCanvas(null);
-            load();
           }}
         />
       )}

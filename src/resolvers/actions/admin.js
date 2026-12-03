@@ -10,7 +10,7 @@ import { resolveWebtriggerUrls } from '../../lib/webtriggerUrls.js';
 import { createSeedTicket } from '../../lib/canvas.js';
 import { isGeneratedCanvasKey } from '../../lib/canvasIdentity.js';
 import { setSeedTicketArchived, deleteSeedTicket } from '../../lib/canvasTickets.js';
-import { invalidateCanvasSummary } from './dashboard.js';
+import { invalidateCanvasSummary, patchCanvasSummary } from './dashboard.js';
 import { prefillConfigKey, normalizePrefillFields, readCanvasPrefill } from '../../lib/fieldPrefill.js';
 import {
   adoptLegacyThumbnail,
@@ -445,7 +445,23 @@ export async function assignCanvasFolder(context, payload) {
     const updated = await setCanvasFolder(canvasKey, folder);
     if (!updated) return errorResult('NOT_FOUND', 'That canvas is not known.');
     if (folder) await addCanvasFolder(folder, { by: (context && (context.accountId || context.userId)) || null });
-    await invalidateCanvasSummary(context && context.accountId);
+    // The canvas moved, not the ticket list: patch the summary rather than
+    // throwing it away and re-running the Jira search.
+    await patchCanvasSummary(context && context.accountId, (snapshot) => {
+      if (!Array.isArray(snapshot.canvases)) return null;
+      const folders = Array.isArray(snapshot.folders) ? snapshot.folders : [];
+      const target = updated.folder || null;
+      const known = target && folders.some((name) => name.toLowerCase() === target.toLowerCase());
+      return {
+        ...snapshot,
+        folders: target && !known
+          ? folders.concat(target).sort((a, b) => a.localeCompare(b))
+          : folders,
+        canvases: snapshot.canvases.map((canvas) => (
+          canvas.canvasKey === canvasKey ? { ...canvas, folder: target } : canvas
+        )),
+      };
+    });
     return { ok: true, data: { canvasKey, folder: updated.folder || null } };
   } catch (e) {
     return errorResult('INTERNAL', e && e.message ? e.message : String(e));
@@ -467,7 +483,7 @@ export async function createCanvasFolder(context, payload) {
     by: (context && (context.accountId || context.userId)) || null,
   });
   if (result.error) return errorResult('BAD_REQUEST', result.error);
-  await invalidateCanvasSummary(context && context.accountId);
+  await patchCanvasSummary(context && context.accountId, (snapshot) => ({ ...snapshot, folders: result.folders }));
   return { ok: true, data: { folders: result.folders, added: result.added || null } };
 }
 
@@ -494,7 +510,7 @@ export async function deleteCanvasFolder(context, payload) {
 
   const result = await removeCanvasFolder(rawName);
   if (result.error) return errorResult('BAD_REQUEST', result.error);
-  await invalidateCanvasSummary(context && context.accountId);
+  await patchCanvasSummary(context && context.accountId, (snapshot) => ({ ...snapshot, folders: result.folders }));
   return { ok: true, data: { folders: result.folders, removed: result.removed || null } };
 }
 
