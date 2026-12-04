@@ -123,14 +123,10 @@ function bookmarkletFor(token, urls) {
 }
 
 function phaseOne(token, urls, mode) {
-  const legacyHref = bookmarkletFor(buildCompositeToken(token, ''), urls);
-
   const body = `<h1>Get JiraTack</h1>
 <p class="muted">Loading…</p>
 <noscript>
-  <p>JavaScript is disabled, so this page cannot register this browser. You can still install the bookmarklet:</p>
-  <p><a class="bookmarklet" href="${escapeHtml(legacyHref)}" draggable="true">📌 Drop JiraTack here</a></p>
-  <p class="muted"><a href="?token=${encodeURIComponent(token)}&installId=">Continue without JavaScript</a></p>
+  <p>JavaScript is disabled. This page has to run once to register this browser, so the link cannot be installed here.</p>
 </noscript>
 <script>
 (function () {
@@ -392,8 +388,10 @@ export const handler = async (req) => {
 
   const rawInstall = query.installId;
   const supplied = Array.isArray(rawInstall) ? rawInstall[0] : rawInstall;
-  // Malformed installId falls back to the legacy pairing, never to an error page.
-  const installId = typeof supplied === 'string' && INSTALL_ID_RE.test(supplied) ? supplied : '';
+  // A malformed installId is a broken link, not a pairing: there is no
+  // anonymous fallback to attach it to.
+  if (typeof supplied !== 'string' || !INSTALL_ID_RE.test(supplied)) return notFound();
+  const installId = supplied;
 
   const invite = await kvsGet(`canvasTokens:${token}`);
   if (!invite) return notFound();

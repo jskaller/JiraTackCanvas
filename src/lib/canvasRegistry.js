@@ -350,31 +350,13 @@ export async function setCanvasFolder(key, folder) {
 }
 
 /**
- * The QA pack's style guide (D51): the colours and font families a canvas is
- * expected to use. Stored on the record so the tool needs no separate lookup.
- */
-export async function setCanvasStyleGuide(key, guide) {
-  const record = await readCanvasRecord(key);
-  if (!record) return null;
-  const colours = Array.isArray(guide && guide.colours)
-    ? guide.colours.filter((value) => typeof value === 'string').slice(0, 200)
-    : [];
-  const fonts = Array.isArray(guide && guide.fonts)
-    ? guide.fonts.filter((value) => typeof value === 'string').slice(0, 50)
-    : [];
-  return writeCanvasRecord({ ...record, styleGuide: { colours, fonts } });
-}
-
-/**
  * Attach one shared style guide (D91). Setting `null` detaches, and drops the
  * legacy inline blob so a detached canvas cannot silently fall back to it.
  */
 export async function setCanvasStyleGuideId(key, styleGuideId) {
   const record = await readCanvasRecord(key);
   if (!record) return null;
-  const next = { ...record, styleGuideId: styleGuideId || null };
-  delete next.styleGuide;
-  return writeCanvasRecord(next);
+  return writeCanvasRecord({ ...record, styleGuideId: styleGuideId || null });
 }
 
 /**
@@ -425,46 +407,6 @@ export async function setCanvasIgnoreList(key, terms) {
  * only home now, so adopt whatever is still there and delete the old key: one
  * generation, nothing lost, and no read of the old key ever again.
  */
-export async function adoptLegacyThumbnail(key) {
-  if (!key) return null;
-  const record = await readCanvasRecord(key);
-  if (!record) return record;
-  if (record.thumbnailVersion === 2 && record.thumbnail) {
-    await kvsDelete(`canvasThumb:${key}`).catch(() => {});
-    return record;
-  }
-
-  let legacy = null;
-  try {
-    legacy = await kvsGet(`canvasThumb:${key}`);
-  } catch (e) {
-    return record;
-  }
-  if (!legacy) return record;
-
-  // The old record shape is not worth depending on: take whichever string
-  // value is the image.
-  const dataUrl = typeof legacy === 'string'
-    ? legacy
-    : Object.values(legacy).find((value) => typeof value === 'string' && value.indexOf('data:image/') === 0);
-
-  if (typeof dataUrl === 'string' && dataUrl.indexOf('data:image/') === 0) {
-    try {
-      const adopted = await setCanvasThumbnail(key, dataUrl);
-      if (adopted) {
-        await kvsDelete(`canvasThumb:${key}`).catch(() => {});
-        return adopted;
-      }
-    } catch (e) {
-      // Keep the old key: the next pass tries again rather than losing the image.
-      return record;
-    }
-  }
-
-  // Nothing usable: the key is dead weight either way.
-  await kvsDelete(`canvasThumb:${key}`).catch(() => {});
-  return record;
-}
 
 /** Why a canvas has no preview, so the dashboard can say rather than guess. */
 export async function setCanvasThumbnailNote(key, note) {

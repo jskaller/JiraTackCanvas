@@ -52,7 +52,6 @@ const AdminApp = () => {
   const [busyRef, setBusyRef] = useState(null);
   const [confirmRef, setConfirmRef] = useState(null);
   const [confirmGuestRef, setConfirmGuestRef] = useState(null);
-  const [showLegacy, setShowLegacy] = useState(false);
   const [showRevokedFor, setShowRevokedFor] = useState({});
   const [textFields, setTextFields] = useState(null);
   const [fieldCatalogueError, setFieldCatalogueError] = useState(null);
@@ -280,14 +279,12 @@ const AdminApp = () => {
   };
 
   const mode = (config && config.viewPermissionMode) || 'per_user_projects';
-  const named = invites.filter((invite) => invite.guestName || invite.guestEmail);
-  const legacy = invites.filter((invite) => !invite.guestName && !invite.guestEmail);
 
   // One card per person (D48): invites are grouped by reviewer email, which is
   // what the reviewer binding is derived from. Active first, then soonest expiry.
   const guestGroups = (() => {
     const byEmail = new Map();
-    named.forEach((invite) => {
+    invites.forEach((invite) => {
       const key = invite.guestEmail || invite.tokenRef;
       if (!byEmail.has(key)) {
         byEmail.set(key, {
@@ -344,24 +341,24 @@ const AdminApp = () => {
     </Stack>
   );
 
-  const actionsFor = (invite, isLegacy) => {
+  const actionsFor = (invite) => {
     const busy = busyRef === invite.tokenRef;
     const buttons = [];
-    if (!isLegacy && invite.status === 'active') {
+    if (invite.status === 'active') {
       buttons.push(
         <Button key="toggle" appearance="subtle" isDisabled={busy} onClick={() => act(invite.tokenRef, 'setGuestInviteActive', { active: false })}>
           Deactivate
         </Button>,
       );
     }
-    if (!isLegacy && invite.status === 'inactive') {
+    if (invite.status === 'inactive') {
       buttons.push(
         <Button key="toggle" appearance="subtle" isDisabled={busy} onClick={() => act(invite.tokenRef, 'setGuestInviteActive', { active: true })}>
           Activate
         </Button>,
       );
     }
-    if (!isLegacy && invite.status !== 'revoked') {
+    if (invite.status !== 'revoked') {
       buttons.push(
         <Button key="relink" appearance="subtle" isDisabled={busy} onClick={() => act(invite.tokenRef, 'regenerateGuestInvite')}>
           New link
@@ -406,15 +403,15 @@ const AdminApp = () => {
     return <Inline space="space.050">{buttons}</Inline>;
   };
 
-  const rowsFor = (list, isLegacy) => list.map((invite) => ({
+  const rowsFor = (list) => list.map((invite) => ({
     key: invite.tokenRef,
     cells: [
       {
         key: 'guest',
         content: (
           <Stack space="space.025">
-            <Text>{isLegacy ? 'Legacy link' : invite.guestName}</Text>
-            <Text>{isLegacy ? 'no reviewer recorded' : invite.guestEmail}</Text>
+            <Text>{invite.guestName}</Text>
+            <Text>{invite.guestEmail}</Text>
           </Stack>
         ),
       },
@@ -428,7 +425,7 @@ const AdminApp = () => {
         key: 'usage',
         content: <Text>{invite.pairings} of {invite.pairingsLimit} · {invite.pinCount} pins</Text>,
       },
-      { key: 'actions', content: actionsFor(invite, isLegacy) },
+      { key: 'actions', content: actionsFor(invite) },
     ],
   }));
 
@@ -582,7 +579,6 @@ const AdminApp = () => {
             </Text>
             <Text>
               Previews: {health.previews.captured} stored, {health.previews.missing} missing ·
-              legacy preview keys: {health.legacyPreviewKeys}
             </Text>
             <Text>
               Tickets scanned: {health.tickets.scanned} · without a canvas key:{' '}
@@ -746,24 +742,6 @@ const AdminApp = () => {
           </Stack>
         )}
 
-        {legacy.length > 0 && (
-          <Stack space="space.100">
-            <SectionMessage appearance="warning" title={`${legacy.length} legacy link(s) cannot be identified`}>
-              <Stack space="space.100">
-                <Text>
-                  These were issued before invitations carried a reviewer name and email. Revoke them and
-                  issue new links.
-                </Text>
-                <Inline>
-                  <Button appearance="subtle" onClick={() => setShowLegacy((value) => !value)}>
-                    {showLegacy ? 'Hide legacy links' : 'Show legacy links'}
-                  </Button>
-                </Inline>
-              </Stack>
-            </SectionMessage>
-            {showLegacy && <DynamicTable head={HEAD} rows={rowsFor(legacy, true)} />}
-          </Stack>
-        )}
       </Stack>
     </Stack>
   );

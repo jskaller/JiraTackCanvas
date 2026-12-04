@@ -34,10 +34,6 @@ function cleanDefinition(value) {
 }
 
 function entryOf(value) {
-  if (typeof value === 'string') {
-    const word = normaliseWord(value);
-    return word ? { word, definition: '', addedBy: null, addedAt: null, source: 'manual' } : null;
-  }
   if (!value || typeof value !== 'object') return null;
   const word = normaliseWord(value.word);
   if (!word) return null;

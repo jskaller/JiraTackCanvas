@@ -35,6 +35,28 @@ defined by SPEC.md v3.0 and ARCHITECTURE.md v2.0.
 - UI Kit: `@forge/react` (UI Kit 2). Custom UI: `@forge/bridge`.
 - Never add a package without human approval.
 
+## No legacy carry-forward (pre-1.0)
+
+**Nothing ships for a data shape we are not bringing to production.** The app is
+pre-1.0 and the only data that exists is development data. Do not add compatibility
+fallbacks, dual-format readers, migration shims or "legacy" branches for anything
+that already exists only in dev.
+
+Concretely:
+
+- When a model changes, **change it**: update every writer and reader, delete the
+  old field and the code that reads it. Do not add a second path "for older rows".
+- When you find an existing legacy branch, **remove it** rather than preserving it
+  because it is there. Do not build on top of it or route new work through it.
+- "Users might have data" is not a reason here. Dev data can be recreated. A
+  migration is only acceptable when the user explicitly asks for one.
+- Name identity is not identity. A record is addressed by its key; a label is for
+  humans. Do not resolve or match anything on a display name.
+
+If a removal is genuinely blocked by something outside our control (a Jira API
+with no key, an existing ticket we cannot rewrite), say so and record it as an
+open question — do not quietly keep the fallback and call it compatibility.
+
 ## Change discipline
 
 - BUILD_PLAN.md is historical. For new work, implement only what the human asks

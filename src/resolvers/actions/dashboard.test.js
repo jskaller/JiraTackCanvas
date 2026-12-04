@@ -354,23 +354,6 @@ test('open counts ignore Done tickets', async () => {
   assert.equal(canvas.openCount, 1);
 });
 
-test('a pre-5.72 preview key is adopted onto the record and then removed', async () => {
-  const { record } = await ensureCanvasRecord({ name: 'Legacy preview' });
-  seedKvs({ [`canvasThumb:${record.key}`]: { v: 2, dataUrl: THUMBNAIL } });
-  stubSearch([
-    jiraIssue({
-      key: 'TEST-8',
-      metadata: pinMetadata({ canvas: 'Legacy preview', canvasId: record.key, url: 'https://example.com/' }),
-    }),
-  ]);
-
-  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
-
-  assert.equal(result.data.canvases[0].thumbnail, THUMBNAIL);
-  assert.equal(readKvs(`canvasThumb:${record.key}`), undefined);
-  assert.equal((await readCanvasRecord(record.key)).thumbnail, THUMBNAIL);
-});
-
 test('a stale canvas key on a ticket does not split the canvas', async () => {
   const { record } = await ensureCanvasRecord({ name: 'Shopify + Example.com' });
   stubSearch([

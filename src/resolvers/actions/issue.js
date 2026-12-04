@@ -45,27 +45,17 @@ function newestScreenshot(attachments, issueKey) {
 
   let superseding = null;
   let supersedingAt = -1;
-  let legacy = null;
-  let legacyAt = -1;
 
   images.forEach((image) => {
     const stamped = screenshotTimestamp(image.filename, issueKey);
-    if (stamped !== null) {
-      if (stamped > supersedingAt) {
-        superseding = image;
-        supersedingAt = stamped;
-      }
-      return;
-    }
-    const created = Date.parse(image.created || '');
-    const at = Number.isNaN(created) ? 0 : created;
-    if (at >= legacyAt) {
-      legacy = image;
-      legacyAt = at;
+    if (stamped === null) return;
+    if (stamped > supersedingAt) {
+      superseding = image;
+      supersedingAt = stamped;
     }
   });
 
-  return superseding || legacy;
+  return superseding;
 }
 
 async function loadScreenshot(attachments, issueKey) {

@@ -15,10 +15,8 @@ export const INVITE_ACTIVE = 'active';
 export const INVITE_INACTIVE = 'inactive';
 export const INVITE_REVOKED = 'revoked';
 
-/** New invites carry linkExpiresAt; legacy records used expiresAt. */
 export function linkExpiresAt(invite) {
-  if (!invite) return null;
-  return invite.linkExpiresAt != null ? invite.linkExpiresAt : (invite.expiresAt != null ? invite.expiresAt : null);
+  return invite && invite.linkExpiresAt != null ? invite.linkExpiresAt : null;
 }
 
 export function invitationState(invite) {

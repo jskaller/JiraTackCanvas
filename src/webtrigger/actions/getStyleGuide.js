@@ -19,11 +19,8 @@ export async function getStyleGuide(payload, claims) {
   }
 
   const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId }), { scan: true });
-  // One shared guide per canvas (D91). The inline blob is only a fallback for
-  // a canvas that was never migrated; the response shape never changed, so the
-  // extension needs no update.
-  const attached = canvas && canvas.styleGuideId ? await readStyleGuide(canvas.styleGuideId) : null;
-  const guide = attached || (canvas && canvas.styleGuide) || {};
+  // One shared guide per canvas (D91). No inline blob, no migration.
+  const guide = (canvas && canvas.styleGuideId ? await readStyleGuide(canvas.styleGuideId) : null) || {};
 
   return {
     ok: true,

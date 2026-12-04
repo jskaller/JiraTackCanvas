@@ -1500,7 +1500,7 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 **Resolution:**
 - A registry, `qaStyleGuides` (KVS): `{ id, name, colours[], fonts[] , audit }`. A canvas stores **one** `styleGuideId`; the QA tab has a select (*No style guide* or an existing guide) and a link to QA settings. No colours or fonts are edited on a canvas.
 - **QA settings** owns the editor: create, rename, edit colours/fonts, delete. A guide shows *used by N canvases*; deleting is **admin-only** and refused while a guide is attached, naming the count. Create/edit is admin **or QA seat** (`requireQaOrAdmin`); attaching is the canvas setting, also QA-or-admin.
-- **Migration:** `migrateInlineGuides()` runs lazily when guides are listed (QA settings or a canvas), is idempotent, and turns each legacy inline blob into a guide named after its oldest canvas. Identical colour/font sets share one guide. Attaching or detaching deletes the legacy blob, so a detached canvas cannot silently fall back to it.
+- **No migration and no inline fallback.** The inline blob is gone; a canvas has a guide or does not. (The first version of this decision carried a one-off migration for dev data; it was removed under the no-legacy rule.)
 - **No extension change:** `getStyleGuide` resolves `styleGuideId` (legacy inline as fallback) and returns the same `{ colours, fonts }` shape.
 - **Gating:** the dashboard aggregate now carries `qaPackEnabled` and `qaAvailable` (`qaPackEnabled && hasAccess`). The **QA pack tab and the QA settings nav pill are hidden** unless the person is an admin or holds a QA seat, so the standard interface keeps Pages / Tickets / Canvas / Access and no QA configuration.
 

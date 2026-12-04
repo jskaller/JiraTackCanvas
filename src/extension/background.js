@@ -16,7 +16,6 @@ var CONFIG_KEY = 'jiratackConfig';
 // Kept at top level so enrolment changes can drop the cache: pack ids and
 // small integer versions collide across installations.
 var DICT_KEY_PREFIX = 'jiratack:wordlist:';
-var DICT_LEGACY_PREFIX = 'jiratack:dict:';
 
 function clearDictCache(done) {
   chrome.storage.local.get(null, function (all) {
@@ -25,7 +24,7 @@ function clearDictCache(done) {
       return;
     }
     var ours = Object.keys(all || {}).filter(function (k) {
-      return k.indexOf(DICT_KEY_PREFIX) === 0 || k.indexOf(DICT_LEGACY_PREFIX) === 0;
+      return k.indexOf(DICT_KEY_PREFIX) === 0;
     });
     if (ours.length === 0) {
       if (done) done();
@@ -1472,21 +1471,14 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       }
       var ours = [];
       var used = 0;
-      var stale = [];
       Object.keys(all || {}).forEach(function (k) {
-        // One-time cleanup of the pre-kind prefix from the first version of
-        // this cache; those entries are unreachable under the new keys.
-        if (k.indexOf(DICT_LEGACY_PREFIX) === 0) {
-          stale.push(k);
-          return;
-        }
         if (k === key || k.indexOf(DICT_KEY_PREFIX) !== 0) return;
         var entryBytes = dictEntryBytes(all[k]);
         used += entryBytes;
         ours.push({ key: k, at: (all[k] && all[k].storedAt) || 0, bytes: entryBytes });
       });
       ours.sort(function (a, b) { return a.at - b.at; });
-      var remove = stale.slice();
+      var remove = [];
       while (used + size > DICT_BUDGET_BYTES && ours.length > 0) {
         var victim = ours.shift();
         used -= victim.bytes;

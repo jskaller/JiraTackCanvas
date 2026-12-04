@@ -27,8 +27,8 @@ const live = { state: 'active', linkExpiresAt: now + 60_000 };
 const linkExpired = { state: 'active', linkExpiresAt: now - 60_000 };
 
 check('ttl is 90 days', LINK_TTL_MS, 90 * 24 * 60 * 60 * 1000);
-check('linkExpiresAt preferred', linkExpiresAt({ linkExpiresAt: 1, expiresAt: 2 }), 1);
-check('expiresAt fallback', linkExpiresAt({ expiresAt: 2 }), 2);
+check('linkExpiresAt', linkExpiresAt({ linkExpiresAt: 1 }), 1);
+check('no link expiry', linkExpiresAt({}), null);
 check('missing invite', linkExpiresAt(null), null);
 
 check('state active', invitationState({ state: 'active' }), 'active');

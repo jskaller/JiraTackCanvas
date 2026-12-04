@@ -13,7 +13,6 @@ import { setSeedTicketArchived, deleteSeedTicket } from '../../lib/canvasTickets
 import { invalidateCanvasSummary, patchCanvasSummary } from './dashboard.js';
 import { prefillConfigKey, normalizePrefillFields, readCanvasPrefill } from '../../lib/fieldPrefill.js';
 import {
-  adoptLegacyThumbnail,
   canvasNameIndexKey,
   clearCanvasThumbnail,
   invalidateRegistrySnapshot,
@@ -38,8 +37,8 @@ import {
   createStyleGuide,
   deleteStyleGuide,
   guideUsage,
-  migrateInlineGuides,
   readStyleGuide,
+  readStyleGuides,
   updateStyleGuide,
 } from '../../lib/qaStyleGuides.js';
 import { createInvite } from '../../lib/invites.js';
@@ -108,9 +107,7 @@ export async function getQaSettings(context) {
   const [words, allPacks, guides, usage] = await Promise.all([
     readDictionary(),
     listAllPacks(),
-    migrateInlineGuides({
-      by: (context && (context.accountId || context.userId)) || null,
-    }),
+    readStyleGuides(),
     guideUsage(),
   ]);
   return {
@@ -138,9 +135,7 @@ export async function getCanvasQaTerms(context, payload) {
     readCanvasQaConfig(canvasKey),
     readDictionary(),
     readCanvasRecord(canvasKey),
-    migrateInlineGuides({
-      by: (context && (context.accountId || context.userId)) || null,
-    }),
+    readStyleGuides(),
   ]);
   const enabledPacks = new Set(config.packs);
   return {
@@ -359,8 +354,7 @@ export async function getCanvasConfig(context, payload) {
   const canvasKey = resolved.key;
 
   try {
-    // Adopts a preview still held by a pre-5.72 key before reporting on it.
-    const record = (await adoptLegacyThumbnail(canvasKey)) || resolved;
+    const record = resolved;
     const stored = await kvsGet(prefillConfigKey(canvasKey));
     return {
       ok: true,
@@ -371,7 +365,6 @@ export async function getCanvasConfig(context, payload) {
         thumbnailNote: (record && record.thumbnailNote) || null,
         prefillFields: readCanvasPrefill(stored),
         // D51: the QA pack's per-canvas style guide.
-        styleGuide: (record && record.styleGuide) || null,
       },
     };
   } catch (e) {
@@ -587,9 +580,7 @@ export async function listQaStyleGuides(context) {
   const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can open style guides.');
   if (denied) return denied;
 
-  const guides = await migrateInlineGuides({
-    by: (context && (context.accountId || context.userId)) || null,
-  });
+  const guides = await readStyleGuides();
   const usage = await guideUsage();
   return {
     ok: true,
@@ -660,8 +651,6 @@ export async function clearCanvasPreview(context, payload) {
   const canvasKey = resolved.key;
   try {
     await clearCanvasThumbnail(canvasKey);
-    // Older builds stored the preview under a separate key; clear it too.
-    await kvsDelete(`canvasThumb:${canvasKey}`);
     await invalidateCanvasSummary(context && context.accountId);
     return { ok: true, data: { canvasKey } };
   } catch (e) {
@@ -719,12 +708,6 @@ export async function registryHealth(context) {
       else previewsMissing += 1;
     }
 
-    let legacyPreviewKeys = 0;
-    try {
-      legacyPreviewKeys = (await kvsQueryAll('canvasThumb:', { max: 500, pageSize: 50 })).length;
-    } catch (e) {
-      legacyPreviewKeys = -1;
-    }
 
     // Tickets: the ones the registry cannot place are the ones keeping the
     // name-based fallbacks alive.
@@ -808,7 +791,6 @@ export async function registryHealth(context) {
         orphanIndexRows: orphanIndexRows.length,
         unindexedCanvases: unindexedCanvases.length,
         duplicateLabels: duplicateLabels.length,
-        legacyPreviewKeys,
         previews: { captured: previewsCaptured, missing: previewsMissing },
         tickets: {
           scanned: tickets.scanned,

@@ -88,10 +88,6 @@ export function epicKeyOfRound(roundId) {
 
 /**
  * The container this canvas raises into, or null when none was chosen.
- *
- * Version 1 of the record held only an epic key, minted lazily by the first
- * raise. It is still read as an epic container so an in-flight canvas keeps
- * working; its project is filled in by the caller once known.
  */
 export async function readContainer(canvasKey) {
   let stored;
@@ -102,21 +98,6 @@ export async function readContainer(canvasKey) {
     return null;
   }
   if (!stored || typeof stored !== 'object') return null;
-
-  if (!stored.mode) {
-    if (!isTicketKey(stored.key)) return null;
-    return {
-      mode: 'epic',
-      epicKey: stored.key,
-      projectKey: null,
-      assigneeId: null,
-      url: typeof stored.url === 'string' ? stored.url : '',
-      roundId: `epic:${stored.key}`,
-      startedAt: null,
-      startedBy: null,
-      updatedAt: typeof stored.updatedAt === 'string' ? stored.updatedAt : null,
-    };
-  }
 
   const mode = stored.mode === 'project' ? 'project' : 'epic';
   const epicKey = mode === 'epic' && isTicketKey(stored.epicKey) ? stored.epicKey : null;

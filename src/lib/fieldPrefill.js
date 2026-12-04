@@ -14,11 +14,8 @@ import crypto from 'node:crypto';
  *
  * Shape stored per canvas (KVS, keyed by the canvas key):
  *   { version: 2, prefillFields: [{ fieldId, fieldName, value }] }
- * Earlier records also carried a projectKey; it is no longer written or read.
  *
- * Rows from the first D41 iteration (`{ label, value, mode }`) are still read:
- * a mapped row becomes a pre-fill for its target field and a description row
- * becomes a label-only row that always lands in the description.
+ * There is one row shape: a field or a label, and a value.
  */
 
 export const MAX_PREFILL_FIELDS = 10;
@@ -71,12 +68,8 @@ export function normalizePrefillFields(input) {
       return { ok: false, message: 'Each pre-filled field must be an object.' };
     }
 
-    // Legacy D41 shape.
-    const legacyMapped = raw.mode === 'mapped' && cleanString(raw.targetFieldId);
-    const fieldId = cleanString(raw.fieldId) || (legacyMapped ? cleanString(raw.targetFieldId) : '');
-    const fieldName = cleanName(raw.fieldName)
-      || (legacyMapped ? cleanName(raw.targetFieldName) : '')
-      || cleanString(raw.label);
+    const fieldId = cleanString(raw.fieldId);
+    const fieldName = cleanName(raw.fieldName) || cleanString(raw.label);
     const value = cleanString(raw.value);
 
     if (!fieldId && !fieldName) {

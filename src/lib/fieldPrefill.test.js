@@ -31,16 +31,6 @@ const labelOnly = normalizePrefillFields([{ fieldName: 'UAT URL', value: 'https:
 assert.equal(labelOnly.ok, true);
 assert.equal(labelOnly.fields[0].fieldId, null);
 
-// Legacy D41 rows still read: mapped rows keep their target, description rows
-// become label-only notes.
-const legacy = normalizePrefillFields([
-  { label: 'UAT URL', value: 'https://uat.example.com', mode: 'description' },
-  { label: 'Figma', value: 'https://figma.com/x', mode: 'mapped', targetFieldId: 'customfield_9', targetFieldName: 'Figma Link' },
-]);
-assert.equal(legacy.ok, true);
-assert.equal(legacy.fields[0].fieldId, null);
-assert.equal(legacy.fields[0].fieldName, 'UAT URL');
-assert.deepEqual(legacy.fields[1], { fieldId: 'customfield_9', fieldName: 'Figma Link', value: 'https://figma.com/x' });
 
 assert.equal(normalizePrefillFields([{ fieldName: 'L', value: 'v'.repeat(2001) }]).ok, false);
 assert.equal(normalizePrefillFields(new Array(11).fill({ fieldName: 'L', value: 'v' })).ok, false);
@@ -88,8 +78,8 @@ const oldStored = readCanvasPrefill({
 });
 assert.equal(oldStored.length, 1);
 
-const legacyStored = readCanvasPrefill([{ label: 'UAT URL', value: 'https://uat.example.com', mode: 'description' }]);
-assert.equal(legacyStored[0].fieldName, 'UAT URL');
+const labelled = readCanvasPrefill([{ fieldName: 'UAT URL', value: 'https://uat.example.com' }]);
+assert.equal(labelled[0].fieldName, 'UAT URL');
 
 // --- storage key -----------------------------------------------------------
 const key = prefillConfigKey('Q3 Marketing');

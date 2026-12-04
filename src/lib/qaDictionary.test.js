@@ -89,13 +89,6 @@ test('the dictionary round-trips, is attributed, and does not duplicate', async 
   assert.deepEqual((await readDictionary()).map((entry) => entry.word), ['paclitaxel']);
 });
 
-test('words added before attribution are still read', async () => {
-  seedKvs({ 'qaDictionary:words': { version: 1, words: ['montefiore', 'taxol'] } });
-  const entries = await readDictionary();
-  assert.deepEqual(entries.map((entry) => entry.word), ['montefiore', 'taxol']);
-  assert.equal(entries[0].addedBy, null);
-});
-
 test('removing a word that is not there changes nothing', async () => {
   await addDictionaryWord('taxol');
   assert.deepEqual((await removeDictionaryWord('nope')).map((entry) => entry.word), ['taxol']);

@@ -166,16 +166,6 @@ test('a project container has no epic and still defines a round', async () => {
   assert.equal(container.roundId, 'project:ET');
 });
 
-test('a version 1 epic record is still read as a container', async () => {
-  seedKvs({ [epicStorageKey(CANVAS)]: { version: 1, key: 'ET-3', url: '' } });
-
-  const container = await readContainer(CANVAS);
-  assert.equal(container.mode, 'epic');
-  assert.equal(container.epicKey, 'ET-3');
-  assert.equal(container.projectKey, null);
-  assert.equal(container.roundId, 'epic:ET-3');
-});
-
 test('a work item is one deterministic read, scoped by round and page', async () => {
   assert.equal(await readWorkItem(CANVAS, 'epic:ET-1', PAGE, 'spelling'), null);
 
