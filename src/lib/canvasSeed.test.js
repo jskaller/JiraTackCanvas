@@ -59,6 +59,54 @@ async function appRequester() {
   return api.asApp();
 }
 
+test('the seed ticket is identified by its key, not its name', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Contenthub',
+    targetUrl: 'https://montefioreeinsteinnow.org/',
+    permittedProjects: ['TEST'],
+  });
+  assert.equal(result.ok, true);
+
+  const write = apiCalls().find(
+    (entry) => entry.method === 'PUT' && entry.path.includes('/properties/'),
+  );
+  assert.ok(write, 'the seed metadata should be written');
+  assert.equal(write.body.pin.canvas, 'Contenthub');
+  // The seed's key is the canvas key (D42); the name is a label beside it.
+  assert.equal(write.body.pin.canvasId, result.data.canvasKey);
+  assert.equal(write.body.pin.canvasId, 'TEST-5');
+});
+
+test('a canvas name cannot be created twice', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+  await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Contenthub',
+    targetUrl: 'https://montefioreeinsteinnow.org/',
+    permittedProjects: ['TEST'],
+  });
+
+  const again = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Contenthub',
+    targetUrl: 'https://montefioreeinsteinnow.org/',
+    permittedProjects: ['TEST'],
+  });
+  assert.equal(again.error.code, 'NAME_TAKEN');
+  const creates = apiCalls().filter(
+    (entry) => entry.method === 'POST' && entry.path.startsWith('/rest/api/3/issue')
+      && entry.body && entry.body.fields && entry.body.fields.summary === 'Canvas created',
+  );
+  assert.equal(creates.length, 1, 'the refused attempt must not create a second seed');
+});
+
 test('an explicit project always wins over the configured default', async () => {
   await seedInstallConfig({ canvasTicketProject: 'TEST' });
   stubJira();

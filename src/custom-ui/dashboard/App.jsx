@@ -153,6 +153,7 @@ export default function App() {
         setQaAvailable(aggregateResult.data.qaAvailable === true);
         setMeter(aggregateResult.data.meter || null);
         setSdkVersion(aggregateResult.data.sdkVersion || '');
+        return aggregateResult.data;
       } else {
         setError(
           (aggregateResult && aggregateResult.error && aggregateResult.error.message)
@@ -165,6 +166,7 @@ export default function App() {
       setCanvases([]);
     }
     setLoading(false);
+    return null;
   }, []);
 
   useEffect(() => {
@@ -836,13 +838,30 @@ export default function App() {
                 <CreateCanvasPanel
                   projects={createProjects}
                   onCancel={() => setCreateOpen(false)}
-                  onCreated={(data) => {
+                  onCreated={async (data) => {
                     setCreateOpen(false);
-                    load().then(() => {
-                      if (data && data.canvasKey) {
-                        window.location.hash = `#/canvas/${encodeURIComponent(data.canvasKey)}`;
+                    const key = data && data.canvasKey;
+                    if (!key) {
+                      await load();
+                      return;
+                    }
+                    // The aggregate reads Jira search, which lags the write by a
+                    // moment. Opening the new key before it appears showed
+                    // "That canvas is not available" with no canvas. Wait for
+                    // the list to include it instead.
+                    for (let attempt = 0; attempt < 12; attempt += 1) {
+                      const fresh = await load();
+                      const seen = fresh && Array.isArray(fresh.canvases)
+                        && fresh.canvases.some((canvas) => canvas.canvasKey === key);
+                      if (seen) {
+                        window.location.hash = `#/canvas/${encodeURIComponent(key)}`;
+                        return;
                       }
-                    });
+                      await new Promise((resolve) => setTimeout(resolve, 800));
+                    }
+                    setNotice(
+                      `Canvas ${key} was created, but it is not in the list yet. It will appear when Jira finishes indexing it.`,
+                    );
                   }}
                 />
               </div>

@@ -1520,7 +1520,9 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 - **Open canvas** opens that page. When the extension is connected the dashboard sends `jiratack-open-canvas`; the background opens a tab, waits for load and injects the overlay on that canvas, so the reviewer arrives with JiraTack running. Without the extension the page opens and the dashboard says to open the bookmark there. **Details** is an explicit card action (and the list view's canvas name), so the settings page is still one click away.
 - The card thumbnail now un-reserves the page in the html2canvas **clone** before rendering (`onclone`): margin, body width/zoom and fixed-widget shift are cleared, so the card shows the page where the sidebar had been. The live page never reflows.
 
-**Applies to:** `src/custom-ui/dashboard/components/CanvasDetail.jsx`, `src/custom-ui/dashboard/components/{CanvasCards,CanvasTable}.jsx`, `src/resolvers/actions/dashboard.js`, `src/extension/{background,connect}.js`, `src/bookmarklet/screenshot.js`; SPEC §8.1, §10.6.
+**Amended 2026-12-04 — identity and counts.** The seed ticket was written *before* the canvas key existed, so it carried `pin.canvas` (the label) and no `pin.canvasId`: the one ticket that establishes a canvas was identified by its name. Two seeds with one name — a failed create followed by a retry — resolved to one canvas and inflated its ticket count. The seed's metadata is now written after `ensureCanvasRecord` and carries `canvasId` like every pin, and a name can be created only once (`NAME_TAKEN`, checked before any ticket). Seed tickets are also **excluded from counts and URLs**, so a new canvas reads 0. After creating, the dashboard waits for the aggregate to include the new key before routing to it, instead of showing "That canvas is not available".
+
+**Applies to:** `src/custom-ui/dashboard/components/CanvasDetail.jsx`, `src/custom-ui/dashboard/components/{CanvasCards,CanvasTable}.jsx`, `src/resolvers/actions/dashboard.js`, `src/extension/{background,connect}.js`, `src/bookmarklet/screenshot.js`, `src/lib/canvas.js`; SPEC §8.1, §10.6.
 
 ## How to update this file
 

@@ -173,6 +173,13 @@ async function computeAggregate(context) {
           canvases.set(canvasKey, entry);
         }
 
+        // The seed ticket is JiraTack's own bookkeeping ("Canvas created") and
+        // carries the canvas key. Counting it made every new canvas start at
+        // one ticket and put the target URL in the list as if it were a
+        // finding. It is still how the canvas is discovered; it just is not a
+        // review ticket.
+        if (issue.key === entry.canvasKey) continue;
+
         entry.ticketCount += 1;
 
         const issueFields = issue.fields || {};
@@ -216,7 +223,6 @@ async function computeAggregate(context) {
         canvasKey: entry.canvasKey,
         canvasName: entry.canvasName,
         folder: entry.folder,
-        targetUrl: entry.targetUrl || null,
         names: entry.names,
         // Ticket linkage, read from KVS only (Phase 5): the record key is the
         // seed ticket key for created canvases, so no Jira lookup is needed.
@@ -224,14 +230,29 @@ async function computeAggregate(context) {
         seedProject: projectOfSeedKey(entry.canvasKey),
         ticketCount: entry.ticketCount,
         openCount: entry.openCount,
-        urlCount: entry.urls.size,
-        urls: Array.from(entry.urls.entries())
-          .map(([url, ticketCount]) => ({ url, ticketCount }))
-          .sort((a, b) => {
-            if (b.ticketCount !== a.ticketCount) return b.ticketCount - a.ticketCount;
-            return a.url.localeCompare(b.url);
-          })
-          .slice(0, 100),
+        urlCount: (() => {
+          const target = entry.targetUrl
+            ? normalizeUrl(stripDeepLinkParams(entry.targetUrl))
+            : null;
+          return entry.urls.size + (target && !entry.urls.has(target) ? 1 : 0);
+        })(),
+        urls: (() => {
+          const list = Array.from(entry.urls.entries());
+          // A brand-new canvas has no review tickets; show the page it was
+          // created for anyway, at zero.
+          if (entry.targetUrl) {
+            const target = normalizeUrl(stripDeepLinkParams(entry.targetUrl));
+            if (!entry.urls.has(target)) list.push([target, 0]);
+          }
+          return list
+            .map(([url, ticketCount]) => ({ url, ticketCount }))
+            .sort((a, b) => {
+              if (b.ticketCount !== a.ticketCount) return b.ticketCount - a.ticketCount;
+              return a.url.localeCompare(b.url);
+            })
+            .slice(0, 100);
+        })(),
+        targetUrl: entry.targetUrl || null,
         lastUpdated: entry.lastUpdated,
         projectKeys: Array.from(entry.projectKeys),
         participants: Array.from(entry.participants.values()),

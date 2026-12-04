@@ -283,6 +283,27 @@ test('the aggregate carries folders that hold no canvas', async () => {
   assert.deepEqual(result.data.folders, ['Empty folder']);
 });
 
+test('the seed ticket is not a review ticket, and the target page shows at zero', async () => {
+  const { record } = await ensureCanvasRecord({
+    name: 'Fresh',
+    seedKey: 'TEST-30',
+    targetUrl: 'https://example.com/',
+  });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-30',
+      metadata: pinMetadata({ canvas: 'Fresh', canvasId: record.key, url: 'https://example.com/' }),
+      statusCategory: 'done',
+    }),
+  ]);
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
+  const canvas = result.data.canvases[0];
+  assert.equal(canvas.ticketCount, 0);
+  assert.equal(canvas.openCount, 0);
+  assert.deepEqual(canvas.urls, [{ url: 'https://example.com/', ticketCount: 0 }]);
+});
+
 test('a folder move patches the warm summary instead of rescanning', async () => {
   const { record } = await ensureCanvasRecord({ name: 'Move me' });
   stubSearch([

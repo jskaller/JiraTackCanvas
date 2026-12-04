@@ -7,7 +7,7 @@ import { buildIssueDescription } from './issueDescription.js';
 import { writeMetadata } from './metadata.js';
 import { kvsSet, kvsDelete } from './kvs.js';
 import { normalizePrefillFields, prefillConfigKey } from './fieldPrefill.js';
-import { ensureCanvasRecord } from './canvasRegistry.js';
+import { ensureCanvasRecord, findCanvasKeyForName } from './canvasRegistry.js';
 import { resolveCanvasTarget } from './targetUrl.js';
 
 /**
@@ -92,6 +92,18 @@ export async function createSeedTicket(options) {
     return errorResult('BAD_REQUEST', 'No project is available to create the canvas in.');
   }
 
+  // Two canvases with one name are one canvas with two seeds: the second is
+  // unreachable from the launcher and inflates the first one's ticket count.
+  // Refuse before a ticket is created, so a failed attempt leaves nothing.
+  try {
+    const existingKey = await findCanvasKeyForName(canvasName.trim());
+    if (existingKey) {
+      return errorResult('NAME_TAKEN', 'A canvas with that name already exists. Open it instead of creating another.');
+    }
+  } catch (e) {
+    // The name check is a guard; a failed read must not block creation.
+  }
+
   const resolvedIssueType = await resolveIssueType(requester, resolvedProject, config, issueTypeId);
   if (!resolvedIssueType) {
     return errorResult('BAD_REQUEST', 'No issue type is available for the project.');
@@ -148,19 +160,6 @@ export async function createSeedTicket(options) {
     return errorResult('INTERNAL', 'Canvas seed ticket creation returned no result.');
   }
 
-  const metadataResult = await writeMetadata(created.key, {
-    pin: {
-      canvas: canvasName.trim(),
-      url,
-      position: '0,0',
-      selector: null,
-    },
-    version: 1,
-  });
-  if (!metadataResult.ok) {
-    return errorResult('INTERNAL', 'Canvas seed ticket was created but its metadata could not be stored.');
-  }
-
   // Bookkeeping tickets stay off boards: attempt Done, keep the ticket either way.
   await markIssueDone(requester, created.key, 'seed ticket');
 
@@ -173,6 +172,25 @@ export async function createSeedTicket(options) {
     targetUrl: url || null,
   });
   const canvasKey = registry && registry.record ? registry.record.key : created.key;
+
+  // The seed's metadata is written *after* the key exists, so it carries
+  // `canvasId` like every other ticket. Writing it first meant the one ticket
+  // that establishes a canvas was identified by its name alone: two seeds with
+  // one name resolved to one canvas and inflated its ticket count. The label
+  // stays for humans; the key is the identity.
+  const metadataResult = await writeMetadata(created.key, {
+    pin: {
+      canvas: canvasName.trim(),
+      canvasId: canvasKey,
+      url,
+      position: '0,0',
+      selector: null,
+    },
+    version: 1,
+  });
+  if (!metadataResult.ok) {
+    return errorResult('INTERNAL', 'Canvas seed ticket was created but its metadata could not be stored.');
+  }
 
   // The config project's index ticket, ensured lazily on first canvas
   // creation. Best-effort: the canvas already exists, and the next canvas
