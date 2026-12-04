@@ -8,15 +8,11 @@ import { SDK_VERSION } from '../../lib/version.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
 import { isSeedTicketKey, projectOfSeedKey, readMasterTicketKey } from '../../lib/canvasTickets.js';
 import {
-  ensureCanvasRecord,
-  loadCanvasNameIndex,
   loadCanvasRecords,
   loadPreviewCache,
-  normaliseCanvasName,
   readPreviewStamp,
   savePreviewCache,
 } from '../../lib/canvasRegistry.js';
-import { findCanvasKeyInMaps } from '../../lib/canvasIdentity.js';
 import { kvsGet, kvsSet, kvsDelete } from '../../lib/kvs.js';
 import { countActive } from '../../lib/metering.js';
 
@@ -69,40 +65,21 @@ function mapUser(user) {
 
 async function computeAggregate(context) {
   const config = await getInstallationConfig();
-  const archived = new Set(Array.isArray(config.archivedCanvases) ? config.archivedCanvases : []);
-  const deleted = new Set(Array.isArray(config.deletedCanvases) ? config.deletedCanvases : []);
+  // A deleted canvas leaves a key tombstone; its tickets stay in Jira. Archived
+  // state lives on the record, so there is no second list to keep in step.
+  const deletedKeys = new Set(
+    Array.isArray(config.deletedCanvasKeys) ? config.deletedCanvasKeys : [],
+  );
 
-  // Canvas identity (D42): group by the stable key, not the display name. A
-  // ticket written before keys existed resolves through the name index, and a
-  // canvas that predates the registry gets a record lazily.
+  // Identity is the key on the ticket (`pin.canvasId`). A ticket without one is
+  // not attributable and is ignored; nothing is resolved by display name.
   const records = await loadCanvasRecords();
-
-  const nameIndex = await loadCanvasNameIndex();
 
   // The preview map rides alongside the summary but not inside it: data URLs
   // would blow the cache document (see canvasRegistry.savePreviewCache).
   const previews = {};
   for (const [recordKey, record] of records) {
     if (record.thumbnailVersion === 2 && record.thumbnail) previews[recordKey] = record.thumbnail;
-  }
-
-  async function canvasKeyFor(metadata) {
-    const pin = (metadata && metadata.pin) || {};
-    const known = findCanvasKeyInMaps(
-      { canvasKey: pin.canvasId, canvasName: pin.canvas },
-      records,
-      nameIndex,
-    );
-    if (known) return known;
-    if (!pin.canvas) return null;
-
-    // A canvas that predates the registry still needs a record so it can gain
-    // a folder and a preview (D42).
-    const ensured = await ensureCanvasRecord({ name: pin.canvas });
-    if (!ensured || !ensured.record) return null;
-    records.set(ensured.record.key, ensured.record);
-    ensured.record.names.forEach((entry) => nameIndex.set(normaliseCanvasName(entry), ensured.record.key));
-    return ensured.record.key;
   }
 
   const fields = ['status', 'updated', 'assignee', 'reporter', 'project'];
@@ -138,18 +115,17 @@ async function computeAggregate(context) {
       for (const issue of issues) {
         const metadata = metadataFromIssue(issue);
         if (!metadata) continue;
-        const canvasKey = await canvasKeyFor(metadata);
+        const canvasKey = metadata.pin && metadata.pin.canvasId;
         if (!canvasKey) continue;
-        const canvasName = metadata.pin.canvas;
-        if (!canvasName) continue;
+        const record = records.get(canvasKey);
+        if (!record) continue;
 
         let entry = canvases.get(canvasKey);
         if (!entry) {
-          const record = records.get(canvasKey) || null;
           entry = {
             canvasKey,
-            canvasName: (record && record.name) || canvasName,
-            names: (record && record.names) || [canvasName],
+            canvasName: record.name,
+            names: record.names || [record.name],
             folder: (record && record.folder) || null,
             targetUrl: (record && record.targetUrl) || null,
             registryArchived: Boolean(record && record.archived),
@@ -208,7 +184,7 @@ async function computeAggregate(context) {
     } while (fetched < MAX_TICKETS);
 
     const summaries = Array.from(canvases.values())
-      .filter((entry) => !entry.names.some((name) => deleted.has(name)))
+      .filter((entry) => !deletedKeys.has(entry.canvasKey))
       .map((entry) => ({
         canvasKey: entry.canvasKey,
         canvasName: entry.canvasName,
@@ -246,8 +222,7 @@ async function computeAggregate(context) {
         lastUpdated: entry.lastUpdated,
         projectKeys: Array.from(entry.projectKeys),
         participants: Array.from(entry.participants.values()),
-        archived: entry.registryArchived
-          || entry.names.some((name) => archived.has(name)),
+        archived: entry.registryArchived === true,
       }))
       .sort((a, b) => {
         if (a.lastUpdated === b.lastUpdated) return a.canvasName.localeCompare(b.canvasName);
@@ -392,7 +367,6 @@ export async function canvasTickets(context, payload) {
   if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
 
   const records = await loadCanvasRecords();
-  const nameIndex = await loadCanvasNameIndex();
   const max = Math.min(300, Math.max(1, Number(payload && payload.max) || 100));
   const fields = ['summary', 'status', 'updated', 'assignee', 'reporter', 'project'];
   const jql = 'labels = "jiratack" ORDER BY updated DESC';
@@ -417,11 +391,7 @@ export async function canvasTickets(context, payload) {
         const metadata = metadataFromIssue(issue);
         if (!metadata) continue;
         const pin = metadata.pin || {};
-        let ticketCanvas = pin.canvasId || null;
-        if (!ticketCanvas && pin.canvas) {
-          ticketCanvas = findCanvasKeyInMaps({ canvasName: pin.canvas }, records, nameIndex);
-        }
-        if (ticketCanvas !== canvasKey) continue;
+        if (pin.canvasId !== canvasKey) continue;
         const issueFields = issue.fields || {};
         const statusCategory = issueFields.status && issueFields.status.statusCategory
           ? issueFields.status.statusCategory.key

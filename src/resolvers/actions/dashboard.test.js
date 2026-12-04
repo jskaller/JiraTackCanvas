@@ -36,7 +36,7 @@ function stubProjects(keys) {
  * that have one. When it did not, the launcher listed the same canvas twice —
  * once keyed and once with no key.
  */
-test('a legacy ticket joins the keyed canvas instead of forming a second one', async () => {
+test('a ticket without a canvas key is not counted', async () => {
   const { record } = await ensureCanvasRecord({ name: 'Shopify + Example.com' });
   stubSearch([
     jiraIssue({
@@ -65,8 +65,8 @@ test('a legacy ticket joins the keyed canvas instead of forming a second one', a
   const canvas = result.data.canvases[0];
   assert.equal(canvas.canvasKey, record.key);
   assert.equal(canvas.canvasName, 'Shopify + Example.com');
-  assert.equal(canvas.ticketCount, 2);
-  assert.equal(canvas.urlCount, 2);
+  assert.equal(canvas.ticketCount, 1);
+  assert.equal(canvas.urlCount, 1);
 });
 
 test('a keyed canvas carries its seed ticket linkage from KVS', async () => {
@@ -262,7 +262,7 @@ test('the card preview comes from the canvas record, so clearing shows at once',
 
 test('deleted canvases are filtered out of the aggregate', async () => {
   const { record } = await ensureCanvasRecord({ name: 'Gone' });
-  seedKvs({ installationConfig: { projects: {}, deletedCanvases: ['Gone'] } });
+  seedKvs({ installationConfig: { projects: {}, deletedCanvasKeys: [record.key] } });
   stubSearch([
     jiraIssue({
       key: 'TEST-5',
@@ -354,7 +354,7 @@ test('open counts ignore Done tickets', async () => {
   assert.equal(canvas.openCount, 1);
 });
 
-test('a stale canvas key on a ticket does not split the canvas', async () => {
+test('a ticket pointing at an unknown canvas key is ignored', async () => {
   const { record } = await ensureCanvasRecord({ name: 'Shopify + Example.com' });
   stubSearch([
     jiraIssue({
@@ -379,7 +379,7 @@ test('a stale canvas key on a ticket does not split the canvas', async () => {
 
   assert.equal(result.data.canvases.length, 1);
   assert.equal(result.data.canvases[0].canvasKey, record.key);
-  assert.equal(result.data.canvases[0].ticketCount, 2);
+  assert.equal(result.data.canvases[0].ticketCount, 1);
 });
 
 /**

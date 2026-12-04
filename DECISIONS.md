@@ -1524,6 +1524,19 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/custom-ui/dashboard/components/CanvasDetail.jsx`, `src/custom-ui/dashboard/components/{CanvasCards,CanvasTable}.jsx`, `src/resolvers/actions/dashboard.js`, `src/extension/{background,connect}.js`, `src/bookmarklet/screenshot.js`, `src/lib/canvas.js`; SPEC §8.1, §10.6.
 
+### D93 — Identity is the key in every read; state lives on the record
+
+**Status:** Resolved (2026-12-04)
+
+**Question:** the canvas list, the launcher and archive/delete still treated the display name as an identifier: the dashboard grouped tickets by name when `canvasId` was missing, created records lazily from a label, and kept `archivedCanvases`/`deletedCanvases` as **lists of names** in config.
+
+**Resolution:**
+- **Reads are key-only.** The dashboard aggregate and the launcher attribute a ticket by `pin.canvasId`; a ticket without one is ignored (it cannot be placed), and a key with no record is ignored (a deleted canvas). No grouping by name, no lazy record creation, no name index in these paths.
+- **State lives on the record.** Archive is `record.archived`. Deletion keeps a **key** tombstone in `deletedCanvasKeys` because the record is removed while its tickets remain in Jira. The name lists are gone, and rename no longer remaps anything.
+- **Still to switch:** the session and guest claims still carry the canvas **name** (`canvasId` in the session is the label today), and the overlay sends `canvasName` for QA calls. That switch moves tokens, claims, launcher selection and client caches to keys in one coordinated change; it is the remaining legacy identity path and must not be extended.
+
+**Applies to:** `src/resolvers/actions/{dashboard,admin}.js`, `src/webtrigger/actions/listCanvasesForUser.js`, `src/lib/config.js`; CONTRACTS §3.2/§3.9, SPEC §8.1.
+
 ## How to update this file
 
 When a decision is resolved:

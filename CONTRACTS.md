@@ -84,8 +84,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
       "consoleLogsDefaultChecked": false
     }
   },
-  "archivedCanvases": [],
-  "deletedCanvases": [],
+  "deletedCanvasKeys": [],
   "canvasTicketProject": "",
   "qaPackEnabled": false,
   "configVersion": "sha256hex",
@@ -1020,7 +1019,7 @@ CanvasSummary: { canvasName, ticketCount, openCount, urlCount,
 
 - Query: `labels = "jiratack"` with properties, `ORDER BY created DESC`, pages of 100, cap 2,000.
 - Group by `metadata.pin.canvas`; `openCount` counts status category ≠ `done`; `urls` counts per normalised URL, sorted by count then URL; `participants` is capped at 5 (assignee and reporter).
-- `deletedCanvases` are filtered out entirely; `archivedCanvases` are returned with `archived: true`.
+- Canvases whose key is in `deletedCanvasKeys` are filtered out entirely; archived state is read from the canvas record (`archived: true`). A ticket without `pin.canvasId` is not attributed to any canvas.
 - Sorted by `lastUpdated` descending, then canvas name.
 - Runs `asUser()`, so Jira enforces project permissions natively. No `permittedProjects` filtering here.
 - `hasAccess` reflects `context.userAccess.hasAccess !== false`; `isAdmin` is resolved per §4.0. Both drive UI affordances only.
@@ -1149,9 +1148,9 @@ Payload: { canvasKey?: string, canvasName?: string }   // key preferred (D42)
 
 - Admin only. Resolves the key from `canvasKey` or the name index, then scans `labels = "jiratack"` (cap 2,000) matching `pin.canvasId` or any historical name.
 - Delete is refused while any ticket other than the canvas's own seed is not in status category `done` → `CANVAS_NOT_EMPTY` (409) with `{ openCount, total }` (`openCount` excludes the seed; `total` counts every canvas ticket including it). The seed goes with the canvas (deleted or marked below), so it never blocks its own canvas's deletion.
-- Delete appends every name to `deletedCanvases`, removes them from `archivedCanvases`, and deletes the canvas record (`canvas:<key>`) plus its pre-fill config (`canvasAux:<hash>`, D41).
+- Delete appends the canvas **key** to `deletedCanvasKeys` and deletes the canvas record (`canvas:<key>`) plus its pre-fill config (`canvasAux:<hash>`, D41).
 - The seed ticket (record key, when it is a real issue key rather than generated) goes with the canvas: deleted outright, else — permission commonly withheld — marked with the `jiratack-deleted` label. `seedTicket` reports `deleted | marked | kept | none`.
-- Archive appends to `archivedCanvases` and keeps the auxiliary config (unarchive restores the canvas with its fields). The seed ticket gains the `jiratack-archived` label (best-effort; the record is authoritative). Neither operation touches pin tickets.
+- Archive sets `archived: true` on the canvas record and keeps the auxiliary config. There is no separate archive list. The seed ticket gains the `jiratack-archived` label (best-effort; the record is authoritative). Neither operation touches pin tickets.
 
 ### 4.8b `listTextFields` — admin only (D41)
 
@@ -1233,7 +1232,7 @@ ticket happened to be captured under.
 `deleteStrayCanvasRecord` removes one duplicate record by key. It refuses unless another
 live record carries the same normalised name, refuses when any ticket resolves to it
 (`CANVAS_NOT_EMPTY`), deletes only the index rows that record owns, and never touches
-`deletedCanvases` — deleting by name would hide the real canvas.
+`deletedCanvasKeys` — deleting by name would hide the real canvas.
 
 `registryHealth` is read-only and admin-only. It reports orphaned index rows, records with
 an unindexed name, duplicate labels, previews stored versus missing, legacy

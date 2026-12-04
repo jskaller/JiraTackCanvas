@@ -713,8 +713,7 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
       "consoleLogsDefaultChecked": false
     }
   },
-  "archivedCanvases": [],
-  "deletedCanvases": [],
+  "deletedCanvasKeys": [],
   "qaPackEnabled": false,
   "configVersion": "sha256-hex",
   "updatedAt": 0,

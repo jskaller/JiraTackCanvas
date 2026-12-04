@@ -121,15 +121,13 @@ test('assignCanvasFolder sets and clears the folder label', async () => {
   assert.equal((await readCanvasRecord(record.key)).folder, null);
 });
 
-test('archiveCanvas archives the record and the config list by name', async () => {
+test('archiveCanvas archives the record', async () => {
   const record = await seedCanvas();
 
   const result = await archiveCanvas(ADMIN_CONTEXT, { canvasName: record.name });
 
   assert.equal(result.ok, true);
   assert.equal((await readCanvasRecord(record.key)).archived, true);
-  const config = await getInstallationConfig();
-  assert.ok(config.archivedCanvases.includes(record.name));
 });
 
 test('deleteCanvas refuses while a ticket is not Done', async () => {
@@ -152,7 +150,7 @@ test('deleteCanvas refuses while a ticket is not Done', async () => {
 
 test('deleteCanvas removes a canvas whose tickets are all Done', async () => {
   const record = await seedCanvas();
-  seedKvs({ 'installationConfig': { projects: {}, archivedCanvases: [], deletedCanvases: [] } });
+  seedKvs({ 'installationConfig': { projects: {}, deletedCanvasKeys: [] } });
   onPath('/rest/api/3/search/jql', () => jsonResponse(200, searchPage([
     jiraIssue({
       key: 'TEST-2',
@@ -168,7 +166,7 @@ test('deleteCanvas removes a canvas whose tickets are all Done', async () => {
   assert.equal(result.data.ticketCount, 1);
   assert.equal(await readCanvasRecord(record.key), null);
   const config = await getInstallationConfig();
-  assert.ok(config.deletedCanvases.includes(record.name));
+  assert.ok(config.deletedCanvasKeys.includes(record.key));
   assert.deepEqual(unmatchedRequests(), []);
 });
 

@@ -43,8 +43,9 @@ function cachePut(installId, config) {
 const DEFAULT_CONFIG = {
   viewPermissionMode: 'per_user_projects',
   projects: {},
-  archivedCanvases: [],
-  deletedCanvases: [],
+  // Archived state lives on the canvas record. Only deletion needs a tombstone,
+  // because the record is gone while its tickets remain in Jira.
+  deletedCanvasKeys: [],
   // Admin-chosen host project for canvas tickets (canvas-tickets plan).
   // Empty means canvas tickets are not created yet.
   canvasTicketProject: '',
@@ -110,8 +111,7 @@ function cloneForMutation(config) {
   return {
     ...config,
     projects: { ...(config.projects || {}) },
-    archivedCanvases: Array.isArray(config.archivedCanvases) ? [...config.archivedCanvases] : [],
-    deletedCanvases: Array.isArray(config.deletedCanvases) ? [...config.deletedCanvases] : [],
+    deletedCanvasKeys: Array.isArray(config.deletedCanvasKeys) ? [...config.deletedCanvasKeys] : [],
   };
 }
 

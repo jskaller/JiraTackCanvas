@@ -428,13 +428,6 @@ export async function renameCanvas(context, payload) {
       return errorResult('BAD_REQUEST', 'That name cannot be used.');
     }
 
-    // Keep the name-based archive/delete lists pointing at the same canvas.
-    await mutateInstallationConfig((draft) => {
-      draft.archivedCanvases = draft.archivedCanvases.map((name) => (name === existing.name ? canvasName : name));
-      draft.deletedCanvases = draft.deletedCanvases.map((name) => (name === existing.name ? canvasName : name));
-      return draft;
-    });
-
     await invalidateCanvasSummary(context && context.accountId);
     return { ok: true, data: { canvasKey, canvasName } };
   } catch (e) {
@@ -509,21 +502,12 @@ export async function deleteCanvasFolder(context, payload) {
   // Only an empty *live* folder can be deleted (D90). Archived canvases are a
   // separate world: they keep their folder label, so the archived view keeps
   // showing it, and they never block a live delete.
-  const config = await getInstallationConfig();
-  const archivedNames = new Set(
-    (Array.isArray(config.archivedCanvases) ? config.archivedCanvases : [])
-      .map((name) => String(name).trim().toLowerCase()),
-  );
   const records = await loadCanvasRecords();
   const needle = rawName.toLowerCase();
   const inFolder = [...records.values()].filter(
     (record) => record && typeof record.folder === 'string' && record.folder.toLowerCase() === needle,
   );
-  const live = inFolder.filter((record) => {
-    if (record.archived === true) return false;
-    const names = Array.isArray(record.names) ? record.names : [record.name];
-    return !names.some((name) => archivedNames.has(String(name).trim().toLowerCase()));
-  });
+  const live = inFolder.filter((record) => record.archived !== true);
   if (live.length > 0) {
     return errorResult(
       'BAD_REQUEST',
@@ -1557,13 +1541,12 @@ export async function deleteCanvas(context, payload) {
   }
 
   try {
-    await mutateInstallationConfig((draft) => {
-      draft.archivedCanvases = draft.archivedCanvases.filter((name) => !names.includes(name));
-      names.forEach((name) => {
-        if (!draft.deletedCanvases.includes(name)) draft.deletedCanvases.push(name);
+    if (canvasKey) {
+      await mutateInstallationConfig((draft) => {
+        if (!draft.deletedCanvasKeys.includes(canvasKey)) draft.deletedCanvasKeys.push(canvasKey);
+        return draft;
       });
-      return draft;
-    });
+    }
     if (canvasKey) {
       await kvsDelete(prefillConfigKey(canvasKey));
       await deleteCanvasRecord(canvasKey);
@@ -1613,14 +1596,9 @@ export async function archiveCanvas(context, payload) {
 
   const canvasName = (resolved && resolved.name) || requestedName || canvasKey;
 
+  if (!canvasKey) return errorResult('BAD_REQUEST', 'That canvas is not known.');
   try {
-    await mutateInstallationConfig((draft) => {
-      if (!draft.archivedCanvases.includes(canvasName)) {
-        draft.archivedCanvases.push(canvasName);
-      }
-      return draft;
-    });
-    if (canvasKey) await setCanvasArchived(canvasKey, true);
+    await setCanvasArchived(canvasKey, true);
   } catch (e) {
     return errorResult('INTERNAL', e && e.message ? e.message : String(e));
   }

@@ -111,6 +111,7 @@ test('a second open is served from the registry snapshot, and a new canvas inval
       key: 'TEST-3',
       metadata: pinMetadata({
         canvas: 'Second canvas',
+        canvasId: (await ensureCanvasRecord({ name: 'Second canvas' })).record.key,
         url: 'https://example.com/two',
       }),
     }),
