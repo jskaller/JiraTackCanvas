@@ -170,6 +170,7 @@ export async function createSeedTicket(options) {
     name: canvasName.trim(),
     seedKey: created.key,
     createdBy: reporterAccountId || null,
+    targetUrl: url || null,
   });
   const canvasKey = registry && registry.record ? registry.record.key : created.key;
 

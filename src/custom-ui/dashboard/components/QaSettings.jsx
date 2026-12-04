@@ -6,6 +6,9 @@ import {
   importQaTerms,
   uploadQaGlossary,
   deleteQaGlossary,
+  createQaStyleGuide,
+  updateQaStyleGuide,
+  deleteQaStyleGuide,
 } from '../api';
 
 /**
@@ -23,6 +26,12 @@ export default function QaSettings({ isAdmin, onBack }) {
   const [words, setWords] = useState([]);
   const [packs, setPacks] = useState([]);
   const [languages, setLanguages] = useState([]);
+  const [guides, setGuides] = useState([]);
+  const [guideName, setGuideName] = useState('');
+  const [guideColours, setGuideColours] = useState('');
+  const [guideFonts, setGuideFonts] = useState('');
+  const [editingGuideId, setEditingGuideId] = useState(null);
+  const [guideError, setGuideError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [note, setNote] = useState(null);
@@ -49,6 +58,7 @@ export default function QaSettings({ isAdmin, onBack }) {
         setWords(result.data.words || []);
         setPacks(result.data.packs || []);
         setLanguages(result.data.languages || []);
+        setGuides(result.data.styleGuides || []);
       } else {
         setError(messageOf(result, 'QA settings could not be loaded.'));
       }
@@ -87,6 +97,51 @@ export default function QaSettings({ isAdmin, onBack }) {
         setError(messageOf(result, 'Could not add that word.'));
       }
     }, 'Could not add that word.');
+  }
+
+  function resetGuideForm() {
+    setEditingGuideId(null);
+    setGuideName('');
+    setGuideColours('');
+    setGuideFonts('');
+    setGuideError(null);
+  }
+
+  function editGuide(guide) {
+    setEditingGuideId(guide.id);
+    setGuideName(guide.name || '');
+    setGuideColours((guide.colours || []).join('\n'));
+    setGuideFonts((guide.fonts || []).join('\n'));
+    setGuideError(null);
+  }
+
+  async function saveGuide() {
+    const colours = guideColours.split('\n').map((line) => line.trim()).filter(Boolean);
+    const fonts = guideFonts.split('\n').map((line) => line.trim()).filter(Boolean);
+    await withBusy(async () => {
+      const result = editingGuideId
+        ? await updateQaStyleGuide(editingGuideId, { name: guideName, colours, fonts })
+        : await createQaStyleGuide(guideName, colours, fonts);
+      if (result && result.ok) {
+        resetGuideForm();
+        setNote(editingGuideId ? 'Style guide updated.' : 'Style guide created.');
+        await load();
+      } else {
+        setGuideError((result && result.error && result.error.message) || 'That style guide could not be saved.');
+      }
+    }, 'That style guide could not be saved.');
+  }
+
+  async function removeGuide(guide) {
+    await withBusy(async () => {
+      const result = await deleteQaStyleGuide(guide.id);
+      if (result && result.ok) {
+        setNote('Style guide removed.');
+        await load();
+      } else {
+        setGuideError((result && result.error && result.error.message) || 'That style guide could not be removed.');
+      }
+    }, 'That style guide could not be removed.');
   }
 
   async function handleRemoveWord(word) {
@@ -277,6 +332,89 @@ export default function QaSettings({ isAdmin, onBack }) {
             {importReport.preview ? ' \u2014 preview only' : ''}
           </p>
         )}
+      </section>
+
+      <section className="jt-section">
+        <h3>Style guides</h3>
+        <p className="jt-muted">
+          One canonical guide per client or design system. A canvas attaches one, and editing it
+          changes what every attached canvas is checked against.
+        </p>
+
+        <div className="jt-term-list">
+          {guides.length === 0 ? (
+            <div className="jt-muted">No style guides yet.</div>
+          ) : (
+            guides.map((guide) => (
+              <div className="jt-url-item" key={guide.id}>
+                <span>
+                  <strong>{guide.name}</strong>
+                  {` \u2014 ${(guide.colours || []).length} colours, ${(guide.fonts || []).length} fonts`}
+                </span>
+                <span className="jt-url-count">
+                  {guide.usedBy === 1 ? '1 canvas' : `${guide.usedBy || 0} canvases`}
+                </span>
+                <button type="button" className="jt-link-button" onClick={() => editGuide(guide)}>
+                  Edit
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="jt-link-button"
+                    disabled={busy}
+                    onClick={() => removeGuide(guide)}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="jt-form-field">
+          <span>{editingGuideId ? 'Edit style guide' : 'New style guide'}</span>
+          <input
+            className="jt-input"
+            type="text"
+            placeholder="Name (e.g. Montefiore design system)"
+            value={guideName}
+            maxLength={60}
+            onChange={(event) => setGuideName(event.target.value)}
+          />
+          <textarea
+            className="jt-input"
+            rows={4}
+            spellCheck="false"
+            placeholder={'Colours, one per line\n#0052cc\n#172b4d'}
+            value={guideColours}
+            onChange={(event) => setGuideColours(event.target.value)}
+          />
+          <textarea
+            className="jt-input"
+            rows={3}
+            spellCheck="false"
+            placeholder={'Fonts, one per line\nInter\nRoboto Mono'}
+            value={guideFonts}
+            onChange={(event) => setGuideFonts(event.target.value)}
+          />
+          {guideError && <div className="jt-banner jt-banner-error">{guideError}</div>}
+          <div className="jt-modal-actions">
+            <button
+              type="button"
+              className="jt-button jt-button-primary"
+              disabled={busy || !guideName.trim()}
+              onClick={saveGuide}
+            >
+              {editingGuideId ? 'Save guide' : 'Create guide'}
+            </button>
+            {editingGuideId && (
+              <button type="button" className="jt-button" onClick={resetGuideForm}>
+                Cancel
+              </button>
+            )}
+          </div>
+        </div>
       </section>
 
       <section className="jt-section">

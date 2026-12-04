@@ -26,7 +26,7 @@ import {
   renameCanvasRecord,
   setCanvasArchived,
   setCanvasFolder,
-  setCanvasStyleGuide as setCanvasStyleGuideRecord,
+  setCanvasStyleGuideId,
 } from '../../lib/canvasRegistry.js';
 import {
   addCanvasFolder,
@@ -34,6 +34,14 @@ import {
   readCanvasFolders,
   removeCanvasFolder,
 } from '../../lib/canvasFolders.js';
+import {
+  createStyleGuide,
+  deleteStyleGuide,
+  guideUsage,
+  migrateInlineGuides,
+  readStyleGuide,
+  updateStyleGuide,
+} from '../../lib/qaStyleGuides.js';
 import { createInvite } from '../../lib/invites.js';
 import { tokenReference } from '../../lib/tokenRef.js';
 import { isJiraAdmin, requireAdmin } from '../../lib/access.js';
@@ -97,9 +105,13 @@ export async function getQaSettings(context) {
   const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can open QA settings.');
   if (denied) return denied;
 
-  const [words, allPacks] = await Promise.all([
+  const [words, allPacks, guides, usage] = await Promise.all([
     readDictionary(),
     listAllPacks(),
+    migrateInlineGuides({
+      by: (context && (context.accountId || context.userId)) || null,
+    }),
+    guideUsage(),
   ]);
   return {
     ok: true,
@@ -109,6 +121,7 @@ export async function getQaSettings(context) {
       // exist, so this list cannot drift from what the build ships.
       languages: selectableLanguages(),
       packs: allPacks,
+      styleGuides: guides.map((guide) => ({ ...guide, usedBy: usage.get(guide.id) || 0 })),
     },
   };
 }
@@ -121,9 +134,13 @@ export async function getCanvasQaTerms(context, payload) {
   const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can read Custom Terms.');
   if (denied) return denied;
 
-  const [config, words] = await Promise.all([
+  const [config, words, record, guides] = await Promise.all([
     readCanvasQaConfig(canvasKey),
     readDictionary(),
+    readCanvasRecord(canvasKey),
+    migrateInlineGuides({
+      by: (context && (context.accountId || context.userId)) || null,
+    }),
   ]);
   const enabledPacks = new Set(config.packs);
   return {
@@ -136,6 +153,8 @@ export async function getCanvasQaTerms(context, payload) {
       words,
       language: config.language,
       languages: selectableLanguages(),
+      styleGuideId: (record && record.styleGuideId) || null,
+      styleGuides: guides.map((guide) => ({ id: guide.id, name: guide.name })),
       packs: (await listAllPacks()).map((pack) => ({ ...pack, enabled: enabledPacks.has(pack.id) })),
     },
   };
@@ -535,38 +554,100 @@ export async function deleteCanvasFolder(context, payload) {
  * receives it with the pins it already fetches.
  */
 export async function setCanvasStyleGuide(context, payload) {
-  const denied = await requireAdmin(context, 'Only Jira admins can configure a style guide.');
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can attach a style guide.');
   if (denied) return denied;
 
   const canvasKey = payload && typeof payload.canvasKey === 'string' ? payload.canvasKey.trim() : '';
   if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
 
-  const rawColours = payload && Array.isArray(payload.colours) ? payload.colours : [];
-  const rawFonts = payload && Array.isArray(payload.fonts) ? payload.fonts : [];
-
-  const colours = [];
-  for (const value of rawColours.slice(0, 200)) {
-    if (typeof value !== 'string') continue;
-    const trimmed = value.trim().toLowerCase();
-    if (/^#[0-9a-f]{3,8}$/.test(trimmed) || /^rgba?\([\d\s,.%]+\)$/.test(trimmed)) {
-      if (!colours.includes(trimmed)) colours.push(trimmed);
-    }
-  }
-  const fonts = [];
-  for (const value of rawFonts.slice(0, 50)) {
-    if (typeof value !== 'string') continue;
-    const trimmed = value.trim().slice(0, 120);
-    if (trimmed && !fonts.includes(trimmed)) fonts.push(trimmed);
+  const styleGuideId = payload && typeof payload.styleGuideId === 'string' && payload.styleGuideId
+    ? payload.styleGuideId
+    : null;
+  if (styleGuideId) {
+    const guide = await readStyleGuide(styleGuideId);
+    if (!guide) return errorResult('BAD_REQUEST', 'That style guide is not known.');
   }
 
   try {
-    const updated = await setCanvasStyleGuideRecord(canvasKey, { colours, fonts });
+    const updated = await setCanvasStyleGuideId(canvasKey, styleGuideId);
     if (!updated) return errorResult('NOT_FOUND', 'That canvas is not known.');
     await invalidateCanvasSummary(context && context.accountId);
-    return { ok: true, data: { canvasKey, colours, fonts } };
+    return { ok: true, data: { canvasKey, styleGuideId } };
   } catch (e) {
     return errorResult('INTERNAL', e && e.message ? e.message : String(e));
   }
+}
+
+/**
+ * Shared style guides (D91). The QA settings page owns them; a canvas attaches
+ * one. Create and edit are QA-team acts, deleting is admin-only and refused
+ * while a canvas still uses the guide.
+ */
+export async function listQaStyleGuides(context) {
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can open style guides.');
+  if (denied) return denied;
+
+  const guides = await migrateInlineGuides({
+    by: (context && (context.accountId || context.userId)) || null,
+  });
+  const usage = await guideUsage();
+  return {
+    ok: true,
+    data: {
+      guides: guides.map((guide) => ({ ...guide, usedBy: usage.get(guide.id) || 0 })),
+    },
+  };
+}
+
+export async function createQaStyleGuide(context, payload) {
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can create a style guide.');
+  if (denied) return denied;
+
+  const result = await createStyleGuide({
+    name: payload && payload.name,
+    colours: payload && payload.colours,
+    fonts: payload && payload.fonts,
+    by: (context && (context.accountId || context.userId)) || null,
+  });
+  if (result.error) return errorResult('BAD_REQUEST', result.error);
+  return { ok: true, data: { guides: result.guides, guide: result.guide } };
+}
+
+export async function updateQaStyleGuide(context, payload) {
+  const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can edit a style guide.');
+  if (denied) return denied;
+
+  const id = payload && typeof payload.id === 'string' ? payload.id : '';
+  if (!id) return errorResult('BAD_REQUEST', 'A style guide id is required.');
+  const result = await updateStyleGuide(id, {
+    name: payload && payload.name,
+    colours: payload && payload.colours,
+    fonts: payload && payload.fonts,
+    by: (context && (context.accountId || context.userId)) || null,
+  });
+  if (result.error) return errorResult('BAD_REQUEST', result.error);
+  return { ok: true, data: { guides: result.guides, guide: result.guide } };
+}
+
+export async function deleteQaStyleGuide(context, payload) {
+  const denied = await requireAdmin(context, 'Only Jira admins can delete a style guide.');
+  if (denied) return denied;
+
+  const id = payload && typeof payload.id === 'string' ? payload.id : '';
+  if (!id) return errorResult('BAD_REQUEST', 'A style guide id is required.');
+  const usage = await guideUsage();
+  const used = usage.get(id) || 0;
+  if (used > 0) {
+    return errorResult(
+      'BAD_REQUEST',
+      used === 1
+        ? 'One canvas still uses this style guide. Detach it first.'
+        : `${used} canvases still use this style guide. Detach it first.`,
+    );
+  }
+  const result = await deleteStyleGuide(id);
+  if (!result.removed) return errorResult('NOT_FOUND', 'That style guide is not known.');
+  return { ok: true, data: { guides: result.guides } };
 }
 
 /** Drop a canvas's stored preview so the next ticket recaptures it (D43). */

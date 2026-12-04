@@ -3,10 +3,10 @@ import { getInstallationConfig, mutateInstallationConfig } from '../lib/config.j
 import { prepareCanvasTicketProject } from '../lib/canvasProject.js';
 import { errorResult } from '../lib/errors.js';
 import { requireAdmin } from '../lib/access.js';
-import { generateCanvasToken, generateGuestToken, generateUserToken, createExtensionLogin, setCanvasStyleGuide, listCanvasTokens, revokeCanvasToken, createCanvas, deleteCanvas, archiveCanvas, listTextFields, getCanvasConfig, setCanvasConfig, renameCanvas, listAvailableTextFields, assignCanvasFolder, createCanvasFolder, deleteCanvasFolder, clearCanvasPreview, registryHealth, repairCanvasIndex, deleteStrayCanvasRecord, getCanvasQaTerms, setCanvasQaTermsEnabled, addCanvasQaTerm, removeCanvasQaTerm, importCanvasQaTerms, setCanvasQaPacks, setCanvasQaLanguage, getQaSettings, uploadQaGlossary, deleteQaGlossary } from './actions/admin.js';
+import { generateCanvasToken, generateGuestToken, generateUserToken, createExtensionLogin, setCanvasStyleGuide, listCanvasTokens, revokeCanvasToken, createCanvas, deleteCanvas, archiveCanvas, listTextFields, getCanvasConfig, setCanvasConfig, renameCanvas, listAvailableTextFields, assignCanvasFolder, createCanvasFolder, deleteCanvasFolder, clearCanvasPreview, registryHealth, repairCanvasIndex, deleteStrayCanvasRecord, getCanvasQaTerms, setCanvasQaTermsEnabled, addCanvasQaTerm, removeCanvasQaTerm, importCanvasQaTerms, setCanvasQaPacks, setCanvasQaLanguage, getQaSettings, uploadQaGlossary, deleteQaGlossary, listQaStyleGuides, createQaStyleGuide, updateQaStyleGuide, deleteQaStyleGuide } from './actions/admin.js';
 import { getProjectConfig, setProjectConfig, getProjectStatuses } from './actions/config.js';
 import { listGuestInvites, setGuestInviteActive, revokeGuestInvite, revokeGuestInvites, regenerateGuestInvite } from './actions/invites.js';
-import { dashboardAggregate } from './actions/dashboard.js';
+import { dashboardAggregate, canvasTickets } from './actions/dashboard.js';
 import { epicPanelData } from './actions/epic.js';
 import { issuePanelData } from './actions/issue.js';
 
@@ -302,10 +302,50 @@ resolver.define('deleteCanvasFolder', async (req) => {
   }
 });
 
-// D51: the QA pack's per-canvas style guide, stored on the canvas record.
+// D91: one shared style guide attached per canvas.
 resolver.define('setCanvasStyleGuide', async (req) => {
   try {
     return await setCanvasStyleGuide(req.context, req.payload);
+  } catch (e) {
+    return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
+  }
+});
+
+resolver.define('listQaStyleGuides', async (req) => {
+  try {
+    return await listQaStyleGuides(req.context, req.payload);
+  } catch (e) {
+    return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
+  }
+});
+
+resolver.define('createQaStyleGuide', async (req) => {
+  try {
+    return await createQaStyleGuide(req.context, req.payload);
+  } catch (e) {
+    return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
+  }
+});
+
+resolver.define('updateQaStyleGuide', async (req) => {
+  try {
+    return await updateQaStyleGuide(req.context, req.payload);
+  } catch (e) {
+    return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
+  }
+});
+
+resolver.define('deleteQaStyleGuide', async (req) => {
+  try {
+    return await deleteQaStyleGuide(req.context, req.payload);
+  } catch (e) {
+    return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
+  }
+});
+
+resolver.define('canvasTickets', async (req) => {
+  try {
+    return await canvasTickets(req.context, req.payload);
   } catch (e) {
     return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
   }

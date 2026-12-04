@@ -251,7 +251,7 @@ async function writeCanvasRecord(record) {
 }
 
 /** The record for a name, creating one if this name has never been seen. */
-export async function ensureCanvasRecord({ name, seedKey, createdBy, folder } = {}) {
+export async function ensureCanvasRecord({ name, seedKey, createdBy, folder, targetUrl } = {}) {
   const trimmed = String(name || '').trim();
   if (!trimmed) return null;
 
@@ -296,6 +296,9 @@ export async function ensureCanvasRecord({ name, seedKey, createdBy, folder } = 
     name: trimmed,
     names: [trimmed],
     folder: folder || null,
+    // The page this canvas was created for. `Open canvas` uses it instead of
+    // guessing from the ticket list; older records have none and fall back.
+    targetUrl: typeof targetUrl === 'string' && targetUrl ? targetUrl : null,
     createdAt: Date.now(),
     createdBy: createdBy || null,
     archived: false,
@@ -360,6 +363,18 @@ export async function setCanvasStyleGuide(key, guide) {
     ? guide.fonts.filter((value) => typeof value === 'string').slice(0, 50)
     : [];
   return writeCanvasRecord({ ...record, styleGuide: { colours, fonts } });
+}
+
+/**
+ * Attach one shared style guide (D91). Setting `null` detaches, and drops the
+ * legacy inline blob so a detached canvas cannot silently fall back to it.
+ */
+export async function setCanvasStyleGuideId(key, styleGuideId) {
+  const record = await readCanvasRecord(key);
+  if (!record) return null;
+  const next = { ...record, styleGuideId: styleGuideId || null };
+  delete next.styleGuide;
+  return writeCanvasRecord(next);
 }
 
 /**

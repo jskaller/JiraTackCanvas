@@ -87,12 +87,14 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [canvases, setCanvases] = useState([]);
   const [registryFolders, setRegistryFolders] = useState([]);
   const [hasAccess, setHasAccess] = useState(true);
   const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
   const [store, setStore] = useState({ chrome: '', firefox: '' });
   const [isAdmin, setIsAdmin] = useState(false);
+  const [qaAvailable, setQaAvailable] = useState(false);
   const [meter, setMeter] = useState(null);
   const [sdkVersion, setSdkVersion] = useState('');
   const [search, setSearch] = useState('');
@@ -148,6 +150,7 @@ export default function App() {
         setCreateProjects(Array.isArray(aggregateResult.data.createProjects) ? aggregateResult.data.createProjects : []);
         setStore(aggregateResult.data.store || { chrome: '', firefox: '' });
         setIsAdmin(aggregateResult.data.isAdmin === true);
+        setQaAvailable(aggregateResult.data.qaAvailable === true);
         setMeter(aggregateResult.data.meter || null);
         setSdkVersion(aggregateResult.data.sdkVersion || '');
       } else {
@@ -290,6 +293,46 @@ export default function App() {
       return;
     }
     router.open(url);
+  }
+
+  /**
+   * Open the canvas's page, with JiraTack running on it when the extension can.
+   * The extension has the tab and the injection; the dashboard only has a URL,
+   * so without it the page opens and the reviewer is told what to click.
+   */
+  async function openCanvasPage(canvas) {
+    const url = (canvas && canvas.targetUrl)
+      || (canvas && Array.isArray(canvas.urls) && canvas.urls[0] && canvas.urls[0].url)
+      || '';
+    if (!url) {
+      setActionError({
+        canvasName: canvas && canvas.canvasName,
+        message: 'This canvas has no page yet. Create a pin to record one.',
+      });
+      return;
+    }
+    setNotice(null);
+    const id = requestId('open');
+    const answer = await askExtension(
+      {
+        source: 'jiratack',
+        type: 'jiratack-open-canvas',
+        requestId: id,
+        url,
+        canvasId: canvas.canvasKey,
+        canvasName: canvas.canvasName,
+      },
+      'jiratack-open-canvas-result',
+      id,
+      9000,
+    );
+    if (answer && answer.ok) return;
+    openExternal(url);
+    setNotice(
+      answer && answer.error && answer.error !== 'not-connected'
+        ? `The page opened, but JiraTack could not start on it (${answer.error}). Open the bookmark there to review.`
+        : 'JiraTack is not connected in this browser — open the JiraTack bookmark on that page to start reviewing.',
+    );
   }
 
   function handleArchiveCanvas(canvas) {
@@ -510,9 +553,20 @@ export default function App() {
         <nav className="jt-anchors" aria-label="Sections">
           <a href="#/install" aria-current={route.view === 'install' ? 'page' : undefined}>Get started</a>
           <a href="#/canvases" aria-current={route.view === 'canvases' ? 'page' : undefined}>Canvases</a>
-          <a href="#/qa" aria-current={route.view === 'qa' ? 'page' : undefined}>QA settings</a>
+          {(isAdmin || qaAvailable) && (
+            <a href="#/qa" aria-current={route.view === 'qa' ? 'page' : undefined}>QA settings</a>
+          )}
         </nav>
       </header>
+
+      {notice && (
+        <div className="jt-banner jt-banner-info">
+          {notice}
+          <button type="button" className="jt-link-button" onClick={() => setNotice(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {actionError && (
         <div className="jt-banner jt-banner-error">
@@ -686,6 +740,7 @@ export default function App() {
             onOpenJira={handleOpenJira}
             onGuestLink={() => openGuest()}
             folders={allFolderNames}
+            qaAvailable={qaAvailable}
           />
         ) : (
           <>
@@ -939,6 +994,7 @@ export default function App() {
                     archivedView={viewArchived}
                     jiraBaseUrl={jiraBaseUrl}
                     onOpenCanvas={openCanvas}
+                    onOpenPage={openCanvasPage}
                     onOpenFields={openCanvasFields}
                     onOpenJira={handleOpenJira}
                     onArchive={handleArchiveCanvas}
@@ -951,6 +1007,7 @@ export default function App() {
                     canvases={filteredCanvases}
                     jiraBaseUrl={jiraBaseUrl}
                     onOpenCanvas={openCanvas}
+                    onOpenPage={openCanvasPage}
                     onOpenFields={openCanvasFields}
                     onOpenJira={handleOpenJira}
                     onDelete={handleDeleteCanvas}

@@ -1564,3 +1564,9 @@ body {
   justify-content: center;
   margin-top: 10px;
 }
+
+.jt-banner-info {
+  background: #e9f2ff;
+  border: 1px solid #4c9aff;
+  color: #0747a6;
+}

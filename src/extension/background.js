@@ -792,6 +792,54 @@ function ensureOffscreen(cb) {
 // D51: the QA tools are a licensed extra, but the extension ships one package.
 // Both gates must be open: the server said this installation has the pack, and
 // the user turned it on for this browser.
+/**
+ * Open a page in a new tab and start JiraTack on the requested canvas.
+ *
+ * The dashboard cannot touch chrome.tabs, and the bookmarklet cannot be
+ * clicked for the reviewer; this is the one path where "open canvas" arrives
+ * with the overlay already running.
+ */
+function openCanvasTab(message, sendResponse) {
+  var url = typeof message.url === 'string' ? message.url : '';
+  if (!/^https?:\/\//i.test(url)) {
+    sendResponse({ ok: false, reason: 'That page cannot be opened.' });
+    return;
+  }
+  withConfig(function (stored) {
+    if (!stored) {
+      sendResponse({ ok: false, reason: 'not-connected' });
+      return;
+    }
+    chrome.tabs.create({ url: url }, function (tab) {
+      if (chrome.runtime.lastError || !tab || !tab.id) {
+        sendResponse({ ok: false, reason: 'The tab could not be opened.' });
+        return;
+      }
+      var tabId = tab.id;
+      var settled = false;
+      var timer = null;
+      function finish() {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        chrome.tabs.onUpdated.removeListener(listener);
+        startOverlay(tabId, Object.assign({}, stored, {
+          canvasId: message.canvasId || null,
+          canvasName: message.canvasName || null,
+        }), true);
+        sendResponse({ ok: true });
+      }
+      function listener(id, info) {
+        if (id === tabId && info && info.status === 'complete') finish();
+      }
+      chrome.tabs.onUpdated.addListener(listener);
+      // A page that never fires "complete" (a slow SPA, a hung request) must
+      // not leave the dashboard waiting; inject anyway and let the SDK cope.
+      timer = setTimeout(finish, 8000);
+    });
+  });
+}
+
 function startOverlay(tabId, config, resume) {
   chrome.storage.local.get(['jiratackQaTools'], function (pref) {
     void chrome.runtime.lastError;
@@ -1085,6 +1133,15 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       return false;
     }
     connectExtension(message, sendResponse);
+    return true;
+  }
+
+  if (message.type === 'jiratack-open-canvas') {
+    if (!trustedSender(sender)) {
+      sendResponse({ ok: false, reason: 'Untrusted origin.' });
+      return false;
+    }
+    openCanvasTab(message, sendResponse);
     return true;
   }
 

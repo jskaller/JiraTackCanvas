@@ -161,6 +161,7 @@ async function computeAggregate(context) {
             canvasName: (record && record.name) || canvasName,
             names: (record && record.names) || [canvasName],
             folder: (record && record.folder) || null,
+            targetUrl: (record && record.targetUrl) || null,
             registryArchived: Boolean(record && record.archived),
             ticketCount: 0,
             openCount: 0,
@@ -215,6 +216,7 @@ async function computeAggregate(context) {
         canvasKey: entry.canvasKey,
         canvasName: entry.canvasName,
         folder: entry.folder,
+        targetUrl: entry.targetUrl || null,
         names: entry.names,
         // Ticket linkage, read from KVS only (Phase 5): the record key is the
         // seed ticket key for created canvases, so no Jira lookup is needed.
@@ -245,6 +247,10 @@ async function computeAggregate(context) {
 
     const hasAccess = !(context && context.userAccess && context.userAccess.hasAccess === false);
     const isAdmin = await computeIsAdmin(context);
+    // The QA pack is an installation switch plus a seat (D51). The dashboard
+    // uses this to keep QA-only surfaces out of the way of normal reviewers.
+    const qaPackEnabled = config.qaPackEnabled === true;
+    const qaAvailable = qaPackEnabled && hasAccess;
     const jiraBaseUrl = await fetchJiraBaseUrl();
 
     // Master linkage, read from KVS only (Phase 5): the guard row written at
@@ -313,6 +319,8 @@ async function computeAggregate(context) {
         configVersion: config.configVersion || '',
         hasAccess,
         isAdmin,
+        qaPackEnabled,
+        qaAvailable,
         jiraBaseUrl,
         masterTicket,
         ticketProject,
@@ -357,6 +365,79 @@ export async function patchCanvasSummary(accountId, patch) {
     await kvsSet(cacheKey, next, { ttl: { value: 1, unit: 'HOURS' } });
   } catch (e) {
     // The cache is an optimisation; a failed patch only costs a rescan.
+  }
+}
+
+/**
+ * The tickets on one canvas, for its Tickets tab (D92).
+ *
+ * Jira has no queryable "canvas" field — the pointer lives in an issue property
+ * — so this reads the same labelled set the aggregate does and keeps the ones
+ * whose metadata names this canvas. Rows are capped; the tab says when there
+ * are more rather than pretending it listed them all.
+ */
+export async function canvasTickets(context, payload) {
+  const canvasKey = payload && typeof payload.canvasKey === 'string' ? payload.canvasKey.trim() : '';
+  if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
+
+  const records = await loadCanvasRecords();
+  const nameIndex = await loadCanvasNameIndex();
+  const max = Math.min(300, Math.max(1, Number(payload && payload.max) || 100));
+  const fields = ['summary', 'status', 'updated', 'assignee', 'reporter', 'project'];
+  const jql = 'labels = "jiratack" ORDER BY updated DESC';
+
+  const tickets = [];
+  let nextPageToken = null;
+  let fetched = 0;
+  try {
+    do {
+      const body = { jql, fields, properties: [METADATA_PROPERTY_KEY], maxResults: 100 };
+      if (nextPageToken) body.nextPageToken = nextPageToken;
+      const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) return errorResult('INTERNAL', `Jira search failed with HTTP ${res.status}.`);
+      const page = await res.json();
+      const issues = (page && page.issues) || [];
+      fetched += issues.length;
+      for (const issue of issues) {
+        const metadata = metadataFromIssue(issue);
+        if (!metadata) continue;
+        const pin = metadata.pin || {};
+        let ticketCanvas = pin.canvasId || null;
+        if (!ticketCanvas && pin.canvas) {
+          ticketCanvas = findCanvasKeyInMaps({ canvasName: pin.canvas }, records, nameIndex);
+        }
+        if (ticketCanvas !== canvasKey) continue;
+        const issueFields = issue.fields || {};
+        const statusCategory = issueFields.status && issueFields.status.statusCategory
+          ? issueFields.status.statusCategory.key
+          : null;
+        tickets.push({
+          key: issue.key,
+          summary: issueFields.summary || '',
+          status: (issueFields.status && issueFields.status.name) || '',
+          statusCategory,
+          updated: issueFields.updated || null,
+          assignee: mapUser(issueFields.assignee),
+          reporter: mapUser(issueFields.reporter),
+          project: (issueFields.project && issueFields.project.key) || null,
+          url: pin.url || null,
+        });
+        if (tickets.length >= max) break;
+      }
+      nextPageToken = page && !page.isLast ? page.nextPageToken : null;
+      if (tickets.length >= max) break;
+    } while (nextPageToken && fetched < 2000);
+
+    return {
+      ok: true,
+      data: { tickets, truncated: tickets.length >= max },
+    };
+  } catch (e) {
+    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
   }
 }
 
@@ -442,6 +523,8 @@ export async function dashboardAggregate(context, payload) {
       configVersion: snapshot.configVersion,
       hasAccess: snapshot.hasAccess,
       isAdmin: snapshot.isAdmin,
+      qaPackEnabled: snapshot.qaPackEnabled === true,
+      qaAvailable: snapshot.qaAvailable === true,
       jiraBaseUrl: snapshot.jiraBaseUrl,
       masterTicket: snapshot.masterTicket || null,
       ticketProject: snapshot.ticketProject || null,

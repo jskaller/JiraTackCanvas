@@ -297,7 +297,10 @@ export async function captureScreenshot(clientX, clientY, options = {}) {
  */
 export async function captureCanvasThumbnail() {
   const started = Date.now();
-  const viewportWidth = Math.max(320, document.documentElement.clientWidth || window.innerWidth);
+  // The full window, not the reserved content width: the clone is laid out at
+  // full width below, so the card shows the page rather than the page plus the
+  // strip the sidebar reserved.
+  const viewportWidth = Math.max(320, window.innerWidth);
   const viewportHeight = Math.max(200, window.innerHeight);
 
   // The overlay stays on screen and is omitted from the raster: hiding it is
@@ -318,6 +321,35 @@ export async function captureCanvasThumbnail() {
       windowWidth: viewportWidth,
       windowHeight: viewportHeight,
       ignoreElements: isJiraTackChrome,
+      // Give the reserved space back in the *clone*. The page is laid out
+      // narrow because the sidebar reserves its width (`html { margin-right }`
+      // in push and fit modes, plus body width/zoom); rendering at viewport
+      // width therefore produced a blank band where the sidebar had been.
+      // Undoing it on the clone makes the screenshot a full-width page with the
+      // real content in that space, and the live page never reflows.
+      onclone: (cloned) => {
+        try {
+          const html = cloned.documentElement;
+          const body = cloned.body;
+          if (html) {
+            html.style.setProperty('margin-right', '0', 'important');
+            html.style.setProperty('transition', 'none', 'important');
+            html.style.removeProperty('--jiratack-shift');
+          }
+          if (body) {
+            body.style.removeProperty('width');
+            body.style.removeProperty('zoom');
+            body.style.removeProperty('transform');
+            body.style.removeProperty('transform-origin');
+          }
+          const layoutFix = cloned.getElementById('jiratack-layout-fix');
+          if (layoutFix) layoutFix.remove();
+          Array.from(cloned.querySelectorAll('.jiratack-fixed-shift'))
+            .forEach((element) => element.classList.remove('jiratack-fixed-shift'));
+        } catch (e) {
+          // A clone we cannot adjust is still a usable screenshot.
+        }
+      },
     });
 
     const canvas = await withinBudget(render, THUMBNAIL_RENDER_BUDGET_MS);

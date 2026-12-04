@@ -1,6 +1,7 @@
 import { errorResult } from '../../lib/errors.js';
 import { canAccessCanvas } from '../middleware/scope.js';
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
+import { readStyleGuide } from '../../lib/qaStyleGuides.js';
 
 /**
  * The QA style guide for one canvas (D51).
@@ -18,7 +19,11 @@ export async function getStyleGuide(payload, claims) {
   }
 
   const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId }), { scan: true });
-  const guide = (canvas && canvas.styleGuide) || {};
+  // One shared guide per canvas (D91). The inline blob is only a fallback for
+  // a canvas that was never migrated; the response shape never changed, so the
+  // extension needs no update.
+  const attached = canvas && canvas.styleGuideId ? await readStyleGuide(canvas.styleGuideId) : null;
+  const guide = attached || (canvas && canvas.styleGuide) || {};
 
   return {
     ok: true,

@@ -48,6 +48,34 @@
       return;
     }
 
+    if (data.type === 'jiratack-open-canvas') {
+      if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
+      if (typeof data.url !== 'string' || !/^https?:\/\//i.test(data.url)) return;
+      var opened = function (result) {
+        reply(event.source, event.origin, {
+          source: 'jiratack',
+          type: 'jiratack-open-canvas-result',
+          requestId: data.requestId,
+          ok: Boolean(result && result.ok),
+          error: (result && result.reason) || null,
+        });
+      };
+      try {
+        chrome.runtime.sendMessage({
+          type: 'jiratack-open-canvas',
+          url: data.url,
+          canvasId: data.canvasId || null,
+          canvasName: data.canvasName || null,
+        }, function (response) {
+          void chrome.runtime.lastError;
+          opened(response);
+        });
+      } catch (e) {
+        opened({ ok: false, reason: 'The extension was reloaded. Try again.' });
+      }
+      return;
+    }
+
     if (data.type !== 'jiratack-extension-connect') return;
     if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
 

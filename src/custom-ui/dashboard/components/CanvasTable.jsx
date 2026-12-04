@@ -60,7 +60,7 @@ function Participants({ participants }) {
   );
 }
 
-export default function CanvasTable({ canvases, jiraBaseUrl, onOpenCanvas, onOpenFields, onOpenJira, onDelete, onArchive, archivedView, onSelectFolder, onMove }) {
+export default function CanvasTable({ canvases, jiraBaseUrl, onOpenCanvas, onOpenPage, onOpenFields, onOpenJira, onDelete, onArchive, archivedView, onSelectFolder, onMove }) {
   const [expanded, setExpanded] = useState(() => new Set());
 
   function toggle(key) {
@@ -151,6 +151,9 @@ export default function CanvasTable({ canvases, jiraBaseUrl, onOpenCanvas, onOpe
                   <Participants participants={canvas.participants} />
                 </td>
                 <td className="jt-actions">
+                  <button type="button" className="jt-button" onClick={() => onOpenPage(canvas)}>
+                    Open page
+                  </button>
                   <button type="button" className="jt-button" onClick={() => onOpenFields(canvas)}>
                     Fields
                   </button>

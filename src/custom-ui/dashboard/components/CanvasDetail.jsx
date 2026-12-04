@@ -11,6 +11,7 @@ import {
   setCanvasQaTermsEnabled,
   setCanvasQaPacks,
   setCanvasQaLanguage,
+  canvasTickets,
   buildBrowseUrl,
 } from '../api';
 import FieldPrefillEditor from './FieldPrefillEditor';
@@ -23,7 +24,7 @@ import { openExternal } from '../external';
  * The canvas key is the identity; the name is an editable label. Fields are the
  * per-canvas pre-fills, chosen from the installation catalogue.
  */
-export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl, buildJqlUrl, onBack, onRefresh, onOpenJira, onGuestLink }) {
+export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl, buildJqlUrl, qaAvailable, onBack, onRefresh, onOpenJira, onGuestLink }) {
   const [tab, setTab] = useState(initialTab === 'fields' ? 'fields' : 'pages');
   const [name, setName] = useState(canvas.canvasName);
   const [renameBusy, setRenameBusy] = useState(false);
@@ -41,10 +42,9 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
   const [rows, setRows] = useState([]);
   const [fieldsBusy, setFieldsBusy] = useState(false);
   const [fieldsSaved, setFieldsSaved] = useState(false);
-  const [styleColours, setStyleColours] = useState('');
-  const [styleFonts, setStyleFonts] = useState('');
+  const [styleGuideId, setStyleGuideId] = useState('');
+  const [styleGuides, setStyleGuides] = useState([]);
   const [styleBusy, setStyleBusy] = useState(false);
-  const [styleSaved, setStyleSaved] = useState(false);
   const [styleError, setStyleError] = useState(null);
 
   const [terms, setTerms] = useState([]);
@@ -56,6 +56,11 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
   const [language, setLanguageState] = useState('auto');
   const [languages, setLanguages] = useState([]);
 
+  const [tickets, setTickets] = useState([]);
+  const [ticketsBusy, setTicketsBusy] = useState(false);
+  const [ticketsError, setTicketsError] = useState(null);
+  const [ticketsTruncated, setTicketsTruncated] = useState(false);
+
   useEffect(() => {
     setName(canvas.canvasName);
     setFolderName(canvas.folder || '');
@@ -64,6 +69,36 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
   useEffect(() => {
     if (initialTab === 'fields') setTab('fields');
   }, [initialTab]);
+
+  // QA surfaces are hidden for installations without the pack; a tab that was
+  // open (or linked) falls back to Pages rather than showing a blank panel.
+  useEffect(() => {
+    if (!qaAvailable && tab === 'terms') setTab('pages');
+  }, [qaAvailable, tab]);
+
+  useEffect(() => {
+    if (tab !== 'tickets') return undefined;
+    let alive = true;
+    setTicketsBusy(true);
+    setTicketsError(null);
+    canvasTickets(canvas.canvasKey, 100)
+      .then((result) => {
+        if (!alive) return;
+        if (result && result.ok && result.data) {
+          setTickets(result.data.tickets || []);
+          setTicketsTruncated(result.data.truncated === true);
+        } else {
+          setTicketsError((result && result.error && result.error.message) || 'Tickets could not be loaded.');
+        }
+      })
+      .catch((e) => {
+        if (alive) setTicketsError(e && e.message ? e.message : 'Tickets could not be loaded.');
+      })
+      .then(() => {
+        if (alive) setTicketsBusy(false);
+      });
+    return () => { alive = false; };
+  }, [tab, canvas.canvasKey]);
 
   // Custom Terms are installation-wide; this canvas only owns the switch.
   useEffect(() => {
@@ -80,6 +115,8 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
           setPacks(result.data.packs || []);
           setLanguageState(result.data.language || 'auto');
           setLanguages(result.data.languages || []);
+          setStyleGuideId(result.data.styleGuideId || '');
+          setStyleGuides(result.data.styleGuides || []);
         } else {
           setTermsError((result && result.error && result.error.message) || 'Custom Terms could not be loaded.');
         }
@@ -213,21 +250,20 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
     }
   }
 
-  async function handleSaveStyleGuide() {
+  async function handleAttachStyleGuide(event) {
+    const next = event.target.value;
     setStyleBusy(true);
     setStyleError(null);
-    setStyleSaved(false);
-    const colours = styleColours.split('\n').map((line) => line.trim()).filter(Boolean);
-    const fonts = styleFonts.split('\n').map((line) => line.trim()).filter(Boolean);
     try {
-      const result = await setCanvasStyleGuide(canvas.canvasKey, colours, fonts);
-      if (!result || !result.ok) {
-        setStyleError((result && result.error && result.error.message) || 'Could not save the style guide.');
+      const result = await setCanvasStyleGuide(canvas.canvasKey, next || null);
+      if (result && result.ok) {
+        setStyleGuideId(next);
+        onRefresh();
       } else {
-        setStyleSaved(true);
+        setStyleError((result && result.error && result.error.message) || 'Could not attach the style guide.');
       }
     } catch (e) {
-      setStyleError(e && e.message ? e.message : 'Could not save the style guide.');
+      setStyleError(e && e.message ? e.message : 'Could not attach the style guide.');
     }
     setStyleBusy(false);
   }
@@ -333,10 +369,11 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
       <div className="jt-tabs" role="tablist">
         {[
           ['pages', `Pages (${canvas.urlCount})`],
-          ['fields', 'Fields'],
-          ['terms', 'Words'],
+          ['tickets', 'Tickets'],
+          ['fields', 'Canvas'],
+          ['terms', 'QA pack'],
           ['access', 'Access'],
-        ].map(([id, label]) => (
+        ].filter(([id]) => id !== 'terms' || qaAvailable).map(([id, label]) => (
           <button
             key={id}
             type="button"
@@ -357,22 +394,81 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
           ) : (
             (canvas.urls || []).map((item) => (
               <div className="jt-url-item" key={item.url}>
-                {toSafeHttpUrl(item.url) ? (
-                  <a
-                    href={toSafeHttpUrl(item.url)}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      openExternal(item.url);
-                    }}
-                  >{item.url}</a>
-                ) : (
-                  <span>{item.url}</span>
-                )}
-                <span className="jt-url-count">
-                  ({item.ticketCount} {item.ticketCount === 1 ? 'ticket' : 'tickets'})
+                <span className="jt-url-main">
+                  {toSafeHttpUrl(item.url) ? (
+                    <a
+                      href={toSafeHttpUrl(item.url)}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        openExternal(item.url);
+                      }}
+                    >{item.url}</a>
+                  ) : (
+                    <span>{item.url}</span>
+                  )}
+                  {canvas.targetUrl && canvas.targetUrl === item.url && (
+                    <span className="jt-chip jt-chip-small">Default</span>
+                  )}
                 </span>
+                <span className="jt-url-count">
+                  {item.ticketCount} {item.ticketCount === 1 ? 'ticket' : 'tickets'}
+                </span>
+                {toSafeHttpUrl(item.url) && (
+                  <button
+                    type="button"
+                    className="jt-link-button"
+                    onClick={() => openExternal(item.url)}
+                  >
+                    Open
+                  </button>
+                )}
               </div>
             ))
+          )}
+        </div>
+      )}
+
+      {tab === 'tickets' && (
+        <div className="jt-tab-body">
+          <div className="jt-ticket-list-head">
+            <span>
+              {canvas.openCount} open of {canvas.ticketCount} tickets
+            </span>
+            {jiraBaseUrl && buildJqlUrl && (
+              <button
+                type="button"
+                className="jt-link-button"
+                onClick={() => openExternal(buildJqlUrl(jiraBaseUrl, canvas.canvasName))}
+              >
+                Open in Jira
+              </button>
+            )}
+          </div>
+          {ticketsBusy && <div className="jt-muted">Loading tickets…</div>}
+          {ticketsError && <div className="jt-banner jt-banner-error">{ticketsError}</div>}
+          {!ticketsBusy && !ticketsError && tickets.length === 0 && (
+            <div className="jt-muted">No tickets yet. Pin something on the page to raise one.</div>
+          )}
+          {tickets.map((ticket) => (
+            <div className="jt-ticket-row" key={ticket.key}>
+              <a
+                className="jt-ticket-key"
+                href={buildBrowseUrl(jiraBaseUrl, ticket.key)}
+                onClick={(event) => {
+                  event.preventDefault();
+                  openExternal(buildBrowseUrl(jiraBaseUrl, ticket.key));
+                }}
+              >
+                {ticket.key}
+              </a>
+              <span className="jt-ticket-summary" title={ticket.summary}>{ticket.summary}</span>
+              <span className={`jt-chip jt-chip-status-${ticket.statusCategory || 'new'}`}>
+                {ticket.status || '—'}
+              </span>
+            </div>
+          ))}
+          {ticketsTruncated && (
+            <p className="jt-muted">Showing the first 100 tickets. Open the JQL search for the rest.</p>
           )}
         </div>
       )}
@@ -439,53 +535,32 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
             </button>
           </div>
 
-          <h3 className="jt-subhead">Style guide (QA pack)</h3>
-          <p className="jt-muted">
-            The colours and font families this canvas is expected to use. The QA style-guide scan
-            compares the page against this list; leave it empty to use the page&apos;s own design
-            tokens instead. One entry per line — hex or rgb() colours, font family names.
-          </p>
-          <label className="jt-field">
-            <span className="jt-field-label">Colours</span>
-            <textarea
-              className="jt-input"
-              rows={4}
-              spellCheck="false"
-              placeholder={'#0052cc\n#172b4d\nrgb(255, 171, 0)'}
-              value={styleColours}
-              onChange={(event) => setStyleColours(event.target.value)}
-            />
-          </label>
-          <label className="jt-field">
-            <span className="jt-field-label">Fonts</span>
-            <textarea
-              className="jt-input"
-              rows={3}
-              spellCheck="false"
-              placeholder={'Inter\nRoboto Mono'}
-              value={styleFonts}
-              onChange={(event) => setStyleFonts(event.target.value)}
-            />
-          </label>
-          {styleError && <div className="jt-banner jt-banner-error">{styleError}</div>}
-          {styleSaved && <div className="jt-banner jt-banner-success">Style guide saved.</div>}
-          <div className="jt-modal-actions">
-            <button
-              type="button"
-              className="jt-button"
-              onClick={handleSaveStyleGuide}
-              disabled={styleBusy}
-            >
-              {styleBusy ? 'Saving…' : 'Save style guide'}
-            </button>
-          </div>
-
-
         </div>
       )}
 
       {tab === 'terms' && (
         <div className="jt-tab-body">
+          <label className="jt-form-field">
+            <span>Style guide</span>
+            <select
+              value={styleGuideId}
+              disabled={styleBusy}
+              onChange={handleAttachStyleGuide}
+            >
+              <option value="">No style guide</option>
+              {styleGuides.map((guide) => (
+                <option key={guide.id} value={guide.id}>{guide.name}</option>
+              ))}
+            </select>
+            <p className="jt-muted">
+              One shared guide per canvas: the style-guide scan compares the page against it.
+              Editing a guide changes every canvas attached to it.
+              {' '}
+              <a className="jt-link-button" href="#/qa">Manage style guides</a>
+            </p>
+            {styleError && <div className="jt-banner jt-banner-error">{styleError}</div>}
+          </label>
+
           <label className="jt-form-field">
             <span>Language</span>
             <select

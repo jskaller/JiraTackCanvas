@@ -21,7 +21,7 @@ function hostOf(url) {
   }
 }
 
-export default function CanvasCards({ canvases, archivedView, jiraBaseUrl, onOpenCanvas, onOpenFields, onOpenJira, onArchive, onDelete, onSelectFolder, onMove }) {
+export default function CanvasCards({ canvases, archivedView, jiraBaseUrl, onOpenCanvas, onOpenPage, onOpenFields, onOpenJira, onArchive, onDelete, onSelectFolder, onMove }) {
   if (!canvases || canvases.length === 0) {
     return <div className="jt-empty">No canvases match.</div>;
   }
@@ -73,7 +73,7 @@ export default function CanvasCards({ canvases, archivedView, jiraBaseUrl, onOpe
                 <button
                   type="button"
                   className="jt-card-open"
-                  onClick={() => onOpenCanvas(canvas)}
+                  onClick={() => onOpenPage(canvas)}
                 >
                   Open canvas
                 </button>
@@ -102,6 +102,7 @@ export default function CanvasCards({ canvases, archivedView, jiraBaseUrl, onOpe
                 </div>
 
                 <div className="jt-card-overlay-actions">
+                  <button type="button" onClick={() => onOpenCanvas(canvas)}>Details</button>
                   <button type="button" onClick={() => onOpenFields(canvas)}>Fields</button>
                   <button type="button" onClick={() => onMove && onMove(canvas)}>Move</button>
                   {jiraBaseUrl && (

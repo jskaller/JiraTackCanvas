@@ -1491,6 +1491,37 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/lib/canvasFolders.js`, `src/resolvers/actions/{admin,dashboard}.js`, `src/custom-ui/dashboard/{App.jsx,components/MoveCanvasModal.jsx}`, `src/custom-ui/dashboard/components/{CanvasCards,CanvasTable}.jsx`; SPEC §8.1.
 
+### D91 — Style guides are shared objects a canvas attaches
+
+**Status:** Resolved (2026-12-04)
+
+**Question:** the QA style-guide scan compared a page against colours and fonts stored *on each canvas* and edited in the canvas's **Fields** tab. Every canvas re-typed the same design system, editing it meant visiting each canvas, and the control sat in a tab that has nothing to do with QA.
+
+**Resolution:**
+- A registry, `qaStyleGuides` (KVS): `{ id, name, colours[], fonts[] , audit }`. A canvas stores **one** `styleGuideId`; the QA tab has a select (*No style guide* or an existing guide) and a link to QA settings. No colours or fonts are edited on a canvas.
+- **QA settings** owns the editor: create, rename, edit colours/fonts, delete. A guide shows *used by N canvases*; deleting is **admin-only** and refused while a guide is attached, naming the count. Create/edit is admin **or QA seat** (`requireQaOrAdmin`); attaching is the canvas setting, also QA-or-admin.
+- **Migration:** `migrateInlineGuides()` runs lazily when guides are listed (QA settings or a canvas), is idempotent, and turns each legacy inline blob into a guide named after its oldest canvas. Identical colour/font sets share one guide. Attaching or detaching deletes the legacy blob, so a detached canvas cannot silently fall back to it.
+- **No extension change:** `getStyleGuide` resolves `styleGuideId` (legacy inline as fallback) and returns the same `{ colours, fonts }` shape.
+- **Gating:** the dashboard aggregate now carries `qaPackEnabled` and `qaAvailable` (`qaPackEnabled && hasAccess`). The **QA pack tab and the QA settings nav pill are hidden** unless the person is an admin or holds a QA seat, so the standard interface keeps Pages / Tickets / Canvas / Access and no QA configuration.
+
+**Rejected:** per-canvas copies of a canonical guide (the drift this removes); a per-canvas "edit here" shortcut (two sources of truth); showing QA surfaces to everyone and relying on permission errors (clutter plus a dead end).
+
+**Applies to:** `src/lib/qaStyleGuides.js`, `src/lib/qaStyleGuideShape.js`, `src/resolvers/actions/admin.js`, `src/webtrigger/actions/getStyleGuide.js`, `src/custom-ui/dashboard/components/{CanvasDetail,QaSettings}.jsx`; SPEC §10.6.
+
+### D92 — The canvas page says what it is for
+
+**Status:** Resolved (2026-12-04)
+
+**Question:** the canvas page's tabs were Pages, Fields, Words and Access. "Fields" held rename, folder, pre-fills **and the QA style guide**; "Words" held language, Custom Terms and glossaries; Pages was a read-only list. Nothing showed the canvas's tickets, and *Open canvas* on a card went to this settings page rather than the page under review.
+
+**Resolution:**
+- Tabs are **Pages · Tickets · Canvas · QA pack · Access** (QA gated per D91). Tickets are fetched for the tab by `canvasTickets` (same JQL and metadata filter as the aggregate, capped at 100, Jira enforces issue visibility) and link to Jira. Pages lists each URL with a count, an Open action and a **Default** marker on the canvas's target URL.
+- Canvas creation stores the resolved **target URL** on the record; older canvases fall back to their first URL.
+- **Open canvas** opens that page. When the extension is connected the dashboard sends `jiratack-open-canvas`; the background opens a tab, waits for load and injects the overlay on that canvas, so the reviewer arrives with JiraTack running. Without the extension the page opens and the dashboard says to open the bookmark there. **Details** is an explicit card action (and the list view's canvas name), so the settings page is still one click away.
+- The card thumbnail now un-reserves the page in the html2canvas **clone** before rendering (`onclone`): margin, body width/zoom and fixed-widget shift are cleared, so the card shows the page where the sidebar had been. The live page never reflows.
+
+**Applies to:** `src/custom-ui/dashboard/components/CanvasDetail.jsx`, `src/custom-ui/dashboard/components/{CanvasCards,CanvasTable}.jsx`, `src/resolvers/actions/dashboard.js`, `src/extension/{background,connect}.js`, `src/bookmarklet/screenshot.js`; SPEC §8.1, §10.6.
+
 ## How to update this file
 
 When a decision is resolved:

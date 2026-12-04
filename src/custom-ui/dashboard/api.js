@@ -68,8 +68,28 @@ export function deleteCanvasFolder(name) {
 }
 
 // D51: the QA pack's per-canvas style guide.
-export function setCanvasStyleGuide(canvasKey, colours, fonts) {
-  return invoke('setCanvasStyleGuide', { canvasKey, colours, fonts });
+export function setCanvasStyleGuide(canvasKey, styleGuideId) {
+  return invoke('setCanvasStyleGuide', { canvasKey, styleGuideId: styleGuideId || null });
+}
+
+export function listQaStyleGuides() {
+  return invoke('listQaStyleGuides');
+}
+
+export function createQaStyleGuide(name, colours, fonts) {
+  return invoke('createQaStyleGuide', { name, colours, fonts });
+}
+
+export function updateQaStyleGuide(id, fields) {
+  return invoke('updateQaStyleGuide', { id, ...fields });
+}
+
+export function deleteQaStyleGuide(id) {
+  return invoke('deleteQaStyleGuide', { id });
+}
+
+export function canvasTickets(canvasKey, max) {
+  return invoke('canvasTickets', { canvasKey, max });
 }
 
 export function getQaSettings() {
