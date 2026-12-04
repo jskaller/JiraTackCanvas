@@ -138,6 +138,9 @@ export default function App() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    // The data is returned for callers that need it (the post-create wait),
+    // so the clearing of `loading` cannot live on an early return.
+    let data = null;
     try {
       const aggregateResult = await aggregate();
       if (aggregateResult && aggregateResult.ok && aggregateResult.data) {
@@ -153,7 +156,7 @@ export default function App() {
         setQaAvailable(aggregateResult.data.qaAvailable === true);
         setMeter(aggregateResult.data.meter || null);
         setSdkVersion(aggregateResult.data.sdkVersion || '');
-        return aggregateResult.data;
+        data = aggregateResult.data;
       } else {
         setError(
           (aggregateResult && aggregateResult.error && aggregateResult.error.message)
@@ -166,7 +169,7 @@ export default function App() {
       setCanvases([]);
     }
     setLoading(false);
-    return null;
+    return data;
   }, []);
 
   useEffect(() => {
@@ -969,7 +972,7 @@ export default function App() {
               </nav>
 
               <div className="jt-canvases-content">
-                {loading ? (
+                {loading && visibleCanvases.length === 0 ? (
                   <div className="jt-empty">Loading canvases…</div>
                 ) : visibleCanvases.length === 0 ? (
                   <div className="jt-empty">
