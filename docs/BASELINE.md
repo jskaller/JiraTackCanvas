@@ -18,6 +18,7 @@
 | Installation | upgraded to major 5 | `forge install --upgrade` |
 | SDK hash (deployed) | `0b5b268a9509` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `0b5b268a9509` | `src/lib/version.js` |
+| Extension manifest version | **5.281.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
 | Bookmarklet bundle (tree) | 587,060 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |

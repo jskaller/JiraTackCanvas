@@ -16,6 +16,17 @@ if (!fs.existsSync(bundle)) {
 
 const SOURCE = 'src/extension';
 const shared = ['background.js', 'bridge.js', 'connect.js', 'options.html', 'options.js'];
+
+// The two packages are one release. A mismatched version means one of them
+// was forgotten, and the store sees a version that is not the build.
+const chromeManifest = JSON.parse(fs.readFileSync(path.join(SOURCE, 'manifest.chrome.json'), 'utf8'));
+const firefoxManifest = JSON.parse(fs.readFileSync(path.join(SOURCE, 'manifest.firefox.json'), 'utf8'));
+if (chromeManifest.version !== firefoxManifest.version) {
+  console.error(
+    `[JiraTack] manifest versions differ: Chrome ${chromeManifest.version}, Firefox ${firefoxManifest.version}.`,
+  );
+  process.exit(1);
+}
 const targets = [
   { dir: 'dist/extension-chrome', manifest: 'manifest.chrome.json' },
   { dir: 'dist/extension-firefox', manifest: 'manifest.firefox.json' },
