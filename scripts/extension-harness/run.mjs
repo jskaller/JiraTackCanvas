@@ -5113,6 +5113,10 @@ async function main() {
             replacementStyle: replacement ? getComputedStyle(replacement).textDecorationStyle : null,
             copyText: copy ? copy.textContent : null,
             bubble: !!document.querySelector('.jiratack-text-preview-bubble'),
+            pendingPin: (() => {
+              const el = document.querySelector('.jiratack-pin-pending');
+              return el ? getComputedStyle(el).display : null;
+            })(),
             checked: document.querySelector('.jiratack-capture-popover[data-kind="text"] .jiratack-switch')
               ? document.querySelector('.jiratack-capture-popover[data-kind="text"] .jiratack-switch').getAttribute('aria-checked')
               : null,
@@ -5147,12 +5151,21 @@ async function main() {
           preview.checked === 'true',
           String(preview.checked),
         );
+        record(
+          'text: the pending pin is hidden while the popover preview is on',
+          preview.pendingPin === 'none',
+          String(preview.pendingPin),
+        );
 
         if (popoverSwitch.ok) await clickAt(popoverSwitch);
         await sleep(200);
         const hidden = JSON.parse(await page.evaluate(`(() => JSON.stringify({
           copyText: document.getElementById('copy').textContent,
           spans: document.querySelectorAll('.jiratack-text-preview').length,
+          pendingPin: (() => {
+            const el = document.querySelector('.jiratack-pin-pending');
+            return el ? getComputedStyle(el).display : null;
+          })(),
           checked: document.querySelector('.jiratack-capture-popover[data-kind="text"] .jiratack-switch')
             ? document.querySelector('.jiratack-capture-popover[data-kind="text"] .jiratack-switch').getAttribute('aria-checked')
             : null,
@@ -5161,6 +5174,11 @@ async function main() {
           'text: hiding the popover preview restores the page',
           hidden.copyText === baseline && hidden.spans === 0 && hidden.checked === 'false',
           JSON.stringify(hidden),
+        );
+        record(
+          'text: the pending pin returns when the popover preview is off',
+          hidden.pendingPin !== 'none',
+          String(hidden.pendingPin),
         );
 
         const addPoint = await pointFor('.jiratack-capture-popover[data-kind="text"] .jiratack-capture-actions .jiratack-button-primary');
@@ -5367,6 +5385,10 @@ async function main() {
           checked: document.querySelector('.jiratack-textchange-toggle')
             ? document.querySelector('.jiratack-textchange-toggle').getAttribute('aria-checked')
             : null,
+          pendingPin: (() => {
+            const el = document.querySelector('.jiratack-pin-pending');
+            return el ? getComputedStyle(el).display : null;
+          })(),
         }))()`));
         record(
           'text: the form switch previews the replacement',
@@ -5374,6 +5396,11 @@ async function main() {
             && formPreview.replacement === 'Updated'
             && formPreview.checked === 'true',
           JSON.stringify(formPreview),
+        );
+        record(
+          'text: the pending pin is hidden while the form preview is on',
+          formPreview.pendingPin === 'none',
+          String(formPreview.pendingPin),
         );
 
         if (formSwitch.ok) await clickAt(formSwitch);
@@ -5416,11 +5443,20 @@ async function main() {
         const hiddenAgain = JSON.parse(await page.evaluate(`(() => JSON.stringify({
           copyText: document.getElementById('copy').textContent,
           spans: document.querySelectorAll('.jiratack-text-preview').length,
+          pendingPin: (() => {
+            const el = document.querySelector('.jiratack-pin-pending');
+            return el ? getComputedStyle(el).display : null;
+          })(),
         }))()`));
         record(
           'text: the form switch restores the page',
           hiddenAgain.copyText === baseline && hiddenAgain.spans === 0,
           JSON.stringify(hiddenAgain),
+        );
+        record(
+          'text: the pending pin returns when the form preview is off',
+          hiddenAgain.pendingPin !== 'none',
+          String(hiddenAgain.pendingPin),
         );
 
         // Edit round-trip: the pair reopens the composer with Save.
@@ -5544,6 +5580,10 @@ async function main() {
             ? document.querySelector('.jiratack-text-preview-replacement').textContent
             : null,
           copyText: document.getElementById('copy').textContent,
+          pinDisplay: (() => {
+            const el = document.querySelector('.jiratack-pin[data-key="TEST-9"]');
+            return el ? getComputedStyle(el).display : null;
+          })(),
           checked: document.querySelector('.jiratack-ticket-card[data-key="TEST-9"] .jiratack-textchange-switch')
             ? document.querySelector('.jiratack-ticket-card[data-key="TEST-9"] .jiratack-textchange-switch').getAttribute('aria-checked')
             : null,
@@ -5556,12 +5596,21 @@ async function main() {
             && String(cardPreview.copyText).startsWith('Updated again headline'),
           JSON.stringify(cardPreview),
         );
+        record(
+          'text: the ticket pin is hidden while the card preview is on',
+          cardPreview.pinDisplay === 'none',
+          String(cardPreview.pinDisplay),
+        );
 
         await page.evaluate("document.querySelector('.jiratack-ticket-card[data-key=\"TEST-9\"] .jiratack-textchange-switch').click()");
         await sleep(200);
         const cardHidden = JSON.parse(await page.evaluate(`(() => JSON.stringify({
           copyText: document.getElementById('copy').textContent,
           spans: document.querySelectorAll('.jiratack-text-preview').length,
+          pinDisplay: (() => {
+            const el = document.querySelector('.jiratack-pin[data-key="TEST-9"]');
+            return el ? getComputedStyle(el).display : null;
+          })(),
           checked: document.querySelector('.jiratack-ticket-card[data-key="TEST-9"] .jiratack-textchange-switch')
             ? document.querySelector('.jiratack-ticket-card[data-key="TEST-9"] .jiratack-textchange-switch').getAttribute('aria-checked')
             : null,
@@ -5570,6 +5619,11 @@ async function main() {
           'text: the card switch hides the preview',
           cardHidden.copyText === baseline && cardHidden.spans === 0 && cardHidden.checked === 'false',
           JSON.stringify(cardHidden),
+        );
+        record(
+          'text: the ticket pin returns when the card preview is off',
+          cardHidden.pinDisplay !== 'none',
+          String(cardHidden.pinDisplay),
         );
 
         // Re-open the overlay: the pair must come back from metadata.

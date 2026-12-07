@@ -225,6 +225,7 @@ export function openTextPopover(options = {}) {
     selection,
     initialReplacement = '',
     preview,
+    onPreviewChange,
     submitLabel = 'Add to ticket',
     onAdd,
     onCancel,
@@ -260,6 +261,7 @@ export function openTextPopover(options = {}) {
     previewOn = on;
     toggle.setAttribute('aria-checked', on ? 'true' : 'false');
     toggle.classList.toggle('jiratack-switch-on', on);
+    if (typeof onPreviewChange === 'function') onPreviewChange(on === true);
   }
 
   function hidePreview() {

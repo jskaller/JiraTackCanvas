@@ -84,6 +84,9 @@ export function renderTicketForm(container, options) {
 
   const textSelection = options.textSelection || null;
   const textPreview = options.textPreview || createTextPreview();
+  const onPreviewChange = typeof options.onPreviewChange === 'function'
+    ? options.onPreviewChange
+    : null;
   let textChangeState = options.textChange
     ? { original: String(options.textChange.original || ''), suggested: String(options.textChange.suggested || '') }
     : null;
@@ -293,6 +296,7 @@ export function renderTicketForm(container, options) {
     function setPreviewState(on) {
       toggle.setAttribute('aria-checked', on ? 'true' : 'false');
       toggle.classList.toggle('jiratack-switch-on', on);
+      if (onPreviewChange) onPreviewChange(on === true);
     }
 
     function hidePreview() {

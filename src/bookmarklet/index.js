@@ -643,6 +643,22 @@ function clearPendingPin() {
   }
 }
 
+// A text preview replaces the words; the pin at the capture point would sit on
+// top of the replacement. Hide it while the preview is on and restore it when
+// the page is restored.
+function setPendingPinHidden(hidden) {
+  if (!current || !current.pendingPin || !current.pendingPin.el) return;
+  current.pendingPin.el.classList.toggle('jiratack-pin-preview-hidden', hidden === true);
+}
+
+function setPreviewPinHidden(key, hidden) {
+  if (!current || !key || !current.pinsController) return;
+  const el = current.pinsController.elementsByKey.get(key);
+  if (!el) return;
+  el.classList.toggle('jiratack-pin-preview-hidden', hidden === true);
+  if (hidden && current.pinsController.setHover) current.pinsController.setHover(null);
+}
+
 const HYDRATION_RETRY_MS = 1500;
 
 function cancelHydration() {
@@ -819,6 +835,7 @@ function handleTextChangeToggle(pin) {
     && preview.isAttached();
   if (showingThis) {
     preview.hide();
+    setPreviewPinHidden(pin.key, false);
     current.activeTextChangeKey = null;
     if (current.sidebarController && current.sidebarController.setTextChangeActive) {
       current.sidebarController.setTextChangeActive(null);
@@ -827,6 +844,9 @@ function handleTextChangeToggle(pin) {
   }
 
   preview.hide();
+  if (current.activeTextChangeKey) {
+    setPreviewPinHidden(current.activeTextChangeKey, false);
+  }
   const storedAnchor = pin.textChange.anchor || null;
   const anchor = storedAnchor
     ? { ...storedAnchor, text: pin.textChange.original }
@@ -846,6 +866,7 @@ function handleTextChangeToggle(pin) {
   }
 
   current.activeTextChangeKey = pin.key;
+  setPreviewPinHidden(pin.key, true);
   if (current.sidebarController && current.sidebarController.setTextChangeActive) {
     current.sidebarController.setTextChangeActive(pin.key);
   }
@@ -1199,9 +1220,11 @@ function renderPinsAndSidebar() {
   );
 
   if (current.activeTextChangeKey) {
-    const stillThere = displayPins.some((pin) => pin.key === current.activeTextChangeKey && pin.textChange);
+    const activeKey = current.activeTextChangeKey;
+    const stillThere = displayPins.some((pin) => pin.key === activeKey && pin.textChange);
     if (!stillThere || !current.textPreview || !current.textPreview.isAttached()) {
       if (current.textPreview) current.textPreview.hide();
+      setPreviewPinHidden(activeKey, false);
       current.activeTextChangeKey = null;
     }
   }
@@ -1223,6 +1246,9 @@ function renderPinsAndSidebar() {
   // The push margin animates; re-read element rects once it settles so pins
   // stay on their targets when toggling layout modes.
   schedulePinReposition(320);
+  if (current.activeTextChangeKey && current.textPreview && current.textPreview.isVisible()) {
+    setPreviewPinHidden(current.activeTextChangeKey, true);
+  }
 
   const canvasSelector = universal
     ? {
@@ -1976,6 +2002,7 @@ function openTicketForm(options) {
     textSelection,
     textChange,
     textPreview: current.textPreview,
+    onPreviewChange: (on) => setPendingPinHidden(on),
     capturePopoverHost: overlay.capturePopoverHostEl,
     initialSummary,
     initialDescription,
@@ -2187,6 +2214,7 @@ async function handleTextSuggest(suggestion) {
     selection: textSelection,
     initialReplacement: '',
     preview: current.textPreview,
+    onPreviewChange: (on) => setPendingPinHidden(on),
     submitLabel: 'Add to ticket',
     onAdd: async ({ replacement }) => {
       if (!current) return;
