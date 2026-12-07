@@ -38,6 +38,18 @@ function pathOf(node) {
   return current === document.documentElement ? path : null;
 }
 
+/**
+ * Phrase equality for anchor checks. A selection containing `<br>` reports a
+ * newline via Selection.toString(), while Range.toString() concatenates the
+ * text nodes with nothing between them. Comparing the whitespace-free text
+ * keeps the node paths/offsets as the identity and only tolerates the boundary
+ * difference the browser itself introduces.
+ */
+export function sameAnchorText(left, right) {
+  const compact = (value) => String(value || '').replace(/\s+/g, '');
+  return compact(left) === compact(right);
+}
+
 function nodeAt(path) {
   if (!Array.isArray(path)) return null;
   let node = document.documentElement;
@@ -89,7 +101,7 @@ function rangeFromPaths(anchor, needle) {
     const range = document.createRange();
     range.setStart(startNode, anchor.start.offset);
     range.setEnd(endNode, anchor.end.offset);
-    return range.toString().trim() === needle ? range : null;
+    return sameAnchorText(range.toString(), needle) ? range : null;
   } catch (e) {
     return null;
   }

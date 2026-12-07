@@ -21,6 +21,11 @@ const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const args = new Set(process.argv.slice(2));
 const headed = args.has('--headed');
 const keep = args.has('--keep');
+// A single fixture can be exercised while iterating on one failure; the full
+// run remains the default.
+const onlyFixture = Array.from(args)
+  .find((arg) => arg.startsWith('--fixture='))
+  ?.slice('--fixture='.length) || null;
 
 const results = [];
 function record(name, ok, detail) {
@@ -197,7 +202,7 @@ async function main() {
       { path: '/text', canvasId: 'fixture-canvas' },
       { path: '/repeat', canvasId: 'fixture-canvas' },
       { path: '/fallback', canvasId: 'fixture-canvas' },
-    ];
+    ].filter((fixture) => !onlyFixture || fixture.path === onlyFixture);
 
     for (const fixture of fixtures) {
       const pageUrl = `${servers.pagesUrl}${fixture.path}`;
@@ -5582,6 +5587,169 @@ async function main() {
             && !document.querySelector('.jiratack-pin-shield');
         })()`);
         record('pin: disarming removes the shield and hands the page back', disarmed === true, String(disarmed));
+
+        // Regression: a selection containing <br> reports a newline through
+        // Selection.toString(), while Range.toString() concatenates the text
+        // nodes with nothing between them. The preview must accept that
+        // boundary difference, or View on page can never turn on.
+        const brSetup = JSON.parse(await page.evaluate(`(() => {
+          let p = document.getElementById('br-phrase');
+          if (!p) {
+            p = document.createElement('p');
+            p.id = 'br-phrase';
+            p.appendChild(document.createTextNode('Schedule appointments,'));
+            p.appendChild(document.createElement('br'));
+            p.appendChild(document.createTextNode('view test results and more.'));
+            const target = document.getElementById('target');
+            if (target && target.parentNode) target.parentNode.insertBefore(p, target);
+            else document.body.appendChild(p);
+          }
+          p.scrollIntoView({ block: 'start' });
+          const range = document.createRange();
+          range.selectNodeContents(p);
+          const rects = Array.from(range.getClientRects())
+            .filter((rect) => rect.width > 1 && rect.height > 1);
+          if (rects.length === 0) return JSON.stringify({ ok: false });
+          const first = rects[0];
+          const last = rects[rects.length - 1];
+          return JSON.stringify({
+            ok: true,
+            startX: Math.round(first.left + 1),
+            startY: Math.round(first.top + first.height / 2),
+            endX: Math.round(last.right - 1),
+            endY: Math.round(last.top + last.height / 2),
+          });
+        })()`));
+
+        if (brSetup.ok) {
+          await page.send('Input.dispatchMouseEvent', {
+            type: 'mouseMoved', x: brSetup.startX, y: brSetup.startY, button: 'none', buttons: 0,
+          });
+          await page.send('Input.dispatchMouseEvent', {
+            type: 'mousePressed', x: brSetup.startX, y: brSetup.startY, button: 'left', clickCount: 1,
+          });
+          await page.send('Input.dispatchMouseEvent', {
+            type: 'mouseMoved', x: brSetup.startX + 3, y: brSetup.startY, button: 'left', buttons: 1,
+          });
+          await page.send('Input.dispatchMouseEvent', {
+            type: 'mouseMoved', x: brSetup.endX, y: brSetup.endY, button: 'left', buttons: 1,
+          });
+          await page.send('Input.dispatchMouseEvent', {
+            type: 'mouseReleased', x: brSetup.endX, y: brSetup.endY, button: 'left', clickCount: 1,
+          });
+          const brPill = await waitFor(() => page.evaluate(`(() => {
+            const el = document.querySelector('.jiratack-suggest-pill');
+            return el && el.style.display !== 'none' ? true : null;
+          })()`), { timeout: 6000 });
+          record('text: a selection with a line break offers Suggest edit', brPill === true, String(brPill));
+
+          await page.evaluate(`(() => {
+            window.__brErrors = [];
+            window.addEventListener('error', (event) => window.__brErrors.push(String(event.message || event.error)));
+            window.addEventListener('unhandledrejection', (event) => window.__brErrors.push('unhandled: ' + String(event.reason && event.reason.message || event.reason)));
+          })()`);
+          const brPillPoint = await pointFor('.jiratack-suggest-pill');
+          if (brPillPoint.ok) await clickAt(brPillPoint);
+          const brPopover = await waitFor(() => page.evaluate(
+            "!!document.querySelector('.jiratack-capture-popover[data-kind=\"text\"]')",
+          ), { timeout: 6000 });
+          if (brPopover) {
+            await page.evaluate(`(() => {
+              const input = document.querySelector('.jiratack-capture-popover[data-kind="text"] textarea');
+              if (!input) return;
+              input.value = 'skip all your appointments and have lunch instead';
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+            })()`);
+            const brSwitch = await pointFor('.jiratack-capture-popover[data-kind="text"] .jiratack-switch');
+            if (brSwitch.ok) await clickAt(brSwitch);
+            await sleep(250);
+            const brState = JSON.parse(await page.evaluate(`(() => JSON.stringify({
+              checked: document.querySelector('.jiratack-capture-popover[data-kind="text"] .jiratack-switch')
+                ? document.querySelector('.jiratack-capture-popover[data-kind="text"] .jiratack-switch').getAttribute('aria-checked')
+                : null,
+              previews: document.querySelectorAll('.jiratack-text-preview, .jiratack-text-preview-bubble, .jiratack-text-preview-box').length,
+              replacement: document.querySelector('.jiratack-text-preview-replacement')
+                ? document.querySelector('.jiratack-text-preview-replacement').textContent
+                : null,
+              error: document.querySelector('.jiratack-capture-error')
+                ? document.querySelector('.jiratack-capture-error').textContent
+                : null,
+            }))()`));
+            record(
+              'text: a line-break selection previews on page from the popover',
+              brState.checked === 'true' && brState.previews > 0
+                && /skip all your appointments/.test(brState.replacement || ''),
+              JSON.stringify(brState),
+            );
+
+            const brAdd = await pointFor('.jiratack-capture-popover[data-kind="text"] .jiratack-capture-actions .jiratack-button-primary');
+            if (brAdd.ok) await clickAt(brAdd);
+            const brForm = await waitFor(() => page.evaluate(
+              "!!document.querySelector('.jiratack-new-ticket-form .jiratack-textchange-toggle')",
+            ), { timeout: 20000 });
+            if (brForm) {
+              await page.evaluate(
+                "document.querySelector('.jiratack-textchange').scrollIntoView({ block: 'center' })",
+              );
+              await sleep(150);
+              const brFormSwitch = await pointFor('.jiratack-textchange-toggle');
+              if (brFormSwitch.ok) await clickAt(brFormSwitch);
+              await sleep(250);
+              const brFormState = JSON.parse(await page.evaluate(`(() => JSON.stringify({
+                checked: document.querySelector('.jiratack-textchange-toggle')
+                  ? document.querySelector('.jiratack-textchange-toggle').getAttribute('aria-checked')
+                  : null,
+                previews: document.querySelectorAll('.jiratack-text-preview, .jiratack-text-preview-bubble, .jiratack-text-preview-box').length,
+                hint: document.querySelector('.jiratack-textchange-hint')
+                  ? document.querySelector('.jiratack-textchange-hint').textContent
+                  : null,
+              }))()`));
+              record(
+                'text: the form switch previews a line-break selection',
+                brFormState.checked === 'true' && brFormState.previews > 0,
+                JSON.stringify(brFormState),
+              );
+              await page.evaluate(
+                "document.querySelector('.jiratack-form-cancel').click()",
+              );
+              await sleep(200);
+            } else {
+              record('text: the form switch previews a line-break selection', false, 'form did not open');
+            }
+          } else {
+            const brWhy = await page.evaluate(`(() => {
+              const pill = document.querySelector('.jiratack-suggest-pill');
+              const rect = pill ? pill.getBoundingClientRect() : null;
+              const x = rect ? Math.round(rect.left + rect.width / 2) : null;
+              const y = rect ? Math.round(rect.top + rect.height / 2) : null;
+              const hit = x === null ? null : document.elementFromPoint(x, y);
+              const stack = x === null ? [] : document.elementsFromPoint(x, y).map((el) => el.tagName + '.' + String(el.className || '') + '#' + String(el.id || ''));
+              return JSON.stringify({
+                pill: !!pill,
+                pillIsHit: hit === pill,
+                pillPointerEvents: pill ? getComputedStyle(pill).pointerEvents : null,
+                pillRect: rect ? [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)] : null,
+                hit: hit ? (hit.tagName + '.' + String(hit.className || '') + '#' + String(hit.id || '')) : null,
+                stack,
+                pillPoint: [x, y],
+                viewport: [window.innerWidth, window.innerHeight],
+                selection: String(window.getSelection()).slice(0, 100),
+                composing: !!document.querySelector('.jiratack-form'),
+                pending: !!document.querySelector('.jiratack-capture-popover'),
+                canvas: window.__jiratackActiveCanvas || null,
+                toast: Array.from(document.querySelectorAll('.jiratack-toast')).map((el) => el.textContent),
+                errors: window.__brErrors || [],
+                log: (window.__jiratackLog || []).slice(-8),
+              });
+            })()`);
+            record('text: a line-break selection previews on page from the popover', false, brWhy);
+            record('text: the form switch previews a line-break selection', false, brWhy);
+          }
+        } else {
+          record('text: a selection with a line break offers Suggest edit', false, 'selection points missing');
+          record('text: a line-break selection previews on page from the popover', false, 'selection points missing');
+          record('text: the form switch previews a line-break selection', false, 'selection points missing');
+        }
       }
 
 
@@ -5590,7 +5758,9 @@ async function main() {
 
     const calls = servers.state.calls.filter(Boolean);
     record('API received exchange', calls.includes('exchangeToken'), calls.join(',') || 'none');
-    record('launcher mode lists canvases', calls.includes('listCanvasesForUser'), calls.join(',') || 'none');
+    if (!onlyFixture || onlyFixture === '/strict') {
+      record('launcher mode lists canvases', calls.includes('listCanvasesForUser'), calls.join(',') || 'none');
+    }
     record('canvas mode fetches pins', calls.includes('getPinsForCanvasAndUrl'), calls.join(',') || 'none');
 
     const csp = await (await fetch(`${servers.pagesUrl}/strict`)).headers.get('content-security-policy');

@@ -18,7 +18,7 @@
  * framework can replace the text node between previews. Preview only.
  */
 
-import { resolveAnchor, resolveAnchorText } from './textAnchor.js';
+import { resolveAnchor, resolveAnchorText, sameAnchorText } from './textAnchor.js';
 
 const ARROW = '→';
 const EDGE = 8;
@@ -461,7 +461,7 @@ export function createTextPreview() {
     if (resolved && item.anchor && !canInline(resolved)) {
       const inlineMatch = resolveAnchorText(item.anchor);
       if (inlineMatch && canInline(inlineMatch)
-        && inlineMatch.toString().trim() === trimmed(item.text)) {
+        && sameAnchorText(inlineMatch.toString(), item.text)) {
         resolved = inlineMatch;
       }
     }
@@ -469,7 +469,7 @@ export function createTextPreview() {
     // No anchor survived, or it resolved to the wrong text. For a mark, find
     // the sentence first and the word inside it, so a duplicate word elsewhere
     // on the page is not marked by mistake.
-    if ((!resolved || resolved.toString().trim() !== trimmed(item.text)) && item.sentence) {
+    if ((!resolved || !sameAnchorText(resolved.toString(), item.text)) && item.sentence) {
       const sentenceRange = resolveAnchorText({
         text: item.sentence,
         ancestorSelector: item.anchor ? item.anchor.ancestorSelector : null,
@@ -480,7 +480,7 @@ export function createTextPreview() {
 
     // Last resort: search for the text itself. Better than silently dropping a
     // finding from the page.
-    if (!resolved || resolved.toString().trim() !== trimmed(item.text)) {
+    if (!resolved || !sameAnchorText(resolved.toString(), item.text)) {
       const searched = resolveAnchorText({
         text: item.text,
         ancestorSelector: item.anchor ? item.anchor.ancestorSelector : null,
@@ -489,7 +489,7 @@ export function createTextPreview() {
     }
 
     if (!rangeIsUsable(resolved)) return null;
-    if (resolved.toString().trim() !== trimmed(item.text)) return null;
+    if (!sameAnchorText(resolved.toString(), item.text)) return null;
     return resolved;
   }
 
