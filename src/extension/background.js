@@ -48,7 +48,8 @@ function withConfig(cb) {
 function pickEnrollConfig(candidate) {
   if (!candidate || typeof candidate !== 'object') return null;
   var out = {};
-  var keys = ['token', 'apiUrl', 'sdkUrl', 'canvasId', 'canvasName', 'sdkVersion'];
+  var keys = ['token', 'apiUrl', 'sdkUrl', 'canvasId', 'canvasName', 'sdkVersion',
+    'resumeCanvasId', 'resumeCanvasName'];
   for (var i = 0; i < keys.length; i++) {
     if (typeof candidate[keys[i]] === 'string') out[keys[i]] = candidate[keys[i]];
   }
@@ -580,6 +581,219 @@ function runSpellingInTab(tabId, blocks, packs, language, sendResponse) {
     });
   });
 }
+// --- On-demand dictionaries (D94) ------------------------------------------
+// The page asks for a catalogue entry; the worker fetches the pinned pair,
+// checks its size and digest, and registers it with the spelling engine. The
+// bytes never enter the page, and a page CSP cannot block the download.
+var DICT_AFF_MAX = 2 * 1024 * 1024;
+var DICT_DIC_MAX = 10 * 1024 * 1024;
+var DICT_TOTAL_MAX = 10 * 1024 * 1024;
+
+function dictionaryUrlOk(url, kind, code) {
+  if (typeof url !== 'string' || typeof code !== 'string') return false;
+  var match = url.match(/^https:\/\/cdn\.jsdelivr\.net\/npm\/(dictionary-[a-z-]+)@([0-9][^/]*)\/index\.(aff|dic)$/);
+  if (!match || match[3] !== kind) return false;
+  return match[1] === 'dictionary-' + code;
+}
+
+function sha256Hex(buffer) {
+  if (!crypto || !crypto.subtle) return Promise.reject(new Error('The integrity check is unavailable in this browser.'));
+  return crypto.subtle.digest('SHA-256', buffer).then(function (digest) {
+    return Array.prototype.map.call(new Uint8Array(digest), function (byte) {
+      return byte.toString(16).padStart(2, '0');
+    }).join('');
+  });
+}
+
+function fetchDictionaryPart(url, maxBytes, timeoutMs) {
+  return new Promise(function (resolve) {
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (controller) controller.abort();
+      resolve({ ok: false, error: 'The dictionary download timed out.' });
+    }, timeoutMs);
+    fetch(url, { cache: 'no-store', signal: controller ? controller.signal : undefined })
+      .then(function (response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.arrayBuffer();
+      })
+      .then(function (buffer) {
+        clearTimeout(timer);
+        if (!buffer || buffer.byteLength === 0) throw new Error('The file was empty.');
+        if (buffer.byteLength > maxBytes) throw new Error('The file is larger than expected.');
+        resolve({ ok: true, buffer: buffer });
+      })
+      .catch(function (error) {
+        clearTimeout(timer);
+        resolve({ ok: false, error: (error && error.message) || 'The dictionary could not be downloaded.' });
+      });
+  });
+}
+
+function dictionaryLoadedInOffscreen(code, cb) {
+  ensureOffscreen(function (ready) {
+    if (!ready) { cb(false); return; }
+    try {
+      chrome.runtime.sendMessage({ type: 'jiratack-offscreen-dictionary-status', code: code }, function (response) {
+        void chrome.runtime.lastError;
+        cb(Boolean(response && response.loaded));
+      });
+    } catch (e) {
+      cb(false);
+    }
+  });
+}
+
+function registerDictionaryInOffscreen(code, aff, dic, cb) {
+  ensureOffscreen(function (ready) {
+    if (!ready) {
+      cb({ ok: false, error: 'The spelling engine is not available in this browser.' });
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage({
+        type: 'jiratack-offscreen-dictionary-register',
+        code: code,
+        aff: aff,
+        dic: dic,
+      }, function (response) {
+        void chrome.runtime.lastError;
+        cb(response || { ok: false, error: 'No answer from the spelling engine.' });
+      });
+    } catch (e) {
+      cb({ ok: false, error: (e && e.message) || 'The spelling engine failed.' });
+    }
+  });
+}
+
+function ensureSpellingInTab(tabId, cb) {
+  chrome.scripting.executeScript({
+    target: { tabId: tabId },
+    func: function () { return Boolean(window.__jiratackSpellingLoaded); },
+  }, function (probe) {
+    void chrome.runtime.lastError;
+    if (probe && probe[0] && probe[0].result === true) { cb(true); return; }
+    chrome.scripting.executeScript({ target: { tabId: tabId }, files: ['spelling.js'] }, function () {
+      if (chrome.runtime.lastError) { cb(false); return; }
+      cb(true);
+    });
+  });
+}
+
+function dictionaryLoadedInTab(tabId, code, cb) {
+  ensureSpellingInTab(tabId, function (ready) {
+    if (!ready) { cb(false); return; }
+    chrome.scripting.executeScript({
+      target: { tabId: tabId },
+      func: function (language) {
+        return typeof window.__jiratackHasDictionary === 'function'
+          ? window.__jiratackHasDictionary(language) === true
+          : false;
+      },
+      args: [code],
+    }, function (result) {
+      void chrome.runtime.lastError;
+      cb(Boolean(result && result[0] && result[0].result === true));
+    });
+  });
+}
+
+function registerDictionaryInTab(tabId, code, aff, dic, cb) {
+  ensureSpellingInTab(tabId, function (ready) {
+    if (!ready) {
+      cb({ ok: false, error: 'The spelling engine could not load on this page.' });
+      return;
+    }
+    chrome.scripting.executeScript({
+      target: { tabId: tabId },
+      func: function (language, affText, dicText) {
+        if (typeof window.__jiratackRegisterDictionary !== 'function') {
+          return { ok: false, error: 'The spelling engine did not load.' };
+        }
+        return window.__jiratackRegisterDictionary(language, affText, dicText);
+      },
+      args: [code, aff, dic],
+    }, function (result) {
+      var error = chrome.runtime.lastError;
+      if (error) { cb({ ok: false, error: error.message }); return; }
+      cb((result && result[0] && result[0].result) || { ok: false, error: 'No result' });
+    });
+  });
+}
+
+function downloadDictionary(message, tabId, sendResponse) {
+  var code = typeof message.code === 'string' ? message.code.trim().toLowerCase() : '';
+  if (!/^[a-z]{2,3}$/.test(code)) {
+    sendResponse({ ok: false, error: 'That language code is not valid.' });
+    return;
+  }
+  if (code === 'en' || code === 'es') {
+    sendResponse({ ok: false, error: 'That dictionary is bundled and cannot be replaced.' });
+    return;
+  }
+  if (!dictionaryUrlOk(message.affUrl, 'aff', code) || !dictionaryUrlOk(message.dicUrl, 'dic', code)) {
+    sendResponse({ ok: false, error: 'That dictionary source is not allowed.' });
+    return;
+  }
+  var affBytes = Number(message.affBytes) || 0;
+  var dicBytes = Number(message.dicBytes) || 0;
+  if (affBytes > DICT_AFF_MAX || dicBytes > DICT_DIC_MAX || affBytes + dicBytes > DICT_TOTAL_MAX) {
+    sendResponse({ ok: false, error: 'That dictionary is larger than the supported limit.' });
+    return;
+  }
+
+  var inOffscreen = Boolean(chrome.offscreen);
+  var done = function (result) {
+    sendResponse(result);
+  };
+  var loaded = function (isLoaded) {
+    if (isLoaded) {
+      sendResponse({ ok: true, code: code, cached: true });
+      return;
+    }
+    Promise.all([
+      fetchDictionaryPart(message.affUrl, DICT_AFF_MAX, 30000),
+      fetchDictionaryPart(message.dicUrl, DICT_DIC_MAX, 30000),
+    ]).then(function (parts) {
+      if (!parts[0].ok) { done({ ok: false, error: parts[0].error || 'The .aff file could not be downloaded.' }); return; }
+      if (!parts[1].ok) { done({ ok: false, error: parts[1].error || 'The .dic file could not be downloaded.' }); return; }
+      var affBuffer = parts[0].buffer;
+      var dicBuffer = parts[1].buffer;
+      if (affBytes && affBuffer.byteLength !== affBytes) {
+        done({ ok: false, error: 'The .aff file did not match its expected size.' });
+        return;
+      }
+      if (dicBytes && dicBuffer.byteLength !== dicBytes) {
+        done({ ok: false, error: 'The .dic file did not match its expected size.' });
+        return;
+      }
+      var decoder = new TextDecoder('utf-8');
+      var aff = decoder.decode(affBuffer);
+      var dic = decoder.decode(dicBuffer);
+      var checks = [];
+      if (message.affSha256) {
+        checks.push(sha256Hex(affBuffer).then(function (digest) {
+          if (digest !== String(message.affSha256).toLowerCase()) throw new Error('The .aff file failed its integrity check.');
+        }));
+      }
+      if (message.dicSha256) {
+        checks.push(sha256Hex(dicBuffer).then(function (digest) {
+          if (digest !== String(message.dicSha256).toLowerCase()) throw new Error('The .dic file failed its integrity check.');
+        }));
+      }
+      Promise.all(checks).then(function () {
+        if (inOffscreen) registerDictionaryInOffscreen(code, aff, dic, done);
+        else registerDictionaryInTab(tabId, code, aff, dic, done);
+      }).catch(function (error) {
+        done({ ok: false, error: (error && error.message) || 'The dictionary failed its integrity check.' });
+      });
+    });
+  };
+
+  if (inOffscreen) dictionaryLoadedInOffscreen(code, loaded);
+  else dictionaryLoadedInTab(tabId, code, loaded);
+}
+
 async function checkLinks(payload, sendResponse) {
   var urls = (payload && Array.isArray(payload.urls) ? payload.urls : [])
     .filter(function (url) { return typeof url === 'string' && /^https?:\/\//i.test(url); })
@@ -988,7 +1202,8 @@ function tabConfigKey(tabId) {
 function sanitizeTabConfig(candidate) {
   if (!candidate || typeof candidate !== 'object') return null;
   var out = {};
-  var keys = ['token', 'apiUrl', 'sdkUrl', 'canvasId', 'canvasName', 'sdkVersion'];
+  var keys = ['token', 'apiUrl', 'sdkUrl', 'canvasId', 'canvasName', 'sdkVersion',
+    'resumeCanvasId', 'resumeCanvasName'];
   for (var i = 0; i < keys.length; i++) {
     if (typeof candidate[keys[i]] === 'string') out[keys[i]] = candidate[keys[i]];
   }
@@ -999,15 +1214,25 @@ function sanitizeTabConfig(candidate) {
   return out;
 }
 
-function rememberTabConfig(tabId, config, selectedCanvas) {
+function rememberTabConfig(tabId, config, selectedCanvas, selectedCanvasName) {
   if (!chrome.storage || !chrome.storage.session) return;
   var key = tabConfigKey(tabId);
   var candidate = sanitizeTabConfig(config);
-  if (candidate && typeof selectedCanvas === 'string' && selectedCanvas.length > 0) {
-    // Launcher mode: the reviewer's canvas choice is the identity of this
-    // review, not the enrolled config. Resume directly into that canvas.
+  if (candidate && candidate.canvasId === 'universal') {
+    // Launcher mode must survive navigation: replacing canvasId with the
+    // selected canvas turned the next page into a canvas-only overlay and lost
+    // Switch Canvas. Keep the launcher and remember the choice separately.
+    if (typeof selectedCanvas === 'string' && selectedCanvas.length > 0) {
+      candidate.resumeCanvasId = selectedCanvas;
+      if (typeof selectedCanvasName === 'string' && selectedCanvasName.length > 0) {
+        candidate.resumeCanvasName = selectedCanvasName;
+      }
+    } else {
+      delete candidate.resumeCanvasId;
+      delete candidate.resumeCanvasName;
+    }
+  } else if (candidate && typeof selectedCanvas === 'string' && selectedCanvas.length > 0) {
     candidate.canvasId = selectedCanvas;
-    candidate.canvasName = selectedCanvas;
   }
   if (candidate) {
     var payload = {};
@@ -1159,14 +1384,22 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     return true;
   }
 
+  if (message.type === 'jiratack-dictionary-download' && sender && sender.tab) {
+    downloadDictionary(message, sender.tab.id, sendResponse);
+    return true;
+  }
+
   if (message.type === 'jiratack-carry-overlay' && sender && sender.tab) {
     carryOverlay[sender.tab.id] = { url: message.url || '' };
     return;
   }
 
   if (message.type === 'jiratack-overlay-state' && sender && sender.tab) {
-    if (message.open === true) rememberTabConfig(sender.tab.id, message.config, message.selectedCanvas);
-    else rememberTabConfig(sender.tab.id, null);
+    if (message.open === true) {
+      rememberTabConfig(sender.tab.id, message.config, message.selectedCanvas, message.selectedCanvasName);
+    } else {
+      rememberTabConfig(sender.tab.id, null);
+    }
     setOverlayOpen(sender.tab.id, message.open === true, function () {
       sendResponse({ ok: true });
     });
@@ -1244,7 +1477,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
           return;
         }
         if (remaining > 0) {
-          setTimeout(function () { captureAttempt(remaining - 1); }, 120);
+          setTimeout(function () { captureAttempt(remaining - 1); }, 150);
           return;
         }
         sendToTab(captureTabId, {
@@ -1258,7 +1491,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       void chrome.runtime.lastError;
       chrome.windows.update(sender.tab.windowId, { focused: true }, function () {
         void chrome.runtime.lastError;
-        captureAttempt(1);
+        captureAttempt(3);
       });
     });
     return;

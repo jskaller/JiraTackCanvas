@@ -18,7 +18,7 @@ export async function getStyleGuide(payload, claims) {
     return errorResult('INSUFFICIENT_SCOPE', 'This canvas is not available to you.');
   }
 
-  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId }), { scan: true });
+  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId }));
   // One shared guide per canvas (D91). No inline blob, no migration.
   const guide = (canvas && canvas.styleGuideId ? await readStyleGuide(canvas.styleGuideId) : null) || {};
 

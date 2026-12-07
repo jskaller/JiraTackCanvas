@@ -12,6 +12,7 @@ const NOW = Date.now();
 
 function canvasRecord(overrides = {}) {
   return {
+    canvasKey: 'KAN-90',
     canvasName: 'Shopify + Example.com',
     userId: 'acc-1',
     installationId: 'inst-1',
@@ -21,7 +22,7 @@ function canvasRecord(overrides = {}) {
     expiresAt: NOW + 24 * 60 * 60 * 1000,
     revoked: false,
     permittedProjectsJson: '["TEST"]',
-    permittedCanvasesJson: '["Shopify + Example.com"]',
+    permittedCanvasKeysJson: '["KAN-90"]',
     ...overrides,
   };
 }
@@ -74,7 +75,7 @@ test('a user token mints a session with no canvas and its permitted canvases', a
       expiresAt: NOW + 24 * 60 * 60 * 1000,
       revoked: false,
       permittedProjectsJson: '*',
-      permittedCanvasesJson: '["One", "Two"]',
+      permittedCanvasKeysJson: '["KAN-1", "KAN-2"]',
     },
   });
 
@@ -85,7 +86,7 @@ test('a user token mints a session with no canvas and its permitted canvases', a
   assert.equal(result.data.isAdmin, true);
 
   const claims = await claimsOf(result.data.sessionJwt);
-  assert.deepEqual(claims.permittedCanvases, ['One', 'Two']);
+  assert.deepEqual(claims.permittedCanvasKeys, ['KAN-1', 'KAN-2']);
   assert.equal(claims.isAdmin, true);
   assert.equal(claims.canvasName, undefined);
   assert.equal(claims.qaAvailable, false);
@@ -102,7 +103,7 @@ test('a user token carries the QA claim when the pack is enabled', async () => {
       expiresAt: NOW + 24 * 60 * 60 * 1000,
       revoked: false,
       permittedProjectsJson: '*',
-      permittedCanvasesJson: '["One"]',
+      permittedCanvasKeysJson: '["KAN-1"]',
     },
     installationConfig: { qaPackEnabled: true },
   });
@@ -146,7 +147,8 @@ test('a guest invitation mints a confined guest session', async () => {
       issuer: 'acc-issuer',
       installationId: 'inst-1',
       permittedProjectsJson: '*',
-      permittedCanvases: ['Guarded canvas'],
+      permittedCanvasKeys: ['KAN-7'],
+      canvasAccess: [{ key: 'KAN-7', name: 'Guarded canvas' }],
       issuedAt: NOW,
       linkExpiresAt: NOW + 24 * 60 * 60 * 1000,
       revoked: false,
@@ -163,7 +165,8 @@ test('a guest invitation mints a confined guest session', async () => {
   const claims = await claimsOf(result.data.sessionJwt);
   assert.equal(claims.scope, 'guest_create');
   assert.equal(claims.isAdmin, false);
-  assert.deepEqual(claims.permittedCanvases, ['Guarded canvas']);
+  assert.deepEqual(claims.permittedCanvasKeys, ['KAN-7']);
+  assert.deepEqual(result.data.canvasAccess, [{ key: 'KAN-7', name: 'Guarded canvas' }]);
 });
 
 test('an invitation without a named reviewer is refused with a clear message', async () => {
@@ -197,7 +200,7 @@ test('a successful exchange records the user as active, and a failure does not',
       expiresAt: NOW + 24 * 60 * 60 * 1000,
       revoked: false,
       permittedProjectsJson: '*',
-      permittedCanvasesJson: '"all"',
+      permittedCanvasKeysJson: '"all"',
     },
   });
 
@@ -221,7 +224,8 @@ test('a guest heartbeat is keyed by the guest, not the sponsor', async () => {
       bindingId: 'binding-jane',
       installationId: 'inst-1',
       permittedProjectsJson: '*',
-      permittedCanvases: ['Guarded canvas'],
+      permittedCanvasKeys: ['KAN-7'],
+      canvasAccess: [{ key: 'KAN-7', name: 'Guarded canvas' }],
       issuedAt: NOW,
       linkExpiresAt: NOW + 24 * 60 * 60 * 1000,
       revoked: false,
@@ -251,7 +255,8 @@ test('a guest session never carries QA availability, even when the site has the 
       issuer: 'acc-issuer',
       installationId: 'inst-1',
       permittedProjectsJson: '*',
-      permittedCanvases: ['Guarded canvas'],
+      permittedCanvasKeys: ['KAN-7'],
+      canvasAccess: [{ key: 'KAN-7', name: 'Guarded canvas' }],
       issuedAt: NOW,
       linkExpiresAt: NOW + 24 * 60 * 60 * 1000,
       revoked: false,

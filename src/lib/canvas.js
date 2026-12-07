@@ -7,7 +7,8 @@ import { buildIssueDescription } from './issueDescription.js';
 import { writeMetadata } from './metadata.js';
 import { kvsSet, kvsDelete } from './kvs.js';
 import { normalizePrefillFields, prefillConfigKey } from './fieldPrefill.js';
-import { ensureCanvasRecord, findCanvasKeyForName } from './canvasRegistry.js';
+import { ensureCanvasRecord, findCanvasKeyByLabel } from './canvasRegistry.js';
+import { addCanvasFolder, normaliseFolderName } from './canvasFolders.js';
 import { resolveCanvasTarget } from './targetUrl.js';
 
 /**
@@ -71,6 +72,7 @@ export async function createSeedTicket(options) {
     issueTypeId,
     permittedProjects,
     prefillFields,
+    folder,
     // False in user-identity contexts (admin UI), where Jira enforces the
     // user's own access natively. True by default (webtrigger asApp).
     enforceClaims = true,
@@ -85,6 +87,8 @@ export async function createSeedTicket(options) {
     return errorResult('BAD_REQUEST', prefill.message);
   }
 
+  let folderName = normaliseFolderName(folder) || null;
+
   const config = await getInstallationConfig();
 
   const resolvedProject = chooseProject(config, permittedProjects, projectKey, { enforceClaims });
@@ -96,7 +100,7 @@ export async function createSeedTicket(options) {
   // unreachable from the launcher and inflates the first one's ticket count.
   // Refuse before a ticket is created, so a failed attempt leaves nothing.
   try {
-    const existingKey = await findCanvasKeyForName(canvasName.trim());
+    const existingKey = await findCanvasKeyByLabel(canvasName.trim());
     if (existingKey) {
       return errorResult('NAME_TAKEN', 'A canvas with that name already exists. Open it instead of creating another.');
     }
@@ -163,12 +167,29 @@ export async function createSeedTicket(options) {
   // Bookkeeping tickets stay off boards: attempt Done, keep the ticket either way.
   await markIssueDone(requester, created.key, 'seed ticket');
 
+  // A folder typed during creation becomes a real folder in the rail, not
+  // just a label on this one record. Register first so the record uses the
+  // registry's spelling (folders de-duplicate case-insensitively); a failure
+  // still leaves the label on the canvas.
+  if (folderName) {
+    try {
+      const added = await addCanvasFolder(folderName, { by: reporterAccountId || null });
+      const canonical = Array.isArray(added && added.folders)
+        ? added.folders.find((name) => name.toLowerCase() === folderName.toLowerCase())
+        : null;
+      if (canonical) folderName = canonical;
+    } catch (e) {
+      console.error('[JiraTack] Canvas folder registration failed:', e && e.message ? e.message : e);
+    }
+  }
+
   // The canvas key is the seed ticket's key (D42): stable, unique, and already
   // visible in Jira. The display name can then change without orphaning pins.
   const registry = await ensureCanvasRecord({
     name: canvasName.trim(),
     seedKey: created.key,
     createdBy: reporterAccountId || null,
+    folder: folderName,
     targetUrl: url || null,
   });
   const canvasKey = registry && registry.record ? registry.record.key : created.key;
@@ -230,6 +251,7 @@ export async function createSeedTicket(options) {
     data: {
       canvasName: canvasName.trim(),
       canvasKey,
+      folder: folderName,
       targetUrl: url,
       key: created.key,
       id: created.id,

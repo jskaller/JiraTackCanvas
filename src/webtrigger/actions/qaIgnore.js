@@ -45,7 +45,7 @@ export async function qaGetIgnore(payload, claims) {
   const request = validate(payload, claims);
   if (request.error) return request.error;
 
-  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId: request.canvasId }), { scan: true });
+  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId: request.canvasId }));
   if (!canvas) return errorResult('NOT_FOUND', 'That canvas does not exist.');
 
   return { ok: true, data: { terms: readTerms(canvas) } };
@@ -63,7 +63,7 @@ export async function qaSetIgnore(payload, claims) {
   }
   const action = payload && payload.action === 'remove' ? 'remove' : 'add';
 
-  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId: request.canvasId }), { scan: true });
+  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId: request.canvasId }));
   if (!canvas) return errorResult('NOT_FOUND', 'That canvas does not exist.');
 
   const existing = readTerms(canvas);

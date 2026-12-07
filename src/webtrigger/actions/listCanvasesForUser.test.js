@@ -22,8 +22,11 @@ function setIssues(next) {
   issues = next;
 }
 
-test('the launcher lists a canvas from its tickets with the current label', async () => {
-  const { record } = await ensureCanvasRecord({ name: 'Shopify + Example.com' });
+test('the launcher lists a canvas from its tickets with the current label and default page', async () => {
+  const { record } = await ensureCanvasRecord({
+    name: 'Shopify + Example.com',
+    targetUrl: 'https://shopify.example/',
+  });
   setIssues([
     jiraIssue({
       key: 'TEST-1',
@@ -41,7 +44,27 @@ test('the launcher lists a canvas from its tickets with the current label', asyn
   assert.equal(result.data.canvases.length, 1);
   assert.equal(result.data.canvases[0].canvasKey, record.key);
   assert.equal(result.data.canvases[0].canvasName, 'Shopify + Example.com');
+  assert.equal(result.data.canvases[0].targetUrl, 'https://shopify.example/');
   assert.deepEqual(unmatchedRequests(), []);
+});
+
+test('a canvas without a target URL falls back to its first recorded page', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Legacy canvas' });
+  setIssues([
+    jiraIssue({
+      key: 'TEST-5',
+      metadata: pinMetadata({
+        canvas: 'Legacy canvas',
+        canvasId: record.key,
+        url: 'https://legacy.example/first',
+      }),
+    }),
+  ]);
+
+  const result = await listCanvasesForUser({}, CREATE_CLAIMS);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.canvases[0].targetUrl, 'https://legacy.example/first');
 });
 
 test('a keyed canvas carries its seed ticket key in the launcher list', async () => {
@@ -121,4 +144,42 @@ test('a second open is served from the registry snapshot, and a new canvas inval
     withTicket.data.canvases.map((canvas) => canvas.canvasName).sort(),
     ['First canvas', 'Second canvas'],
   );
+});
+
+test('an admin launcher shows a canvas whose seed ticket is not indexed yet', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Fresh canvas', seedKey: 'KAN-149' });
+  setIssues([]);
+
+  const result = await listCanvasesForUser({}, { ...CREATE_CLAIMS, isAdmin: true });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.canvases.length, 1);
+  assert.equal(result.data.canvases[0].canvasKey, record.key);
+  assert.equal(result.data.canvases[0].canvasName, 'Fresh canvas');
+  assert.deepEqual(result.data.canvases[0].urls, []);
+});
+
+test('a non-admin launcher still waits for a visible ticket', async () => {
+  await ensureCanvasRecord({ name: 'Fresh canvas', seedKey: 'KAN-149' });
+  setIssues([]);
+
+  const result = await listCanvasesForUser({}, CREATE_CLAIMS);
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.canvases, []);
+});
+
+test('the launcher carries each canvas folder for grouping', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Foldered canvas', folder: 'Production -Nero' });
+  setIssues([
+    jiraIssue({
+      key: 'TEST-40',
+      metadata: pinMetadata({ canvas: 'Foldered canvas', canvasId: record.key, url: 'https://example.com/' }),
+    }),
+  ]);
+
+  const result = await listCanvasesForUser({}, CREATE_CLAIMS);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.canvases[0].folder, 'Production -Nero');
 });

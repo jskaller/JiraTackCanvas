@@ -6,7 +6,10 @@
  * directly. The page hides its own chrome, waits a frame, asks the bridge, and
  * crops the returned image around the click.
  */
-const TIMEOUT_MS = 600;
+// The worker retries a refused capture once after 120 ms; 600 ms cut it off
+// before that retry could land, dropping heavy pages into the slow in-page
+// raster. Give the real capture room to finish.
+const TIMEOUT_MS = 3000;
 
 export function supportsTabScreenshot(config) {
   return Boolean(

@@ -55,6 +55,9 @@ const DEFAULT_CONFIG = {
   // QA pack availability (D51). Stands in for the edition check until App
   // Editions exist; when they do, this becomes the licence read.
   qaPackEnabled: false,
+  // Languages the installation has installed permanently (D94). Codes only:
+  // the dictionary bytes are fetched from the free catalogue, never stored.
+  qaInstalledLanguages: [],
   configVersion: '',
   updatedAt: 0,
   schemaVersion: 1,

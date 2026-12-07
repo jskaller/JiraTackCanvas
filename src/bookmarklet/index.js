@@ -1,11 +1,12 @@
 import { exchangeSession, clearSession } from './auth.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, getQaDictionaries, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
 import { createQaLauncher } from './qa.js';
 import { filterSuppressedResult } from './qaFindings.js';
 import { languageOf, resolveLanguage, selectableLanguages } from '../shared/languages.js';
+import { dictionaryCatalogueEntry } from '../shared/dictionaryCatalogue.js';
 import { collectNetworkFailures } from './qaNetwork.js';
 import { collectMissingAssets } from './qaAssets.js';
 import { collectPageLinks, checkLinks } from './qaLinks.js';
@@ -17,7 +18,7 @@ import { collectGrammarIssues } from './qaGrammar.js';
 import { collectLargeAssetIssues } from './qaLargeAssets.js';
 import { collectCopyDiff } from './qaDiff.js';
 import { requestProjects } from './extensionProjects.js';
-import { collectSpellingIssues } from './qaSpelling.js';
+import { collectSpellingIssues, downloadDictionary } from './qaSpelling.js';
 import { compactPanelState, readPanelState, writePanelState } from './panelState.js';
 import { jlog } from './jlog.js';
 import {
@@ -39,7 +40,7 @@ import { captureVisibleTab, supportsTabScreenshot } from './tabScreenshot.js';
 import { getBufferSnapshot } from './consoleProxy.js';
 import { createMoveConfirm } from './moveConfirm.js';
 import { createTextPreview } from './textPreview.js';
-import { captureScreenshot, captureCanvasThumbnail } from './screenshot.js';
+import { captureScreenshot, captureCanvasThumbnail, lastScreenshotFailure } from './screenshot.js';
 import { renderTicketForm } from './form.js';
 import { installFixedShift } from './fixedShift.js';
 import { installFitScale } from './fitScale.js';
@@ -367,10 +368,10 @@ function clearNavState() {
   }
 }
 
-function restoreNavFilter(canvasName) {
+function restoreNavFilter(canvasKey) {
   const state = readNavState();
   clearNavState();
-  if (!state || state.canvasName !== canvasName) return null;
+  if (!state || state.canvasKey !== canvasKey) return null;
   return state.filter === 'page' ? 'page' : 'all';
 }
 
@@ -417,7 +418,7 @@ function showPageNotice(message, durationMs, onProceed) {
 function handleBeforeNavigate(pin, proceed) {
   if (!current) return 0;
   saveNavState({
-    canvasName: current.canvasName,
+    canvasKey: current.canvasKey,
     filter: current.filter || 'all',
     selectedKey: pin ? pin.key : null,
   });
@@ -511,10 +512,10 @@ function statusNameOf(pin) {
   return pin && pin.status && pin.status.name ? String(pin.status.name) : '';
 }
 
-function readStatusRule(canvasName) {
-  if (!canvasName) return null;
+function readStatusRule(canvasKey) {
+  if (!canvasKey) return null;
   try {
-    const raw = window.localStorage.getItem(`${STATUS_FILTER_PREFIX}${canvasName}`);
+    const raw = window.localStorage.getItem(`${STATUS_FILTER_PREFIX}${canvasKey}`);
     if (raw === null) return null;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return null;
@@ -524,15 +525,15 @@ function readStatusRule(canvasName) {
   }
 }
 
-function writeStatusRule(canvasName, names) {
-  if (!canvasName) return;
+function writeStatusRule(canvasKey, names) {
+  if (!canvasKey) return;
   try {
     if (names === null) {
-      window.localStorage.removeItem(`${STATUS_FILTER_PREFIX}${canvasName}`);
+      window.localStorage.removeItem(`${STATUS_FILTER_PREFIX}${canvasKey}`);
       return;
     }
     const unique = Array.from(new Set(names.filter((name) => typeof name === 'string' && name.length > 0)));
-    window.localStorage.setItem(`${STATUS_FILTER_PREFIX}${canvasName}`, JSON.stringify(unique));
+    window.localStorage.setItem(`${STATUS_FILTER_PREFIX}${canvasKey}`, JSON.stringify(unique));
   } catch (e) {
     // Storage blocked: the choice still applies for this session.
   }
@@ -556,9 +557,9 @@ function resolveStatusState(pins) {
   }
   // Re-read the stored rule when the canvas changed, so one canvas's choice
   // never leaks into another.
-  if (current.statusHiddenCanvas !== current.canvasName) {
-    current.statusHidden = readStatusRule(current.canvasName);
-    current.statusHiddenCanvas = current.canvasName;
+  if (current.statusHiddenCanvas !== current.canvasKey) {
+    current.statusHidden = readStatusRule(current.canvasKey);
+    current.statusHiddenCanvas = current.canvasKey;
     current.statusShowAll = false;
     current.statusPanelOpen = false;
   }
@@ -587,9 +588,9 @@ function resolveStatusState(pins) {
 
 function applyStatusRule(names) {
   if (!current) return;
-  writeStatusRule(current.canvasName, names);
+  writeStatusRule(current.canvasKey, names);
   current.statusHidden = names;
-  current.statusHiddenCanvas = current.canvasName;
+  current.statusHiddenCanvas = current.canvasKey;
   current.statusShowAll = false;
   renderPinsAndSidebar();
 }
@@ -664,7 +665,7 @@ async function runHydration() {
   if (!current) return;
   current.hydrationRunning = true;
   const token = current.hydrationToken;
-  const canvasAtStart = current.canvasName;
+  const canvasAtStart = current.canvasKey;
   const keys = current.hydrationKeys;
 
   try {
@@ -678,7 +679,7 @@ async function runHydration() {
         data = null;
       }
 
-      if (!current || current.hydrationToken !== token || current.canvasName !== canvasAtStart) {
+      if (!current || current.hydrationToken !== token || current.canvasKey !== canvasAtStart) {
         return;
       }
 
@@ -880,16 +881,35 @@ function effectiveLanguage() {
     : resolveLanguage(current ? current.qaCanvasLanguage : 'auto', document.documentElement.lang);
 }
 
+/** The catalogue entry the server advertised, falling back to the build's list. */
+function dictionaryEntryFor(code) {
+  const list = current && current.qaDictionaries && Array.isArray(current.qaDictionaries.available)
+    ? current.qaDictionaries.available
+    : [];
+  const found = list.find((entry) => entry && entry.id === code);
+  return found || dictionaryCatalogueEntry(code);
+}
+
 /** Push the current language and glossary choices into the panel. */
 function pushDictionaries() {
   if (!current || !current.qaLauncher) return;
-  // The languages this build ships (D79); there is no per-install list any
-  // more, so the chip and the selector cannot disagree with the registry.
-  const languages = selectableLanguages().map((item) => ({ id: item.id, name: item.name }));
+  const bundled = selectableLanguages();
+  const installed = Array.isArray(current.qaInstalledLanguages) ? current.qaInstalledLanguages : [];
+  const installedOptions = installed
+    .map((code) => dictionaryCatalogueEntry(code))
+    .filter(Boolean)
+    .map((entry) => ({ id: entry.id, name: entry.name }));
+  const languages = bundled
+    .map((item) => ({ id: item.id, name: item.name }))
+    .concat(installedOptions);
   const selectedPacks = current.qaPageGlossaries || current.qaCanvasPacks || [];
   const packs = (current.qaPackCatalogue || []).map((pack) => ({ id: pack.id, name: pack.name }));
   const resolved = effectiveLanguage();
-  const language = languageOf(resolved);
+  const known = languageOf(resolved);
+  const catalogueEntry = dictionaryEntryFor(resolved);
+  const temporary = current.qaTempLanguages instanceof Set && current.qaTempLanguages.has(resolved);
+  const permanently = installed.includes(resolved);
+  const available = Boolean(known || temporary || permanently);
   current.qaResolvedLanguage = resolved;
   current.qaLauncher.setDictionaries({
     languages,
@@ -901,13 +921,48 @@ function pushDictionaries() {
   });
   current.qaLauncher.setLanguage({
     id: resolved,
-    name: language ? language.name : resolved,
-    available: Boolean(language || current.qaPackWordCache[resolved]),
+    name: known ? known.name : (catalogueEntry ? catalogueEntry.name : resolved),
+    available,
     words: (current.qaDictionaryWords || {})[resolved] || null,
     detected: !current.qaPageLanguage && (!current.qaCanvasLanguage || current.qaCanvasLanguage === 'auto'),
+    canDownload: !available && Boolean(catalogueEntry) && !permanently
+      && Boolean(current.config && current.config.channel === 'extension'),
+    downloadBytes: catalogueEntry ? catalogueEntry.affBytes + catalogueEntry.dicBytes : 0,
+    downloadBusy: current.qaDownloadingLanguage === resolved,
   });
 }
 
+/**
+ * Fetch one catalogue dictionary for this page and update the dock.
+ *
+ * Permanent installations fetch silently before a scan; a temporary one is
+ * the explicit "Download" in the dock. Either way the pack lives in the
+ * extension's session, not in installation state.
+ */
+async function loadDictionaryForPage(code) {
+  const entry = dictionaryEntryFor(code);
+  if (!current || !entry) return { ok: false, error: 'That dictionary is not available.' };
+  if (!current.config || current.config.channel !== 'extension') {
+    return { ok: false, error: 'Downloading a dictionary needs the JiraTack browser extension.' };
+  }
+  current.qaDownloadingLanguage = code;
+  pushDictionaries();
+  try {
+    const result = await downloadDictionary(entry);
+    if (!current) return result;
+    if (!result || result.ok !== true) return result || { ok: false, error: 'The dictionary could not be downloaded.' };
+    if (!(current.qaTempLanguages instanceof Set)) current.qaTempLanguages = new Set();
+    current.qaTempLanguages.add(code);
+    if (!(current.qaLoadedLanguages instanceof Set)) current.qaLoadedLanguages = new Set();
+    current.qaLoadedLanguages.add(code);
+    return result;
+  } finally {
+    if (current) {
+      current.qaDownloadingLanguage = null;
+      pushDictionaries();
+    }
+  }
+}
 
 /**
  * After a resume, say that a ticket landed moments ago.
@@ -934,8 +989,8 @@ function renderPinsAndSidebar() {
   // Tell the worker whenever the selected canvas changes. The enrolled config
   // never changes, so without this a launcher-mode review loses its canvas on
   // the next navigation.
-  if (overlayChannel === 'extension' && current.canvasName !== current.notifiedCanvas) {
-    current.notifiedCanvas = current.canvasName || null;
+  if (overlayChannel === 'extension' && current.canvasKey !== current.notifiedCanvas) {
+    current.notifiedCanvas = current.canvasKey || null;
     notifyOverlayState(true);
   }
   if (current.config && current.config.resumed === true
@@ -945,7 +1000,7 @@ function renderPinsAndSidebar() {
   }
   const { overlay, config, session } = current;
   const universal = Boolean(current.universal);
-  const hasCanvas = Boolean(current.canvasName);
+  const hasCanvas = Boolean(current.canvasKey);
   const guest = Boolean(session && session.scope === 'guest_create');
   const composing = Boolean(current.composing);
 
@@ -1005,7 +1060,7 @@ function renderPinsAndSidebar() {
     current.qaDictionaryLoaded = true;
     getCachedDictionary(config, session, {
         version: current.qaDictionaryVersion,
-        canvasId: current.canvasName || undefined,
+        canvasId: current.canvasKey || undefined,
       })
       .then((data) => {
         if (!current) return;
@@ -1021,6 +1076,27 @@ function renderPinsAndSidebar() {
       });
   }
 
+  // Dictionaries this installation can use (D94). Metadata only: a pack is
+  // fetched when the page actually needs one.
+  if (!qaGate) {
+    current.qaDictionaries = null;
+    current.qaDictionariesLoaded = false;
+    current.qaInstalledLanguages = [];
+    current.qaTempLanguages = new Set();
+  } else if (!current.qaDictionariesLoaded) {
+    current.qaDictionariesLoaded = true;
+    current.qaDictionariesPromise = getQaDictionaries(config, session)
+      .then((data) => {
+        if (!current) return;
+        current.qaDictionaries = data || null;
+        current.qaInstalledLanguages = Array.isArray(data && data.installed) ? data.installed : [];
+        pushDictionaries();
+      })
+      .catch(() => {
+        // The bundled languages still work; the dock just cannot offer more.
+      });
+  }
+
   // Sector packs are enabled per canvas, so their words are loaded with the
   // canvas. The scan checks them before the dictionary.
   if (!qaGate) {
@@ -1028,21 +1104,21 @@ function renderPinsAndSidebar() {
     current.qaPacks = [];
     current.qaPacksKey = null;
     if (current.qaLauncher) current.qaLauncher.setPacks([]);
-  } else if (current.canvasName) {
-    const packsKey = current.canvasName;
+  } else if (current.canvasKey) {
+    const packsKey = current.canvasKey;
     if (current.qaPacksKey !== packsKey) {
       current.qaPacksKey = packsKey;
-      const canvasForPacks = current.canvasName;
+      const canvasForPacks = current.canvasKey;
       getQaWordPacks(config, session, { op: 'list', canvasId: canvasForPacks })
         .then((list) => {
-          if (!current || current.canvasName !== canvasForPacks) return null;
+          if (!current || current.canvasKey !== canvasForPacks) return null;
           const catalogue = (list && list.packs) || [];
           current.qaPackCatalogue = catalogue;
           current.qaCanvasPacks = catalogue.filter((pack) => pack.enabled).map((pack) => pack.id);
           return ensurePackWords(current.qaCanvasPacks);
         })
         .then(() => {
-          if (!current || current.canvasName !== canvasForPacks) return;
+          if (!current || current.canvasKey !== canvasForPacks) return;
           current.qaEffectivePackWords = current.qaPackWords.slice();
           pushDictionaries();
           console.log(`[JiraTack] QA glossaries: ${current.qaCanvasPacks.join(', ') || '(none)'} · ${current.qaEffectivePackWords.length} words`);
@@ -1058,12 +1134,12 @@ function renderPinsAndSidebar() {
   if (!qaGate) {
     current.qaIgnore = [];
     current.qaIgnoreCanvas = null;
-  } else if (current.canvasName && current.qaIgnoreCanvas !== current.canvasName) {
-    current.qaIgnoreCanvas = current.canvasName;
-    const canvasForIgnore = current.canvasName;
+  } else if (current.canvasKey && current.qaIgnoreCanvas !== current.canvasKey) {
+    current.qaIgnoreCanvas = current.canvasKey;
+    const canvasForIgnore = current.canvasKey;
     getQaIgnore(config, session, canvasForIgnore)
       .then((data) => {
-        if (!current || current.canvasName !== canvasForIgnore) return;
+        if (!current || current.canvasKey !== canvasForIgnore) return;
         current.qaIgnore = (data && data.terms) || [];
         if (current.qaLauncher) current.qaLauncher.setIgnored(current.qaIgnore);
       })
@@ -1078,14 +1154,14 @@ function renderPinsAndSidebar() {
   if (!qaGate) {
     current.qaTicketsKey = null;
     if (current.qaLauncher) current.qaLauncher.setTickets({ epic: null, tickets: [] });
-  } else if (current.canvasName) {
-    const ticketsKey = `${current.canvasName}|${window.location.href}`;
+  } else if (current.canvasKey) {
+    const ticketsKey = `${current.canvasKey}|${window.location.href}`;
     if (current.qaTicketsKey !== ticketsKey) {
       current.qaTicketsKey = ticketsKey;
-      const canvasForTickets = current.canvasName;
+      const canvasForTickets = current.canvasKey;
       getQaTickets(config, session, { canvasId: canvasForTickets, pageUrl: window.location.href })
         .then((data) => {
-          if (!current || current.canvasName !== canvasForTickets) return;
+          if (!current || current.canvasKey !== canvasForTickets) return;
           if (data && typeof data.language === 'string') current.qaCanvasLanguage = data.language;
           if (current.qaLauncher) current.qaLauncher.setTickets(data || { epic: null, tickets: [] });
           // The language line follows the canvas setting, which just arrived.
@@ -1162,27 +1238,35 @@ function renderPinsAndSidebar() {
           cancelHydration();
           cancelPendingMoveIfAny();
           dismissTicketForm();
+          current.launcherReturn = current.canvasKey
+            ? { canvasKey: current.canvasKey, canvasName: current.canvasName }
+            : null;
           current.canvasName = null;
+          current.canvasKey = null;
           current.pins = [];
           window.__jiratackActiveCanvas = current.config.canvasId || 'universal';
           renderPinsAndSidebar();
         },
+        canCancel: Boolean(current.launcherReturn),
+        cancelTo: current.launcherReturn ? current.launcherReturn.canvasName : null,
+        onCancel: handleCancelCanvasSwitch,
       }
     : null;
 
-  const guestCanvases = guest && Array.isArray(current.permittedCanvases)
-    ? current.permittedCanvases
+  const guestCanvases = guest && Array.isArray(current.canvasAccess)
+    ? current.canvasAccess.filter((item) => item && item.key)
     : [];
   const guestSelector = guestCanvases.length > 0
     ? {
         canvases: guestCanvases,
-        selected: current.canvasName,
+        selected: current.canvasKey,
         onChange: handleGuestCanvasSelect,
       }
     : null;
 
   current.sidebarController = renderSidebar(overlay.sidebarEl, {
     canvasName: universal && !hasCanvas ? 'JiraTack Launcher' : current.canvasName,
+    canvasKey: current.canvasKey,
     session,
     pins: displayPins,
     config,
@@ -1260,7 +1344,60 @@ function renderPinsAndSidebar() {
   }
 }
 
-async function handleCanvasSelect(canvasName) {
+function handleCancelCanvasSwitch() {
+  if (!current || !current.universal) return;
+  const target = current.launcherReturn;
+  current.launcherReturn = null;
+  if (target && target.canvasKey) {
+    handleCanvasSelect(target.canvasKey);
+  } else {
+    renderPinsAndSidebar();
+  }
+}
+
+/**
+ * Selecting a canvas opens the page it was created for (D43/D92). The stored
+ * target wins; an older canvas falls back to its first recorded URL. When that
+ * is the page already open, there is nothing to load and the pins render in
+ * place, so a same-page selection never reloads.
+ */
+function openCanvasDefaultPage(chosen, canvasKey, defaultUrl) {
+  if (!current || !chosen) return;
+  current.launcherReturn = null;
+  current.canvasName = chosen.canvasName;
+  current.canvasKey = canvasKey;
+  current.pins = [];
+  current.loading = false;
+  current.loadError = null;
+  window.__jiratackActiveCanvas = canvasKey;
+
+  // Persist the choice before leaving: the extension resumes the overlay on
+  // this canvas, and the bookmarklet's next run reads the deep link.
+  notifyOverlayState(true);
+  saveNavState({ canvasKey, filter: current.filter || 'all', selectedKey: null });
+
+  let target;
+  try {
+    target = new URL(defaultUrl);
+    target.searchParams.set('jiratack_canvas', canvasKey);
+  } catch (e) {
+    return;
+  }
+
+  const extension = Boolean(current.config && current.config.channel === 'extension');
+  const delay = extension ? CARRY_NOTICE_MS : CROSS_PAGE_NOTICE_MS;
+  showPageNotice(
+    extension
+      ? `Opening ${chosen.canvasName}…`
+      : `Opening ${chosen.canvasName}. Re-open the JiraTack bookmark to continue.`,
+    delay,
+  );
+  window.setTimeout(() => {
+    window.location.href = target.toString();
+  }, delay);
+}
+
+async function handleCanvasSelect(canvasKey) {
   if (!current || !current.universal || current.composing) return;
   if (current.pendingSaves && current.pendingSaves.size > 0) {
     showToast('A ticket is still saving. One moment.');
@@ -1271,8 +1408,9 @@ async function handleCanvasSelect(canvasName) {
   cancelPendingMoveIfAny();
   dismissTicketForm();
 
-  if (!canvasName) {
+  if (!canvasKey) {
     current.canvasName = null;
+    current.canvasKey = null;
     current.pins = [];
     current.loading = false;
     window.__jiratackActiveCanvas = current.config.canvasId || 'universal';
@@ -1280,15 +1418,29 @@ async function handleCanvasSelect(canvasName) {
     return;
   }
 
-  current.canvasName = canvasName;
+  const chosen = (current.canvases || []).find((item) => item.canvasKey === canvasKey) || null;
+  const defaultUrl = chosen
+    ? toSafeHttpUrl(
+      chosen.targetUrl || (Array.isArray(chosen.urls) && chosen.urls[0]) || '',
+      window.location.href,
+    )
+    : null;
+  if (defaultUrl && normalizeUrl(defaultUrl) !== getPageUrl()) {
+    openCanvasDefaultPage(chosen, canvasKey, defaultUrl);
+    return;
+  }
+
+  current.launcherReturn = null;
+  current.canvasName = chosen ? chosen.canvasName : null;
+  current.canvasKey = canvasKey;
   current.loading = true;
-  window.__jiratackActiveCanvas = canvasName;
+  window.__jiratackActiveCanvas = canvasKey;
   renderPinsAndSidebar();
 
   try {
-    const data = await getPins(current.config, current.session, canvasName, getPageUrl(), true);
+    const data = await getPins(current.config, current.session, canvasKey, getPageUrl(), true);
     if (!current) return;
-    applyPinsData(data, canvasName);
+    applyPinsData(data, current.canvasName || canvasKey);
   } catch (e) {
     if (current) current.pins = [];
     showToast((e && e.message) || 'Failed to load canvas.');
@@ -1299,40 +1451,44 @@ async function handleCanvasSelect(canvasName) {
   renderPinsAndSidebar();
 }
 
-async function handleGuestCanvasSelect(canvasName) {
-  if (!current || !canvasName) return;
+async function handleGuestCanvasSelect(canvasKey) {
+  if (!current || !canvasKey) return;
   if (!current.session || current.session.scope !== 'guest_create') return;
   if (current.composing) return;
 
   cancelHydration();
   cancelPendingMoveIfAny();
   dismissTicketForm();
-  current.canvasName = canvasName;
+  const access = current.canvasAccess || [];
+  const chosen = access.find((item) => item.key === canvasKey) || null;
+  if (!chosen) return;
+  current.canvasName = chosen.name;
+  current.canvasKey = chosen.key;
   current.loading = true;
   current.loadError = null;
-  window.__jiratackActiveCanvas = canvasName;
+  window.__jiratackActiveCanvas = canvasKey;
   renderPinsAndSidebar();
 
   try {
     let data;
     try {
-      data = await getPins(current.config, current.session, canvasName, getPageUrl(), true);
+      data = await getPins(current.config, current.session, current.canvasKey, getPageUrl(), true);
     } catch (e) {
       if (e && (e.code === 'TOKEN_EXPIRED' || e.code === 'TOKEN_INVALID')) {
         const session = await exchangeSession(current.config, { force: true });
         if (!current) return;
         current.session = session;
-        if (Array.isArray(session.permittedCanvases)) {
-          current.permittedCanvases = session.permittedCanvases;
+        if (Array.isArray(session.canvasAccess)) {
+          current.canvasAccess = session.canvasAccess;
         }
-        data = await getPins(current.config, session, canvasName, getPageUrl(), true);
+        data = await getPins(current.config, session, current.canvasKey, getPageUrl(), true);
       } else {
         throw e;
       }
     }
 
     if (!current) return;
-    applyPinsData(data, canvasName);
+    applyPinsData(data, current.canvasName || canvasKey);
   } catch (e) {
     if (current) {
       current.pins = [];
@@ -1353,12 +1509,14 @@ async function handleCreateCanvas() {
   const canvasName = entered.trim();
 
   try {
-    await createCanvas(current.config, current.session, canvasName, getPageUrl());
+    const created = await createCanvas(current.config, current.session, canvasName, getPageUrl());
     if (!current) return;
     const list = await listCanvasesForUser(current.config, current.session);
     if (!current) return;
     current.canvases = (list && list.canvases) || [];
-    await handleCanvasSelect(canvasName);
+    const createdKey = created && created.canvasKey;
+    if (!createdKey) throw new Error('The canvas was created but its key was not returned.');
+    await handleCanvasSelect(createdKey);
     showToast(`Canvas "${canvasName}" created`);
   } catch (e) {
     showToast((e && e.message) || 'Failed to create canvas.');
@@ -1390,11 +1548,30 @@ async function captureThumbnailForTicket() {
   return captureCanvasThumbnail();
 }
 
+function captureWithinBudget(promise, ms = 9000) {
+  let timer = null;
+  const timeout = new Promise((resolve) => {
+    timer = window.setTimeout(() => resolve(null), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => window.clearTimeout(timer));
+}
+
 async function captureForTicket(clientX, clientY) {
-  if (current && supportsTabScreenshot(current.config)) {
-    return captureScreenshot(clientX, clientY, { captureTab: captureVisibleTab });
+  const started = Date.now();
+  const pending = current && supportsTabScreenshot(current.config)
+    ? captureScreenshot(clientX, clientY, { captureTab: captureVisibleTab })
+    : captureScreenshot(clientX, clientY, { scale: 1 });
+  const shot = await captureWithinBudget(pending);
+  if (current) {
+    if (shot) {
+      current.lastScreenshotFailure = null;
+    } else {
+      current.lastScreenshotFailure = lastScreenshotFailure()
+        || 'The page took too long to prepare a screenshot.';
+      jlog(`[JiraTack] screenshot: no image after ${Date.now() - started}ms (${current.lastScreenshotFailure})`);
+    }
   }
-  return captureScreenshot(clientX, clientY, { scale: 1 });
+  return shot;
 }
 
 /**
@@ -1414,12 +1591,12 @@ async function captureForTicket(clientX, clientY) {
  * page's own :root tokens.
  */
 async function runStyleGuideCheck() {
-  if (!current || !current.session || !current.canvasName) {
+  if (!current || !current.session || !current.canvasKey) {
     return { ok: false, error: 'Open a canvas first.' };
   }
   let guide = null;
   try {
-    const result = await getStyleGuide(current.config, current.session, current.canvasName);
+    const result = await getStyleGuide(current.config, current.session, current.canvasKey);
     guide = result && result.ok ? result.data : null;
   } catch (e) {
     guide = null;
@@ -1439,7 +1616,7 @@ async function runPageLinkCheck() {
 }
 
 async function raiseQaFinding({ tool, finding }) {
-  if (!current || current.composing || !current.canvasName) return;
+  if (!current || current.composing || !current.canvasKey) return;
   const { overlay } = current;
 
   const clientX = Math.round(window.innerWidth / 2);
@@ -1734,7 +1911,7 @@ async function findJustCreatedPin(draft) {
     ? draft.summary
     : `[JiraTack] ${draft.summary || ''}`.trim();
   try {
-    const data = await getPins(current.config, current.session, current.canvasName, getPageUrl(), true);
+    const data = await getPins(current.config, current.session, current.canvasKey, getPageUrl(), true);
     const now = Date.now();
     return (data.pins || []).find((pin) => {
       if (pin.summary !== wanted) return false;
@@ -1776,7 +1953,7 @@ function openTicketForm(options) {
   if (current.textSuggest) current.textSuggest.hide();
   renderPinsAndSidebar();
   current.formController = renderTicketForm(overlay.formEl, {
-    config: { ...config, canvasId: current.canvasName },
+    config: { ...config, canvasId: current.canvasKey },
     session,
     capture,
     textSelection,
@@ -1791,6 +1968,9 @@ function openTicketForm(options) {
     initialError: options.initialError,
     screenshotDataUrl,
     screenshotFailed: !screenshotDataUrl,
+    screenshotFailure: options.screenshotFailure
+      || (current && current.lastScreenshotFailure)
+      || null,
     needsCanvasThumbnail: Boolean(current && !current.canvasHasThumbnail),
     captureCanvasThumbnail: captureThumbnailForTicket,
     defaultProject: defaults.projectKey,
@@ -1877,7 +2057,7 @@ function openTicketForm(options) {
 }
 
 async function handleCapture(capture) {
-  if (!current || !current.canvasName) return;
+  if (!current || !current.canvasKey) return;
   if (current.composing) return;
   if (current.textSuggest) current.textSuggest.hide();
   if (current.textPreview) {
@@ -1892,7 +2072,7 @@ async function handleCapture(capture) {
   current.pendingPin = createPendingPin(overlay.overlayEl, capture);
 
   const defaults = computeDefaults();
-  const canvasAtStart = current.canvasName;
+  const canvasAtStart = current.canvasKey;
   let screenshotDataUrl = null;
 
   current.capturePopover = openPinPopover({
@@ -1917,7 +2097,7 @@ async function handleCapture(capture) {
         jlog(`[JiraTack] screenshot: capture threw (${e && e.message ? e.message : String(e)})`);
         captured = null;
       }
-      const cancelled = !current || current.canvasName !== canvasAtStart
+      const cancelled = !current || current.canvasKey !== canvasAtStart
         || (pop && typeof pop.isClosed === 'function' && pop.isClosed());
       if (pop) {
         try { pop.destroy(); } catch (e) { /* already gone */ }
@@ -1945,7 +2125,7 @@ async function handleCapture(capture) {
 }
 
 async function handleTextSuggest(suggestion) {
-  if (!current || !current.canvasName || current.composing || !suggestion) return;
+  if (!current || !current.canvasKey || current.composing || !suggestion) return;
   if (current.pinModeController) current.pinModeController.deactivate();
   if (current.textSuggest) current.textSuggest.hide();
   if (current.textPreview) {
@@ -1974,7 +2154,7 @@ async function handleTextSuggest(suggestion) {
     anchor: buildAnchor(suggestion.range, suggestion.text),
   };
   const initialSummary = `Text change: ${suggestion.text.slice(0, 60)}`;
-  const canvasAtStart = current.canvasName;
+  const canvasAtStart = current.canvasKey;
   let screenshotDataUrl = null;
 
   current.capturePopover = openTextPopover({
@@ -1997,7 +2177,7 @@ async function handleTextSuggest(suggestion) {
         jlog(`[JiraTack] screenshot: capture threw (${e && e.message ? e.message : String(e)})`);
         captured = null;
       }
-      const cancelled = !current || current.canvasName !== canvasAtStart
+      const cancelled = !current || current.canvasKey !== canvasAtStart
         || (pop && typeof pop.isClosed === 'function' && pop.isClosed());
       if (pop) {
         try { pop.destroy(); } catch (e) { /* already gone */ }
@@ -2210,13 +2390,13 @@ let refreshListeners = null;
 
 function broadcastPinsChanged() {
   try {
-    if (!current || !current.canvasName) return;
+    if (!current || !current.canvasKey) return;
     if (typeof window.BroadcastChannel !== 'function') return;
     const channel = new window.BroadcastChannel(PINS_CHANNEL);
     channel.postMessage({
       type: 'pins-changed',
       tab: TAB_ID,
-      canvasName: current.canvasName,
+      canvasKey: current.canvasKey,
       canvasId: current.config && current.config.canvasId,
       url: getPageUrl(),
       at: Date.now(),
@@ -2234,12 +2414,12 @@ function pinSignature(pins) {
 }
 
 async function refreshPins(force) {
-  if (!current || !current.session || !current.canvasName || current.loading || current.polling) return;
+  if (!current || !current.session || !current.canvasKey || current.loading || current.polling) return;
   if (document.hidden && !force) return;
   if (!force && current.lastRefreshAt && Date.now() - current.lastRefreshAt < REFRESH_COALESCE_MS) return;
   current.polling = true;
   try {
-    const data = await getPins(current.config, current.session, current.canvasName, getPageUrl(), true);
+    const data = await getPins(current.config, current.session, current.canvasKey, getPageUrl(), true);
     if (!current) return;
     current.lastRefreshAt = Date.now();
     const wasTruncated = current.truncated === true;
@@ -2293,10 +2473,8 @@ function setupRefreshTriggers() {
       if (!data || data.type !== 'pins-changed') return;
       if (!current) return;
       if (data.tab === TAB_ID) return;
-      // Either identity matches: the sender reports its own key or label,
-      // and key and label differ for generated canvases (D42).
-      const ours = [current.canvasName, current.config && current.config.canvasId].filter(Boolean);
-      if (!ours.includes(data.canvasName) && !ours.includes(data.canvasId)) return;
+      // Identity is the key on both sides; a label is never matched.
+      if (!current.canvasKey || data.canvasId !== current.canvasKey) return;
       refreshPins(true);
     } catch (e) {
       // ignore
@@ -2462,9 +2640,13 @@ function notifyOverlayState(open) {
     // In launcher mode the canvas is a *choice*, not part of the enrolled
     // config. Send it too: otherwise a resumed overlay is universal again and
     // asks the reviewer to select a canvas they had already selected.
-    const selectedCanvas = open && current && current.universal && current.canvasName
-      ? current.canvasName
+    const selectedCanvas = open && current && current.universal
+      ? (current.canvasKey
+        || (current.loading && current.config && current.config.resumeCanvasId
+          ? current.config.resumeCanvasId
+          : null))
       : null;
+    const selectedCanvasName = selectedCanvas && current ? (current.canvasName || null) : null;
     window.postMessage({
       source: 'jiratack',
       type: 'overlay-state',
@@ -2473,6 +2655,7 @@ function notifyOverlayState(open) {
       // back the same canvas rather than the enrolment's default.
       config: open ? window.__jiratackConfig || null : null,
       selectedCanvas,
+      selectedCanvasName,
     }, '*');
   } catch (e) {
     // No bridge (the bookmarklet path); nothing to remember.
@@ -2528,7 +2711,6 @@ async function init(config) {
   window.__jiratackActiveCanvas = config.canvasId || 'universal';
   injectStyles();
   overlayChannel = config.channel === 'extension' ? 'extension' : null;
-  notifyOverlayState(true);
 
   const deepParams = new URLSearchParams(window.location.search);
   const deepCanvas = deepParams.get('jiratack_canvas');
@@ -2564,7 +2746,13 @@ async function init(config) {
       universal: isLauncher,
       canvases: [],
       pins: [],
-      canvasName: isLauncher ? (deepCanvas || null) : (config.canvasName || config.canvasId),
+      // A label for the header. The key below is the identity; the real label
+      // arrives with the pins response.
+      canvasName: isLauncher ? null : (config.canvasName || null),
+      // The stable id every request carries. For a canvas bookmarklet the
+      // enrolled config's canvasId is the key; the launcher fills it on select.
+      canvasKey: isLauncher ? null : (config.canvasId || null),
+      canvasAccess: [],
       seedProject: null,
       filter: 'all',
       matchMode: 'smart',
@@ -2598,12 +2786,23 @@ async function init(config) {
       qaPacksKey: null,
       qaCanvasLanguage: 'auto',
       qaDictionaryWords: {},
+      // Catalogue + permanent installs (D94); `qaTempLanguages` is what this
+      // page downloaded for the session.
+      qaDictionaries: null,
+      qaDictionariesLoaded: false,
+      qaInstalledLanguages: [],
+      qaTempLanguages: new Set(),
+      qaDownloadingLanguage: null,
+      qaLoadedLanguages: new Set(),
       qaPackCatalogue: [],
       qaCanvasPacks: [],
       qaPackWordCache: {},
       qaPackWords: [],
       qaPageLanguage: null,
       qaPageGlossaries: null,
+      // Set when "Switch Canvas" opens the chooser, so Cancel can return to
+      // the canvas the reviewer was already on.
+      launcherReturn: null,
       qaOverrideUrl: null,
       qaEffectivePackWords: [],
       qaCount: 0,
@@ -2614,6 +2813,10 @@ async function init(config) {
     };
     current.layoutMode = applyLayoutMode(getStoredLayoutMode());
     setStoredLayoutMode(current.layoutMode);
+    // Tell the worker now that `current` exists. Calling this before the
+    // object was built made a launcher resume look like "no canvas selected"
+    // and erased the remembered choice.
+    notifyOverlayState(true);
 
     // Start the read now so the overlay does not wait for it to paint.
     const panelStatePromise = config.channel === 'extension'
@@ -2632,22 +2835,61 @@ async function init(config) {
       if (id === 'assets') return collectLargeAssetIssues();
       if (id === 'copy-diff') return collectCopyDiff(input);
       if (id === 'spelling') {
+        // The installed list can still be in flight when the dock opens.
+        if (current && current.qaDictionariesPromise) {
+          try { await current.qaDictionariesPromise; } catch (e) { /* bundled only */ }
+        }
         const language = effectiveLanguage();
         const packsForScan = current && Array.isArray(current.qaEffectivePackWords)
           ? current.qaEffectivePackWords
           : [];
-        // Only the languages this build ships (D79). Anything else is reported
-        // rather than checked against a dictionary that cannot know the words.
+        const installed = Array.isArray(current && current.qaInstalledLanguages)
+          ? current.qaInstalledLanguages.includes(language)
+          : false;
+        const temporary = Boolean(current && current.qaTempLanguages instanceof Set
+          && current.qaTempLanguages.has(language));
+        const alreadyLoaded = Boolean(current && current.qaLoadedLanguages instanceof Set
+          && current.qaLoadedLanguages.has(language));
+
+        // An installed language downloads silently on first use; a temporary
+        // one was already fetched by the dock. Neither is checked as English.
+        if (!languageOf(language) && !alreadyLoaded && (installed || temporary)) {
+          const loaded = await loadDictionaryForPage(language);
+          if (!current) return { ok: false, error: 'The page changed.' };
+          if (!loaded || loaded.ok !== true) {
+            return {
+              ok: false,
+              error: (loaded && loaded.error)
+                || `The ${language} dictionary could not be loaded.`,
+            };
+          }
+          if (!(current.qaLoadedLanguages instanceof Set)) current.qaLoadedLanguages = new Set();
+          current.qaLoadedLanguages.add(language);
+        }
+
         const known = languageOf(language);
-        if (!known) {
+        const loadedNow = Boolean(current && current.qaLoadedLanguages instanceof Set
+          && current.qaLoadedLanguages.has(language));
+        const temporaryNow = Boolean(current && current.qaTempLanguages instanceof Set
+          && current.qaTempLanguages.has(language));
+        if (!known && !loadedNow && !temporaryNow) {
+          const entry = dictionaryEntryFor(language);
+          const name = entry ? entry.name : String(language || '').toUpperCase();
           return {
             ok: false,
-            error: `No ${String(language || '').toUpperCase()} dictionary is included. `
-              + 'Choose another language on the canvas page, or add the words to Custom Terms.',
+            error: current && current.config && current.config.channel === 'extension'
+              ? `No ${name} dictionary yet.`
+              : `No ${name} dictionary yet. Downloading one needs the JiraTack browser extension.`,
+            dictionaryMissing: {
+              id: language,
+              name,
+              canDownload: Boolean(entry),
+            },
           };
         }
+        const entry = dictionaryEntryFor(language);
         return collectSpellingIssues(packsForScan, language, {
-          name: known.name,
+          name: known ? known.name : (entry ? entry.name : String(language || '').toUpperCase()),
           words: current && current.qaDictionaryWords ? current.qaDictionaryWords[language] : null,
         });
       }
@@ -2656,6 +2898,17 @@ async function init(config) {
 
     current.qaLauncher = createQaLauncher({
       host: overlay.qaHostEl,
+      onDownloadLanguage: async (code) => {
+        const entry = dictionaryEntryFor(code);
+        const result = await loadDictionaryForPage(code);
+        if (!current) return;
+        if (result && result.ok) {
+          showToast(`${entry ? entry.name : code} dictionary loaded for this page.`);
+          if (current.qaLauncher) current.qaLauncher.run('spelling');
+        } else {
+          showToast((result && result.error) || 'The dictionary could not be downloaded.');
+        }
+      },
       runTool: async (id, input) => filterSuppressedResult(
         await runQaTool(id, input),
         {
@@ -2667,20 +2920,20 @@ async function init(config) {
       // D52: the container is chosen explicitly, and one click on a finding is
       // the write. Both carry the canvas and page the server validates.
       bindContainer: async (payload) => {
-        if (!current || !current.session || !current.canvasName) {
+        if (!current || !current.session || !current.canvasKey) {
           throw new Error('Open a canvas first.');
         }
         return setQaContainer(current.config, current.session, {
           ...payload,
-          canvasId: current.canvasName,
-          canvasName: current.canvasName,
+          canvasId: current.canvasKey,
+          canvasKey: current.canvasKey,
           reviewerName: current.session.displayName || '',
         });
       },
       listEpics: async (projectKey) => {
         if (!current || !current.session) return [];
         const data = await setQaContainer(current.config, current.session, {
-          canvasId: current.canvasName,
+          canvasId: current.canvasKey,
           op: 'list',
           projectKey,
         });
@@ -2694,7 +2947,7 @@ async function init(config) {
             op: 'add',
             word,
             definition: definition || '',
-            canvasId: current.canvasName || undefined,
+            canvasId: current.canvasKey || undefined,
           });
           // Writes bypass the cache; drop the validator so the next read
           // refetches instead of serving the pre-write copy.
@@ -2707,17 +2960,17 @@ async function init(config) {
           const data = await getQaDictionary(current.config, current.session, {
             op: 'remove',
             word,
-            canvasId: current.canvasName || undefined,
+            canvasId: current.canvasKey || undefined,
           });
           if (current) current.qaDictionaryVersion = null;
           if (current) current.qaDictionary = (data && data.words) || [];
           return current ? current.qaDictionary : [];
         },
         setEnabled: async (enabled) => {
-          if (!current || !current.session || !current.canvasName) throw new Error('No canvas.');
+          if (!current || !current.session || !current.canvasKey) throw new Error('No canvas.');
           const data = await getQaDictionary(current.config, current.session, {
             op: 'setEnabled',
-            canvasId: current.canvasName,
+            canvasId: current.canvasKey,
             enabled: Boolean(enabled),
           });
           // The switch revision is part of the validator; drop it so the next
@@ -2772,12 +3025,12 @@ async function init(config) {
         return (data && data.users) || [];
       },
       onToggleFinding: async (payload) => {
-        if (!current || !current.session || !current.canvasName) {
+        if (!current || !current.session || !current.canvasKey) {
           throw new Error('Open a canvas first.');
         }
         return toggleQaFinding(current.config, current.session, {
           ...payload,
-          canvasId: current.canvasName,
+          canvasId: current.canvasKey,
           pageUrl: window.location.href,
           cycleAt: new Date().toISOString(),
           reviewerName: current.session.displayName || '',
@@ -2787,12 +3040,12 @@ async function init(config) {
       // canvas, page and reviewer identity the server validates. One work item
       // per comparison, or per tool, becomes one ticket.
       onRaiseGroup: async (payload) => {
-        if (!current || !current.session || !current.canvasName) {
+        if (!current || !current.session || !current.canvasKey) {
           throw new Error('Open a canvas first.');
         }
         return raiseQa(current.config, current.session, {
-          canvasId: current.canvasName,
-          canvasName: current.canvasName,
+          canvasId: current.canvasKey,
+          canvasKey: current.canvasKey,
           pageUrl: window.location.href,
           projectKey: payload.projectKey,
           cycleAt: new Date().toISOString(),
@@ -2815,25 +3068,25 @@ async function init(config) {
         return trimmed ? `${trimmed}/browse/${encodeURIComponent(key)}` : '#';
       },
       // Decisions are keyed by canvas+page, so triage needs an open canvas.
-      canDecide: () => Boolean(current && current.canvasName),
+      canDecide: () => Boolean(current && current.canvasKey),
       // Q7: decisions follow the reviewer, so the store is per account and the
       // page is normalised on the server. Failures leave the panel usable and
       // say "not saved" rather than pretending the decision stuck.
       decisions: {
         load: async (toolId) => {
-          if (!current || !current.session || !current.canvasName) return null;
+          if (!current || !current.session || !current.canvasKey) return null;
           return getQaDecisions(current.config, current.session, {
-            canvasId: current.canvasName,
+            canvasId: current.canvasKey,
             pageUrl: window.location.href,
             tool: toolId,
           });
         },
         save: async (toolId, state) => {
-          if (!current || !current.session || !current.canvasName) {
+          if (!current || !current.session || !current.canvasKey) {
             throw new Error('No canvas is open.');
           }
           return saveQaDecisions(current.config, current.session, {
-            canvasId: current.canvasName,
+            canvasId: current.canvasKey,
             pageUrl: window.location.href,
             tool: toolId,
             decisions: (state && state.decisions) || {},
@@ -2844,11 +3097,11 @@ async function init(config) {
         // and can promote a repeated stet into it (with a confirmation).
         getIgnored: () => (current && Array.isArray(current.qaIgnore) ? current.qaIgnore : []),
         addIgnore: async (term) => {
-          if (!current || !current.session || !current.canvasName) {
+          if (!current || !current.session || !current.canvasKey) {
             throw new Error('No canvas is open.');
           }
           const data = await setQaIgnore(current.config, current.session, {
-            canvasId: current.canvasName,
+            canvasId: current.canvasKey,
             term,
             action: 'add',
           });
@@ -2856,11 +3109,11 @@ async function init(config) {
           return current ? current.qaIgnore : [];
         },
         removeIgnore: async (term) => {
-          if (!current || !current.session || !current.canvasName) {
+          if (!current || !current.session || !current.canvasKey) {
             throw new Error('No canvas is open.');
           }
           const data = await setQaIgnore(current.config, current.session, {
-            canvasId: current.canvasName,
+            canvasId: current.canvasKey,
             term,
             action: 'remove',
           });
@@ -2897,7 +3150,7 @@ async function init(config) {
       canStart: () => Boolean(
         current
         && current.session
-        && current.canvasName
+        && current.canvasKey
         && !current.composing
         && !current.capturePopover
         && !current.pendingMove
@@ -2919,15 +3172,15 @@ async function init(config) {
     renderPinsAndSidebar();
 
     if (session.scope === 'guest_create') {
-      const permittedCanvases = Array.isArray(session.permittedCanvases) ? session.permittedCanvases : [];
-      current.permittedCanvases = permittedCanvases;
+      const canvasAccess = Array.isArray(session.canvasAccess) ? session.canvasAccess : [];
+      current.canvasAccess = canvasAccess;
 
-      const initialCanvas = deepCanvas && permittedCanvases.includes(deepCanvas)
-        ? deepCanvas
-        : (permittedCanvases[0] || null);
-      current.canvasName = initialCanvas;
+      const deepEntry = deepCanvas ? canvasAccess.find((item) => item.key === deepCanvas) : null;
+      const initialEntry = deepEntry || canvasAccess[0] || null;
+      current.canvasName = initialEntry ? initialEntry.name : null;
+      current.canvasKey = initialEntry ? initialEntry.key : null;
 
-      if (!initialCanvas) {
+      if (!initialEntry) {
         current.loading = false;
         current.loadError = 'No canvases are available for this link. Ask the person who sent it for a new one.';
         renderPinsAndSidebar();
@@ -2935,13 +3188,13 @@ async function init(config) {
       }
 
       current.loadingLabel = 'Loading pins…';
-      window.__jiratackActiveCanvas = initialCanvas;
+      window.__jiratackActiveCanvas = initialEntry.key;
       renderPinsAndSidebar();
 
       try {
-        const data = await getPins(config, session, initialCanvas, getPageUrl(), true);
+        const data = await getPins(config, session, initialEntry.key, getPageUrl(), true);
         if (!current || current.overlay !== overlay) return;
-        applyPinsData(data, initialCanvas);
+        applyPinsData(data, initialEntry.name);
       } catch (e) {
         if (current && current.overlay === overlay) {
           current.pins = [];
@@ -2950,7 +3203,7 @@ async function init(config) {
       }
 
       if (!current || current.overlay !== overlay) return;
-      current.filter = restoreNavFilter(current.canvasName) || current.filter;
+      current.filter = restoreNavFilter(current.canvasKey) || current.filter;
       current.loading = false;
       renderPinsAndSidebar();
       if (deepTicket) selectAndScroll(deepTicket);
@@ -2974,15 +3227,24 @@ async function init(config) {
       if (!current || current.overlay !== overlay) return;
       current.canvases = (canvasList && canvasList.canvases) || [];
 
-      if (deepCanvas) {
-        window.__jiratackActiveCanvas = deepCanvas;
-        current.canvasName = deepCanvas;
+      // A deep link carries the canvas key. After a navigation, the extension
+      // also restores the launcher's last choice (`resumeCanvasId`), so the
+      // overlay comes back on that canvas with Switch Canvas still available.
+      const resumeCanvasKey = deepCanvas
+        || (config && typeof config.resumeCanvasId === 'string' ? config.resumeCanvasId : null);
+      const deepEntry = resumeCanvasKey
+        ? (current.canvases || []).find((item) => item.canvasKey === resumeCanvasKey) || null
+        : null;
+      if (deepEntry) {
+        window.__jiratackActiveCanvas = deepEntry.canvasKey;
+        current.canvasName = deepEntry.canvasName;
+        current.canvasKey = deepEntry.canvasKey;
         current.loadingLabel = 'Loading pins…';
         renderPinsAndSidebar();
         try {
-          const data = await getPins(config, session, deepCanvas, getPageUrl(), true);
+          const data = await getPins(config, session, deepEntry.canvasKey, getPageUrl(), true);
           if (current && current.overlay === overlay) {
-            applyPinsData(data, deepCanvas);
+            applyPinsData(data, deepEntry.canvasName);
           }
         } catch (e) {
           console.error(`${LOG_PREFIX} Deep-link canvas load failed:`, e);
@@ -2994,15 +3256,16 @@ async function init(config) {
         );
 
         if (matchingCanvases.length === 1) {
-          const autoCanvasName = matchingCanvases[0].canvasName;
-          window.__jiratackActiveCanvas = autoCanvasName;
-          current.canvasName = autoCanvasName;
+          const autoCanvas = matchingCanvases[0];
+          window.__jiratackActiveCanvas = autoCanvas.canvasKey;
+          current.canvasName = autoCanvas.canvasName;
+          current.canvasKey = autoCanvas.canvasKey;
           current.loadingLabel = 'Loading pins…';
           renderPinsAndSidebar();
           try {
-            const data = await getPins(config, session, autoCanvasName, getPageUrl(), true);
+            const data = await getPins(config, session, autoCanvas.canvasKey, getPageUrl(), true);
             if (current && current.overlay === overlay) {
-              applyPinsData(data, autoCanvasName);
+              applyPinsData(data, autoCanvas.canvasName);
             }
           } catch (e) {
             console.error(`${LOG_PREFIX} Auto-select failed:`, e);
@@ -3013,7 +3276,7 @@ async function init(config) {
       if (!current || current.overlay !== overlay) return;
       current.loading = false;
       current.loadError = null;
-      current.filter = restoreNavFilter(current.canvasName) || 'all';
+      current.filter = restoreNavFilter(current.canvasKey) || 'all';
       renderPinsAndSidebar();
       if (deepTicket) selectAndScroll(deepTicket);
       console.log(`${LOG_PREFIX} Universal launcher ready with ${current.canvases.length} canvas(es)`);
@@ -3041,7 +3304,7 @@ async function init(config) {
     applyPinsData(data, config.canvasName || canvasId);
     current.loading = false;
     current.loadError = null;
-    current.filter = restoreNavFilter(current.canvasName) || (deepTicket ? 'all' : current.filter);
+    current.filter = restoreNavFilter(current.canvasKey) || (deepTicket ? 'all' : current.filter);
     renderPinsAndSidebar();
     if (deepTicket) selectAndScroll(deepTicket);
     console.log(`${LOG_PREFIX} Init called with canvas: ${current.canvasName}`);

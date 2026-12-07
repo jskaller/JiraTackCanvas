@@ -24,16 +24,16 @@ export default function GuestLinkModal({ canvases, defaultCanvas, mode: initialM
   };
 
   function toggleAll() {
-    setSelected(allSelected ? new Set() : new Set(canvases.map((canvas) => canvas.canvasName)));
+    setSelected(allSelected ? new Set() : new Set(canvases.map((canvas) => canvas.canvasKey)));
   }
 
-  function toggle(canvasName) {
+  function toggle(canvasKey) {
     setSelected((previous) => {
       const next = new Set(previous);
-      if (next.has(canvasName)) {
-        next.delete(canvasName);
+      if (next.has(canvasKey)) {
+        next.delete(canvasKey);
       } else {
-        next.add(canvasName);
+        next.add(canvasKey);
       }
       return next;
     });
@@ -41,10 +41,10 @@ export default function GuestLinkModal({ canvases, defaultCanvas, mode: initialM
 
   async function handleSubmit(event) {
     event.preventDefault();
-    const permittedCanvases = Array.from(selected);
+    const permittedCanvasKeys = Array.from(selected);
     const name = guestName.trim();
     const email = guestEmail.trim();
-    if (permittedCanvases.length === 0) {
+    if (permittedCanvasKeys.length === 0) {
       setError('Select at least one canvas.');
       return;
     }
@@ -60,7 +60,7 @@ export default function GuestLinkModal({ canvases, defaultCanvas, mode: initialM
     setBusy(true);
     setError(null);
     try {
-      const response = await generateGuestToken({ permittedCanvases, guestName: name, guestEmail: email });
+      const response = await generateGuestToken({ permittedCanvasKeys, guestName: name, guestEmail: email });
       if (!response || !response.ok || !response.data) {
         setError((response && response.error && response.error.message) || 'Failed to generate guest link.');
       } else if (!response.data.installerUrl) {
@@ -125,7 +125,9 @@ export default function GuestLinkModal({ canvases, defaultCanvas, mode: initialM
             <p className="jt-modal-canvas">
               Invited: {result.guestName || guestName} &lt;{result.guestEmail || guestEmail}&gt;
             </p>
-            <p className="jt-modal-canvas">Guest canvases: {result.permittedCanvases.join(', ')}</p>
+            <p className="jt-modal-canvas">
+              Guest canvases: {(result.canvasAccess || []).map((item) => item.name).join(', ')}
+            </p>
             {result.code && (
               <div className="jt-guest-code">
                 <span className="jt-form-label">Guest code</span>
@@ -241,11 +243,11 @@ export default function GuestLinkModal({ canvases, defaultCanvas, mode: initialM
                 <div className="jt-muted">No active canvases.</div>
               ) : (
                 canvases.map((canvas) => (
-                  <label className="jt-checkbox-row" key={canvas.canvasName}>
+                  <label className="jt-checkbox-row" key={canvas.canvasKey}>
                     <input
                       type="checkbox"
-                      checked={selected.has(canvas.canvasName)}
-                      onChange={() => toggle(canvas.canvasName)}
+                      checked={selected.has(canvas.canvasKey)}
+                      onChange={() => toggle(canvas.canvasKey)}
                     />
                     <span className="jt-checkbox-label">{canvas.canvasName}</span>
                     <span className="jt-muted">

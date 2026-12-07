@@ -67,7 +67,6 @@ function validate(payload, claims) {
     assigneeName: payload && typeof payload.assigneeName === 'string' && payload.assigneeName.trim()
       ? payload.assigneeName.trim().slice(0, 80)
       : null,
-    canvasName: String((payload && payload.canvasName) || canvasId).slice(0, 120),
     reviewerName: String((payload && payload.reviewerName) || '').slice(0, 80),
   };
 }
@@ -123,7 +122,7 @@ async function listEpics(projectKey) {
   }
 }
 
-async function bindEpic(request, canvasKey) {
+async function bindEpic(request, canvasKey, canvasName) {
   const allowed = await projectIsAllowed(request.projectKey, request.claims);
   if (!allowed) {
     return errorResult('INSUFFICIENT_SCOPE', 'You cannot create tickets in that project.');
@@ -176,8 +175,8 @@ async function bindEpic(request, canvasKey) {
   }
 
   const created = await createQaIssue({
-    summary: qaEpicSummary({ canvasName: request.canvasName }),
-    description: qaEpicBody({ canvasName: request.canvasName, pageUrl: '' }),
+    summary: qaEpicSummary({ canvasName }),
+    description: qaEpicBody({ canvasName, pageUrl: '' }),
     issuetype: { id: types.epic.id },
     project: { key: request.projectKey },
     labels: ['jiratack', 'jiratack-qa', 'jiratack-qa-epic'],
@@ -206,7 +205,7 @@ async function bindEpic(request, canvasKey) {
   await writeMetadata(created.key, {
     version: 1,
     pin: {
-      canvas: request.canvasName,
+      canvas: canvasName,
       canvasId: canvasKey,
       url: '',
       position: '50,50',
@@ -228,11 +227,9 @@ export async function qaContainer(payload, claims) {
   const request = validate(payload, claims);
   if (request.error) return request.error;
 
-  const canvas = await resolveCanvas(
-    canvasIdsFromPayload({ canvasId: request.canvasId }),
-    { scan: true },
-  );
-  const canvasKey = (canvas && canvas.key) || request.canvasId;
+  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId: request.canvasId }));
+  if (!canvas) return errorResult('NOT_FOUND', 'That canvas does not exist.');
+  const canvasKey = canvas.key;
 
   if (request.op === 'list') {
     const projectKey = request.projectKey || (await readContainer(canvasKey) || {}).projectKey;
@@ -261,5 +258,5 @@ export async function qaContainer(payload, claims) {
     return { ok: true, data: { container: await readContainer(canvasKey) } };
   }
 
-  return bindEpic(request, canvasKey);
+  return bindEpic(request, canvasKey, canvas.name);
 }

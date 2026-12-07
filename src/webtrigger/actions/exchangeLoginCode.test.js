@@ -43,7 +43,7 @@ test('a login code becomes a 90-day user token for the same account', async () =
   assert.equal(stored.installationId, 'inst-1');
   assert.equal(stored.scope, 'create');
   assert.equal(stored.issuedVia, 'extension_login');
-  assert.equal(stored.permittedCanvasesJson, '"all"');
+  assert.equal(stored.permittedCanvasKeysJson, '"all"');
   assert.ok(stored.expiresAt > Date.now() + 80 * 24 * 60 * 60 * 1000);
 });
 

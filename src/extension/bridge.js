@@ -215,9 +215,9 @@ window.addEventListener('message', function (event) {
   }
 
   if (data.type === 'spelling-request') {
-    // Spelling runs in the isolated world from its own bundle (D51). Every
-    // supported dictionary ships with the build, so the request carries only
-    // a language id (D79).
+    // Spelling runs in the isolated world from its own bundle (D51). The
+    // request carries only a language id; dictionaries are fetched by the
+    // worker on demand (D94).
     if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
     if (!Array.isArray(data.blocks)) return;
     try {
@@ -240,6 +240,41 @@ window.addEventListener('message', function (event) {
       window.postMessage({
         source: 'jiratack',
         type: 'spelling-result',
+        requestId: data.requestId,
+        result: { ok: false, error: 'The extension was reloaded.' },
+      }, '*');
+    }
+    return;
+  }
+
+  if (data.type === 'dictionary-download-request') {
+    // A page may ask for a catalogue dictionary. The worker validates the
+    // pinned URL, fetches it and registers it in the spelling engine; the page
+    // never sees the bytes and its CSP never applies.
+    if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
+    try {
+      chrome.runtime.sendMessage({
+        type: 'jiratack-dictionary-download',
+        code: typeof data.code === 'string' ? data.code.slice(0, 8) : '',
+        affUrl: typeof data.affUrl === 'string' ? data.affUrl.slice(0, 400) : '',
+        dicUrl: typeof data.dicUrl === 'string' ? data.dicUrl.slice(0, 400) : '',
+        affBytes: Number(data.affBytes) || 0,
+        dicBytes: Number(data.dicBytes) || 0,
+        affSha256: typeof data.affSha256 === 'string' ? data.affSha256.slice(0, 64) : '',
+        dicSha256: typeof data.dicSha256 === 'string' ? data.dicSha256.slice(0, 64) : '',
+      }, function (response) {
+        void chrome.runtime.lastError;
+        window.postMessage({
+          source: 'jiratack',
+          type: 'dictionary-download-result',
+          requestId: data.requestId,
+          result: response || { ok: false, error: 'The extension did not answer.' },
+        }, '*');
+      });
+    } catch (e) {
+      window.postMessage({
+        source: 'jiratack',
+        type: 'dictionary-download-result',
         requestId: data.requestId,
         result: { ok: false, error: 'The extension was reloaded.' },
       }, '*');

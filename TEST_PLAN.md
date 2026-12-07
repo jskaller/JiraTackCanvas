@@ -100,7 +100,7 @@ Verify:
 
 - `permittedProjects` is an array of strings or `"*"`
 
-- `canvasId` matches the canvas name
+- `canvasId` is the canvas key (never the display name)
 
 - `exp` is ~8 hours from `iat`
 
@@ -158,7 +158,7 @@ bash
 
 curl -s -X POST "$WT/api" \
   -H "Content-Type: application/json" \
-  -d '{"action":"debugGenerateToken","payload":{"canvasName":"Q3 Marketing","scope":"create"}}' \
+  -d '{"action":"debugGenerateToken","payload":{"canvasKey":"<canvasKey>","scope":"create"}}' \
   | jq .
 
 # Assert:
@@ -188,6 +188,7 @@ Assert:
 json
 
 {
+  "canvasKey": "<canvasKey>",
   "canvasName": "Q3 Marketing",
   "userId": "<your accountId>",
   "installationId": "<installation>",
@@ -232,7 +233,7 @@ bash
 
 echo "$JWT" | cut -d. -f2 | base64 -d 2>/dev/null | jq .
 
-# Assert claims: iss="jiratack", sub, aud, canvasId, canvasName, scope, permittedProjects, iat, exp
+# Assert claims: iss="jiratack", sub, aud, canvasId (key), canvasName (label), scope, permittedProjects, iat, exp
 
 ### 2.7 Exchange expired token
 
@@ -266,7 +267,7 @@ bash
 curl -s -X POST "$WT/api" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $JWT" \
-  -d '{"action":"getPinsForCanvasAndUrl","payload":{"canvasId":"Q3 Marketing","url":"https://example.com/page"}}' \
+  -d '{"action":"getPinsForCanvasAndUrl","payload":{"canvasId":"<canvasKey>","url":"https://example.com/page"}}' \
   | jq .
 
 # Assert:
@@ -295,7 +296,7 @@ bash
 
 curl -s -X POST "$WT/api" \
   -H "Authorization: Bearer $VIEW_JWT" \
-  -d '{"action":"getPinsForCanvasAndUrl","payload":{"canvasId":"Q3 Marketing","url":"https://example.com/page"}}' \
+  -d '{"action":"getPinsForCanvasAndUrl","payload":{"canvasId":"<canvasKey>","url":"https://example.com/page"}}' \
   | jq .
 
 # Assert:
@@ -324,7 +325,7 @@ curl -s -X POST "$WT/api" \
   -d '{
     "action": "createIssue",
     "payload": {
-      "canvasId": "Q3 Marketing",
+      "canvasId": "<canvasKey>",
       "url": "https://example.com/test-page",
       "pinPosition": "45.2,32.8",
       "selector": "#hero",
@@ -357,7 +358,8 @@ curl -s -X POST "$WT/api" \
 - Issue property `com.jiratack.metadata`:
 
   ```json
-  { "pin": { "canvas": "Q3 Marketing", "url": "https://example.com/test-page",
+  { "pin": { "canvas": "Q3 Marketing", "canvasId": "<canvasKey>",
+             "url": "https://example.com/test-page",
              "position": "45.2,32.8", "selector": "#hero" }, "version": 1 }
   ```
 
@@ -452,7 +454,7 @@ curl ... updateIssue {"issueKey":"<KEY>","fields":{"descriptionText":"line one\n
 
 # - non-jiratack issueKey → 403 INSUFFICIENT_SCOPE
 # - issue in a project outside permittedProjects → 403 INSUFFICIENT_SCOPE
-# - issue on a canvas outside permittedCanvases (guest) → 403 INSUFFICIENT_SCOPE
+# - issue whose pin.canvasId is outside permittedCanvasKeys (guest) → 403 INSUFFICIENT_SCOPE
 # - guest JWT + unlicensed assigneeAccountId → 422 VALIDATION_ERROR
 # - view JWT → 403 INSUFFICIENT_SCOPE
 
@@ -486,7 +488,7 @@ curl ... updatePinPosition {"issueKey":"<KEY>","pinPosition":"61.0,42.0","select
 
 # Assert: malformed pinPosition → 422 VALIDATION_ERROR
 
-# Assert: non-jiratack issueKey / project outside permittedProjects / canvas outside permittedCanvases → 403 INSUFFICIENT_SCOPE
+# Assert: non-jiratack issueKey / project outside permittedProjects / canvas key outside permittedCanvasKeys → 403 INSUFFICIENT_SCOPE
 
 # Assert: view JWT → 403 INSUFFICIENT_SCOPE
 
@@ -696,7 +698,7 @@ Assert the generated URL:
 
 ### 3.10 `permittedProjects` indicator
 
-- Decode JWT from `sessionStorage` key `jiratack_jwt_Q3 Marketing`.
+- Decode JWT from the `sessionStorage` key `jiratack_jwt_<token fingerprint>` (one session per token, not per canvas name).
 
 - Assert: `permittedProjects` is present (array or `"*"`).
 
@@ -869,10 +871,19 @@ All of 3.1–3.14 pass. Commit: `feat(s3): bookmarklet SDK scaffold`.
 - Create a canvas → assert the row/card shows both the name and a key equal to the seed ticket key (`KAN-…`).
 - Create a pin on that canvas → open the ticket → assert `com.jiratack.metadata.pin.canvasId` equals the canvas key.
 - Rename the canvas from the canvas page → assert the key is unchanged, the new name shows in the dashboard, and the seed ticket is untouched.
-- Pin a page whose canvas was never created explicitly (new name on a ticket) → assert a canvas appears with a generated `c-xxxxxxxx` key and can be renamed.
+- Send `getPinsForCanvasAndUrl` with `canvasId` set to the canvas **name** → assert `NOT_FOUND` (a label is not an identity).
+- Send it with an unknown key → assert `NOT_FOUND`; assert no record was created.
+- Rename the canvas, then fetch pins with the unchanged key → assert the pins still return and `canvasName` is the new label.
+- Open the canvas → **Tickets**: assert the seed ticket (`Canvas created`, key = canvas key) is not listed, while review tickets are.
+- Click **View tickets**: assert the JQL contains `jiratackCanvas = "<canvasKey>" AND key != "<canvasKey>"`, and Jira returns only review tickets.
+- Hover a card: assert the seed-ticket link is light on the dark overlay (white/near-white with an underline), not Jira blue.
 - Try renaming to a name already used by another canvas → `VALIDATION_ERROR` with a readable message.
 - Assert the anchor nav jumps to `#install` and `#canvases`, and that **New canvas** is an inline panel (no modal) containing name, URL and the field rows.
 - Assert the cards/list toggle persists across a reload.
+- Exchange a canvas token → assert the JWT `canvasId` is the canvas key, not the label.
+- Mint a personal token scoped to two canvas keys → exchange → assert `permittedCanvasKeys` is those keys and the launcher lists only them.
+- Create a guest invitation for one canvas key → assert the invite record holds `permittedCanvasKeys` and `canvasAccess`; exchange it → assert the guest JWT carries the key, the picker sends the key, and a request for another canvas key is `INSUFFICIENT_SCOPE`.
+- Re-issue an old canvas link minted before keys → assert the exchange refuses it with `TOKEN_INVALID` rather than resolving by name.
 - Assert an archived canvas is only listed under **View archived**, and delete is refused while a non-seed ticket is not Done. Create a canvas with no pins and delete it → assert deletion succeeds (the seed alone never blocks) and the seed ticket is gone or marker-labelled.
 
 ### 5.4 Multi-project canvas badge
@@ -950,7 +961,7 @@ All of 3.1–3.14 pass. Commit: `feat(s3): bookmarklet SDK scaffold`.
 
 - Click "Open in Jira" for a canvas.
 
-- Assert: new tab opens with JQL `jiratackCanvas = "Q3 Marketing"` (the entity-property search alias). If the canvas does not appear, the index has not caught up — verify the alias is declared in `manifest.yml` before treating it as a bug.
+- Assert: new tab opens with JQL `jiratackCanvas = "<canvasKey>"` (the entity-property search alias indexes `pin.canvasId`). If the canvas does not appear, the index has not caught up — verify the alias is declared in `manifest.yml` before treating it as a bug.
 
 - Assert: results match canvas tickets.
 
@@ -1220,6 +1231,41 @@ Run after all sprints complete.
 - Assert: the overlay returns within a few seconds, the dashboard aggregates correctly, and `truncated` is `false` (well under the 2,000 scan cap).
 
 - Seed past the cap and assert `truncated` is `true` and the UI says the list may be partial rather than implying completeness.
+
+### 8.7 Dashboard cache and repaint (D95)
+
+- First visit: dashboard loads the list (cold scan allowed). Reload: assert cards paint
+  immediately from the browser snapshot and `Updated …` appears; the network refresh must not
+  show a full-page spinner.
+- Create a canvas: assert it appears first without waiting for a full Jira rescan
+  (`forge logs` shows a patched cache, not a `dashboard scan`).
+- Rename, archive and delete a canvas: assert each is fast and the list reflects it; assert no
+  `dashboard cache { hit: false }` immediately after the action.
+- Change Custom Terms/language/word packs/style guide/clear preview: assert the next dashboard
+  read is a cache hit (these writes must not invalidate the list).
+- Wait past 10 minutes (or age the cache row in KVS): assert the stored list paints with
+  `stale: true`, then a background `refresh: true` updates it; assert **Refresh** always forces a
+  scan.
+- In `forge logs`, assert `[JiraTack] dashboard scan` reports records/scan/pages/issues/total ms
+  and that a cache write logs its size or an explicit too-large/failure line.
+
+### 8.6 On-demand dictionaries (D94)
+
+- Open a French page (`<html lang="fr">`) with no French dictionary installed:
+  - the dock reads `Language: French (detected) · no dictionary`;
+  - the spelling row says `No French dictionary yet. Download it for this page to run this check.`;
+  - a **Download French dictionary (… MB)** control is present.
+- Click it: assert the row shows download/loading progress, then the scan runs and flags French
+  misspellings (for example a deliberate `bonjor`), with no English false positives.
+- Reload the page: assert the download is offered again (the pack was temporary).
+- QA settings → Dictionaries → **Install** French. Reload the French page: assert the scan fetches
+  the pack automatically with no prompt, and a second run is fast (cached in the extension).
+- On a canvas whose Language is explicitly French, remove the French dictionary in QA settings →
+  assert `VALIDATION_ERROR` naming the canvas; set the canvas back to Auto, remove → succeeds.
+- Assert no upload control exists, and that a blocked/offline download reports the failure and
+  never falls back to English.
+- Assert the installed list survives a redeploy (`installationConfig.qaInstalledLanguages`) while
+  the dictionary bytes are not stored in Forge.
 
 ### 8.5 No `[JiraTack]` errors
 

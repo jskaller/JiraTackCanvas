@@ -2,6 +2,7 @@ import api, { route } from '@forge/api';
 import { errorResult } from '../../lib/errors.js';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
+import { readCanvasRecord } from '../../lib/canvasRegistry.js';
 
 function escapeJql(value) {
   return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -72,9 +73,9 @@ async function countCanvasTotals() {
       const issues = (data && data.issues) || [];
       for (const issue of issues) {
         const metadata = metadataFromIssue(issue);
-        if (!metadata || !metadata.pin.canvas) continue;
-        const name = metadata.pin.canvas;
-        totals.set(name, (totals.get(name) || 0) + 1);
+        if (!metadata || !metadata.pin.canvasId) continue;
+        const canvasKey = metadata.pin.canvasId;
+        totals.set(canvasKey, (totals.get(canvasKey) || 0) + 1);
       }
 
       scanned += issues.length;
@@ -126,13 +127,13 @@ export async function epicPanelData(context, payload) {
   for (const issue of issuesByKey.values()) {
     const metadata = metadataFromIssue(issue);
     if (!metadata) continue;
-    const canvasName = metadata.pin.canvas;
-    if (!canvasName) continue;
+    const canvasKey = metadata.pin.canvasId;
+    if (!canvasKey) continue;
 
-    let entry = canvases.get(canvasName);
+    let entry = canvases.get(canvasKey);
     if (!entry) {
-      entry = { canvasName, epicTicketCount: 0, urls: new Set() };
-      canvases.set(canvasName, entry);
+      entry = { canvasKey, epicTicketCount: 0, urls: new Set() };
+      canvases.set(canvasKey, entry);
     }
 
     entry.epicTicketCount += 1;
@@ -148,13 +149,19 @@ export async function epicPanelData(context, payload) {
     warnings.push('Canvas totals may be incomplete: the ticket scan hit its cap.');
   }
 
-  const summaries = Array.from(canvases.values()).map((entry) => ({
-    canvasName: entry.canvasName,
-    epicTicketCount: entry.epicTicketCount,
-    totalTicketCount: totalsResult.ok && totalsResult.totals.has(entry.canvasName)
-      ? totalsResult.totals.get(entry.canvasName)
-      : entry.epicTicketCount,
-    urlCount: entry.urls.size,
+  const summaries = await Promise.all(Array.from(canvases.values()).map(async (entry) => {
+    const record = await readCanvasRecord(entry.canvasKey);
+    return {
+      canvasKey: entry.canvasKey,
+      // The label a person reads. A key with no record means the canvas was
+      // deleted; the tickets are still real, so show the key rather than hide it.
+      canvasName: record ? record.name : entry.canvasKey,
+      epicTicketCount: entry.epicTicketCount,
+      totalTicketCount: totalsResult.ok && totalsResult.totals.has(entry.canvasKey)
+        ? totalsResult.totals.get(entry.canvasKey)
+        : entry.epicTicketCount,
+      urlCount: entry.urls.size,
+    };
   }));
 
   summaries.sort((a, b) => a.canvasName.localeCompare(b.canvasName));

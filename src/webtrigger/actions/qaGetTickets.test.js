@@ -6,7 +6,7 @@ import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
 import { writeContainer, writeEpic, writeTicket } from '../../lib/qaTickets.js';
 import { qaGetTickets } from './qaGetTickets.js';
 
-const CANVAS = 'Fixture canvas';
+let CANVAS = null;
 const PAGE = 'https://shopify.example/pricing?utm_source=mail';
 
 function reviewer(extra = {}) {
@@ -26,7 +26,8 @@ function payload(extra = {}) {
 
 beforeEach(async () => {
   resetKvs();
-  await ensureCanvasRecord({ name: CANVAS });
+  const { record } = await ensureCanvasRecord({ name: 'Fixture canvas' });
+  CANVAS = record.key;
 });
 
 test('a page with nothing raised returns no epic and no tickets', async () => {
@@ -37,8 +38,7 @@ test('a page with nothing raised returns no epic and no tickets', async () => {
 });
 
 test('the epic and this page’s tickets come back, newest key first', async () => {
-  const canvas = await ensureCanvasRecord({ name: CANVAS });
-  const canvasKey = canvas.record.key;
+  const canvasKey = CANVAS;
   const page = 'https://shopify.example/pricing';
 
   await writeEpic(canvasKey, { key: 'DEV-3', url: 'https://example/browse/DEV-3' });
@@ -56,8 +56,7 @@ test('the epic and this page’s tickets come back, newest key first', async () 
 });
 
 test('a ticket from an earlier round is listed as earlier, not as this round', async () => {
-  const canvas = await ensureCanvasRecord({ name: CANVAS });
-  const canvasKey = canvas.record.key;
+  const canvasKey = CANVAS;
   const page = 'https://shopify.example/pricing';
 
   await writeContainer(canvasKey, { mode: 'epic', epicKey: 'DEV-7', projectKey: 'TEST' });

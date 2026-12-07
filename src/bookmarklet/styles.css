@@ -7,6 +7,17 @@
   --jiratack-selected-blue: #0052cc;
 }
 
+/* Pin mode: one transparent layer above every page element (ads, iframes,
+   full-bleed backgrounds) and below the sidebar. It is inserted as the first
+   child of the overlay, so sibling UI paints above it without a z-index race. */
+.jiratack-pin-shield {
+  position: fixed;
+  inset: 0;
+  background: transparent;
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
 #jiratack-overlay {
   position: fixed;
   inset: 0;
@@ -1573,10 +1584,99 @@ body.jiratack-pin-drag-armed * {
   line-height: 1.4;
 }
 
-.jiratack-canvas-list {
+.jiratack-canvas-groups {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+}
+
+.jiratack-canvas-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* `hidden` must beat the flex display above. */
+.jiratack-canvas-group[hidden],
+.jiratack-canvas-folder-items[hidden],
+.jiratack-canvas-empty[hidden] {
+  display: none;
+}
+
+.jiratack-canvas-folder {
+  display: flex;
+  align-items: center;
   gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #44546f;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.jiratack-canvas-folder:hover {
+  background: #eef4ff;
+}
+
+.jiratack-canvas-folder-chevron {
+  flex: 0 0 auto;
+  width: 10px;
+  color: #6b778c;
+  font-size: 10px;
+  line-height: 1;
+  text-align: center;
+}
+
+.jiratack-folder-icon {
+  flex: 0 0 auto;
+  opacity: 0.7;
+}
+
+.jiratack-folder-icon [data-folder-open] {
+  display: none;
+}
+
+.jiratack-folder-icon[data-open='true'] [data-folder-closed] {
+  display: none;
+}
+
+.jiratack-folder-icon[data-open='true'] [data-folder-open] {
+  display: inline;
+}
+
+.jiratack-canvas-folder-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jiratack-canvas-folder-count {
+  flex: 0 0 auto;
+  color: #6b778c;
+  font-size: 10px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.jiratack-canvas-folder-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.jiratack-canvas-empty {
+  padding: 8px;
+  color: #6b778c;
+  font-size: 12px;
 }
 
 .jiratack-canvas-button {
@@ -1627,19 +1727,58 @@ body.jiratack-pin-drag-armed * {
 }
 
 .jiratack-switch-canvas {
-  margin-left: auto;
-  padding: 4px 8px;
-  border: 1px solid #dfe1e6;
-  border-radius: 3px;
-  background: #ffffff;
-  color: #172b4d;
-  font-size: 11px;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 8px;
+  padding: 7px 12px;
+  border: 1px solid #0c66e4;
+  border-radius: 4px;
+  background: #0c66e4;
+  color: #ffffff;
+  font-size: 12px;
   font-weight: 600;
+  text-align: center;
   cursor: pointer;
 }
 
 .jiratack-switch-canvas:hover {
-  background: #f4f5f7;
+  background: #0055cc;
+  border-color: #0055cc;
+}
+
+.jiratack-switch-canvas:focus-visible {
+  outline: 2px solid #4c9aff;
+  outline-offset: 2px;
+}
+
+.jiratack-switch-canvas:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.jiratack-cancel-switch {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 6px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #0c66e4;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.jiratack-cancel-switch:hover {
+  text-decoration: underline;
+}
+
+.jiratack-cancel-switch:focus-visible {
+  outline: 2px solid #4c9aff;
+  outline-offset: 2px;
 }
 
 .jiratack-sidebar-header {
@@ -2199,17 +2338,28 @@ body.jiratack-pin-drag-armed * {
   50% { opacity: 0.25; }
 }
 
-/* New Pin: the single capture control, with visible idle and armed states. */
+/* New Pin: one capture control, with the directions inline on a shared row so
+   the two verbs (pin / suggest) are visible before arming. */
 .jiratack-pinmode {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  gap: 8px;
   margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid #dfe1e6;
+  border-radius: 6px;
+  background: #f4f5f7;
+}
+
+.jiratack-pinmode-armed {
+  border-color: #4c9aff;
+  background: #e9f2ff;
 }
 
 .jiratack-pinmode-toggle {
-  align-self: flex-start;
-  padding: 6px 12px;
+  flex: 0 0 auto;
+  padding: 5px 10px;
   border: 1px solid #0052cc;
   border-radius: 4px;
   background: #ffffff;
@@ -2237,13 +2387,80 @@ body.jiratack-pin-drag-armed * {
 }
 
 .jiratack-pinmode-hint {
-  padding: 6px 8px;
-  border-radius: 4px;
-  background: #f4f5f7;
+  flex: 1 1 auto;
+  min-width: 0;
   color: #42526e;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1.45;
+}
+
+.jiratack-pinmode-help {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #c1c7d0;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #42526e;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.jiratack-pinmode-help:hover,
+.jiratack-pinmode-help:focus-visible {
+  border-color: #4c9aff;
+  background: #deebff;
+  color: #0747a6;
+}
+
+.jiratack-pinmode-help:focus-visible {
+  outline: 2px solid #4c9aff;
+  outline-offset: 1px;
+}
+
+.jiratack-pinmode-tooltip {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 2;
+  width: min(280px, 100%);
+  padding: 10px 12px;
+  border: 1px solid #dfe1e6;
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 4px 12px rgba(9, 30, 66, 0.25);
+  color: #42526e;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.jiratack-pinmode-tooltip-open {
+  display: block;
+}
+
+.jiratack-pinmode-tooltip strong {
+  display: block;
+  margin: 0 0 2px;
+  color: #172b4d;
+  font-size: 12px;
+}
+
+.jiratack-pinmode-tooltip p {
+  margin: 0 0 8px;
+}
+
+.jiratack-pinmode-tooltip p:last-child {
+  margin-bottom: 0;
 }
 
 .jiratack-pinmode-armed .jiratack-pinmode-toggle::before {
@@ -2305,12 +2522,23 @@ body.jiratack-pin-mode #jiratack-overlay .jiratack-pinmode * {
   color: #6b778c;
 }
 
-/* Build stamp so a stale SDK is obvious (D43). */
-.jiratack-version {
-  padding: 0 16px 8px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
-  color: #6b778c;
+/* Grouped launcher rows are a dense list, not a stack of cards. */
+.jiratack-canvas-button.jiratack-canvas-row {
+  padding: 6px 8px 6px 24px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.jiratack-canvas-button.jiratack-canvas-row:hover {
+  background: #eef4ff;
+  border-color: transparent;
+}
+
+.jiratack-canvas-group-flat .jiratack-canvas-row {
+  padding-left: 8px;
 }
 
 /* A ticket whose save is still in flight (D44): present, clearly not final. */

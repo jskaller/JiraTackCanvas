@@ -426,11 +426,86 @@ async function main() {
           JSON.stringify(qa),
         );
 
+        const launcherFolders = JSON.parse(await page.evaluate(`(() => {
+          const headers = Array.from(document.querySelectorAll('.jiratack-canvas-folder'));
+          const expanded = headers.filter((header) => header.getAttribute('aria-expanded') === 'true');
+          const openBodies = Array.from(document.querySelectorAll('.jiratack-canvas-folder-items'))
+            .filter((body) => !body.hidden);
+          return JSON.stringify({
+            headers: headers.length,
+            expanded: expanded.length,
+            openBodies: openBodies.length,
+            firstName: headers[0] ? headers[0].textContent : '',
+            rows: document.querySelectorAll('.jiratack-canvas-row').length,
+          });
+        })()`));
+        record(
+          'launcher: folders group the canvas list, one open at a time',
+          launcherFolders.headers === 2
+            && launcherFolders.expanded === 1
+            && launcherFolders.openBodies === 1
+            && /Production -Nero/.test(String(launcherFolders.firstName))
+            && launcherFolders.rows === 2,
+          JSON.stringify(launcherFolders),
+        );
+        const launcherAccordion = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const headers = Array.from(document.querySelectorAll('.jiratack-canvas-folder'));
+          headers[1].click();
+          await wait(80);
+          const open = Array.from(document.querySelectorAll('.jiratack-canvas-folder-items'))
+            .filter((body) => !body.hidden);
+          const expanded = headers.map((header) => header.getAttribute('aria-expanded'));
+          headers[0].click();
+          await wait(80);
+          return JSON.stringify({ openBodies: open.length, expanded });
+        })()`));
+        record(
+          'launcher: opening a folder closes the previous one',
+          launcherAccordion.openBodies === 1
+            && launcherAccordion.expanded.join(',') === 'false,true',
+          JSON.stringify(launcherAccordion),
+        );
+
+        // The chooser remembers the canvas it came from, so Cancel returns to
+        // it. Run before QA loads its packs: cancelling restores the canvas and
+        // the later QA assertions then start from a clean state.
+        const cancelSwitch = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          let row = document.querySelector('.jiratack-canvas-row');
+          if (!row) return JSON.stringify({ ok: false, reason: 'no-row' });
+          row.click();
+          await wait(1400);
+          const switchButton = document.querySelector('.jiratack-switch-canvas');
+          if (!switchButton) return JSON.stringify({ ok: false, reason: 'no-switch' });
+          switchButton.click();
+          await wait(400);
+          const cancel = document.querySelector('.jiratack-cancel-switch');
+          if (!cancel) return JSON.stringify({ ok: false, reason: 'no-cancel' });
+          cancel.click();
+          await wait(1500);
+          return JSON.stringify({
+            ok: true,
+            active: window.__jiratackActiveCanvas,
+            switchBack: Boolean(document.querySelector('.jiratack-switch-canvas')),
+            cancelGone: !document.querySelector('.jiratack-cancel-switch'),
+          });
+        })()`));
+        record(
+          'launcher: switching canvases can be cancelled',
+          cancelSwitch.ok === true
+            && cancelSwitch.active === 'TEST-1'
+            && cancelSwitch.switchBack === true
+            && cancelSwitch.cancelGone === true,
+          JSON.stringify(cancelSwitch),
+        );
+
         // Q7: decisions are keyed by canvas+page, so triage needs an open
-        // canvas. This fixture is the universal launcher, which starts with
-        // none selected.
+        // canvas. The cancel check above already selected one; otherwise pick
+        // the first in the launcher.
         const qaCanvas = await page.evaluate(`(async () => {
           const started = Date.now();
+          if (window.__jiratackActiveCanvas === 'TEST-1') return 'selected';
           let button = null;
           while (Date.now() - started < 20000) {
             button = document.querySelector('.jiratack-canvas-button');
@@ -443,7 +518,7 @@ async function main() {
           }
           button.click();
           while (Date.now() - started < 25000) {
-            if (window.__jiratackActiveCanvas === 'Fixture canvas') return 'selected';
+            if (window.__jiratackActiveCanvas === 'TEST-1') return 'selected';
             await new Promise((r) => window.setTimeout(r, 100));
           }
           return 'timeout:' + String(window.__jiratackActiveCanvas);
@@ -452,6 +527,25 @@ async function main() {
           'qa: a canvas can be selected before triage',
           qaCanvas === 'selected',
           String(qaCanvas),
+        );
+
+        const sidebarChrome = JSON.parse(await page.evaluate(`(() => {
+          const header = document.querySelector('#jiratack-sidebar .jiratack-sidebar-header');
+          const button = header ? header.querySelector('.jiratack-switch-canvas') : null;
+          return JSON.stringify({
+            text: header ? header.textContent : '',
+            version: header ? header.dataset.jtVersion : '',
+            switchLabel: button ? button.textContent : '',
+            switchBg: button ? getComputedStyle(button).backgroundColor : '',
+          });
+        })()`));
+        record(
+          'sidebar: build stamps are gone and Switch Canvas is primary',
+          !/SDK|enrolled/.test(String(sidebarChrome.text))
+            && Boolean(sidebarChrome.version)
+            && sidebarChrome.switchLabel === 'Switch Canvas'
+            && sidebarChrome.switchBg === 'rgb(12, 102, 228)',
+          JSON.stringify(sidebarChrome),
         );
 
         // Regression pin (tranche 1): adding identity and decisions must not
@@ -2362,8 +2456,9 @@ async function main() {
             // are not shown as if they belonged here.
             && qaRestore.other.open === true
             && !/misspellings/.test(String(qaRestore.other.spelling))
-            // Still the canvas it was opened with, not the universal launcher.
-            && !/Switch Canvas|Select a canvas to start/.test(String(qaRestore.other.header))
+            // Still the canvas it was opened with, and still a launcher: a
+            // canvas-only resume lost Switch Canvas on the next navigation.
+            && /Switch Canvas/.test(String(qaRestore.other.header))
             && /Fixture canvas/.test(String(qaRestore.other.header))
             // Back on the page it came from: the result is there again.
             && qaRestore.back.open === true
@@ -2716,6 +2811,8 @@ async function main() {
                   badge: (document.querySelector('[data-qa-badge="spelling"]') || {}).textContent || '',
                   kind,
                   language: label ? label.textContent : '',
+                  download: (document.querySelector('[data-qa-download-language]') || {}).textContent || '',
+                  downloads: document.querySelectorAll('[data-qa-download-language]').length,
                   text: rows ? rows.textContent : '',
                   // The row's own record of what ran: dictionary, coverage,
                   // share unrecognised. Nothing else in the UI survives a run.
@@ -3039,12 +3136,66 @@ async function main() {
         // be checked with the English words.
         const qaDe = await spellingOn('/de');
         record(
-          'qa: a language with no dictionary fails instead of checking English',
+          'qa: a language with no dictionary says so and offers a page download',
           qaDe.ok === true
             && qaDe.kind === 'failed'
-            && /No DE dictionary is included/.test(String(qaDe.state)),
+            && /No German dictionary yet/.test(String(qaDe.state))
+            && /Download German dictionary/.test(String(qaDe.download))
+            && qaDe.downloads === 1
+            && /no dictionary/.test(String(qaDe.language)),
           JSON.stringify(qaDe),
         );
+
+        // --- Launcher: selecting a canvas opens its default page ------------
+        const launched = await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const dockTickets = document.querySelector('#jiratack-qa-panel [data-qa-switch-view="tickets"]');
+          if (dockTickets) {
+            dockTickets.click();
+            await wait(250);
+          }
+          const switchButton = document.querySelector('.jiratack-switch-canvas');
+          if (switchButton) {
+            switchButton.click();
+            await wait(300);
+          }
+          const find = () => Array.from(document.querySelectorAll('.jiratack-canvas-row'))
+            .find((el) => (el.dataset.key || '').toLowerCase() === 'test-2') || null;
+          let row = find();
+          if (!row) {
+            const zeta = Array.from(document.querySelectorAll('.jiratack-canvas-folder'))
+              .find((header) => /Zeta/.test(header.textContent || ''));
+            if (zeta) zeta.click();
+            await wait(120);
+            row = find();
+          }
+          if (!row) return JSON.stringify({ ok: false, reason: 'no second canvas row' });
+          row.click();
+          return JSON.stringify({ ok: true, path: location.pathname });
+        })()`);
+        const navigated = await waitFor(() => page.evaluate(`(() => {
+          const params = new URLSearchParams(location.search);
+          const state = {
+            path: location.pathname,
+            overlay: !!document.getElementById('jiratack-overlay'),
+            canvas: window.__jiratackActiveCanvas || null,
+            deepParam: params.has('jiratack_canvas'),
+          };
+          return state.path === '/plain' && state.overlay ? JSON.stringify(state) : null;
+        })()`), { timeout: 25000, interval: 250 });
+        const navState = navigated ? JSON.parse(navigated) : null;
+        record(
+          'launcher: selecting a canvas opens its default page',
+          JSON.parse(launched).ok === true
+            && navState !== null
+            && navState.canvas === 'TEST-2'
+            && navState.deepParam === false,
+          JSON.stringify({ launched: JSON.parse(launched), navigated: navState }),
+        );
+        // page.close() only drops the CDP socket. This tab now sits on
+        // /plain, so without closing it the next fixture's URL lookup can
+        // find this tab instead of the one it just created.
+        await browser.send('Target.closeTarget', { targetId: pageTarget.id });
       }
 
       if (fixture.canvasId !== 'universal') {
@@ -3164,6 +3315,7 @@ async function main() {
           );
         }
         record(`${fixture.path}: sidebar filters render`, parsedBar.filter === true, String(parsedBar.filter));
+
       }
 
       if (fixture.canvasId !== 'universal') {
@@ -3228,6 +3380,7 @@ async function main() {
             && selectedCard.border === 'rgb(0, 82, 204)',
           JSON.stringify(selectedCard),
         );
+
       }
 
       if (fixture.path === '/plain') {
@@ -3347,7 +3500,7 @@ async function main() {
         ];
         await page.evaluate(`(async () => {
           const channel = new window.BroadcastChannel('jiratack-pins-v1');
-          channel.postMessage({ type: 'pins-changed', canvasName: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
+          channel.postMessage({ type: 'pins-changed', canvasId: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
           channel.close();
         })();`);
         const viaChannel = await waitFor(async () => {
@@ -3372,7 +3525,7 @@ async function main() {
         ];
         await page.evaluate(`(async () => {
           const channel = new window.BroadcastChannel('jiratack-pins-v1');
-          channel.postMessage({ type: 'pins-changed', canvasName: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
+          channel.postMessage({ type: 'pins-changed', canvasId: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
           channel.close();
         })();`);
         await waitFor(async () => {
@@ -3386,7 +3539,7 @@ async function main() {
         servers.state.forceTruncated = true;
         await page.evaluate(`(async () => {
           const channel = new window.BroadcastChannel('jiratack-pins-v1');
-          channel.postMessage({ type: 'pins-changed', canvasName: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
+          channel.postMessage({ type: 'pins-changed', canvasId: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
           channel.close();
         })();`);
         const truncatedNote = await waitFor(async () => {
@@ -3398,7 +3551,7 @@ async function main() {
         servers.state.forceTruncated = false;
         await page.evaluate(`(async () => {
           const channel = new window.BroadcastChannel('jiratack-pins-v1');
-          channel.postMessage({ type: 'pins-changed', canvasName: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
+          channel.postMessage({ type: 'pins-changed', canvasId: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
           channel.close();
         })();`);
         await waitFor(async () => {
@@ -3430,7 +3583,7 @@ async function main() {
         const fetchesBeforeDone = servers.state.calls.filter((c) => c === 'getPinsForCanvasAndUrl').length;
         await page.evaluate(`(async () => {
           const channel = new window.BroadcastChannel('jiratack-pins-v1');
-          channel.postMessage({ type: 'pins-changed', canvasName: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
+          channel.postMessage({ type: 'pins-changed', canvasId: window.__jiratackActiveCanvas, url: window.location.href, at: Date.now() });
           channel.close();
         })();`);
         const doneDelivered = await waitFor(async () => {
@@ -4164,11 +4317,17 @@ async function main() {
         const pinControl = JSON.parse(await page.evaluate(`(() => {
           const button = document.querySelector('.jiratack-pinmode-toggle');
           const hint = document.querySelector('.jiratack-pinmode-hint');
+          const row = document.querySelector('.jiratack-pinmode');
+          const help = document.querySelector('.jiratack-pinmode-help');
+          const tip = document.querySelector('.jiratack-pinmode-tooltip');
           return JSON.stringify({
             label: button ? button.textContent : null,
             hint: hint ? hint.textContent : null,
             hintSize: hint ? getComputedStyle(hint).fontSize : null,
-            hintBackground: hint ? getComputedStyle(hint).backgroundColor : null,
+            rowBackground: row ? getComputedStyle(row).backgroundColor : null,
+            rowDisplay: row ? getComputedStyle(row).display : null,
+            helpLabel: help ? help.getAttribute('aria-label') : null,
+            tooltip: tip ? tip.textContent : '',
             background: button ? getComputedStyle(button).backgroundColor : null,
             pressed: button ? button.getAttribute('aria-pressed') : null,
           });
@@ -4176,15 +4335,45 @@ async function main() {
         record(
           'form: the capture control is New Pin with directions',
           pinControl.label === 'New Pin'
-            && /Click an element to pin it, or select text to suggest an edit/.test(pinControl.hint || '')
+            && /Pin an element, or select text to suggest an edit/.test(pinControl.hint || '')
             && pinControl.pressed === 'false',
           JSON.stringify(pinControl),
         );
         record(
-          'form: the New Pin directions are prominent',
-          parseFloat(pinControl.hintSize || '0') >= 12
-            && pinControl.hintBackground !== 'rgba(0, 0, 0, 0)',
-          JSON.stringify({ size: pinControl.hintSize, background: pinControl.hintBackground }),
+          'form: the New Pin directions share one shaded row',
+          parseFloat(pinControl.hintSize || '0') >= 13
+            && pinControl.rowDisplay === 'flex'
+            && pinControl.rowBackground !== 'rgba(0, 0, 0, 0)',
+          JSON.stringify({
+            size: pinControl.hintSize,
+            display: pinControl.rowDisplay,
+            background: pinControl.rowBackground,
+          }),
+        );
+        record(
+          'form: the pin help explains Enter and the native select limit',
+          pinControl.helpLabel === 'How pinning works'
+            && /press Enter/.test(pinControl.tooltip || '')
+            && /Native select options/.test(pinControl.tooltip || ''),
+          JSON.stringify({ label: pinControl.helpLabel, tooltip: pinControl.tooltip }),
+        );
+        const helpTip = JSON.parse(await page.evaluate(`(() => {
+          const help = document.querySelector('.jiratack-pinmode-help');
+          const tip = document.querySelector('.jiratack-pinmode-tooltip');
+          if (!help || !tip) return JSON.stringify({ ok: false });
+          help.focus();
+          const state = {
+            ok: true,
+            shown: getComputedStyle(tip).display !== 'none',
+            expanded: help.getAttribute('aria-expanded') === 'true',
+          };
+          help.blur();
+          return JSON.stringify(state);
+        })()`));
+        record(
+          'form: the pin help tooltip opens on keyboard focus',
+          helpTip.ok === true && helpTip.shown === true && helpTip.expanded === true,
+          JSON.stringify(helpTip),
         );
 
         const pinMode = await pointFor('.jiratack-pinmode-toggle');
@@ -5242,16 +5431,113 @@ async function main() {
         );
         record('text: the reopened switch still previews the change', reloadPreview === true, String(reloadPreview));
 
-        // --- New Pin must not swallow a text selection (D36/D38) --------------
-        const armed = await page.evaluate(`(() => {
+        // --- New Pin owns the page while armed (D96) -------------------------
+        const pressEscape = async () => {
+          await page.send('Input.dispatchKeyEvent', {
+            type: 'keyDown', key: 'Escape', code: 'Escape',
+            windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27,
+          });
+          await page.send('Input.dispatchKeyEvent', {
+            type: 'keyUp', key: 'Escape', code: 'Escape',
+            windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27,
+          });
+          await sleep(250);
+        };
+
+        // Clear any pill left over from the earlier text-change flow before
+        // asserting that the shield itself blocks selection.
+        await pressEscape();
+
+        const armed = JSON.parse(await page.evaluate(`(() => {
           const btn = document.querySelector('.jiratack-pinmode-toggle');
           if (!btn) return null;
+          const selection = window.getSelection();
+          if (selection) selection.removeAllRanges();
           btn.click();
+          const shield = document.querySelector('.jiratack-pin-shield');
+          const hint = document.querySelector('.jiratack-pinmode-hint');
+          return JSON.stringify({
+            pressed: btn.getAttribute('aria-pressed'),
+            shield: !!shield,
+            firstChild: !!(shield && shield.parentElement && shield.parentElement.firstElementChild === shield),
+            hint: hint ? hint.textContent : null,
+          });
+        })()`));
+        record('text: New Pin can be armed from the header', armed.pressed === 'true', JSON.stringify(armed));
+        record(
+          'pin: armed New Pin covers the page with a shield below the sidebar',
+          armed.shield === true && armed.firstChild === true,
+          JSON.stringify({ shield: armed.shield, firstChild: armed.firstChild }),
+        );
+        record(
+          'pin: the armed hint explains Enter and Esc',
+          /press Enter/.test(armed.hint || '') && /Esc cancels/.test(armed.hint || ''),
+          String(armed.hint),
+        );
+
+        // A page link must receive no click: the shield places a pin instead.
+        const linkPoint = await pointFor('#links a[href="/plain"]');
+        const pathBefore = await page.evaluate('location.pathname');
+        if (linkPoint.ok) await clickAt(linkPoint);
+        const linkPin = await waitFor(() => page.evaluate(`(() => {
+          const card = document.querySelector('.jiratack-capture-popover[data-kind="pin"]');
+          return card ? true : null;
+        })()`), { timeout: 10000 });
+        const pathAfter = await page.evaluate('location.pathname');
+        record(
+          'pin: an armed click on a page link pins it instead of navigating',
+          pathBefore === pathAfter && linkPin === true,
+          JSON.stringify({ before: pathBefore, after: pathAfter, pin: linkPin }),
+        );
+        await pressEscape();
+
+        // Enter pins the hovered element without clicking it, so an open
+        // custom menu stays open and the option can be targeted.
+        const armedForEnter = await page.evaluate(`(() => {
+          const btn = document.querySelector('.jiratack-pinmode-toggle');
+          if (!btn) return false;
+          if (btn.getAttribute('aria-pressed') !== 'true') btn.click();
           return btn.getAttribute('aria-pressed') === 'true';
         })()`);
-        record('text: New Pin can be armed from the header', armed === true, String(armed));
+        const enterPoint = await pointFor('#copy2');
+        if (enterPoint.ok) {
+          await page.send('Input.dispatchMouseEvent', {
+            type: 'mouseMoved', x: enterPoint.x, y: enterPoint.y, button: 'none', buttons: 0,
+          });
+          await sleep(100);
+          await page.send('Input.dispatchKeyEvent', {
+            type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r',
+            windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13,
+          });
+          await page.send('Input.dispatchKeyEvent', {
+            type: 'keyUp', key: 'Enter', code: 'Enter',
+            windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13,
+          });
+        }
+        const enterPin = await waitFor(() => page.evaluate(`(() => {
+          const card = document.querySelector('.jiratack-capture-popover[data-kind="pin"]');
+          return card ? true : null;
+        })()`), { timeout: 10000 });
+        record(
+          'pin: Enter pins the element under the cursor without clicking',
+          armedForEnter === true && enterPoint.ok === true && enterPin === true,
+          JSON.stringify({ armed: armedForEnter, point: enterPoint.ok, pin: enterPin }),
+        );
+        await pressEscape();
 
-        if (armed && selectionPoints.ok) {
+        // Text selection is a New Pin-off gesture. With the shield up, a drag
+        // must not produce a native selection or the Suggest edit pill.
+        const rearmed = await page.evaluate(`(() => {
+          const btn = document.querySelector('.jiratack-pinmode-toggle');
+          if (!btn) return false;
+          if (btn.getAttribute('aria-pressed') !== 'true') btn.click();
+          const selection = window.getSelection();
+          if (selection) selection.removeAllRanges();
+          return btn.getAttribute('aria-pressed') === 'true';
+        })()`);
+        record('pin: New Pin can be re-armed after a capture', rearmed === true, String(rearmed));
+
+        if (rearmed && selectionPoints.ok) {
           await page.send('Input.dispatchMouseEvent', {
             type: 'mousePressed', x: selectionPoints.startX, y: selectionPoints.startY, button: 'left', clickCount: 1,
           });
@@ -5265,22 +5551,39 @@ async function main() {
             type: 'mouseReleased', x: selectionPoints.endX, y: selectionPoints.endY, button: 'left', clickCount: 1,
           });
           await sleep(500);
-          const pillStill = await page.evaluate("!!document.querySelector('.jiratack-suggest-pill')");
-          const pinComposer = await page.evaluate("(() => { return !!document.querySelector('.jiratack-capture-popover[data-kind=\"pin\"]'); })()");
+          const selectionState = JSON.parse(await page.evaluate(`(() => {
+            const selection = window.getSelection();
+            return JSON.stringify({
+              selected: selection ? String(selection).trim() : '',
+              pill: (() => {
+                const el = document.querySelector('.jiratack-suggest-pill');
+                return !!(el && el.style.display !== 'none');
+              })(),
+            });
+          })()`));
           record(
-            'text: arming New Pin does not swallow a text selection',
-            pillStill === true && pinComposer === false,
-            `pill=${pillStill}, pinComposer=${pinComposer}`,
+            'text: armed New Pin blocks page text selection',
+            selectionState.selected === '' && selectionState.pill === false,
+            JSON.stringify(selectionState),
           );
-          // Disarm so the remaining assertions start from a clean state.
-          await page.evaluate(`(() => {
-            const btn = document.querySelector('.jiratack-pinmode-toggle');
-            if (btn && btn.getAttribute('aria-pressed') === 'true') btn.click();
-          })()`);
-        } else if (armed === true) {
-          record('text: arming New Pin does not swallow a text selection', false, 'selection points missing');
+          // The release may also have placed a pin; close anything still open.
+          await pressEscape();
+        } else if (rearmed === true) {
+          record('text: armed New Pin blocks page text selection', false, 'selection points missing');
         }
+
+        // Selection still works with New Pin off: the earlier drag proved it,
+        // and disarming must hand the page back.
+        const disarmed = await page.evaluate(`(() => {
+          const btn = document.querySelector('.jiratack-pinmode-toggle');
+          if (!btn) return false;
+          if (btn.getAttribute('aria-pressed') === 'true') btn.click();
+          return btn.getAttribute('aria-pressed') === 'false'
+            && !document.querySelector('.jiratack-pin-shield');
+        })()`);
+        record('pin: disarming removes the shield and hands the page back', disarmed === true, String(disarmed));
       }
+
 
       page.close();
     }

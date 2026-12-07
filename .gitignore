@@ -24,6 +24,9 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
+# Local agent workspace
+.opencode/
+
 # Editors
 .vscode/*
 !.vscode/settings.json.example

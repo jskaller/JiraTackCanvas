@@ -1,25 +1,22 @@
 import crypto from 'node:crypto';
 import { kvsGet, kvsSet, kvsQueryAll, kvsDelete } from './kvs.js';
-import { canvasNameKeySuffix, normaliseCanvasName, findRecordByName } from './canvasNames.js';
+import { normaliseCanvasName } from './canvasNames.js';
 
 /**
  * Canvas registry (D42).
  *
- * A canvas used to be identified by its display name alone, which made renames
- * impossible and name collisions inevitable. Every canvas now has a stable
- * **key** — the seed ticket's key (`KAN-123`) when there is one, otherwise a
- * generated `c-xxxxxxxx`. The name is a label; every name a canvas has ever had
- * stays indexed so tickets written before a rename still resolve to it.
+ * A canvas is identified by its **key** — the seed ticket's key (`KAN-123`)
+ * when there is one, otherwise a generated `c-xxxxxxxx`. The name is a label:
+ * it changes on rename, it is never used to resolve a record, and it is only
+ * compared when refusing a duplicate label.
  *
- *   canvas:<key>            → { key, name, names, folder, createdAt, createdBy, archived }
- *   canvasName:<normalised> → <key>
+ *   canvas:<key> → { key, name, names, folder, createdAt, createdBy, archived }
  *
- * Ticket metadata keeps `pin.canvas` (the name at capture time) and gains
- * `pin.canvasId` (the key) for everything written from now on.
+ * Ticket metadata keeps `pin.canvas` (the label at capture time, for humans)
+ * and `pin.canvasId` (the key, the identity).
  */
 
 const RECORD_PREFIX = 'canvas:';
-const NAME_PREFIX = 'canvasName:';
 const RECORD_VERSION = 1;
 
 // Card previews are data URLs (~40–90 KB each), so they cannot ride in the
@@ -37,13 +34,22 @@ const REGISTRY_STAMP_KEY = 'canvasRegistryStamp';
 const REGISTRY_CACHE_KEY = 'canvasRegistryCache';
 const REGISTRY_CACHE_MAX_CHARS = 120000;
 
+/**
+ * A stamp is opaque and unique per write. A millisecond timestamp is not:
+ * two writes in the same millisecond produced the same stamp, so the cached
+ * launcher snapshot looked current and a new canvas stayed invisible.
+ */
+function newStamp() {
+  return `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+}
+
 /** Changes whenever a canvas record is written or deleted. */
 export async function readRegistryStamp() {
   try {
     const value = await kvsGet(REGISTRY_STAMP_KEY);
-    return typeof value === 'number' ? value : 0;
+    return typeof value === 'string' ? value : '';
   } catch (e) {
-    return 0;
+    return '';
   }
 }
 
@@ -57,7 +63,7 @@ export async function invalidateRegistrySnapshot() {
 
 async function bumpRegistryStamp() {
   try {
-    await kvsSet(REGISTRY_STAMP_KEY, Date.now());
+    await kvsSet(REGISTRY_STAMP_KEY, newStamp());
   } catch (e) {
     // A stale launcher cache only delays a new canvas by one open.
   }
@@ -65,8 +71,8 @@ async function bumpRegistryStamp() {
 
 /**
  * The launcher's registry, stripped of preview data and filed under a stamp.
- * Returns `{ records: Map, nameIndex: Map }`, or null when absent, stale, or too
- * large to have been cached.
+ * Returns `{ records: Map }`, or null when absent, stale, or too large to have
+ * been cached.
  */
 export async function loadRegistrySnapshot() {
   try {
@@ -76,14 +82,13 @@ export async function loadRegistrySnapshot() {
     if (cached.stamp !== stamp) return null;
     return {
       records: new Map(cached.records.map((record) => [record.key, record])),
-      nameIndex: new Map(Array.isArray(cached.index) ? cached.index : []),
     };
   } catch (e) {
     return null;
   }
 }
 
-export async function saveRegistrySnapshot(records, nameIndex) {
+export async function saveRegistrySnapshot(records) {
   const stamp = await readRegistryStamp();
   const payload = {
     stamp,
@@ -94,7 +99,6 @@ export async function saveRegistrySnapshot(records, nameIndex) {
       folder: record.folder || null,
       archived: record.archived === true,
     })),
-    index: [...nameIndex.entries()],
   };
   try {
     if (JSON.stringify(payload).length > REGISTRY_CACHE_MAX_CHARS) {
@@ -112,14 +116,14 @@ export async function saveRegistrySnapshot(records, nameIndex) {
 export async function readPreviewStamp() {
   try {
     const value = await kvsGet(PREVIEW_STAMP_KEY);
-    return typeof value === 'number' ? value : 0;
+    return typeof value === 'string' ? value : '';
   } catch (e) {
-    return 0;
+    return '';
   }
 }
 
 async function bumpPreviewStamp() {
-  const next = Date.now();
+  const next = newStamp();
   try {
     await kvsSet(PREVIEW_STAMP_KEY, next);
   } catch (e) {
@@ -158,7 +162,7 @@ export async function savePreviewCache(previews, stamp) {
   }
 }
 
-export { normaliseCanvasName, findRecordByName };
+export { normaliseCanvasName };
 
 export function generatedCanvasKey(name) {
   const digest = crypto.createHash('sha1').update(String(name)).digest('hex');
@@ -174,40 +178,6 @@ export function canvasRecordKey(key) {
  * free text and characters such as `+` are rejected by the store, which is how
  * a canvas silently ended up with no index row.
  */
-export function canvasNameIndexKey(name) {
-  return `${NAME_PREFIX}${canvasNameKeySuffix(name)}`;
-}
-
-/** The pre-5.87 shape (`canvasName:<normalised name>`), read-only now. */
-export function legacyCanvasNameIndexKey(name) {
-  return `${NAME_PREFIX}${normaliseCanvasName(name)}`;
-}
-
-const LEGACY_INDEX_KEY = /^canvasName:[a-zA-Z0-9:._\s#-]+$/;
-
-/**
- * Read an index entry in either shape. New rows hold `{ name, canvasKey }`;
- * legacy rows hold the key string under the raw name.
- */
-async function readNameIndexEntry(name) {
-  const keys = [canvasNameIndexKey(name)];
-  const legacy = legacyCanvasNameIndexKey(name);
-  if (legacy !== keys[0] && LEGACY_INDEX_KEY.test(legacy)) keys.push(legacy);
-
-  for (const key of keys) {
-    let value;
-    try {
-      value = await kvsGet(key);
-    } catch (e) {
-      continue;
-    }
-    if (!value) continue;
-    if (typeof value === 'string') return { canvasKey: value, via: key };
-    if (value && typeof value.canvasKey === 'string') return { canvasKey: value.canvasKey, via: key };
-  }
-  return null;
-}
-
 export async function readCanvasRecord(key) {
   if (!key) return null;
   try {
@@ -236,17 +206,6 @@ async function writeCanvasRecord(record) {
   };
   await kvsSet(canvasRecordKey(next.key), next);
   await bumpRegistryStamp();
-  // Every historical name points at the same key, so renaming never orphans
-  // the tickets written before it.
-  for (const name of names) {
-    try {
-      await kvsSet(canvasNameIndexKey(name), { name, canvasKey: next.key });
-    } catch (e) {
-      // Previously swallowed: a rejected key (a name containing `+`) left the
-      // canvas unindexed with no trace. Log it; the repair action fixes it.
-      console.error('[JiraTack] Canvas name index write failed for', next.key, e && e.message ? e.message : e);
-    }
-  }
   return next;
 }
 
@@ -255,40 +214,12 @@ export async function ensureCanvasRecord({ name, seedKey, createdBy, folder, tar
   const trimmed = String(name || '').trim();
   if (!trimmed) return null;
 
-  // The canvas id a client sends is sometimes the stable key (the launcher
-  // lists canvases by key) and sometimes the label. Resolving only the label
-  // used to create a second record named "c-…", orphaning the real one — which
-  // is how a stored preview could never reach the card.
-  if (/^c-[a-f0-9]{6,}$/i.test(trimmed)) {
-    const byKey = await readCanvasRecord(trimmed);
-    if (byKey) return { record: byKey, created: false };
-  }
-
-  try {
-    const entry = await readNameIndexEntry(trimmed);
-    if (entry) {
-      const existing = await readCanvasRecord(entry.canvasKey);
-      if (existing) return { record: existing, created: false };
-    }
-  } catch (e) {
-    // Fall through and create a record; the caller's operation is more
-    // important than the index read.
-  }
-
   const key = String(seedKey || '').trim() || generatedCanvasKey(trimmed);
 
-  // Legacy canvases are keyed by a hash of the name, so the key may already be
-  // taken by the record this name belongs to. Reuse it rather than overwriting
-  // the record (which would drop its folder and card preview).
+  // The key is the identity: if a record already exists there, it is this
+  // canvas, whatever label was passed.
   const existingAtKey = await readCanvasRecord(key);
-  if (existingAtKey) {
-    try {
-      await kvsSet(canvasNameIndexKey(trimmed), { name: trimmed, canvasKey: existingAtKey.key });
-    } catch (e) {
-      // The index is repaired by the repair action or the next aggregate pass.
-    }
-    return { record: existingAtKey, created: false };
-  }
+  if (existingAtKey) return { record: existingAtKey, created: false };
 
   const record = {
     version: RECORD_VERSION,
@@ -297,7 +228,7 @@ export async function ensureCanvasRecord({ name, seedKey, createdBy, folder, tar
     names: [trimmed],
     folder: folder || null,
     // The page this canvas was created for. `Open canvas` uses it instead of
-    // guessing from the ticket list; older records have none and fall back.
+    // guessing from the ticket list; null when the canvas had no URL.
     targetUrl: typeof targetUrl === 'string' && targetUrl ? targetUrl : null,
     createdAt: Date.now(),
     createdBy: createdBy || null,
@@ -311,17 +242,17 @@ export async function ensureCanvasRecord({ name, seedKey, createdBy, folder, tar
   }
 }
 
-export async function findCanvasKeyForName(name) {
-  const trimmed = String(name || '').trim();
-  if (!trimmed) return null;
-  const entry = await readNameIndexEntry(trimmed);
-  if (entry && entry.canvasKey) return entry.canvasKey;
-  // Callers pass whichever id they hold: a label or a stable key.
-  if (/^c-[a-f0-9]{6,}$/i.test(trimmed)) {
-    const record = await readCanvasRecord(trimmed);
-    if (record) return record.key;
-  }
-  return null;
+/** The key of the live canvas carrying this label, or null. */
+export async function findCanvasKeyByLabel(name) {
+  const target = normaliseCanvasName(name);
+  if (!target) return null;
+  const records = await loadCanvasRecords();
+  const match = [...records.values()].find((candidate) => (
+    candidate
+    && candidate.archived !== true
+    && normaliseCanvasName(candidate.name) === target
+  ));
+  return match ? match.key : null;
 }
 
 /** Rename the label. Historical names stay indexed. */
@@ -333,8 +264,12 @@ export async function renameCanvasRecord(key, newName) {
   if (!trimmed) return { ok: false, reason: 'BAD_NAME' };
 
   try {
-    const entry = await readNameIndexEntry(trimmed);
-    if (entry && entry.canvasKey !== key) return { ok: false, reason: 'NAME_TAKEN', owner: entry.canvasKey };
+    const records = await loadCanvasRecords();
+    const clash = [...records.values()].find((candidate) => (
+      candidate.key !== key
+      && String(candidate.name || '').trim().toLowerCase() === trimmed.toLowerCase()
+    ));
+    if (clash) return { ok: false, reason: 'NAME_TAKEN', owner: clash.key };
   } catch (e) {
     // Proceed; a duplicate label is recoverable, a failed rename is not.
   }
@@ -350,8 +285,8 @@ export async function setCanvasFolder(key, folder) {
 }
 
 /**
- * Attach one shared style guide (D91). Setting `null` detaches, and drops the
- * legacy inline blob so a detached canvas cannot silently fall back to it.
+ * Attach one shared style guide (D91). Setting `null` detaches; there is no
+ * inline guide and no fallback, so a detached canvas has none.
  */
 export async function setCanvasStyleGuideId(key, styleGuideId) {
   const record = await readCanvasRecord(key);
@@ -470,23 +405,3 @@ export async function loadCanvasRecords({ max = 2000 } = {}) {
 }
 
 /** Normalised name → key, one paged query. */
-export async function loadCanvasNameIndex({ max = 5000 } = {}) {
-  const map = new Map();
-  try {
-    const entries = await kvsQueryAll(NAME_PREFIX, { max, pageSize: 50 });
-    entries.forEach((row) => {
-      if (!row || !row.key) return;
-      const suffix = String(row.key).slice(NAME_PREFIX.length);
-      const value = row.value;
-      if (typeof value === 'string') {
-        // Legacy row: the suffix is the normalised name.
-        map.set(suffix, value);
-      } else if (value && typeof value.canvasKey === 'string' && typeof value.name === 'string') {
-        map.set(normaliseCanvasName(value.name), value.canvasKey);
-      }
-    });
-  } catch (e) {
-    // ignore
-  }
-  return map;
-}

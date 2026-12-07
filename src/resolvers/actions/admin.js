@@ -10,17 +10,13 @@ import { resolveWebtriggerUrls } from '../../lib/webtriggerUrls.js';
 import { createSeedTicket } from '../../lib/canvas.js';
 import { isGeneratedCanvasKey } from '../../lib/canvasIdentity.js';
 import { setSeedTicketArchived, deleteSeedTicket } from '../../lib/canvasTickets.js';
-import { invalidateCanvasSummary, patchCanvasSummary } from './dashboard.js';
+import { emptyCanvasSummary, patchCanvasSummary } from './dashboard.js';
 import { prefillConfigKey, normalizePrefillFields, readCanvasPrefill } from '../../lib/fieldPrefill.js';
 import {
-  canvasNameIndexKey,
   clearCanvasThumbnail,
   invalidateRegistrySnapshot,
-  legacyCanvasNameIndexKey,
   deleteCanvasRecord,
-  loadCanvasNameIndex,
   loadCanvasRecords,
-  normaliseCanvasName,
   readCanvasRecord,
   renameCanvasRecord,
   setCanvasArchived,
@@ -45,7 +41,7 @@ import { createInvite } from '../../lib/invites.js';
 import { tokenReference } from '../../lib/tokenRef.js';
 import { isJiraAdmin, requireAdmin } from '../../lib/access.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
-import { canvasIdsFromPayload, findCanvasKeyInMaps, resolveCanvas } from '../../lib/canvasIdentity.js';
+import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
 import { SDK_VERSION } from '../../lib/version.js';
 import {
   addDictionaryWord,
@@ -56,6 +52,7 @@ import {
 import { readCanvasQaConfig, writeCanvasQaConfig } from '../../lib/qaCanvasConfig.js';
 import { listAllPacks, deleteGlossary, saveGlossary } from '../../lib/qaGlossaries.js';
 import { selectableLanguages } from '../../shared/languages.js';
+import { DICTIONARY_CATALOGUE, dictionaryCatalogueEntry } from '../../shared/dictionaryCatalogue.js';
 
 const CANVAS_TOKEN_TTL_SECONDS = 2592000;
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
@@ -94,16 +91,38 @@ function canvasKeyOf(payload) {
   return payload && typeof payload.canvasKey === 'string' ? payload.canvasKey.trim() : '';
 }
 
+/** Bundled languages plus the installation's permanent downloads (D94). */
+function installedLanguageOptions(config) {
+  const bundled = selectableLanguages().map((language) => ({ ...language, bundled: true }));
+  const installed = Array.isArray(config && config.qaInstalledLanguages)
+    ? config.qaInstalledLanguages.filter((code) => typeof code === 'string')
+    : [];
+  const extra = installed
+    .map((code) => dictionaryCatalogueEntry(code))
+    .filter(Boolean)
+    .map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      nativeName: entry.nativeName,
+      bundled: false,
+    }));
+  return bundled.concat(extra);
+}
+
 /**
  * QA settings: the installation-wide objects, with no canvas in the picture.
  *
- * Custom Terms, language packs and the sector catalogue are shared by every
+ * Custom Terms, dictionaries and the sector catalogue are shared by every
  * canvas, so they are edited here and only *applied* on a canvas.
  */
 export async function getQaSettings(context) {
   const denied = await requireQaOrAdmin(context, 'Only Jira admins or the QA team can open QA settings.');
   if (denied) return denied;
 
+  const config = await getInstallationConfig();
+  const installedLanguages = Array.isArray(config.qaInstalledLanguages)
+    ? config.qaInstalledLanguages
+    : [];
   const [words, allPacks, guides, usage] = await Promise.all([
     readDictionary(),
     listAllPacks(),
@@ -114,16 +133,67 @@ export async function getQaSettings(context) {
     ok: true,
     data: {
       words,
-      // Generated from the shared registry (D79): the admin uploads no longer
-      // exist, so this list cannot drift from what the build ships.
-      languages: selectableLanguages(),
+      languages: installedLanguageOptions(config),
+      installedLanguages,
+      dictionaryCatalogue: DICTIONARY_CATALOGUE,
       packs: allPacks,
       styleGuides: guides.map((guide) => ({ ...guide, usedBy: usage.get(guide.id) || 0 })),
     },
   };
 }
 
-/** The canvas page's view of Custom Terms: the list plus this canvas's switch. */
+/** Install or remove permanent dictionaries for the whole installation (D94). */
+export async function setQaInstalledLanguages(context, payload) {
+  const denied = await requireAdmin(context, 'Only Jira admins can install dictionaries.');
+  if (denied) return denied;
+
+  const raw = Array.isArray(payload && payload.languages) ? payload.languages : null;
+  if (!raw) return errorResult('BAD_REQUEST', 'languages must be an array of dictionary codes.');
+
+  const next = [];
+  for (const value of raw) {
+    const code = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    if (!code) continue;
+    const entry = dictionaryCatalogueEntry(code);
+    if (!entry) return errorResult('BAD_REQUEST', `${code} is not an available dictionary.`);
+    if (!next.includes(entry.id)) next.push(entry.id);
+  }
+
+  const config = await getInstallationConfig();
+  const current = Array.isArray(config.qaInstalledLanguages) ? config.qaInstalledLanguages : [];
+  const removed = current.filter((code) => !next.includes(code));
+  if (removed.length > 0) {
+    // A canvas that explicitly selects a language must not lose its dictionary
+    // underneath it. Auto is not a selection: pages simply prompt again.
+    const records = await loadCanvasRecords();
+    for (const record of records.values()) {
+      const qa = await readCanvasQaConfig(record.key);
+      if (removed.includes(qa.language)) {
+        const entry = dictionaryCatalogueEntry(qa.language);
+        return errorResult(
+          'VALIDATION_ERROR',
+          `${entry ? entry.name : qa.language} is still selected on ${record.name}. `
+          + 'Choose another language on that canvas before removing the dictionary.',
+        );
+      }
+    }
+  }
+
+  const written = await mutateInstallationConfig((draft) => ({
+    ...draft,
+    qaInstalledLanguages: next,
+  }));
+  return {
+    ok: true,
+    data: {
+      installedLanguages: Array.isArray(written.qaInstalledLanguages) ? written.qaInstalledLanguages : [],
+    },
+  };
+}
+
+/**
+ * The canvas page's view of Custom Terms: the list plus this canvas's switch.
+ */
 export async function getCanvasQaTerms(context, payload) {
   const canvasKey = canvasKeyOf(payload);
   if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
@@ -147,7 +217,7 @@ export async function getCanvasQaTerms(context, payload) {
       updatedAt: config.updatedAt,
       words,
       language: config.language,
-      languages: selectableLanguages(),
+      languages: installedLanguageOptions(await getInstallationConfig()),
       styleGuideId: (record && record.styleGuideId) || null,
       styleGuides: guides.map((guide) => ({ id: guide.id, name: guide.name })),
       packs: (await listAllPacks()).map((pack) => ({ ...pack, enabled: enabledPacks.has(pack.id) })),
@@ -168,7 +238,6 @@ export async function setCanvasQaTermsEnabled(context, payload) {
     { by: (context && (context.accountId || context.userId)) || null },
   );
   if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');
-  await invalidateCanvasSummary(context && context.accountId);
   return { ok: true, data: { enabled: written.customTerms, updatedBy: written.updatedBy } };
 }
 
@@ -180,9 +249,10 @@ export async function setCanvasQaLanguage(context, payload) {
   if (denied) return denied;
 
   const requested = payload && typeof payload.language === 'string' ? payload.language.trim() : '';
-  // Only languages this build ships (D79). Customer-uploaded packs are gone, so
-  // the list is generated from the shared registry and cannot drift from it.
-  const known = selectableLanguages().some((language) => language.id === requested);
+  // Bundled languages and the installation's permanent downloads (D94). A
+  // temporary, per-page download never changes a canvas.
+  const installed = await getInstallationConfig();
+  const known = installedLanguageOptions(installed).some((language) => language.id === requested);
   if (requested !== 'auto' && !known) {
     return errorResult('BAD_REQUEST', 'That language is not available.');
   }
@@ -193,7 +263,6 @@ export async function setCanvasQaLanguage(context, payload) {
     { by: (context && (context.accountId || context.userId)) || null },
   );
   if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');
-  await invalidateCanvasSummary(context && context.accountId);
   return { ok: true, data: { language: written.language } };
 }
 
@@ -239,7 +308,6 @@ export async function setCanvasQaPacks(context, payload) {
     { by: (context && (context.accountId || context.userId)) || null },
   );
   if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');
-  await invalidateCanvasSummary(context && context.accountId);
   return { ok: true, data: { packs: written.packs } };
 }
 
@@ -338,12 +406,12 @@ export async function listTextFields(context) {
  * happily resolves the same canvas.
  */
 async function canvasFromPayload(payload) {
-  return resolveCanvas(canvasIdsFromPayload(payload), { scan: true });
+  return resolveCanvas(canvasIdsFromPayload(payload));
 }
 
 /**
  * The canvas's stored pre-fills, plus its label and whether it can be renamed.
- * Reads by key (D42); a pre-key canvas resolves through the name index.
+ * Reads by key (D42).
  */
 export async function getCanvasConfig(context, payload) {
   const denied = await requireAdmin(context, 'Only Jira admins can configure canvases.');
@@ -360,7 +428,7 @@ export async function getCanvasConfig(context, payload) {
       ok: true,
       data: {
         canvasKey,
-        canvasName: record ? record.name : (payload && payload.canvasName) || canvasKey,
+        canvasName: record ? record.name : canvasKey,
         thumbnailCaptured: Boolean(record && record.thumbnailVersion === 2 && record.thumbnail),
         thumbnailNote: (record && record.thumbnailNote) || null,
         prefillFields: readCanvasPrefill(stored),
@@ -404,8 +472,8 @@ export async function setCanvasConfig(context, payload) {
 }
 
 /**
- * Rename a canvas label (D42). The key never changes, and every previous name
- * stays indexed, so tickets written before the rename still resolve.
+ * Rename a canvas label (D42). The key never changes, so tickets keep pointing
+ * at the same canvas; the old label survives only as history.
  */
 export async function renameCanvas(context, payload) {
   const denied = await requireAdmin(context, 'Only Jira admins can rename canvases.');
@@ -428,7 +496,21 @@ export async function renameCanvas(context, payload) {
       return errorResult('BAD_REQUEST', 'That name cannot be used.');
     }
 
-    await invalidateCanvasSummary(context && context.accountId);
+    await patchCanvasSummary(context && context.accountId, (snapshot) => {
+      if (!Array.isArray(snapshot.canvases)) return null;
+      return {
+        ...snapshot,
+        canvases: snapshot.canvases.map((canvas) => (
+          canvas.canvasKey === canvasKey
+            ? {
+              ...canvas,
+              canvasName,
+              names: Array.from(new Set([...(Array.isArray(canvas.names) ? canvas.names : []), canvasName])),
+            }
+            : canvas
+        )),
+      };
+    });
     return { ok: true, data: { canvasKey, canvasName } };
   } catch (e) {
     return errorResult('INTERNAL', e && e.message ? e.message : String(e));
@@ -548,7 +630,6 @@ export async function setCanvasStyleGuide(context, payload) {
   try {
     const updated = await setCanvasStyleGuideId(canvasKey, styleGuideId);
     if (!updated) return errorResult('NOT_FOUND', 'That canvas is not known.');
-    await invalidateCanvasSummary(context && context.accountId);
     return { ok: true, data: { canvasKey, styleGuideId } };
   } catch (e) {
     return errorResult('INTERNAL', e && e.message ? e.message : String(e));
@@ -635,285 +716,7 @@ export async function clearCanvasPreview(context, payload) {
   const canvasKey = resolved.key;
   try {
     await clearCanvasThumbnail(canvasKey);
-    await invalidateCanvasSummary(context && context.accountId);
     return { ok: true, data: { canvasKey } };
-  } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
-  }
-}
-
-/**
- * Registry health (D42). Legacy data is otherwise invisible: a missing
- * `canvasName:` row, a ticket with no `canvasId`, or a preview still in the
- * pre-5.72 key can only be guessed at. This reports what is actually there, so
- * the remaining fallbacks can be deleted on evidence instead of hope.
- */
-export async function registryHealth(context) {
-  const denied = await requireAdmin(context, 'Only Jira admins can inspect the canvas registry.');
-  if (denied) return denied;
-
-  try {
-    const records = await loadCanvasRecords();
-    const nameIndex = await loadCanvasNameIndex();
-
-    const orphanIndexRows = [];
-    for (const [name, key] of nameIndex) {
-      if (!records.has(key)) orphanIndexRows.push({ name, canvasKey: key });
-    }
-
-    const unindexedCanvases = [];
-    const duplicateLabels = [];
-    const labelsSeen = new Map();
-    let previewsCaptured = 0;
-    let previewsMissing = 0;
-
-    for (const record of records.values()) {
-      const missing = (record.names || []).filter((name) => !nameIndex.has(normaliseCanvasName(name)));
-      if (missing.length > 0) unindexedCanvases.push({ canvasKey: record.key, names: missing });
-
-      const label = normaliseCanvasName(record.name);
-      if (labelsSeen.has(label)) {
-        const first = labelsSeen.get(label);
-        const existing = duplicateLabels.find((entry) => entry.label === label);
-        const recordEntry = { canvasKey: record.key, name: record.name, ticketCount: 0 };
-        if (existing) existing.records.push(recordEntry);
-        else {
-          duplicateLabels.push({
-            label,
-            name: record.name,
-            records: [{ canvasKey: first, name: record.name, ticketCount: 0 }, recordEntry],
-          });
-        }
-      } else {
-        labelsSeen.set(label, record.key);
-      }
-
-      if (record.thumbnailVersion === 2 && record.thumbnail) previewsCaptured += 1;
-      else previewsMissing += 1;
-    }
-
-
-    // Tickets: the ones the registry cannot place are the ones keeping the
-    // name-based fallbacks alive.
-    const tickets = { scanned: 0, withoutCanvasId: 0, unresolved: 0, withoutCanvasIdSamples: [], unresolvedSamples: [], counts: new Map() };
-    const jql = 'labels = "jiratack" ORDER BY created DESC';
-    const PAGE_SIZE = 100;
-    const MAX_SCANNED = 2000;
-    let nextPageToken = null;
-
-    do {
-      const body = {
-        jql,
-        fields: ['project'],
-        properties: [METADATA_PROPERTY_KEY],
-        maxResults: PAGE_SIZE,
-      };
-      if (nextPageToken) body.nextPageToken = nextPageToken;
-
-      const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        return errorResult('INTERNAL', `Jira search failed with HTTP ${res.status}.`);
-      }
-
-      const data = await res.json();
-      const issues = (data && data.issues) || [];
-      for (const issue of issues) {
-        const metadata = metadataFromIssue(issue);
-        if (!metadata) continue;
-        tickets.scanned += 1;
-
-        const pin = metadata.pin || {};
-        if (!pin.canvasId) {
-          tickets.withoutCanvasId += 1;
-          if (tickets.withoutCanvasIdSamples.length < 5) {
-            tickets.withoutCanvasIdSamples.push({ key: issue.key, canvasName: pin.canvas || null });
-          }
-          continue;
-        }
-
-        const resolvedKey = findCanvasKeyInMaps(
-          { canvasKey: pin.canvasId, canvasName: pin.canvas },
-          records,
-          nameIndex,
-        );
-        if (resolvedKey) {
-          // Count by the resolved key, not by the label: a ticket can resolve
-          // here through `pin.canvasId` while its `pin.canvas` is an older name.
-          tickets.counts.set(resolvedKey, (tickets.counts.get(resolvedKey) || 0) + 1);
-        }
-        if (!resolvedKey) {
-          tickets.unresolved += 1;
-          if (tickets.unresolvedSamples.length < 5) {
-            tickets.unresolvedSamples.push({
-              key: issue.key,
-              canvasName: pin.canvas || null,
-              canvasId: pin.canvasId,
-            });
-          }
-        }
-      }
-
-      nextPageToken = data && !data.isLast ? data.nextPageToken : null;
-      if (!nextPageToken || issues.length === 0) break;
-    } while (tickets.scanned < MAX_SCANNED);
-
-    for (const entry of duplicateLabels) {
-      for (const recordEntry of entry.records) {
-        recordEntry.ticketCount = tickets.counts.get(recordEntry.canvasKey) || 0;
-      }
-    }
-
-    return {
-      ok: true,
-      data: {
-        canvases: records.size,
-        nameIndexRows: nameIndex.size,
-        orphanIndexRows: orphanIndexRows.length,
-        unindexedCanvases: unindexedCanvases.length,
-        duplicateLabels: duplicateLabels.length,
-        previews: { captured: previewsCaptured, missing: previewsMissing },
-        tickets: {
-          scanned: tickets.scanned,
-          withoutCanvasId: tickets.withoutCanvasId,
-          unresolved: tickets.unresolved,
-        },
-        samples: {
-          orphanIndexRows: orphanIndexRows.slice(0, 5),
-          unindexedCanvases: unindexedCanvases.slice(0, 5),
-          duplicateLabels: duplicateLabels.slice(0, 5),
-          withoutCanvasId: tickets.withoutCanvasIdSamples,
-          unresolved: tickets.unresolvedSamples,
-        },
-      },
-    };
-  } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
-  }
-}
-
-/**
- * Index every name a record has ever had. Only missing rows are written, and a
- * name already owned by a different existing record is left alone, so this is
- * safe to run repeatedly. It cannot repair a ticket that has no canvas key —
- * that needs the metadata pass, not the index.
- */
-export async function repairCanvasIndex(context) {
-  const denied = await requireAdmin(context, 'Only Jira admins can repair the canvas registry.');
-  if (denied) return denied;
-
-  try {
-    const records = await loadCanvasRecords();
-    const nameIndex = await loadCanvasNameIndex();
-    let repaired = 0;
-    let skipped = 0;
-
-    for (const record of records.values()) {
-      for (const name of record.names || []) {
-        const lookup = normaliseCanvasName(name);
-        if (nameIndex.get(lookup) === record.key) continue;
-        const owner = nameIndex.get(lookup);
-        if (owner && owner !== record.key && records.has(owner)) {
-          // Another live record owns this name; do not steal it.
-          skipped += 1;
-          continue;
-        }
-        await kvsSet(canvasNameIndexKey(name), { name, canvasKey: record.key });
-        nameIndex.set(lookup, record.key);
-        repaired += 1;
-      }
-    }
-
-    if (repaired > 0) await invalidateRegistrySnapshot();
-    return { ok: true, data: { canvases: records.size, repaired, skipped } };
-  } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
-  }
-}
-
-/**
- * Remove a duplicate registry record that no ticket points at.
- *
- * Deleting by name is wrong here: `deleteCanvas` marks the *name* deleted, which
- * would hide the real canvas too. This deletes one record by key, and only when
- * it is a duplicate (another live record carries the same label) and nothing
- * resolves to it.
- */
-export async function deleteStrayCanvasRecord(context, payload) {
-  const denied = await requireAdmin(context, 'Only Jira admins can remove a stray canvas record.');
-  if (denied) return denied;
-
-  const canvasKey = payload && typeof payload.canvasKey === 'string' ? payload.canvasKey.trim() : '';
-  if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
-
-  try {
-    const records = await loadCanvasRecords();
-    const record = records.get(canvasKey);
-    if (!record) return errorResult('NOT_FOUND', 'That canvas is not known.');
-
-    const label = normaliseCanvasName(record.name);
-    const siblings = [...records.values()].filter((other) => other.key !== canvasKey
-      && normaliseCanvasName(other.name) === label);
-    if (siblings.length === 0) {
-      return errorResult('VALIDATION_ERROR', 'That record is not a duplicate; only a duplicate can be removed here.');
-    }
-
-    const nameIndex = await loadCanvasNameIndex();
-    let ticketCount = 0;
-    let scanned = 0;
-    const jql = 'labels = "jiratack" ORDER BY created DESC';
-    let nextPageToken = null;
-    do {
-      const body = { jql, fields: ['project'], properties: [METADATA_PROPERTY_KEY], maxResults: 100 };
-      if (nextPageToken) body.nextPageToken = nextPageToken;
-      const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) return errorResult('INTERNAL', `Jira search failed with HTTP ${res.status}.`);
-      const data = await res.json();
-      const issues = (data && data.issues) || [];
-      for (const issue of issues) {
-        const metadata = metadataFromIssue(issue);
-        if (!metadata) continue;
-        const resolved = findCanvasKeyInMaps(
-          { canvasKey: metadata.pin && metadata.pin.canvasId, canvasName: metadata.pin && metadata.pin.canvas },
-          records,
-          nameIndex,
-        );
-        if (resolved === canvasKey) ticketCount += 1;
-      }
-      scanned += issues.length;
-      nextPageToken = data && !data.isLast ? data.nextPageToken : null;
-      if (!nextPageToken || issues.length === 0) break;
-    } while (ticketCount === 0 && scanned < 2000);
-
-    if (ticketCount > 0) {
-      return errorResult('CANVAS_NOT_EMPTY', 'Tickets still resolve to this record, so it is a canvas and cannot be removed here.', { ticketCount });
-    }
-
-    // Remove only the index rows this record owns; rows owned by the sibling stay.
-    for (const name of record.names || []) {
-      for (const key of [canvasNameIndexKey(name), legacyCanvasNameIndexKey(name)]) {
-        try {
-          const value = await kvsGet(key);
-          const owner = typeof value === 'string' ? value : (value && value.canvasKey);
-          if (owner === canvasKey) await kvsDelete(key);
-        } catch (e) {
-          // A leftover row is reported as orphaned, not fatal.
-        }
-      }
-    }
-
-    await kvsDelete(prefillConfigKey(canvasKey));
-    await deleteCanvasRecord(canvasKey);
-    await invalidateRegistrySnapshot();
-    await invalidateCanvasSummary(context && context.accountId);
-    return { ok: true, data: { canvasKey, canvasName: record.name } };
   } catch (e) {
     return errorResult('INTERNAL', e && e.message ? e.message : String(e));
   }
@@ -1025,12 +828,16 @@ async function computePermittedProjects(mode, canvasName) {
 export async function generateCanvasToken(context, payload) {
   await trackLicensedUser(context);
 
-  const canvasName = payload && payload.canvasName;
+  const requestedKey = payload && typeof payload.canvasKey === 'string' ? payload.canvasKey.trim() : '';
   const scope = payload && payload.scope;
 
-  if (typeof canvasName !== 'string' || canvasName.length < 1 || canvasName.length > 255) {
-    return errorResult('BAD_REQUEST', 'canvasName must be a string between 1 and 255 characters.');
+  if (!requestedKey) {
+    return errorResult('BAD_REQUEST', 'canvasKey is required.');
   }
+  const canvasRecordForToken = await readCanvasRecord(requestedKey);
+  if (!canvasRecordForToken) return errorResult('NOT_FOUND', 'That canvas is not known.');
+  const canvasName = canvasRecordForToken.name;
+  const canvasKey = canvasRecordForToken.key;
   if (scope !== 'create' && scope !== 'view') {
     return errorResult('BAD_REQUEST', 'scope must be "create" or "view".');
   }
@@ -1054,16 +861,22 @@ export async function generateCanvasToken(context, payload) {
   // Scope the bookmarklet to a selection of canvases (D43). 'all' keeps the
   // link current as canvases are added; a list freezes it and must be
   // regenerated to include new canvases.
-  let permittedCanvases = 'all';
-  if (payload && Array.isArray(payload.permittedCanvases)) {
-    const names = payload.permittedCanvases
-      .map((name) => (typeof name === 'string' ? name.trim() : ''))
+  let permittedCanvasKeys = 'all';
+  if (payload && Array.isArray(payload.permittedCanvasKeys)) {
+    const keys = payload.permittedCanvasKeys
+      .map((key) => (typeof key === 'string' ? key.trim() : ''))
       .filter(Boolean)
       .slice(0, 200);
-    if (names.length === 0) {
+    if (keys.length === 0) {
       return errorResult('VALIDATION_ERROR', 'Choose at least one canvas, or allow all canvases.');
     }
-    permittedCanvases = Array.from(new Set(names));
+    const unique = Array.from(new Set(keys));
+    for (const key of unique) {
+      if (!(await readCanvasRecord(key))) {
+        return errorResult('NOT_FOUND', 'One of those canvases is not known.');
+      }
+    }
+    permittedCanvasKeys = unique;
   }
 
   const userId = (context && (context.accountId || context.userId)) || '';
@@ -1074,7 +887,8 @@ export async function generateCanvasToken(context, payload) {
   const expiresAt = issuedAt + CANVAS_TOKEN_TTL_SECONDS * 1000;
 
   const record = {
-    canvasName: String(canvasName),
+    canvasKey,
+    canvasName,
     userId: String(userId),
     installationId: String(installationId),
     scope: String(scope),
@@ -1083,7 +897,7 @@ export async function generateCanvasToken(context, payload) {
     expiresAt,
     revoked: false,
     permittedProjectsJson: JSON.stringify(permittedProjects),
-    permittedCanvasesJson: JSON.stringify(permittedCanvases),
+    permittedCanvasKeysJson: JSON.stringify(permittedCanvasKeys),
   };
 
   try {
@@ -1098,7 +912,7 @@ export async function generateCanvasToken(context, payload) {
     iss: 'jiratack',
     sub: userId,
     aud: installationId,
-    canvasId: canvasName,
+    canvasId: canvasKey,
     canvasName,
     scope,
     permittedProjects,
@@ -1119,10 +933,6 @@ export async function generateCanvasToken(context, payload) {
 
   const { apiUrl, sdkUrl } = await resolveWebtriggerUrls(config);
 
-  // `canvasId` stays a name for older clients; `canvasKey` is the stable id a
-  // client should use from now on (D42).
-  const canvasRecord = await resolveCanvas({ canvasName });
-
   return {
     ok: true,
     data: {
@@ -1131,8 +941,7 @@ export async function generateCanvasToken(context, payload) {
       apiUrl,
       sdkUrl,
       sdkVersion: SDK_VERSION,
-      canvasId: canvasName,
-      canvasKey: canvasRecord ? canvasRecord.key : null,
+      canvasId: canvasKey,
       canvasName,
       scope,
       permittedProjects,
@@ -1149,22 +958,28 @@ export async function generateGuestToken(context, payload) {
     return errorResult('LICENSE_INACTIVE', 'JiraTack license is not active.');
   }
 
-  const rawCanvases = payload && payload.permittedCanvases;
-  if (!Array.isArray(rawCanvases) || rawCanvases.length === 0) {
-    return errorResult('VALIDATION_ERROR', 'permittedCanvases must be a non-empty array of canvas names.');
+  const rawKeys = payload && payload.permittedCanvasKeys;
+  if (!Array.isArray(rawKeys) || rawKeys.length === 0) {
+    return errorResult('VALIDATION_ERROR', 'permittedCanvasKeys must be a non-empty array of canvas keys.');
   }
-  if (rawCanvases.length > 50) {
-    return errorResult('VALIDATION_ERROR', 'permittedCanvases cannot contain more than 50 canvases.');
+  if (rawKeys.length > 50) {
+    return errorResult('VALIDATION_ERROR', 'permittedCanvasKeys cannot contain more than 50 canvases.');
   }
 
-  const permittedCanvases = [];
-  for (const rawCanvas of rawCanvases) {
-    const name = typeof rawCanvas === 'string' ? rawCanvas.trim() : '';
-    if (name.length === 0 || name.length > 255) {
-      return errorResult('VALIDATION_ERROR', 'Each permitted canvas must be a string between 1 and 255 characters.');
+  const canvasAccess = [];
+  const seenKeys = new Set();
+  for (const rawKey of rawKeys) {
+    const key = typeof rawKey === 'string' ? rawKey.trim() : '';
+    if (!key) {
+      return errorResult('VALIDATION_ERROR', 'Each permitted canvas must be a canvas key.');
     }
-    if (!permittedCanvases.includes(name)) permittedCanvases.push(name);
+    const record = await readCanvasRecord(key);
+    if (!record) return errorResult('NOT_FOUND', 'One of those canvases is not known.');
+    if (seenKeys.has(record.key)) continue;
+    seenKeys.add(record.key);
+    canvasAccess.push({ key: record.key, name: record.name });
   }
+  const permittedCanvasKeys = canvasAccess.map((item) => item.key);
 
   const config = await getInstallationConfig();
 
@@ -1197,7 +1012,8 @@ export async function generateGuestToken(context, payload) {
       issuerEmail: sponsor.emailAddress,
       guestName,
       guestEmail,
-      permittedCanvases,
+      permittedCanvasKeys,
+      canvasAccess,
       permittedProjects: permitted.permittedProjects,
       installationId,
     });
@@ -1223,7 +1039,8 @@ export async function generateGuestToken(context, payload) {
       code: created.code,
       installerUrl,
       scope: 'guest_create',
-      permittedCanvases,
+      permittedCanvasKeys,
+      canvasAccess,
       permittedProjects: permitted.permittedProjects,
       expiresAt: created.record.linkExpiresAt,
       guestName: created.record.guestName,
@@ -1329,16 +1146,22 @@ export async function generateUserToken(context, payload) {
   // Scope the bookmarklet to a selection of canvases (D43). 'all' keeps the
   // link current as canvases are added; a list freezes it and must be
   // regenerated to include new canvases.
-  let permittedCanvases = 'all';
-  if (payload && Array.isArray(payload.permittedCanvases)) {
-    const names = payload.permittedCanvases
-      .map((name) => (typeof name === 'string' ? name.trim() : ''))
+  let permittedCanvasKeys = 'all';
+  if (payload && Array.isArray(payload.permittedCanvasKeys)) {
+    const keys = payload.permittedCanvasKeys
+      .map((key) => (typeof key === 'string' ? key.trim() : ''))
       .filter(Boolean)
       .slice(0, 200);
-    if (names.length === 0) {
+    if (keys.length === 0) {
       return errorResult('VALIDATION_ERROR', 'Choose at least one canvas, or allow all canvases.');
     }
-    permittedCanvases = Array.from(new Set(names));
+    const unique = Array.from(new Set(keys));
+    for (const key of unique) {
+      if (!(await readCanvasRecord(key))) {
+        return errorResult('NOT_FOUND', 'One of those canvases is not known.');
+      }
+    }
+    permittedCanvasKeys = unique;
   }
 
   const userId = (context && (context.accountId || context.userId)) || '';
@@ -1356,7 +1179,7 @@ export async function generateUserToken(context, payload) {
     expiresAt,
     revoked: false,
     permittedProjectsJson: JSON.stringify(permittedProjects),
-    permittedCanvasesJson: JSON.stringify(permittedCanvases),
+    permittedCanvasKeysJson: JSON.stringify(permittedCanvasKeys),
   };
 
   try {
@@ -1452,10 +1275,29 @@ export async function createCanvas(context, payload) {
       projectKey: payload && payload.projectKey,
       issueTypeId: payload && payload.issueTypeId,
       prefillFields: payload && payload.prefillFields,
+      folder: payload && payload.folder,
       // User identity: Jira enforces the admin's own access natively.
       enforceClaims: false,
     });
-    await invalidateCanvasSummary(context && context.accountId);
+    if (result && result.ok && result.data && result.data.canvasKey) {
+      // A create used to invalidate the summary, so the caller immediately paid
+      // for a full Jira scan. Insert the new zero-count canvas instead.
+      const record = await readCanvasRecord(result.data.canvasKey);
+      if (record) {
+        await patchCanvasSummary(context && context.accountId, (snapshot) => {
+          if (!Array.isArray(snapshot.canvases)) return null;
+          const entry = emptyCanvasSummary(record);
+          return {
+            ...snapshot,
+            canvases: [entry, ...snapshot.canvases.filter((canvas) => canvas.canvasKey !== entry.canvasKey)],
+            folders: Array.from(new Set([...(snapshot.folders || []), entry.folder].filter(Boolean))),
+            ticketProjects: Array.from(new Set(
+              [...(snapshot.ticketProjects || []), entry.seedProject].filter(Boolean),
+            )).sort(),
+          };
+        });
+      }
+    }
     return result;
   } catch (e) {
     return errorResult('INTERNAL', e && e.message ? e.message : String(e));
@@ -1468,19 +1310,11 @@ export async function deleteCanvas(context, payload) {
     return errorResult('INSUFFICIENT_SCOPE', 'Admin access is required.');
   }
 
-  const resolved = await canvasFromPayload(payload);
-  const canvasKey = resolved ? resolved.key : null;
-  const requestedName = payload && typeof payload.canvasName === 'string' ? payload.canvasName.trim() : '';
-  if (!canvasKey && !requestedName) {
-    return errorResult('BAD_REQUEST', 'canvasKey or canvasName is required.');
-  }
-
-  const record = resolved;
-  const names = Array.from(new Set([
-    ...((record && record.names) || []),
-    requestedName,
-  ].filter(Boolean)));
-  const displayName = (record && record.name) || requestedName || canvasKey;
+  const canvasKey = payload && typeof payload.canvasKey === 'string' ? payload.canvasKey.trim() : '';
+  if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
+  const record = await readCanvasRecord(canvasKey);
+  if (!record) return errorResult('NOT_FOUND', 'That canvas is not known.');
+  const displayName = record.name;
 
   const jql = `labels = "jiratack" ORDER BY created ASC`;
   const issues = [];
@@ -1517,15 +1351,13 @@ export async function deleteCanvas(context, payload) {
 
   const canvasIssues = issues.filter((issue) => {
     const metadata = metadataFromIssue(issue);
-    if (!metadata) return false;
-    if (canvasKey && metadata.pin.canvasId === canvasKey) return true;
-    return names.includes(metadata.pin.canvas);
+    return Boolean(metadata) && metadata.pin.canvasId === canvasKey;
   });
 
   const openIssues = canvasIssues.filter((issue) => {
     // The seed ticket goes with the canvas (deleted or marked below), so it
     // never blocks its own canvas's deletion. Anything else open still does.
-    if (canvasKey && !isGeneratedCanvasKey(canvasKey) && issue.key === canvasKey) return false;
+    if (!isGeneratedCanvasKey(canvasKey) && issue.key === canvasKey) return false;
     const category = issue.fields && issue.fields.status && issue.fields.status.statusCategory
       ? issue.fields.status.statusCategory.key
       : '';
@@ -1541,16 +1373,12 @@ export async function deleteCanvas(context, payload) {
   }
 
   try {
-    if (canvasKey) {
-      await mutateInstallationConfig((draft) => {
-        if (!draft.deletedCanvasKeys.includes(canvasKey)) draft.deletedCanvasKeys.push(canvasKey);
-        return draft;
-      });
-    }
-    if (canvasKey) {
-      await kvsDelete(prefillConfigKey(canvasKey));
-      await deleteCanvasRecord(canvasKey);
-    }
+    await mutateInstallationConfig((draft) => {
+      if (!draft.deletedCanvasKeys.includes(canvasKey)) draft.deletedCanvasKeys.push(canvasKey);
+      return draft;
+    });
+    await kvsDelete(prefillConfigKey(canvasKey));
+    await deleteCanvasRecord(canvasKey);
   } catch (e) {
     return errorResult('INTERNAL', e && e.message ? e.message : String(e));
   }
@@ -1558,7 +1386,7 @@ export async function deleteCanvas(context, payload) {
   // The seed ticket goes with the canvas. Delete permission is commonly
   // withheld: then a marker label is left instead, and the response says so.
   let seedTicket = 'none';
-  if (canvasKey && !isGeneratedCanvasKey(canvasKey)) {
+  if (!isGeneratedCanvasKey(canvasKey)) {
     try {
       const removed = await deleteSeedTicket(canvasKey);
       if (removed.deleted) seedTicket = 'deleted';
@@ -1573,10 +1401,16 @@ export async function deleteCanvas(context, payload) {
     }
   }
 
-  await invalidateCanvasSummary(context && context.accountId);
+  await patchCanvasSummary(context && context.accountId, (snapshot) => {
+    if (!Array.isArray(snapshot.canvases)) return null;
+    return {
+      ...snapshot,
+      canvases: snapshot.canvases.filter((canvas) => canvas.canvasKey !== canvasKey),
+    };
+  });
   return {
     ok: true,
-    data: { canvasKey: canvasKey || null, canvasName: displayName, deleted: true, ticketCount: canvasIssues.length, seedTicket },
+    data: { canvasKey, canvasName: displayName, deleted: true, ticketCount: canvasIssues.length, seedTicket },
   };
 }
 
@@ -1587,16 +1421,12 @@ export async function archiveCanvas(context, payload) {
     return errorResult('INSUFFICIENT_SCOPE', 'Admin access is required.');
   }
 
-  const resolved = await canvasFromPayload(payload);
-  const canvasKey = resolved ? resolved.key : null;
-  const requestedName = payload && typeof payload.canvasName === 'string' ? payload.canvasName.trim() : '';
-  if (!canvasKey && !requestedName) {
-    return errorResult('BAD_REQUEST', 'canvasKey or canvasName is required.');
-  }
+  const canvasKey = payload && typeof payload.canvasKey === 'string' ? payload.canvasKey.trim() : '';
+  if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
+  const record = await readCanvasRecord(canvasKey);
+  if (!record) return errorResult('NOT_FOUND', 'That canvas is not known.');
+  const canvasName = record.name;
 
-  const canvasName = (resolved && resolved.name) || requestedName || canvasKey;
-
-  if (!canvasKey) return errorResult('BAD_REQUEST', 'That canvas is not known.');
   try {
     await setCanvasArchived(canvasKey, true);
   } catch (e) {
@@ -1605,7 +1435,7 @@ export async function archiveCanvas(context, payload) {
 
   // The seed ticket carries a marker so the archive is visible in Jira too.
   // Best-effort: the record is the source of truth.
-  if (canvasKey && !isGeneratedCanvasKey(canvasKey)) {
+  if (!isGeneratedCanvasKey(canvasKey)) {
     try {
       await setSeedTicketArchived(canvasKey, true);
     } catch (e) {
@@ -1613,6 +1443,14 @@ export async function archiveCanvas(context, payload) {
     }
   }
 
-  await invalidateCanvasSummary(context && context.accountId);
-  return { ok: true, data: { canvasKey: canvasKey || null, canvasName, archived: true } };
+  await patchCanvasSummary(context && context.accountId, (snapshot) => {
+    if (!Array.isArray(snapshot.canvases)) return null;
+    return {
+      ...snapshot,
+      canvases: snapshot.canvases.map((canvas) => (
+        canvas.canvasKey === canvasKey ? { ...canvas, archived: true } : canvas
+      )),
+    };
+  });
+  return { ok: true, data: { canvasKey, canvasName, archived: true } };
 }

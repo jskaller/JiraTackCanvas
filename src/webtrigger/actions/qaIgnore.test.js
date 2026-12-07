@@ -6,7 +6,7 @@ import { resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { ensureCanvasRecord, readCanvasRecord } from '../../lib/canvasRegistry.js';
 import { qaGetIgnore, qaSetIgnore } from './qaIgnore.js';
 
-const CANVAS = 'Fixture canvas';
+let CANVAS = null;
 
 function reviewer(extra = {}) {
   return {
@@ -22,7 +22,8 @@ function reviewer(extra = {}) {
 beforeEach(async () => {
   resetKvs();
   resetApi();
-  await ensureCanvasRecord({ name: CANVAS });
+  const { record } = await ensureCanvasRecord({ name: 'Fixture canvas' });
+  CANVAS = record.key;
 });
 
 test('a canvas starts with no ignored terms', async () => {
@@ -37,7 +38,7 @@ test('a term is added once and stored on the canvas record', async () => {
   assert.equal(first.data.changed, true);
   assert.deepEqual(first.data.terms.map((entry) => entry.term), ['JiraTack']);
 
-  const record = await readCanvasRecord((await ensureCanvasRecord({ name: CANVAS })).record.key);
+  const record = await readCanvasRecord(CANVAS);
   assert.deepEqual(record.qaIgnore.map((entry) => entry.term), ['JiraTack']);
   assert.equal(record.qaIgnore[0].by, 'acc-reviewer-1');
 });

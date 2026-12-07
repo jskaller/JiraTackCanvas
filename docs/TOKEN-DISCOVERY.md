@@ -7,8 +7,8 @@
 | Minted in | `generateCanvasToken` — admin.js:77 | `generateUserToken` — admin.js:327 | `generateGuestToken` — admin.js:170 |
 | Construction | `crypto.randomBytes(32).toString('hex')` — admin.js:108 | same — admin.js:345 | same — admin.js:208 |
 | KVS key | `canvasTokens:<token>` — admin.js:126 | `userTokens:<token>` — admin.js:367 | `canvasTokens:<token>` (same prefix as canvas) — admin.js:225 |
-| Record | `{canvasName,userId,installationId,scope,isAdmin,issuedAt,expiresAt,revoked,permittedProjectsJson}` | `{userId,installationId,scope,isAdmin,…}` | `{scope:'guest_create',issuer,isAdmin:false,permittedCanvases,permittedProjectsJson,…}` |
-| TTL | 30 d (admin.js:15,110,126) | 90 d (admin.js:325,347,367) | 365 d (admin.js:16,210,225) |
+| Record | `{canvasKey,canvasName,userId,installationId,scope,isAdmin,issuedAt,expiresAt,revoked,permittedProjectsJson,permittedCanvasKeysJson}` | `{userId,installationId,scope,isAdmin,permittedCanvasKeysJson,…}` | `{scope:'guest_create',issuer,isAdmin:false,permittedCanvasKeys,canvasAccess,permittedProjectsJson,…}` |
+| TTL | 30 d (admin.js:15,110,126) | 90 d (admin.js:325,347,367) | 90 d link expiry (D43) |
 | Exchanged at | `exchangeToken` — exchangeToken.js:118 | exchangeToken.js:73 (checked first) | exchangeToken.js:118, guest branch :129 |
 | Exchanged for | 8 h HS256 session JWT — exchangeToken.js:182 | 8 h session JWT — :93 | 8 h session JWT — :142 |
 | Raw token in | bookmarklet config (shared/bookmarklet.js:9) | bookmarklet config | installer URL (install.js:64), installer href (:107), bookmarklet config |

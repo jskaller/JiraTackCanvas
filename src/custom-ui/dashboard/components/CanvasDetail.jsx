@@ -66,6 +66,47 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
     setFolderName(canvas.folder || '');
   }, [canvas.canvasName, canvas.folder]);
 
+  // The Canvas tab reads its own state: pre-fills, the preview flag and the
+  // field catalogue. Without this the tab sat on "Loading fields…" for ever and
+  // the header called a stored preview "unknown".
+  useEffect(() => {
+    let alive = true;
+    setFieldsLoading(true);
+    setFieldsError(null);
+    setPreviewCaptured(null);
+    Promise.all([
+      getCanvasConfig(canvas.canvasKey),
+      listAvailableTextFields(),
+    ])
+      .then(([config, catalogue]) => {
+        if (!alive) return;
+        if (config && config.ok && config.data) {
+          const stored = Array.isArray(config.data.prefillFields) ? config.data.prefillFields : [];
+          setRows(stored.map((row, index) => ({
+            key: `prefill-${index}-${row.fieldId || row.fieldName || ''}`,
+            fieldId: row.fieldId || '',
+            value: row.value || '',
+          })));
+          setPreviewCaptured(Boolean(config.data.thumbnailCaptured));
+          setPreviewReason(config.data.thumbnailNote || null);
+        } else {
+          setFieldsError((config && config.error && config.error.message) || 'Canvas settings could not be loaded.');
+        }
+        if (catalogue && catalogue.ok && catalogue.data) {
+          setAvailableFields(catalogue.data.fields || []);
+        } else if (catalogue && catalogue.error) {
+          setFieldsError((current) => current || catalogue.error.message || 'Fields could not be loaded.');
+        }
+      })
+      .catch((e) => {
+        if (alive) setFieldsError(e && e.message ? e.message : 'Canvas settings could not be loaded.');
+      })
+      .then(() => {
+        if (alive) setFieldsLoading(false);
+      });
+    return () => { alive = false; };
+  }, [canvas.canvasKey]);
+
   useEffect(() => {
     if (initialTab === 'fields') setTab('fields');
   }, [initialTab]);
@@ -317,7 +358,7 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
         <div className="jt-canvas-meta">
           {canvas.openCount} open / {canvas.ticketCount} total · {canvas.urlCount} {canvas.urlCount === 1 ? 'page' : 'pages'}
           {' · '}
-          preview {previewCaptured === null ? 'unknown' : (previewCaptured ? 'stored' : 'not captured')}
+          preview {previewCaptured === null ? 'checking…' : (previewCaptured ? 'stored' : 'not captured')}
           {canvas.seedKey && jiraBaseUrl && (
             <>
               {' · '}
@@ -432,13 +473,13 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
         <div className="jt-tab-body">
           <div className="jt-ticket-list-head">
             <span>
-              {canvas.openCount} open of {canvas.ticketCount} tickets
+              {canvas.openCount} open of {canvas.ticketCount} {canvas.ticketCount === 1 ? 'ticket' : 'tickets'}
             </span>
             {jiraBaseUrl && buildJqlUrl && (
               <button
                 type="button"
                 className="jt-link-button"
-                onClick={() => openExternal(buildJqlUrl(jiraBaseUrl, canvas.canvasName))}
+                onClick={() => openExternal(buildJqlUrl(jiraBaseUrl, canvas.canvasKey))}
               >
                 Open in Jira
               </button>
@@ -461,7 +502,9 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
               >
                 {ticket.key}
               </a>
-              <span className="jt-ticket-summary" title={ticket.summary}>{ticket.summary}</span>
+              <span className="jt-ticket-summary" title={ticket.summary}>
+                {String(ticket.summary || '').replace(/^\[JiraTack\]\s*/i, '') || '—'}
+              </span>
               <span className={`jt-chip jt-chip-status-${ticket.statusCategory || 'new'}`}>
                 {ticket.status || '—'}
               </span>
@@ -478,7 +521,7 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
           <div className="jt-preview-status">
             <strong>Card preview:</strong>{' '}
             {previewCaptured === null
-              ? 'state unavailable'
+              ? 'checking…'
               : (previewCaptured ? 'stored for this canvas' : 'not captured yet')}
             <button type="button" className="jt-link-button" onClick={handleClearPreview}>
               Clear
@@ -516,11 +559,6 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
           {renameError && <div className="jt-banner jt-banner-error">{renameError}</div>}
 
           <h3 className="jt-subhead">Pre-filled fields</h3>
-          <p className="jt-muted">
-            Values are added to every new ticket on this canvas. A value is written to the field
-            when it is on the Create screen for the ticket's type; otherwise it goes into the
-            description.
-          </p>
           <FieldPrefillEditor
             availableFields={availableFields}
             rows={rows}
@@ -568,7 +606,7 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
               disabled={termsBusy}
               onChange={handleChangeLanguage}
             >
-              <option value="auto">Auto \u2014 follow each page&apos;s lang</option>
+              <option value="auto">Auto — follow each page&apos;s language</option>
               {languages.map((item) => (
                 <option key={item.id} value={item.id}>
                   {`${item.name} (${item.nativeName})`}
@@ -576,8 +614,9 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
               ))}
             </select>
             <p className="jt-muted">
-              Auto uses the page&apos;s <code>lang</code> attribute and falls back to English. A page in
-              a language with no dictionary is not checked, rather than checked as English.
+              Auto uses each page&apos;s <code>lang</code> attribute, and English when a page
+              declares none. Spelling is included for English (US), English (UK) and Spanish;
+              a page in another language is reported and not checked.
             </p>
           </label>
 
@@ -605,7 +644,10 @@ export default function CanvasDetail({ canvas, initialTab, folders, jiraBaseUrl,
           {termsNote && <p className="jt-muted">{termsNote}</p>}
 
           <div className="jt-form-field">
-            <span>Glossaries</span>
+            <span>
+              Glossaries{' '}
+              <a className="jt-link-button" href="#/qa/glossaries">Manage glossaries</a>
+            </span>
             {packs.length === 0 ? (
               <div className="jt-muted">No packs available.</div>
             ) : (

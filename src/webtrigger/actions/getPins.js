@@ -98,34 +98,28 @@ async function searchPage(jql, nextPageToken) {
 }
 
 export async function getPinsForCanvasAndUrl(payload, claims) {
-  const canvasName = payload && payload.canvasId;
+  const canvasId = payload && payload.canvasId;
   const url = payload && payload.url;
-  if (typeof canvasName !== 'string' || canvasName.length === 0) {
+  if (typeof canvasId !== 'string' || canvasId.length === 0) {
     return errorResult('BAD_REQUEST', 'canvasId is required.');
   }
   if (typeof url !== 'string' || url.length === 0) {
     return errorResult('BAD_REQUEST', 'url is required.');
   }
 
-  if (!canAccessCanvas(claims, canvasName)) {
+  if (!canAccessCanvas(claims, canvasId)) {
     return errorResult('INSUFFICIENT_SCOPE', 'This canvas is not available to you.');
   }
 
   const config = await getInstallationConfig();
 
-  // One resolver for every surface (D42). The request id may be a key or a
-  // label; tickets store the label in `pin.canvas` and the key in
-  // `pin.canvasId`, so resolve once and match on both. A pre-seed canvas
-  // resolves in a single read; only a seed-key canvas whose index row was lost
-  // falls back to scanning the records.
-  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId: canvasName }), { scan: true });
-  const canvasKey = canvas ? canvas.key : null;
-  const canvasHasThumbnail = Boolean(canvas && canvas.thumbnailVersion === 2 && canvas.thumbnail);
-  const canvasNames = new Set(canvas ? canvas.names : [canvasName]);
-  const belongsToCanvas = (metadata) => {
-    if (canvasKey && metadata.pin.canvasId === canvasKey) return true;
-    return canvasNames.has(metadata.pin.canvas);
-  };
+  // The request id is the canvas key; tickets carry the same key. No label
+  // matching, no scan.
+  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId }));
+  if (!canvas) return errorResult('NOT_FOUND', 'That canvas does not exist.');
+  const canvasKey = canvas.key;
+  const canvasHasThumbnail = Boolean(canvas.thumbnailVersion === 2 && canvas.thumbnail);
+  const belongsToCanvas = (metadata) => metadata.pin.canvasId === canvasKey;
 
   const normalizedUrl = normalizeUrl(url);
   const wantAll = Boolean(payload && payload.all);
@@ -165,28 +159,13 @@ export async function getPinsForCanvasAndUrl(payload, claims) {
       canvasHasThumbnail,
       // The record's current label wins: a client that sent a key still sees
       // the name the canvas has today, even after a rename.
-      canvasName: (canvas && canvas.name) || claims.canvasName || canvasName,
+      canvasName: canvas.name,
       configVersion: config.configVersion || '',
       // Scan caps can silently drop pins; tell the client the list may be partial.
       truncated: false,
       ...(extra || {}),
     },
   });
-
-  // Without a canvas key there is no index bucket to read; keep the legacy
-  // full scan for those rare unresolvable canvases.
-  if (!canvasKey) {
-    setUsageRepair('legacy-scan');
-    const scanned = await runFullScan(considerIssue);
-    if (!scanned.ok) {
-      if (Number(scanned.status) === 429) {
-        setUsageRepair('storm');
-        return result({ truncated: true });
-      }
-      return scanned.error;
-    }
-    return result({ truncated: scanned.truncated });
-  }
 
   // The index key MUST use canonicalUrl: createIssue stored it that way, and
   // normalizeUrl (used for matching below) is a different granularity.

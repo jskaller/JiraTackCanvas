@@ -661,6 +661,25 @@ body {
   gap: 4px;
 }
 
+.jt-refresh-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: #7a869a;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.jt-refresh-status .jt-link-button {
+  font-size: 11px;
+}
+
+.jt-refresh-status .jt-link-button:disabled {
+  color: #a5adba;
+  cursor: default;
+}
+
 .jt-lede {
   max-width: 760px;
   margin: 0 0 18px;
@@ -966,6 +985,19 @@ body {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+/* The overlay is dark: inherit a light link colour instead of Jira blue. */
+.jt-card-overlay-meta a,
+.jt-card-ticket {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.jt-card-overlay-meta a:hover,
+.jt-card-ticket:hover {
+  color: #deebff;
+}
+
 .jt-card-overlay-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1018,6 +1050,7 @@ body {
 
 .jt-canvas-meta {
   font-size: 12px;
+  line-height: 1.6;
   color: #5e6c84;
 }
 
@@ -1053,6 +1086,56 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* Tickets tab: a key, a sentence and a status are three columns, not a run-on. */
+.jt-ticket-list-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: #5e6c84;
+}
+
+.jt-ticket-list-head .jt-link-button {
+  margin-left: auto;
+}
+
+.jt-ticket-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid #dfe1e6;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.jt-ticket-key {
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0c66e4;
+  text-decoration: none;
+}
+
+.jt-ticket-key:hover {
+  text-decoration: underline;
+}
+
+.jt-ticket-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: #172b4d;
+}
+
+.jt-ticket-row .jt-chip {
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 .jt-rename-row {
@@ -1192,10 +1275,12 @@ body {
 .jt-folder {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 7px;
   width: 100%;
-  padding: 5px 8px;
+  /* The count ends at the same edge on every row; the far right is reserved
+     for the hover-only delete control on folder rows. */
+  padding: 5px 30px 5px 8px;
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -1216,17 +1301,32 @@ body {
   font-weight: 600;
 }
 
+.jt-folder-icon {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  opacity: 0.7;
+}
+
+.jt-folder-active .jt-folder-icon {
+  opacity: 1;
+}
+
 .jt-folder-name {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: left;
 }
 
 .jt-folder-count {
   flex: 0 0 auto;
+  min-width: 2ch;
   color: #6b778c;
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .jt-canvas-actions {
@@ -1379,7 +1479,12 @@ body {
 
   .jt-folder {
     width: auto;
+    padding-right: 8px;
     white-space: nowrap;
+  }
+
+  .jt-folder-delete {
+    display: none;
   }
 }
 
@@ -1429,15 +1534,6 @@ body {
   color: #7a869a;
 }
 
-.jt-version {
-  margin-top: 24px;
-  padding-top: 8px;
-  border-top: 1px solid #f4f5f7;
-  font-size: 11px;
-  color: #7a869a;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
 .jt-preview-status {
   display: flex;
   align-items: center;
@@ -1482,9 +1578,9 @@ body {
 
 /* A folder row is a filter plus its own delete, so an empty one can go. */
 .jt-folder-item {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
   border-radius: 4px;
 }
 
@@ -1505,7 +1601,10 @@ body {
 }
 
 .jt-folder-delete {
-  flex: 0 0 auto;
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
   width: 22px;
   height: 22px;
   padding: 0;

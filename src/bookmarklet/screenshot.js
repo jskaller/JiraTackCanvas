@@ -31,6 +31,26 @@ export function isJiraTackChrome(element) {
 // nice to have; holding the save for it is not. Past this budget the caller
 // falls back to the ticket's own screenshot.
 const THUMBNAIL_RENDER_BUDGET_MS = 2500;
+// A heavy page can make html2canvas run for a very long time. The ticket form
+// must open even when the fallback raster does not finish: a missing screenshot
+// is a warning, not a blocked capture.
+const TICKET_FALLBACK_BUDGET_MS = 5000;
+
+let lastFailure = null;
+
+/** Why the last screenshot attempt produced no image, for the form warning. */
+export function lastScreenshotFailure() {
+  return lastFailure;
+}
+
+function rasterShouldSkip(element) {
+  if (!element) return false;
+  if (isJiraTackChrome(element)) return true;
+  // Media elements are the usual cause of a raster that never settles (a
+  // cross-origin frame or a playing video). Their box is still captured as
+  // background; the rest of the page is evidence enough.
+  return ['VIDEO', 'IFRAME', 'OBJECT', 'EMBED'].includes(element.tagName);
+}
 
 function withinBudget(promise, ms) {
   let timer = null;
@@ -188,6 +208,7 @@ async function captureTabScreenshot(clientX, clientY, options) {
 
 export async function captureScreenshot(clientX, clientY, options = {}) {
   const started = Date.now();
+  lastFailure = null;
   if (typeof options.captureTab === 'function') {
     const tabShot = await captureTabScreenshot(clientX, clientY, options);
     if (tabShot) {
@@ -196,6 +217,7 @@ export async function captureScreenshot(clientX, clientY, options = {}) {
       jlog(`[JiraTack] screenshot: tab capture in ${Date.now() - started}ms`);
       return tabShot;
     }
+    lastFailure = 'The browser could not capture the visible tab.';
     jlog(`[JiraTack] screenshot: tab capture unavailable after ${Date.now() - started}ms, in-page fallback`);
     // A slow or denied tab capture must not lose evidence on ordinary pages.
     // Fall back to the in-page raster; on Trusted Types pages that raster
@@ -233,18 +255,25 @@ export async function captureScreenshot(clientX, clientY, options = {}) {
   const captureHeight = Math.max(1, Math.min(CROP_SIZE, documentHeight - captureTop));
 
   try {
-    const canvas = await html2canvas(document.documentElement, {
+    const canvas = await withinBudget(html2canvas(document.documentElement, {
       scale,
       useCORS: true,
       logging: false,
+      imageTimeout: 3000,
       x: captureLeft,
       y: captureTop,
       width: captureWidth,
       height: captureHeight,
-      ignoreElements: isJiraTackChrome,
-    });
+      ignoreElements: rasterShouldSkip,
+    }), TICKET_FALLBACK_BUDGET_MS);
 
-    if (!canvas || canvas.width === 0 || canvas.height === 0) {
+    if (!canvas) {
+      lastFailure = 'The page took too long to render for a screenshot.';
+      jlog(`[JiraTack] screenshot: in-page raster exceeded ${TICKET_FALLBACK_BUDGET_MS}ms; opening without one`);
+      return null;
+    }
+    if (canvas.width === 0 || canvas.height === 0) {
+      lastFailure = 'The page produced no image.';
       jlog(`[JiraTack] screenshot: in-page raster produced no pixels after ${Date.now() - started}ms`);
       return null;
     }
@@ -283,8 +312,10 @@ export async function captureScreenshot(clientX, clientY, options = {}) {
     }
     console.log('[JiraTack] Screenshot captured successfully');
     jlog(`[JiraTack] screenshot: in-page raster in ${Date.now() - started}ms`);
+    lastFailure = null;
     return dataUrl;
   } catch (e) {
+    lastFailure = 'The page could not be rendered for a screenshot.';
     jlog(`[JiraTack] screenshot: in-page raster failed after ${Date.now() - started}ms (${e && e.message ? e.message : String(e)})`);
     return null;
   }

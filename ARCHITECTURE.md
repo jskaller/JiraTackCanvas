@@ -22,7 +22,7 @@ Decisions referenced here are authoritative in `DECISIONS.md`. Wire-level shapes
 │    jira:projectSettingsPage   → Project configuration (UI Kit)         │
 │    jira:adminPage             → Installation configuration (UI Kit)    │
 │  Module                                                                │
-│    jira:entityProperty        → pin.canvas indexed as `jiratackCanvas`  │
+│    jira:entityProperty        → pin.canvasId indexed as `jiratackCanvas`│
 │                                                                        │
 │  Functions                                                             │
 │    resolver                   → 15 in-Jira resolvers                   │
@@ -79,11 +79,11 @@ All three run the same SDK; only the embedded token and `canvasId` differ.
 
 | Channel | Resolver | TTL | `canvasId` | Behaviour |
 | --- | --- | --- | --- | --- |
-| Canvas bookmarklet | `generateCanvasToken` | 30 d | canvas name | Bound to one canvas |
+| Canvas bookmarklet | `generateCanvasToken` | 30 d | canvas key | Bound to one canvas |
 | Personal bookmarklet | `generateUserToken` | 90 d | `universal` | Launcher: pick a canvas, optionally create one |
-| Guest link | `generateGuestToken` | 72 h (new); grandfathered 365 d | first permitted canvas | Dropdown limited to `permittedCanvases` |
+| Guest link | `generateGuestToken` | 90 d | first permitted key | Dropdown limited to `canvasAccess` (`permittedCanvasKeys`) |
 
-The personal channel is not a scope. It mints `create` or `view` — whichever the user's seat allows — and the SDK branches on `canvasId === 'universal'`. The guest channel is a scope (`guest_create`) *and* a claim set (`issuer`, `permittedCanvases`, `isAdmin: false`).
+The personal channel is not a scope. It mints `create` or `view` — whichever the user's seat allows — and the SDK branches on `canvasId === 'universal'`. The guest channel is a scope (`guest_create`) *and* a claim set (`issuer`, `permittedCanvasKeys`, `canvasAccess`, `isAdmin: false`). A guest `canvasId` is never the literal `guest`; the client picks a real key.
 
 `universal` also appears as a *scope* string in some web-trigger allowlists and SDK checks. No generator ever mints it; treat it as vestigial and remove it during the next cleanup pass.
 
@@ -96,7 +96,7 @@ The personal channel is not a scope. It mints `create` or `view` — whichever t
 | Canvas token — create | `generateCanvasToken` | Seat + canvas browse access | KVS record, then JWT scope |
 | Canvas token — view | `generateCanvasToken` | Canvas browse access | JWT scope |
 | Personal token | `generateUserToken` | Seat (else downgraded to `view`) | JWT scope |
-| Guest token | `generateGuestToken` | Seat + 1–50 canvases | JWT scope, `permittedCanvases`, `permittedProjects` |
+| Guest token | `generateGuestToken` | Seat + 1–50 canvas keys | JWT scope, `permittedCanvasKeys`, `permittedProjects` |
 | Session JWT | `exchangeToken` | Record valid + installation licensed | Every call (8 h) |
 
 Web triggers never call `userAccess` and never call `api.asUser()` — they have no user identity. That single fact drives the whole token design: the authoritative permission check happens once, at issuance, in resolver context, and the result travels in the JWT.
@@ -144,14 +144,14 @@ Failure ordering is deliberate:
 
 ```text
 Seat holder, in the dashboard
-  → generateGuestToken({ permittedCanvases })
+  → generateGuestToken({ permittedCanvasKeys })
   → server: seat check, 1–50 canvases, permittedProjects from the ISSUER's access
   → returns installerUrl = <install>?token=<guestToken>
 Guest receives the link
   → install page renders a draggable bookmarklet (public HTML, no Jira session)
   → clicks it on the target page
-  → exchangeToken → JWT scope=guest_create, issuer, permittedCanvases, isAdmin=false
-  → SDK shows a canvas dropdown limited to permittedCanvases
+  → exchangeToken → JWT scope=guest_create, issuer, permittedCanvasKeys, canvasAccess, isAdmin=false
+  → SDK shows a canvas dropdown limited to canvasAccess, sending the key
   → getPinsForCanvasAndUrl → pins filtered by permittedProjects and canvas
 Guest creates a ticket
   → form requires name + email + a licensed JiraTack assignee
@@ -174,6 +174,8 @@ Licensed user clicks their personal bookmarklet
   → listCanvasesForUser (excluded for guest scope)
   → auto-select if exactly one canvas contains the current URL
   → otherwise show the canvas list; "Create canvas" when scope is not view
+  → selecting a canvas navigates to its default page (targetUrl, else first URL)
+    with jiratack_canvas=<key>; the extension re-injects on that canvas
 ```
 
 `createCanvas` is admin-only on both paths (resolver `requireAdmin`, web trigger `requireAdminClaims`). The launcher showing a button is a convenience; the claim is the control (D21).
@@ -219,9 +221,9 @@ Admin status is resolved at issuance and frozen in the token. A demotion takes e
 
 | Key | Contents | TTL |
 | --- | --- | --- |
-| `installationConfig` | `viewPermissionMode`, `projects`, `archivedCanvases`, `deletedCanvases`, `configVersion`, `updatedAt`, `schemaVersion` | none |
-| `canvasTokens:<token>` | Canvas records (`canvasName`, `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `expiresAt`) and guest invite records (`issuer`, `permittedCanvases`, `mintedAfterCutover`) | 30 d / 90 d (365 d grandfathered) |
-| `userTokens:<token>` | `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `expiresAt` | 90 d |
+| `installationConfig` | `viewPermissionMode`, `projects`, `deletedCanvasKeys`, `qaInstalledLanguages` (codes only), `configVersion`, `updatedAt`, `schemaVersion` — archive state lives on the canvas record | none |
+| `canvasTokens:<token>` | Canvas records (`canvasKey`, `canvasName` label, `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt`) and guest invite records (`issuer`, `permittedCanvasKeys`, `canvasAccess`, `mintedAfterCutover`) | 30 d / 90 d |
+| `userTokens:<token>` | `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt` | 90 d |
 | `guestCodeHashes:<sha256>` | `inviteToken`, `installationId`, `expiresAt` — the hash of a typed guest code (D46) | 90 d |
 | `extensionLoginCodes:<code>` | One-time extension sign-in code: `accountId`, `installationId`, `isAdmin`, `permittedProjectsJson`, `expiresAt` (D46) | 10 min |
 | `meterActive:<user\|guest>:<id>` | `{ kind, id, lastSeenAt }` — usage meter, one row per active identity; `id` is the account for a user and the reviewer binding for a guest (D47, D48) | 1 h |

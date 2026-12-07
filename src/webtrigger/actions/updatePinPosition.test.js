@@ -106,7 +106,7 @@ test('a guest move names the invited reviewer and does not look up the sponsor',
     sub: 'acc-sponsor',
     scope: 'guest_create',
     permittedProjects: '*',
-    permittedCanvases: ['Shopify + Example.com'],
+    permittedCanvasKeys: ['c-abcdef12'],
     isAdmin: false,
   };
   const guestMetadata = {

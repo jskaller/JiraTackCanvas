@@ -5,7 +5,7 @@ import { kvsStats, readKvs, resetKvs, seedKvs } from '../../../scripts/test-supp
 import { resetApi, onPath, jsonResponse, apiCalls } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { addCanvasFolder } from '../../lib/canvasFolders.js';
 import { ensureCanvasRecord, readCanvasRecord, setCanvasThumbnail } from '../../lib/canvasRegistry.js';
-import { dashboardAggregate } from './dashboard.js';
+import { canvasTickets, dashboardAggregate, emptyCanvasSummary } from './dashboard.js';
 import { assignCanvasFolder } from './admin.js';
 import {
   ADMIN_CONTEXT,
@@ -418,4 +418,119 @@ test('a warm dashboard read does not rescan the records, and a new preview still
   await setCanvasThumbnail(record.key, THUMBNAIL);
   const third = await dashboardAggregate(ADMIN_CONTEXT, {});
   assert.equal(third.data.canvases[0].thumbnail, THUMBNAIL);
+});
+
+test('an admin sees a new canvas before its seed ticket is indexed', async () => {
+  const { record } = await ensureCanvasRecord({
+    name: 'Brand new canvas',
+    seedKey: 'KAN-149',
+    targetUrl: 'https://example.com/new',
+  });
+  stubSearch([]);
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.canvases.length, 1);
+  const canvas = result.data.canvases[0];
+  assert.equal(canvas.canvasKey, record.key);
+  assert.equal(canvas.canvasName, 'Brand new canvas');
+  assert.equal(canvas.ticketCount, 0);
+  assert.equal(canvas.openCount, 0);
+  assert.equal(canvas.targetUrl, 'https://example.com/new');
+  assert.deepEqual(canvas.urls, [{ url: 'https://example.com/new', ticketCount: 0 }]);
+  assert.deepEqual(result.data.ticketProjects, ['KAN']);
+});
+
+test('a non-admin does not see a canvas with no visible tickets', async () => {
+  await ensureCanvasRecord({ name: 'Hidden until indexed', seedKey: 'KAN-150' });
+  stubSearch([]);
+
+  const result = await dashboardAggregate(
+    { accountId: 'acc-user', userAccess: { hasAccess: true, isAdmin: false } },
+    {},
+  );
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.canvases, []);
+});
+
+test('the canvas ticket list excludes its own seed ticket', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Seed canvas', seedKey: 'KAN-150' });
+  stubSearch([
+    jiraIssue({
+      key: 'KAN-150',
+      summary: 'Canvas created',
+      metadata: pinMetadata({
+        canvas: 'Seed canvas',
+        canvasId: 'KAN-150',
+        url: 'https://example.com/',
+      }),
+      statusCategory: 'done',
+      statusName: 'Done',
+    }),
+    jiraIssue({
+      key: 'KAN-151',
+      summary: '[JiraTack] first pin',
+      metadata: pinMetadata({
+        canvas: 'Seed canvas',
+        canvasId: 'KAN-150',
+        url: 'https://example.com/',
+      }),
+    }),
+  ]);
+
+  const result = await canvasTickets(ADMIN_CONTEXT, { canvasKey: record.key });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.data.tickets.map((ticket) => ticket.key), ['KAN-151']);
+});
+
+test('a stale summary is served immediately and refreshed on request', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Cache canvas' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-70',
+      metadata: pinMetadata({ canvas: 'Cache canvas', canvasId: record.key, url: 'https://example.com/' }),
+    }),
+  ]);
+
+  const first = await dashboardAggregate(ADMIN_CONTEXT, {});
+  assert.equal(first.ok, true);
+  assert.equal(first.data.stale, false);
+  assert.ok(first.data.cachedAt);
+
+  const cacheKey = `canvasSummary:${ADMIN_CONTEXT.accountId}`;
+  const cached = readKvs(cacheKey);
+  seedKvs({ [cacheKey]: { ...cached, at: Date.now() - 11 * 60 * 1000 } });
+
+  const searchesBefore = apiCalls().filter((call) => call.path.includes('/search/jql')).length;
+  const stale = await dashboardAggregate(ADMIN_CONTEXT, { allowStale: true });
+  const searchesAfter = apiCalls().filter((call) => call.path.includes('/search/jql')).length;
+
+  assert.equal(stale.ok, true);
+  assert.equal(stale.data.stale, true);
+  assert.equal(searchesAfter, searchesBefore, 'a stale read paints without rescanning');
+  assert.equal(stale.data.canvases.length, 1);
+
+  const refreshed = await dashboardAggregate(ADMIN_CONTEXT, { refresh: true });
+  assert.equal(refreshed.data.stale, false);
+  assert.ok(apiCalls().filter((call) => call.path.includes('/search/jql')).length > searchesAfter);
+});
+
+test('a zero-count summary keeps the target page for a new canvas', async () => {
+  const { record } = await ensureCanvasRecord({
+    name: 'New canvas',
+    seedKey: 'KAN-149',
+    targetUrl: 'https://example.com/new',
+  });
+
+  const entry = emptyCanvasSummary(record);
+
+  assert.equal(entry.canvasKey, 'KAN-149');
+  assert.equal(entry.ticketCount, 0);
+  assert.equal(entry.openCount, 0);
+  assert.equal(entry.urlCount, 1);
+  assert.deepEqual(entry.urls, [{ url: 'https://example.com/new', ticketCount: 0 }]);
+  assert.equal(entry.seedKey, 'KAN-149');
 });

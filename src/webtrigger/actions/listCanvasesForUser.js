@@ -3,9 +3,8 @@ import { getInstallationConfig } from '../../lib/config.js';
 import { errorResult } from '../../lib/errors.js';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
-import { isSeedTicketKey } from '../../lib/canvasTickets.js';
+import { isSeedTicketKey, projectOfSeedKey } from '../../lib/canvasTickets.js';
 import {
-  loadCanvasNameIndex,
   loadCanvasRecords,
   loadRegistrySnapshot,
   saveRegistrySnapshot,
@@ -30,12 +29,40 @@ export async function listCanvasesForUser(payload, claims) {
   let registry = await loadRegistrySnapshot();
   if (!registry) {
     const freshRecords = await loadCanvasRecords();
-    const freshIndex = await loadCanvasNameIndex();
-    registry = { records: freshRecords, nameIndex: freshIndex };
-    await saveRegistrySnapshot(freshRecords, freshIndex);
+    registry = { records: freshRecords };
+    await saveRegistrySnapshot(freshRecords);
   }
-  const { records, nameIndex } = registry;
+  const { records } = registry;
+  const permittedProjects = (claims && claims.permittedProjects !== undefined)
+    ? claims.permittedProjects
+    : '*';
   const canvases = new Map();
+  const blankEntry = (canvasKey, record) => ({
+    canvasKey,
+    canvasName: record.name,
+    names: new Set(record.names || [record.name]),
+    folder: record.folder || null,
+    archived: record.archived === true,
+    // The page this canvas was created for (D43/D92). Older records have
+    // none; the first recorded URL is the fallback below.
+    targetUrl: typeof record.targetUrl === 'string' && record.targetUrl ? record.targetUrl : null,
+    urls: new Set(),
+    projectKeys: new Set(),
+  });
+
+  // A canvas exists when its record does, not when Jira finishes indexing its
+  // seed ticket. An admin's own launcher shows record-only canvases at once; a
+  // seed key names its project, so the project filter still applies. Other
+  // users see a canvas through the tickets they can read, as before.
+  if (claims && claims.isAdmin === true) {
+    for (const [recordKey, record] of records) {
+      if (deletedKeys.has(recordKey)) continue;
+      const entry = blankEntry(recordKey, record);
+      const projectKey = projectOfSeedKey(recordKey);
+      if (projectKey) entry.projectKeys.add(projectKey);
+      canvases.set(recordKey, entry);
+    }
+  }
   let nextPageToken = null;
   let fetched = 0;
 
@@ -65,11 +92,9 @@ export async function listCanvasesForUser(payload, claims) {
       for (const issue of issues) {
         const metadata = metadataFromIssue(issue);
         if (!metadata) continue;
-        const capturedName = metadata.pin.canvas;
-        if (!capturedName) continue;
 
-        // One resolver decides which canvas a ticket belongs to (D42). A
-        // keyless group is what listed one canvas twice.
+        // Identity is the key on the ticket. A ticket without one is not
+        // attributable and is ignored.
         const canvasKey = metadata.pin && metadata.pin.canvasId;
         if (!canvasKey) continue;
         const record = records.get(canvasKey);
@@ -77,14 +102,7 @@ export async function listCanvasesForUser(payload, claims) {
 
         let entry = canvases.get(canvasKey);
         if (!entry) {
-          entry = {
-            canvasKey,
-            canvasName: record.name,
-            names: new Set(record.names || [record.name]),
-            archived: record.archived === true,
-            urls: new Set(),
-            projectKeys: new Set(),
-          };
+          entry = blankEntry(canvasKey, record);
           canvases.set(canvasKey, entry);
         }
 
@@ -103,20 +121,14 @@ export async function listCanvasesForUser(payload, claims) {
       if (!nextPageToken || issues.length === 0) break;
     } while (fetched < MAX_TICKETS);
 
-    const permittedProjects = (claims && claims.permittedProjects !== undefined)
-      ? claims.permittedProjects
-      : '*';
-
     // Selected-canvases bookmarks (D43): a list restricts the launcher to those
-    // names; 'all' (or a missing claim) keeps every accessible canvas.
-    const permittedCanvases = (claims && claims.permittedCanvases !== undefined)
-      ? claims.permittedCanvases
+    // keys; 'all' (or a missing claim) keeps every accessible canvas.
+    const permittedCanvasKeys = (claims && claims.permittedCanvasKeys !== undefined)
+      ? claims.permittedCanvasKeys
       : 'all';
     const canvasAllowed = (entry) => {
-      if (permittedCanvases === 'all' || !Array.isArray(permittedCanvases)) return true;
-      if (permittedCanvases.includes(entry.canvasName)) return true;
-      // A bookmark made before a rename still names the old label.
-      return Array.from(entry.names || []).some((name) => permittedCanvases.includes(name));
+      if (permittedCanvasKeys === 'all' || !Array.isArray(permittedCanvasKeys)) return true;
+      return permittedCanvasKeys.includes(entry.canvasKey);
     };
     const canAccess = (entry) => {
       if (permittedProjects === '*') return true;
@@ -130,13 +142,20 @@ export async function listCanvasesForUser(payload, claims) {
       .filter(canAccess)
       .filter((entry) => !entry.archived)
       .filter((entry) => !deletedKeys.has(entry.canvasKey))
-      .map((entry) => ({
-        canvasName: entry.canvasName,
-        canvasKey: entry.canvasKey,
-        seedKey: isSeedTicketKey(entry.canvasKey) ? entry.canvasKey : null,
-        urlCount: entry.urls.size,
-        urls: Array.from(entry.urls),
-      }))
+      .map((entry) => {
+        const urls = Array.from(entry.urls);
+        return {
+          canvasName: entry.canvasName,
+          canvasKey: entry.canvasKey,
+          folder: entry.folder || null,
+          seedKey: isSeedTicketKey(entry.canvasKey) ? entry.canvasKey : null,
+          urlCount: entry.urls.size,
+          urls,
+          // Same rule as the dashboard's Open canvas (D92): the stored
+          // target, else the first URL this canvas has recorded.
+          targetUrl: entry.targetUrl || urls[0] || null,
+        };
+      })
       .sort((a, b) => a.canvasName.localeCompare(b.canvasName));
 
     console.log('[JiraTack] listCanvasesForUser:', {

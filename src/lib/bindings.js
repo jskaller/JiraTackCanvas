@@ -19,7 +19,7 @@ export async function getBinding(bindingId) {
  * so identity is known before the first pin. State stays `issued` until a pin
  * succeeds, which is the billable activation.
  */
-export async function ensureBinding({ email, issuedBy, canvasNames, now = Date.now() }) {
+export async function ensureBinding({ email, issuedBy, canvasKeys, now = Date.now() }) {
   const secret = await getBindingSecret();
   const bindingId = bindingIdFor(email, secret);
   if (!bindingId) return null;
@@ -27,9 +27,9 @@ export async function ensureBinding({ email, issuedBy, canvasNames, now = Date.n
   const key = bindingKey(bindingId);
   const existing = await kvsGet(key);
   if (existing) {
-    if (Array.isArray(canvasNames) && canvasNames.length > 0) {
+    if (Array.isArray(canvasKeys) && canvasKeys.length > 0) {
       const access = new Set(Array.isArray(existing.canvasAccess) ? existing.canvasAccess : []);
-      canvasNames.forEach((name) => { if (name) access.add(name); });
+      canvasKeys.forEach((canvasKey) => { if (canvasKey) access.add(canvasKey); });
       const merged = { ...existing, canvasAccess: Array.from(access) };
       await kvsSet(key, merged);
       return merged;
@@ -41,11 +41,11 @@ export async function ensureBinding({ email, issuedBy, canvasNames, now = Date.n
     bindingId,
     email,
     issuedBy,
-    canvasName: Array.isArray(canvasNames) ? canvasNames[0] : null,
+    canvasKey: Array.isArray(canvasKeys) ? canvasKeys[0] : null,
     now,
   });
-  if (Array.isArray(canvasNames) && canvasNames.length > 1) {
-    binding.canvasAccess = Array.from(new Set(canvasNames.filter(Boolean)));
+  if (Array.isArray(canvasKeys) && canvasKeys.length > 1) {
+    binding.canvasAccess = Array.from(new Set(canvasKeys.filter(Boolean)));
   }
   await kvsSet(key, binding);
   return binding;
@@ -55,12 +55,12 @@ export async function ensureBinding({ email, issuedBy, canvasNames, now = Date.n
  * Counts one pin against an existing binding. Called after Jira accepts the
  * ticket, so a rejected create never burns a slot or a pin.
  */
-export async function recordPinForBinding(bindingId, { canvasName, now = Date.now() }) {
+export async function recordPinForBinding(bindingId, { canvasKey, now = Date.now() }) {
   if (typeof bindingId !== 'string' || bindingId.length === 0) return null;
   const key = bindingKey(bindingId);
   const existing = await kvsGet(key);
   if (!existing) return null;
-  const next = applyPin(existing, { canvasName, now });
+  const next = applyPin(existing, { canvasKey, now });
   await kvsSet(key, next);
   return next;
 }

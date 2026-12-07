@@ -159,8 +159,10 @@ WASM included — but they are instantiated lazily.
 
 ### 1. Spelling
 
-- **Engine:** `nspell` + `dictionary-en` (~600 KB), with suggestions. English (en-US) only; a
-  GB dictionary exists if it is ever needed.
+- **Engine:** `nspell` with suggestions. English (US), English (UK) and Spanish are bundled.
+  Other free dictionaries are fetched on demand from the pinned catalogue (D94): a page can
+  download one temporarily, an admin can install it permanently. A fetched pair is verified by
+  size, SHA-256 and twelve everyday words before it is parsed for a scan.
 - **Ignore list per canvas** for brands and product names, or the false-positive rate makes it
   untrustworthy. **Built:** shared `qaIgnore` on the canvas, applied to results and counted.
 - **Selection mode** lints only the selected text. **Built:** the panel reports "Selection: N".

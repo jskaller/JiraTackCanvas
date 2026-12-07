@@ -9,6 +9,7 @@ import {
   createQaStyleGuide,
   updateQaStyleGuide,
   deleteQaStyleGuide,
+  setQaInstalledLanguages,
 } from '../api';
 
 /**
@@ -18,14 +19,17 @@ import {
  * they are edited here. A canvas only *applies* them: its Words tab has the
  * switch and the selects.
  *
- * Languages are no longer edited here (D79): the build ships the dictionaries
- * it supports — English and Spanish — and a per-canvas Language setting picks
- * between them. There are no customer uploads to manage.
+ * Dictionaries are downloaded, not uploaded (D94): the bundled English and
+ * Spanish lists are always available, and an admin can install other free
+ * languages permanently for the installation. A page can also download one
+ * temporarily from the QA dock.
  */
 export default function QaSettings({ isAdmin, onBack }) {
   const [words, setWords] = useState([]);
   const [packs, setPacks] = useState([]);
   const [languages, setLanguages] = useState([]);
+  const [installed, setInstalled] = useState([]);
+  const [catalogue, setCatalogue] = useState([]);
   const [guides, setGuides] = useState([]);
   const [guideName, setGuideName] = useState('');
   const [guideColours, setGuideColours] = useState('');
@@ -58,6 +62,8 @@ export default function QaSettings({ isAdmin, onBack }) {
         setWords(result.data.words || []);
         setPacks(result.data.packs || []);
         setLanguages(result.data.languages || []);
+        setInstalled(result.data.installedLanguages || []);
+        setCatalogue(result.data.dictionaryCatalogue || []);
         setGuides(result.data.styleGuides || []);
       } else {
         setError(messageOf(result, 'QA settings could not be loaded.'));
@@ -72,6 +78,16 @@ export default function QaSettings({ isAdmin, onBack }) {
     load();
   }, []);
 
+  // A deep link from a canvas ("Manage glossaries") lands on the section it
+  // names, not at the top of a long settings page.
+  useEffect(() => {
+    if (!/\/glossaries$/.test(String(window.location.hash || ''))) return;
+    const target = document.getElementById('qa-glossaries');
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ block: 'start' });
+    }
+  }, []);
+
   async function withBusy(work, fallback) {
     setBusy(true);
     setError(null);
@@ -81,6 +97,30 @@ export default function QaSettings({ isAdmin, onBack }) {
       setError(e && e.message ? e.message : fallback);
     }
     setBusy(false);
+  }
+
+  function formatBytes(bytes) {
+    const value = Number(bytes) || 0;
+    if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+    return `${Math.max(1, Math.round(value / 1024))} KB`;
+  }
+
+  async function handleInstallDictionary(code, install) {
+    const next = install
+      ? Array.from(new Set([...installed, code]))
+      : installed.filter((item) => item !== code);
+    await withBusy(async () => {
+      const result = await setQaInstalledLanguages(next);
+      if (result && result.ok) {
+        setInstalled(result.data && result.data.installedLanguages ? result.data.installedLanguages : next);
+        await load();
+        setNote(install
+          ? 'Dictionary installed permanently for this installation.'
+          : 'Dictionary removed. Pages in that language will ask again.');
+      } else {
+        setError(messageOf(result, 'Could not change the installed dictionaries.'));
+      }
+    }, 'Could not change the installed dictionaries.');
   }
 
   async function handleAddWord() {
@@ -417,33 +457,85 @@ export default function QaSettings({ isAdmin, onBack }) {
         </div>
       </section>
 
-      <section className="jt-section">
-        <h3>Languages</h3>
+      <section className="jt-section" id="qa-dictionaries">
+        <h3>Dictionaries</h3>
         <p className="jt-muted">
-          The dictionaries this build ships. A canvas picks one, and the dock can
-          override it for a single page. There is nothing to upload: a language that
-          is not listed here is not checked rather than checked as English.
+          Spelling checks a page in the language it declares. English (US), English (UK)
+          and Spanish are included. Other free dictionaries can be installed permanently
+          here, or downloaded for a single page from the QA dock; the dictionary is
+          fetched from its published source, never uploaded.
         </p>
         <div className="jt-term-list">
           {languages.length === 0 ? (
             <div className="jt-muted">No languages reported.</div>
           ) : (
-            languages.map((language) => (
-              <div className="jt-url-item" key={language.id}>
-                <span>
-                  <strong>{language.name}</strong>
-                  {` \u2014 ${language.id}`}
-                </span>
-                <span className="jt-url-count">
-                  {[`version ${language.version}`, language.licence].filter(Boolean).join(' \u00b7 ')}
-                </span>
-              </div>
-            ))
+            languages.map((language) => {
+              const entry = catalogue.find((item) => item.id === language.id) || null;
+              return (
+                <div className="jt-url-item" key={language.id}>
+                  <span>
+                    <strong>{language.name}</strong>
+                    {` \u2014 ${language.id}`}
+                    {language.bundled ? ' · included' : ' · installed'}
+                  </span>
+                  <span className="jt-url-count">
+                    {entry
+                      ? [entry.licence, formatBytes(entry.affBytes + entry.dicBytes)].filter(Boolean).join(' \u00b7 ')
+                      : (language.nativeName || '')}
+                  </span>
+                  {isAdmin && !language.bundled && (
+                    <button
+                      type="button"
+                      className="jt-link-button"
+                      disabled={busy}
+                      onClick={() => handleInstallDictionary(language.id, false)}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
+
+        {!isAdmin && (
+          <p className="jt-muted">An admin can install more languages permanently for this installation.</p>
+        )}
+
+        {isAdmin && (
+          <>
+            <h4>Available to install</h4>
+            {catalogue.filter((entry) => !installed.includes(entry.id)).length === 0 ? (
+              <div className="jt-muted">Every available dictionary is installed.</div>
+            ) : (
+              <div className="jt-term-list">
+                {catalogue.filter((entry) => !installed.includes(entry.id)).map((entry) => (
+                  <div className="jt-url-item" key={entry.id}>
+                    <span>
+                      <strong>{entry.name}</strong>
+                      {` \u2014 ${entry.nativeName}`}
+                    </span>
+                    <span className="jt-url-count">
+                      {[entry.licence, formatBytes(entry.affBytes + entry.dicBytes)].filter(Boolean).join(' \u00b7 ')}
+                    </span>
+                    <button
+                      type="button"
+                      className="jt-button"
+                      disabled={busy}
+                      onClick={() => handleInstallDictionary(entry.id, true)}
+                    >
+                      Install
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </section>
 
-      <section className="jt-section">
+      <section className="jt-section" id="qa-glossaries">
         <h3>Glossaries</h3>
         <p className="jt-muted">
           Word lists that are correct for this client: brand names, service lines, product

@@ -134,12 +134,12 @@ export async function exchangeToken(payload, request) {
 
     const scope = userRecord.scope || 'create';
 
-    let permittedCanvases = 'all';
-    if (typeof userRecord.permittedCanvasesJson === 'string') {
+    let permittedCanvasKeys = 'all';
+    if (typeof userRecord.permittedCanvasKeysJson === 'string') {
       try {
-        permittedCanvases = JSON.parse(userRecord.permittedCanvasesJson);
+        permittedCanvasKeys = JSON.parse(userRecord.permittedCanvasKeysJson);
       } catch (e) {
-        permittedCanvases = 'all';
+        permittedCanvasKeys = 'all';
       }
     }
 
@@ -152,7 +152,7 @@ export async function exchangeToken(payload, request) {
       sub: userRecord.userId,
       aud: userRecord.installationId,
       scope,
-      permittedCanvases,
+      permittedCanvasKeys,
       permittedProjects,
       isAdmin: userRecord.isAdmin === true,
       qaAvailable: config.qaPackEnabled === true,
@@ -168,6 +168,7 @@ export async function exchangeToken(payload, request) {
       canvasId: null,
       canvasName: null,
       scope,
+      permittedCanvasKeys,
       permittedProjects,
       isAdmin: userRecord.isAdmin === true,
       displayName,
@@ -253,7 +254,8 @@ export async function exchangeToken(payload, request) {
           permittedProjects = [];
         }
       }
-      const permittedCanvases = Array.isArray(invite.permittedCanvases) ? invite.permittedCanvases : [];
+      const permittedCanvasKeys = Array.isArray(invite.permittedCanvasKeys) ? invite.permittedCanvasKeys : [];
+      const canvasAccess = Array.isArray(invite.canvasAccess) ? invite.canvasAccess : [];
 
       // Flow 2/4 (D46): one stable identity per guest, so an extension session
       // and a bookmarklet session for the same person meter as one user rather
@@ -267,7 +269,7 @@ export async function exchangeToken(payload, request) {
         scope: 'guest_create',
         issuer: invite.issuer,
         guestId,
-        permittedCanvases,
+        permittedCanvasKeys,
         permittedProjects,
         pairingId,
         isAdmin: false,
@@ -290,7 +292,8 @@ export async function exchangeToken(payload, request) {
         scope: 'guest_create',
         issuer: invite.issuer,
         guestId,
-        permittedCanvases,
+        permittedCanvasKeys,
+        canvasAccess,
         permittedProjects,
         isAdmin: false,
         displayName,
@@ -340,7 +343,7 @@ export async function exchangeToken(payload, request) {
     iss: 'jiratack',
     sub: record.userId,
     aud: record.installationId,
-    canvasId: record.canvasName,
+    canvasId: record.canvasKey,
     canvasName: record.canvasName,
     scope: record.scope,
     permittedProjects,
@@ -355,7 +358,7 @@ export async function exchangeToken(payload, request) {
   return commonResponse(config, {
     sessionJwt,
     expiresAt: exp * 1000,
-    canvasId: record.canvasName,
+    canvasId: record.canvasKey,
     canvasName: record.canvasName,
     scope: record.scope,
     permittedProjects,
@@ -410,7 +413,7 @@ export async function exchangeLoginCode(payload, request) {
       expiresAt,
       revoked: false,
       permittedProjectsJson: JSON.stringify(permittedProjects),
-      permittedCanvasesJson: JSON.stringify('all'),
+      permittedCanvasKeysJson: JSON.stringify('all'),
       issuedVia: 'extension_login',
     }, { ttl: { value: USER_TOKEN_TTL_DAYS, unit: 'DAYS' } });
   } catch (e) {
@@ -426,7 +429,7 @@ export async function exchangeLoginCode(payload, request) {
     accountId: record.accountId || null,
     isAdmin: record.isAdmin === true,
     permittedProjects,
-    permittedCanvases: 'all',
+    permittedCanvasKeys: 'all',
     displayName,
     expiresAt,
   });

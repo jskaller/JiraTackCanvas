@@ -69,7 +69,7 @@ export async function loadJiraTackIssue(issueKey, claims) {
       error: errorResult('INSUFFICIENT_SCOPE', 'You cannot edit this issue.'),
     };
   }
-  if (!canAccessCanvas(claims, metadata.pin.canvas)) {
+  if (!canAccessCanvas(claims, metadata.pin.canvasId)) {
     return {
       ok: false,
       error: errorResult('INSUFFICIENT_SCOPE', 'This canvas is not available to you.'),
@@ -82,6 +82,7 @@ export async function loadJiraTackIssue(issueKey, claims) {
     issue,
     fields,
     projectKey,
+    canvasKey: metadata.pin.canvasId,
     canvasName: metadata.pin.canvas,
     metadata,
   };

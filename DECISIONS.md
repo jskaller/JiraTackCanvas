@@ -621,6 +621,8 @@ Firefox 159 accepts the package as a temporary add-on (`installTemporaryAddon` o
 
 5. **Dashboard IA.** The page is split into **Install JiraTack** (`#install`: bookmarklet card + extension/guest card) and **Canvases** (`#canvases`: search, cards/list toggle, inline create panel). Canvas creation is an inline panel with name, URL and the field↔value map — no modal, no project picker (the seed ticket uses the default project). A dedicated canvas page (`#/canvas/<key>`) has tabs **Pages / Fields / Access**; rename lives in Fields, sharing lives in Access. Cards and list rows both show the name and the key. Destructive confirmations stay modal.
 
+**Amended 2026-12-04 — the key is the only identity.** The name-index branches, `registryHealth`/`repairCanvasIndex`/`deleteStrayCanvasRecord` and the lazy create from a label were removed; see D93 for the session and guest switch. `resolveCanvas` now reads `canvas:<key>` only, and a display name does not resolve. `looksLikeRecordKey` and the legacy index shapes are gone.
+
 **Amended 2026-11-05 — one resolver.** Identity is resolved in exactly one place, `resolveCanvas`, used by the dashboard actions, `getPins`, the aggregate, the launcher and `createIssue`. Order: record key → `canvasName:` index → the deterministic key derived from the name → optionally a record scan. A request id may be a key or a label; a ticket always stores the **label** in `pin.canvas` and the **key** in `pin.canvasId`. A generated key that resolves to nothing answers `NOT_FOUND` rather than creating a record named after the key. `registryHealth` (admin-only, read-only) reports the legacy data that keeps the name-based fallbacks alive — orphaned index rows, unindexed records, tickets without a key — so they can be retired on evidence. A resolution that had to bypass the name index repairs that row, so a lost index costs one scan instead of one per call. Name-index keys are KVS-safe (`canvasName:<slug>-<sha1[0:8]>` holding `{ name, canvasKey }`), because canvas names are free text and characters such as `+` are rejected by the store — writing the raw name as a key failed silently and left canvases unindexed; legacy rows are still read. Card previews are cached separately from the dashboard summary under a stamp (`canvasPreviewCache`), because data URLs would exceed the KVS document limit; a write or clear bumps the stamp and the next read rebuilds once. The reason is the 3–4 November bug set: a duplicate launcher entry, a preview written where the card never read, and five admin actions failing on a deleted helper, all from identity being answered differently in different places.
 
 **Rejected alternatives:** keeping the name as identity (renames and collisions stay broken); a random UUID (unreadable, and the seed key already exists); rewriting every ticket property on rename (an expensive background job for no user-visible gain, and legacy tickets are out of scope); a modal per action (the original clutter); a project selector in creation (the canvas is the product, the seed project is an implementation detail).
@@ -645,7 +647,7 @@ Firefox 159 accepts the package as a temporary add-on (`installTemporaryAddon` o
 
 4. **Folders are a label on the canvas record.** The dashboard shows a folder rail (All, Unfiled, each folder with counts); the canvas page has a **Folder** field with suggestions from existing folders. No separate folder entity: a folder exists while a canvas carries its name.
 
-5. **Bookmark scope is explicit.** **Get bookmark** opens a drawer: **Selected canvases** (the default) or **All canvases (always current)**. A selection is frozen — new canvases need a regenerated bookmark, and the drawer says so. The token record carries `permittedCanvasesJson` (an array or `"all"`); `exchangeToken` puts it in the session JWT and `listCanvasesForUser` filters by it.
+5. **Bookmark scope is explicit.** **Get bookmark** opens a drawer: **Selected canvases** (the default) or **All canvases (always current)**. A selection is frozen — new canvases need a regenerated bookmark, and the drawer says so. The token record carries `permittedCanvasKeysJson` (an array of canvas keys or `"all"`); `exchangeToken` puts it in the session JWT as `permittedCanvasKeys` and `listCanvasesForUser` filters by it.
 
 6. **Canvas discovery at scale.** The overlay's launcher lists every accessible canvas with **name and key**, and shows a filter box once there are more than six.
 
@@ -657,7 +659,7 @@ Firefox 159 accepts the package as a temporary add-on (`installTemporaryAddon` o
 
 **Known limitations:** the extension cannot be installed from the page (store or Developer mode only); the guest must click the bookmarklet once on the invite page before the toolbar icon has something to enroll; zero-click enrollment waits for `externally_connectable`; a frozen selection does not pick up new canvases; folders have no nesting or rename; the fallback preview is the ticket's cropped screenshot, so it can show the pin's area rather than the top of the page when the primary capture fails.
 
-**Applies to:** SPEC §6.5, §8.1, §8.6; CONTRACTS §4.7 (`generateUserToken`), §3.1 (`permittedCanvases` claims), §3.11 (`listCanvasesForUser`), §4.8d (`assignCanvasFolder`), §2.1 (link TTL); `src/lib/inviteModel.js`, `src/webtrigger/install.js`, `src/webtrigger/actions/{exchangeToken,listCanvasesForUser}.js`, `src/resolvers/actions/admin.js`, `src/resolvers/index.js`, `src/bookmarklet/sidebar.js`, `src/custom-ui/dashboard/**`; TEST_PLAN §5.3b, §5.6, §5.7.
+**Applies to:** SPEC §6.5, §8.1, §8.6; CONTRACTS §4.7 (`generateUserToken`), §3.1 (`permittedCanvasKeys` claims), §3.11 (`listCanvasesForUser`), §4.8d (`assignCanvasFolder`), §2.1 (link TTL); `src/lib/inviteModel.js`, `src/webtrigger/install.js`, `src/webtrigger/actions/{exchangeToken,listCanvasesForUser}.js`, `src/resolvers/actions/admin.js`, `src/resolvers/index.js`, `src/bookmarklet/sidebar.js`, `src/custom-ui/dashboard/**`; TEST_PLAN §5.3b, §5.6, §5.7.
 
 ### D13 — SDK version source
 
@@ -1283,6 +1285,8 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Rejected alternatives:** a heavier Hunspell dictionary alone (the gap is derived forms and modern vocabulary, not headword count); runtime suffix heuristics (6% false-accept); externalising to Google suggestions (sends page content to a third party — unacceptable for QA of regulated sites — and is not a spelling API).
 
+**Amended 2026-12-04 (D94):** removing uploads also removed the only way a French page could use a French dictionary. Bundled languages stay the default, and other free dictionaries are now fetched from a pinned catalogue on demand — no customer upload, no paid service, no bytes in Forge.
+
 **Applies to:** `src/resolvers/actions/admin.js`, `src/resolvers/index.js`, `src/webtrigger/api.js`, `src/bookmarklet/{index,api,qaSpelling}.js`, `src/extension/{background,bridge,offscreen,spelling-entry}.js`, `src/custom-ui/dashboard/{api.js,components/QaSettings.jsx}`, `src/shared/languages.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6; CONTRACTS §3.20.
 
 ### D80 — The text preview replaces instead of striking
@@ -1481,6 +1485,7 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Resolution:**
 - A KVS registry, `canvasFolders` (`{ names, updatedBy, updatedAt }`), holds folder names independently of canvases. `mergeFolderNames` unions the registry with labels still present on records, so data written before this change keeps working and duplicate names differing only in case collapse to one.
+- **Create with a folder.** The new-canvas panel defaults its Folder field to the rail's current folder (No folder on All/Unfiled), suggests existing names and accepts a new one. `createCanvas` stores it on the record and registers the name in `canvasFolders`, so a canvas can be created inside a folder in one step rather than created and moved.
 - **Create** (`createCanvasFolder`) adds an empty folder; **delete** (`deleteCanvasFolder`) requires the folder to be empty **in the live view** — a refusal names the count and asks for the canvases to be moved or archived. **Archived canvases are a separate world**: they keep their folder label, never block a live delete and are not touched by it, so deleting a live folder cannot disturb an archived grouping. The registry is the live list; the archived rail is derived from archived labels only. Deleting an empty folder is the only removal, and the archived view has no delete control — its folders change by moving canvases. **Move** (`assignCanvasFolder`) registers the target name, so typing a new folder while moving creates it in the same step.
 - The dashboard's canvases view always renders the rail (so *+ New folder* is reachable with zero folders), offers delete on each folder row and in the empty-folder state, and adds a **Move** action to every card and row using a small dialog (existing folder, *No folder*, or a new name).
 - The aggregate returns `folders` so the client does not have to infer them from canvases; registry names travel through the cached summary.
@@ -1533,9 +1538,80 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 **Resolution:**
 - **Reads are key-only.** The dashboard aggregate and the launcher attribute a ticket by `pin.canvasId`; a ticket without one is ignored (it cannot be placed), and a key with no record is ignored (a deleted canvas). No grouping by name, no lazy record creation, no name index in these paths.
 - **State lives on the record.** Archive is `record.archived`. Deletion keeps a **key** tombstone in `deletedCanvasKeys` because the record is removed while its tickets remain in Jira. The name lists are gone, and rename no longer remaps anything.
-- **Still to switch:** the session and guest claims still carry the canvas **name** (`canvasId` in the session is the label today), and the overlay sends `canvasName` for QA calls. That switch moves tokens, claims, launcher selection and client caches to keys in one coordinated change; it is the remaining legacy identity path and must not be extended.
+- **Sessions and guests carry keys.** A canvas token record stores `canvasKey`; the session's `canvasId` is that key and `permittedCanvasKeys` replaces `permittedCanvases`. A guest invitation stores `permittedCanvasKeys` and `canvasAccess` (`[{ key, name }]`, labels for the picker only). `exchangeToken` and `exchangeGuestCode` return `permittedCanvasKeys`/`canvasAccess`; the SDK sends `current.canvasKey` on every read and write, and the launcher, guest picker, deep links and per-canvas caches select by key. A token minted before keys existed has no key and is refused at exchange — re-issue the link.
+- **A canvas is a record, not a search result.** An admin's dashboard and launcher union the registry records with the ticket scan, so a new canvas appears (zero counts) before Jira indexes its seed ticket's properties. Without that union, the creator saw "created, but not in the list" for minutes after every create. Non-admins still see only canvases with tickets they can read; a seed key supplies its project for the existing project filter.
+- **Transport-level consequences.** The entity-property alias `jiratackCanvas` indexes `pin.canvasId` rather than the label, so a JQL link survives a rename. The launcher snapshot stamp is a unique string (`Date.now()-<random>`), not a bare millisecond, because two writes in one millisecond previously left a stale list.
+- **Removed with the switch:** `resolveCanvas` name branches, `canvasName:<…>` index rows and their repair/admin health actions, lazy record creation in `createIssue`, name-based delete/archive, name-matched ticket grouping, and the name-based guest/binding access lists.
 
-**Applies to:** `src/resolvers/actions/{dashboard,admin}.js`, `src/webtrigger/actions/listCanvasesForUser.js`, `src/lib/config.js`; CONTRACTS §3.2/§3.9, SPEC §8.1.
+**Applies to:** `src/resolvers/actions/{dashboard,admin}.js`, `src/webtrigger/actions/{exchangeToken,exchangeGuestCode,createIssue,getPins,listCanvasesForUser,qa*}.js`, `src/webtrigger/middleware/scope.js`, `src/lib/{canvasIdentity,canvasRegistry,canvas,bindings,bindingModel,invites,issueContext}.js`, `src/bookmarklet/{index,auth,sidebar}.js`, `src/custom-ui/dashboard/**`, `manifest.yml`; CONTRACTS §1.1/§2.1/§2.2/§3.2/§3.8/§4.1/§4.5c/§4.7/§4.8e, SPEC §5/§6.5/§6.6/§7.4/§8.1.
+
+### D94 — Missing dictionaries are downloaded, not uploaded
+
+**Status:** Resolved (2026-12-04)
+
+**Question:** a page declares `lang="fr"`, but the build ships only English (US), English (UK) and Spanish. D79 removed customer uploads to stop pushing the broken English base onto customers, which also removed the only way a French page could get a French dictionary. How should other languages work without a paid service or a customer file upload?
+
+**Resolution:**
+- **Free catalogue, fetched on demand.** `src/shared/dictionaryCatalogue.js` pins permissively licensed Hunspell dictionaries by code, version, byte size and SHA-256. The extension downloads a pair from its published free source (`cdn.jsdelivr.net`) only when a page or an installation needs it. Forge stores metadata and installed codes, never the megabytes. There is no paid dictionary API and no per-lookup service.
+- **Temporary per page.** When Auto resolves a language with no bundled or installed dictionary, the dock says `Language: French (detected) · no dictionary` and offers **Download French dictionary**. The extension fetches, verifies, parses off the page thread, proves twelve everyday words, and runs the scan. The pack lives in the extension's page/session cache; it does not change installation state.
+- **Permanent per installation.** QA settings has a Dictionaries section. An admin installs catalogue languages for the whole installation (codes only); every page then fetches the pack automatically with no prompt. Removal is refused while a canvas explicitly selects that language. Bundled languages need no installation.
+- **Never English by mistake.** A language with no dictionary and no download is reported, not run through the English list. A fetched pair that is the wrong language fails the everyday-word proof before it is registered.
+- **Bundled base unchanged.** English (US), English (UK) and Spanish stay bundled; the SCOWL base plus supplement remains. D79's win — customers never repair the English dictionary — is preserved.
+
+**Rejected alternatives:** reinstating customer uploads (D79's original problem, and every customer repeats the work); bundling every language (package size and licence review for languages most installations never use); proxying/storing dictionaries in Forge (storage and egress cost, plus a chunked-storage path for no user-visible gain); falling back to English (indistinguishable from a broken spellchecker).
+
+**Applies to:** `src/shared/{dictionaryCatalogue,languageWords,languages}.js`, `src/lib/{dictionaryValidate,config}.js`, `src/webtrigger/actions/qaDictionaries.js`, `src/resolvers/actions/admin.js`, `src/resolvers/index.js`, `src/bookmarklet/{api,index,qa,qaSpelling}.js`, `src/extension/{background,bridge,offscreen,spelling-entry}.js`, `src/custom-ui/dashboard/{api.js,components/QaSettings.jsx}`, `scripts/extension-harness/*`; SPEC §8.1/§10.6; CONTRACTS §1.2/§3.15b/§3.20/§4.5e; ARCHITECTURE §10.
+
+### D95 — The dashboard paints from a snapshot and refreshes behind it
+
+**Status:** Resolved (2026-12-06)
+
+**Question:** opening or returning to the canvas dashboard felt slow. Why, and how should the list be cached without showing stale counts as if they were live?
+
+**Resolution:**
+- **Paint first, fetch second.** The browser keeps the last successful aggregate in `localStorage`, keyed by account. On mount the cards, folders, counts and filters render from it immediately; the fresh aggregate replaces them when it arrives. It is dropped if it cannot be stored safely or belongs to another account.
+- **A 10-minute server summary, stale-while-revalidate.** `dashboardAggregate` serves `canvasSummary:<account>` and marks it `stale` past its TTL only when the caller sends `allowStale`; the client then paints that response and asks again with `refresh: true`. A manual Refresh always bypasses the cache. A cached summary whose `configVersion`/`qaPackEnabled` no longer matches the installation is discarded.
+- **Patch, do not invalidate.** Create inserts the new zero-count entry; rename patches the label; archive flips the flag; delete removes it. QA terms/language/packs/style-guide/preview writes no longer invalidate a list they cannot change. Only settings that affect the list (`configVersion`, QA pack gate) force a rebuild.
+- **Cache the side calls.** `serverInfo` is cached for a day; the New-canvas project list for an hour (keyed by account and `configVersion`); the usage meter for 60 seconds. They used to run on every dashboard call.
+- **Instrumentation stays.** The aggregate logs phase timings, page/issue counts, cache hit/miss/age/size and cache-write failures. A summary over 220,000 characters is logged rather than silently failing to cache.
+- **Per user, never shared.** The scan runs `asUser`, so the summary is per account. There is no cross-user cache of canvas counts.
+
+**Rejected alternatives:** only raising the TTL (still shows a spinner on every cold visit); a shared installation summary (Jira permissions are per user); background recomputation from the resolver (Forge gives no reliable post-response work); a maintained stats record for every Jira status change (larger change, stale for Jira-side edits; revisit only if logs still justify it).
+
+**Applies to:** `src/resolvers/actions/{dashboard,admin}.js`, `src/custom-ui/dashboard/{api.js,App.jsx,index.css}`; SPEC §8.1; CONTRACTS §4.2.
+
+### D96 — Pin mode owns the pointer; text selection is a New Pin-off gesture
+
+**Status:** Resolved (2026-12-06)
+
+**Question:** pin placement kept losing clicks to ads, iframe backgrounds and full-bleed layers that navigated on click or `mousedown`. Every per-shape guard (links, pointer cursors, iframes, non-text layers) closed one route and missed the next. How should pin mode interact with the page?
+
+**Resolution:**
+- **One shield.** While New Pin is armed, a single transparent layer covers the viewport above page content (ads, iframes, layers outside `<body>`) and below the JiraTack sidebar. No page element receives a pointer event, so no link, frame or background handler can navigate.
+- **Target from geometry.** The element under the cursor is recovered with `elementsFromPoint`; the pin keeps its selector and relative position. A `body`/`html` or viewport-sized target still degrades to document pixels.
+- **Click or Enter.** A click places the pin. Enter places it on the element under the last pointer position without clicking, so a custom menu opened before arming stays open. `Esc` cancels; the wheel still scrolls the page; the sidebar stays interactive.
+- **Selection is New Pin-off.** The shield makes page text selection impossible while armed. The selection pill remains the unarmed gesture; there is no modifier key and no second mode for it, and the hint says selection belongs to New Pin off.
+- **Discoverable guidance.** The button and helper share one shaded row (13 px helper) with a keyboard-focusable **?** tooltip: click/Enter, `Esc`, the paused page, opening a custom menu before arming, and native `<select>` options being browser UI (pin the field, name the option in the ticket).
+
+**Rejected alternatives:** keep per-link/`mousedown`/iframe guards (they kept missing a new navigation mechanism, and each fix was unverifiable at the next ad); hold a modifier to lift the shield (undiscoverable); a **Select text** action while armed (a second mode for a gesture that already exists); letting native `<select>` options be pinned (they have no DOM target).
+
+**Applies to:** SPEC §10.4; `src/bookmarklet/pinMode.js`, `src/bookmarklet/styles.css`; `scripts/extension-harness/run.mjs` (`/form`, `/text` pin and selection assertions).
+
+### D97 — Switching canvas opens its default page
+
+**Status:** Resolved (2026-12-07)
+
+**Question:** selecting a canvas in the launcher kept the reviewer on the page they were already on, so the canvas's tickets were filtered against that URL. A canvas with a different home page read as empty, and the reviewer had to know and type the page themselves.
+
+**Resolution:**
+- **Selection means "open this canvas".** Choosing a canvas navigates the tab to its stored `targetUrl`; an older record without one falls back to its first recorded URL (the same rule as the dashboard's Open canvas, D92). A canvas with no page keeps the old in-place behaviour.
+- **Same page, no reload.** If the default page normalizes to the current page, the canvas loads in place exactly as before.
+- **The choice survives the navigation.** The URL carries `jiratack_canvas=<key>`; before leaving, the SDK also updates the tab's overlay state. The extension re-injects on the chosen canvas, and the bookmarklet's next run consumes the parameter and opens that canvas.
+- **A short notice, then the page.** The extension leaves after 400 ms (the carry budget) so the overlay state lands; the bookmarklet shows the re-open instruction for 3 s, matching a cross-page ticket click.
+
+**Rejected alternatives:** keep filtering the current page (the empty-canvas confusion this fixes); open a new tab (splits the review and leaves the original tab behind); navigate without the canvas parameter (the resumed overlay falls back to the launcher or the previous canvas); let each user type the page (the default already exists on the record).
+
+**Applies to:** SPEC §6.5, §6.7, §12.3; CONTRACTS §3.8; ARCHITECTURE §7; `src/webtrigger/actions/listCanvasesForUser.js`, `src/bookmarklet/index.js`; `scripts/extension-harness/{server,run}.mjs`.
 
 ## How to update this file
 

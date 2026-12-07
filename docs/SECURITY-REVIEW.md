@@ -46,12 +46,12 @@ One chokepoint, `src/webtrigger/middleware/auth.js`, correctly implemented:
 **Remaining gaps:** no `jti`/nonce and no session allowlist, so a captured JWT is replayable for its whole lifetime. CORS is implicit (see 1.6).
 
 ### 1.2 Guest token lifecycle (traced)
-1. **Mint** — `generateGuestToken` (`admin.js:182-260`): 365-day TTL, `crypto.randomBytes(32)`, stored as `canvasTokens:<token>` with `permittedCanvases` and `permittedProjectsJson` computed from the **issuer's** browse access at issuance.
+1. **Mint** — `generateGuestToken`: 90-day link expiry (D43), `crypto.randomBytes(32)`, stored as `canvasTokens:<token>` with `permittedCanvasKeys`, `canvasAccess` and `permittedProjectsJson` computed from the **issuer's** browse access at issuance.
 2. **Distribute** — token is embedded in the installer URL (`admin.js:246-253`) and the bookmarklet (`shared/bookmarklet.js:5-17`). The secret therefore persists in browser history, bookmarks and any chat/email the link is pasted into; `install.js:113` warns "Do not forward it", which tells you the design tolerates this.
 3. **Exchange** — `exchangeToken` reads the record and checks `revoked` **and** `expiresAt` on every call (`exchangeToken.js:116-125`), so revocation blocks *new* sessions immediately.
-4. **Use** — `canAccessCanvas` only constrains `guest_create` (`middleware/scope.js:7-11`); `permittedProjects` is frozen in the JWT.
+4. **Use** — `canAccessCanvas` only constrains `guest_create` and compares the canvas **key** against `permittedCanvasKeys` (`middleware/scope.js`); `permittedProjects` is frozen in the JWT.
 
-**Answer to the audit question:** removing a guest from the allowlist stops new exchanges at once, but **an already-issued guest JWT stays valid for up to 8 hours** (finding 3). Also: `permittedCanvases` lives in the JWT, so editing a live guest record only affects future exchanges.
+**Answer to the audit question:** removing a guest from the allowlist stops new exchanges at once, but **an already-issued guest JWT stays valid for up to 8 hours** (finding 3). Also: `permittedCanvasKeys` lives in the JWT, so editing a live guest record only affects future exchanges.
 
 ### 1.3 Admin context — the headline problem, and the fix's shape
 `deleteCanvas` and `archiveCanvas` did call `isJiraAdmin`, but the resolver layer did not, for the most sensitive operations:
@@ -355,6 +355,6 @@ The extension now declares `host_permissions: ["<all_urls>"]`. Without it the ov
 
 ## D43 — longer guest links and store distribution (2026-11-04)
 
-Guest invitation links now live for **90 days** instead of 72 hours. The link is a bearer credential: anyone who obtains it can use the invitation until it expires, is paused, or is revoked. Mitigations: per-invite revocation and pause take effect on the next request, pairings are capped at 10 devices, and guest sessions are confined to `permittedCanvases` with `isAdmin: false` (D19). Accepted because re-onboarding a reviewer every three days was driving reviewers back to unmanaged channels.
+Guest invitation links now live for **90 days** instead of 72 hours. The link is a bearer credential: anyone who obtains it can use the invitation until it expires, is paused, or is revoked. Mitigations: per-invite revocation and pause take effect on the next request, pairings are capped at 10 devices, and guest sessions are confined to `permittedCanvasKeys` with `isAdmin: false` (D19). Accepted because re-onboarding a reviewer every three days was driving reviewers back to unmanaged channels.
 
 Distribution note: Chrome cannot install an extension from a web page outside the Web Store (self-hosted CRX is blocked for normal users); Firefox requires an AMO-signed XPI. The dashboard therefore links to listings rather than installing directly, and the documented fallback is the bookmarklet.

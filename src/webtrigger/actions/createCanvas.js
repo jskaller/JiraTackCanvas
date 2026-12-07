@@ -10,6 +10,7 @@ export async function createCanvas(payload, claims) {
     projectKey: payload && payload.projectKey,
     issueTypeId: payload && payload.issueTypeId,
     prefillFields: payload && payload.prefillFields,
+    folder: payload && payload.folder,
     permittedProjects: claims && claims.permittedProjects,
   });
 }

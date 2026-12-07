@@ -17,6 +17,7 @@
  * provenance visible, and `npm run build:spelling` bundles them as strings.
  */
 import nspell from 'nspell';
+import { validateLanguagePair } from '../lib/dictionaryValidate.js';
 import affEn from './dictionary/en.aff?raw';
 import dicEn from './dictionary/en.dic?raw';
 import affEs from './dictionary/es.aff?raw';
@@ -32,9 +33,12 @@ const engines = new Map();
 function engineFor(language) {
   const id = String(language || 'en').toLowerCase();
 
-  // Bundled languages only. Anything else is an error rather than a silent
-  // fall back to English, which would flag every word of a foreign page and
-  // look like a broken checker (D79).
+  // A dictionary downloaded for this language is already parsed and stored.
+  if (engines.has(id)) return engines.get(id);
+
+  // Bundled languages. Anything else is an error rather than a silent fall
+  // back to English, which would flag every word of a foreign page and look
+  // like a broken checker (D79/D94).
   if (id === 'en' || id === 'en-gb' || id === 'es') {
     if (engines.has(id)) return engines.get(id);
     const spell = id === 'es'
@@ -218,4 +222,31 @@ window.__jiratackSpelling = function spellingScan(blocks, packWords, language) {
 
 // Tells the worker the dictionary is already parsed, so a second run does not
 // pay for instantiating it again.
+/**
+ * Register a dictionary fetched from the catalogue (D94).
+ *
+ * The pair is untrusted: a mismatched .aff/.dic parses and then rejects the
+ * page's own words. Validation is the same everyday-word proof the run uses,
+ * and the parsed engine is stored so a scan does not pay for it again.
+ */
+window.__jiratackRegisterDictionary = function registerDictionary(code, aff, dic) {
+  const id = String(code || '').trim().toLowerCase();
+  if (!/^[a-z]{2,3}$/.test(id)) return { ok: false, error: 'That language code is not valid.' };
+  if (engineFor(id)) return { ok: true, cached: true, known: null, total: null };
+  const checked = validateLanguagePair(aff, dic, { code: id });
+  if (!checked.ok) return { ok: false, error: `That dictionary is not usable: ${checked.reason}.` };
+  engines.set(id, checked.engine);
+  return {
+    ok: true,
+    code: id,
+    known: checked.known,
+    total: checked.total,
+    missing: checked.missing || [],
+  };
+};
+
+window.__jiratackHasDictionary = function hasDictionary(code) {
+  return engineFor(String(code || '').trim().toLowerCase()) !== null;
+};
+
 window.__jiratackSpellingLoaded = true;

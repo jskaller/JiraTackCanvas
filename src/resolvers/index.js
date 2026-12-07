@@ -3,7 +3,7 @@ import { getInstallationConfig, mutateInstallationConfig } from '../lib/config.j
 import { prepareCanvasTicketProject } from '../lib/canvasProject.js';
 import { errorResult } from '../lib/errors.js';
 import { requireAdmin } from '../lib/access.js';
-import { generateCanvasToken, generateGuestToken, generateUserToken, createExtensionLogin, setCanvasStyleGuide, listCanvasTokens, revokeCanvasToken, createCanvas, deleteCanvas, archiveCanvas, listTextFields, getCanvasConfig, setCanvasConfig, renameCanvas, listAvailableTextFields, assignCanvasFolder, createCanvasFolder, deleteCanvasFolder, clearCanvasPreview, registryHealth, repairCanvasIndex, deleteStrayCanvasRecord, getCanvasQaTerms, setCanvasQaTermsEnabled, addCanvasQaTerm, removeCanvasQaTerm, importCanvasQaTerms, setCanvasQaPacks, setCanvasQaLanguage, getQaSettings, uploadQaGlossary, deleteQaGlossary, listQaStyleGuides, createQaStyleGuide, updateQaStyleGuide, deleteQaStyleGuide } from './actions/admin.js';
+import { generateCanvasToken, generateGuestToken, generateUserToken, createExtensionLogin, setCanvasStyleGuide, listCanvasTokens, revokeCanvasToken, createCanvas, deleteCanvas, archiveCanvas, listTextFields, getCanvasConfig, setCanvasConfig, renameCanvas, listAvailableTextFields, assignCanvasFolder, createCanvasFolder, deleteCanvasFolder, clearCanvasPreview, getCanvasQaTerms, setCanvasQaTermsEnabled, addCanvasQaTerm, removeCanvasQaTerm, importCanvasQaTerms, setCanvasQaPacks, setCanvasQaLanguage, getQaSettings, setQaInstalledLanguages, uploadQaGlossary, deleteQaGlossary, listQaStyleGuides, createQaStyleGuide, updateQaStyleGuide, deleteQaStyleGuide } from './actions/admin.js';
 import { getProjectConfig, setProjectConfig, getProjectStatuses } from './actions/config.js';
 import { listGuestInvites, setGuestInviteActive, revokeGuestInvite, revokeGuestInvites, regenerateGuestInvite } from './actions/invites.js';
 import { dashboardAggregate, canvasTickets } from './actions/dashboard.js';
@@ -168,6 +168,14 @@ resolver.define('getCanvasConfig', async (req) => {
 resolver.define('getQaSettings', async (req) => {
   try {
     return await getQaSettings(req.context);
+  } catch (e) {
+    return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
+  }
+});
+
+resolver.define('setQaInstalledLanguages', async (req) => {
+  try {
+    return await setQaInstalledLanguages(req.context, req.payload);
   } catch (e) {
     return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
   }
@@ -433,28 +441,7 @@ resolver.define('regenerateGuestInvite', async (req) => {
   }
 });
 
-resolver.define('registryHealth', async (req) => {
-  try {
-    return await registryHealth(req.context, req.payload);
-  } catch (e) {
-    return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
-  }
-});
 
-resolver.define('repairCanvasIndex', async (req) => {
-  try {
-    return await repairCanvasIndex(req.context, req.payload);
-  } catch (e) {
-    return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
-  }
-});
 
-resolver.define('deleteStrayCanvasRecord', async (req) => {
-  try {
-    return await deleteStrayCanvasRecord(req.context, req.payload);
-  } catch (e) {
-    return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
-  }
-});
 
 export const handler = resolver.getDefinitions();

@@ -41,7 +41,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
 | Field | Type | Rules |
 | --- | --- | --- |
 | `pin.canvas` | string | Required, non-empty. 1–255 chars at issuance. The label at capture time (D42). |
-| `pin.canvasId` | string | Optional. The stable canvas key (seed ticket key or `c-xxxxxxxx`). Absent on tickets written before D42; those resolve by name through the registry. |
+| `pin.canvasId` | string | **Required.** The stable canvas key (seed ticket key or `c-xxxxxxxx`). This is the ticket's canvas identity; `pin.canvas` is a label and is never matched. |
 | `pin.url` | string | Required, non-empty. The URL **as captured** (`canonicalUrl`): absolute `http(s)`, fragment and deep-link params removed, query preserved and sorted. Identity is derived at read time (D23). |
 | `pin.position` | string | Required, non-empty. `relX,relY` or `absX,absY` (SPEC §12.2). |
 | `pin.selector` | string \| null | `null` when no stable selector was found. Empty strings normalise to `null`. |
@@ -66,7 +66,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
 - `jiratack-guest` — additionally on guest tickets. Additive, never exclusive.
 - `jiratack-canvas-index` — the one master canvas-index ticket per config project (Phase 2 of the canvas-tickets plan). Never on bug tickets, so `labels = "jiratack"` searches never see it. Carries the centered brand pin (`jiratack-pin.png` attachment + `mediaSingle` layout `center` referencing the attachment's media-service UUID, resolved through the attachment content redirect); unbranded masters are healed on next ensure.
 
-**Search alias.** `manifest.yml` declares `jira:entityProperty` for entity `issue`, `propertyKey: com.jiratack.metadata`, path `pin.canvas`, `searchAlias: jiratackCanvas`. Indexing applies from deployment forward; older tickets may not be indexed, so in-memory filtering is the primary path.
+**Search alias.** `manifest.yml` declares `jira:entityProperty` for entity `issue`, `propertyKey: com.jiratack.metadata`, path `pin.canvasId`, `searchAlias: jiratackCanvas`. It indexes the canvas key, so a JQL link keeps working after a rename and cannot mix two canvases that once shared a label. Indexing applies from deployment forward; in-memory filtering is still the primary path.
 
 ### 1.2 `installationConfig` shape (stored in KVS)
 
@@ -87,6 +87,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
   "deletedCanvasKeys": [],
   "canvasTicketProject": "",
   "qaPackEnabled": false,
+  "qaInstalledLanguages": ["fr"],
   "configVersion": "sha256hex",
   "updatedAt": 1234567890,
   "schemaVersion": 1
@@ -96,6 +97,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
 - `viewPermissionMode`: `"per_user_projects"` (default) | `"open"` (D9).
 - `canvasTicketProject`: admin-chosen host project key for canvas tickets (canvas-tickets plan). Empty means canvas tickets are not created. Saving verifies Jira create metadata, then creates or verifies the branded master before writing the setting; uppercase-normalised on write.
 - `qaPackEnabled` (D51): whether the QA pack is available to this installation. It stands in for the App Editions check until editions exist; it is **not** part of `configVersion`, so toggling it does not invalidate client config caches.
+- `qaInstalledLanguages` (D94): codes from the free dictionary catalogue installed permanently for the installation. Codes only — dictionary bytes are fetched by the extension, never stored in Forge. Empty by default; the bundled English (US/UK) and Spanish lists need no entry.
 
 - `configVersion` = SHA-256 hex of canonical `JSON.stringify({ projects, viewPermissionMode })`. Recomputed on every write. **`fieldRegistry` is not part of it; the key no longer exists.**
 
@@ -127,12 +129,14 @@ Removed with custom fields. No resolver, no field registry, no screen manipulati
 
 ```json
 {
-  "canvasName": "string, 1..255 chars",
+  "canvasKey": "KAN-123 or c-xxxxxxxx",
+  "canvasName": "string, 1..255 chars (the label at issuance)",
   "userId": "Atlassian accountId of issuing user",
   "installationId": "string",
   "scope": "create | view",
   "isAdmin": true,
   "permittedProjectsJson": "[\"MM\",\"QA\"] or \"*\"",
+  "permittedCanvasKeysJson": "[\"KAN-1\",\"KAN-2\"] or \"all\"",
   "issuedAt": 1234567890000,
   "expiresAt": 1234567890000,
   "revoked": false
@@ -146,7 +150,8 @@ Removed with custom fields. No resolver, no field registry, no screen manipulati
   "scope": "guest_create",
   "issuer": "accountId of the seat holder who minted it",
   "isAdmin": false,
-  "permittedCanvases": ["Q3 Marketing"],
+  "permittedCanvasKeys": ["KAN-1"],
+  "canvasAccess": [{ "key": "KAN-1", "name": "Q3 Marketing" }],
   "permittedProjectsJson": "[\"MM\"]",
   "installationId": "string",
   "issuedAt": 1234567890000,
@@ -174,11 +179,11 @@ Guest records have no `canvasName` and no `userId`. `listCanvasTokens` returns t
   "iss": "jiratack",
   "sub": "issuing accountId (for guests: the issuer's)",
   "aud": "installationId",
-  "canvasId": "canvasName, when canvas-bound",
-  "canvasName": "canvasName, when canvas-bound",
+  "canvasId": "canvas key, when canvas-bound",
+  "canvasName": "canvas label, when canvas-bound (display only)",
   "scope": "create | view | guest_create",
   "permittedProjects": ["MM", "QA"] | "*",
-  "permittedCanvases": ["Q3 Marketing"],
+  "permittedCanvasKeys": ["KAN-1"],
   "issuer": "accountId",
   "guestId": "16 hex characters, derived from the invite token",
   "isAdmin": true,
@@ -187,7 +192,7 @@ Guest records have no `canvasName` and no `userId`. `listCanvasTokens` returns t
 }
 ```
 
-`permittedCanvases`, `issuer` and `guestId` appear only on guest tokens. `canvasId`/`canvasName` are absent for personal and guest tokens. `guestId` is stable for the life of the invitation, so an extension session and a bookmarklet session for the same guest meter as one identity.
+`permittedCanvasKeys`, `issuer` and `guestId` appear only on guest tokens. `canvasId`/`canvasName` are absent for personal and guest tokens. `guestId` is stable for the life of the invitation, so an extension session and a bookmarklet session for the same guest meter as one identity. A guest session's `canvasId` is never the literal `guest`; the client picks a real key from `canvasAccess`.
 
 **`isAdmin` (D21).** Resolved at issuance from resolver context (`userAccess.isAdmin`, falling back to `mypermissions?permissions=ADMINISTER`), persisted in the record and copied into every session JWT. Guests are always `false`. A missing claim is treated as `false`, so tokens minted before D21 cannot perform admin-only actions until re-issued.
 
@@ -206,6 +211,7 @@ Guest records have no `canvasName` and no `userId`. `listCanvasTokens` returns t
   "scope": "create | view",
   "isAdmin": true,
   "permittedProjectsJson": "[\"MM\",\"QA\"] or \"*\"",
+  "permittedCanvasKeysJson": "[\"KAN-1\",\"KAN-2\"] or \"all\"",
   "issuedAt": 1234567890000,
   "expiresAt": 1234567890000,
   "revoked": false
@@ -241,7 +247,7 @@ Auth:     none
 Success:  { sessionJwt, expiresAt, canvasId, canvasName, scope, permittedProjects,
             isAdmin, displayName, accountId, apiUrl, sdkUrl, installUrl,
             currentSdkVersion, jiraBaseUrl, configVersion, qaAvailable }
-Guest:    … + { issuer, guestId, permittedCanvases, pairingId,
+Guest:    … + { issuer, guestId, permittedCanvasKeys, canvasAccess, pairingId,
                 guestName, guestEmail, issuerName, issuerEmail }
 ```
 
@@ -253,8 +259,8 @@ Guest:    … + { issuer, guestId, permittedCanvases, pairingId,
 - A guest invite presented as a plain canvas token in the non-invite branch is refused: invites must pair.
 
 - Personal token → `scope: "create" | "view"`, `canvasId: null`, `canvasName: null`.
-- Guest token → `scope: "guest_create"`, `isAdmin: false`, plus `issuer` and `permittedCanvases`.
-- Canvas token → its recorded `scope`, `canvasId`/`canvasName`.
+- Guest token → `scope: "guest_create"`, `isAdmin: false`, plus `issuer`, `permittedCanvasKeys` and `canvasAccess` (the `{ key, name }` pairs the picker renders).
+- Canvas token → its recorded `scope`; `canvasId` is the canvas **key**, `canvasName` the label.
 
 The **session JWT** carries `qaAvailable`, minted from the installation's `qaPackEnabled` at
 issuance, and always `false` for a guest. It is the claim every QA write re-checks (§3.13–3.15);
@@ -275,7 +281,7 @@ Flow 1 (D46): the dashboard mints a one-time code in a Jira tab and the extensio
 ```text
 Request:  { action: "exchangeLoginCode", payload: { code: string } }
 Auth:     none — the code is the credential
-Success:  { token, accountId, isAdmin, permittedProjects, permittedCanvases,
+Success:  { token, accountId, isAdmin, permittedProjects, permittedCanvasKeys,
             displayName, expiresAt, apiUrl, sdkUrl, currentSdkVersion,
             jiraBaseUrl, installUrl, configVersion, qaAvailable }
 ```
@@ -283,7 +289,7 @@ Success:  { token, accountId, isAdmin, permittedProjects, permittedCanvases,
 - `code` is 32 random bytes as 64 lowercase hex characters. Anything else → `TOKEN_INVALID` without a store read.
 - The record is `extensionLoginCodes:<code>` → `{ accountId, installationId, isAdmin, permittedProjectsJson, issuedAt, expiresAt }`, written by `createExtensionLogin` (§4.7b) with a 10-minute KVS TTL and a 120-second `expiresAt`.
 - **Single use:** the record is deleted before the token is minted. A second exchange → `TOKEN_INVALID`; an expired record → `TOKEN_EXPIRED`.
-- The returned `token` is an ordinary personal token: `userTokens:<token>` with `scope: "create"`, `permittedCanvasesJson: "\"all\""`, `issuedVia: "extension_login"`, TTL 90 days. Nothing downstream distinguishes it from a token minted by `generateUserToken`, so the SDK exchange path is unchanged.
+- The returned `token` is an ordinary personal token: `userTokens:<token>` with `scope: "create"`, `permittedCanvasKeysJson: "\"all\""`, `issuedVia: "extension_login"`, TTL 90 days. Nothing downstream distinguishes it from a token minted by `generateUserToken`, so the SDK exchange path is unchanged.
 - `isAdmin` and the permitted projects are copied from the code record, which the resolver filled from the real Jira context — never from the client.
 
 Errors: `TOKEN_INVALID`, `TOKEN_EXPIRED`, `INTERNAL`.
@@ -296,7 +302,7 @@ Flow 2/4 (D46): the sponsor's short typed code becomes the guest credential.
 Request:  { action: "exchangeGuestCode", payload: { code: string, installId?: string } }
 Auth:     none — the code is the credential
 Success:  { token, installId, scope: "guest_create", guestName, guestEmail,
-            issuer, issuerName, issuerEmail, permittedCanvases, expiresAt,
+            issuer, issuerName, issuerEmail, permittedCanvasKeys, canvasAccess, expiresAt,
             apiUrl, sdkUrl, installUrl, sdkVersion, currentSdkVersion,
             canvasId: "guest", canvasName: "Guest canvases" }
 ```
@@ -319,15 +325,15 @@ Auth:     Bearer, scope create | view | guest_create
 Success:  { pins: [PinRecord], canvasKey, canvasName, canvasHasThumbnail, seedProject, configVersion, truncated }
 ```
 
-`canvasId` may be the stable key or the label; `resolveCanvas` decides (see §4.8e). The
-response always includes `canvasKey` and the record's **current** label in `canvasName`, so a
-client that sent a key still displays the name after a rename. `seedProject` is the canvas's
+`canvasId` is the stable canvas **key**; a label does not resolve and answers `NOT_FOUND`. The
+response includes `canvasKey` and the record's **current** label in `canvasName`, so the client
+always displays today's name after a rename. `seedProject` is the canvas's
 home Jira project for the pin form's project default (D62): the seed ticket's project for
 created canvases, null for generated keys and unresolvable canvases.
 
 Behaviour (read model; Jira search is the repair path, not the read path):
 
-1. Normalise `url` per §6.1; resolve the canvas per §4.8e. Without a canvas key there is no index bucket: keep the legacy full scan (step 5) for those rare unresolvable canvases.
+1. Normalise `url` per §6.1; resolve the canvas per §4.8e. A key with no record → `NOT_FOUND`; there is no fallback scan.
 
 2. Read the read-model entries: the url bucket for `(canonicalUrl(url), canvasKey)` and the canvas entry for the key. A complete url bucket (pair read) or a complete canvas entry (`all: true`) serves from the index: empty means zero Jira calls; otherwise one `key in (...)` search per 100 keys.
 
@@ -335,13 +341,13 @@ Behaviour (read model; Jira search is the repair path, not the read path):
 
 4. Fetched issues go through the same per-issue checks as the scan (steps 5–7 below applied per key).
 
-5. Full scan (repair and legacy path only): `labels = "jiratack"` with `properties: ["com.jiratack.metadata"]`, pages of 100, scanning up to 2,000 issues (§7.1).
+5. Full scan (repair path only): `labels = "jiratack"` with `properties: ["com.jiratack.metadata"]`, pages of 100, scanning up to 2,000 issues (§7.1).
 
-6. Skip issues without metadata; skip a canvas mismatch (a ticket matches when its `pin.canvasId` equals the resolved key, or its `pin.canvas` is one of the record's names); unless `all` is true, skip URL mismatch after normalisation.
+6. Skip issues without metadata; skip a canvas mismatch (a ticket matches only when its `pin.canvasId` equals the resolved key); unless `all` is true, skip URL mismatch after normalisation.
 
 7. Skip any issue whose status is literally named `Removed` (case-insensitive); those never reach the client, whatever the rule says (D38).
 
-8. Filter by `permittedProjects`; guests are additionally confined to `permittedCanvases` (`canAccessCanvas` returns `INSUFFICIENT_SCOPE` before anything is read).
+8. Filter by `permittedProjects`; guests are additionally confined to `permittedCanvasKeys` (`canAccessCanvas` returns `INSUFFICIENT_SCOPE` before anything is read).
 
 9. Stamp each pin with `filtered` per §7.2 and return. `truncated: true` means the list may be incomplete: the scan cap was reached, the repair budget was spent, or Jira rate-limited the read mid-render. In the storm case the pins that already arrived are kept. The client surfaces a partial-list notice and retries on the next trigger.
 
@@ -591,18 +597,21 @@ Success:  { issueTypes: [{ id, name, subtask }] }
 ```text
 Request:  { action: "listCanvasesForUser", payload: {} }
 Auth:     Bearer, scope create | view          // guests are NOT allowed
-Success:  { canvases: [{ canvasName, canvasKey, seedKey, urlCount, urls: [string] }] }
-`seedKey` is the canvas's Jira seed ticket key read from the KVS record (null when the record key is not a Jira key). Display only; the pin scan is unchanged.
+Success:  { canvases: [{ canvasName, canvasKey, folder, seedKey, urlCount, urls: [string], targetUrl: string|null }] }
+`seedKey` is the canvas's Jira seed ticket key read from the KVS record (null when the record key is not a Jira key). `folder` is the record's folder label (or `null`), used by the launcher to group canvases; an empty folder is not returned because it has no canvas to show. `targetUrl` is the canvas's stored default page; when an older record has none it is the first URL the canvas recorded (D97). The launcher opens it when the reviewer selects the canvas. Display only; the pin scan is unchanged.
 ```
 
-Scans `labels = "jiratack"` with properties (pages of 100, up to 2,000) and groups by the stable canvas key: `pin.canvasId`, else the `canvasName:` index, else a record matched by name, else the label. Entries whose label matches are merged (a keyed entry wins), so one canvas is never listed twice, and the CURRENT record name is returned. Returns canvases that:
+Scans `labels = "jiratack"` with properties (pages of 100, up to 2,000) and groups by the stable canvas key `pin.canvasId`. A ticket without a key, or whose key has no record, is ignored — labels are never used to group or resolve. The CURRENT record name is returned. An admin's launcher also includes record-only canvases (a canvas just created whose seed ticket is not indexed yet); a seed key contributes its project for the filter. Returns canvases that:
+
+- carry a key on `permittedCanvasKeys` when that claim is a list,
 
 - overlap `permittedProjects` (a canvas with no project keys is allowed through),
 - and are neither archived nor deleted.
 
 Used by the personal bookmarklet's launcher. The registry it groups against is read from
 `canvasRegistryCache` (a stamped, preview-free snapshot); a miss or a changed
-`canvasRegistryStamp` rebuilds it once from `loadCanvasRecords` + `loadCanvasNameIndex`.
+`canvasRegistryStamp` rebuilds it once from `loadCanvasRecords`. Stamps are unique per write
+(timestamp plus random suffix), so two writes in one millisecond cannot leave a stale list.
 Guests get their canvas list from the JWT instead.
 
 ### 3.9 `createCanvas` — admin only (D21)
@@ -610,10 +619,11 @@ Guests get their canvas list from the JWT instead.
 ```text
 Request:  { action: "createCanvas", payload: {
   canvasName, targetUrl?, projectKey?, issueTypeId?,
-  prefillFields?             // D41: [{ fieldId, fieldName?, value }]
+  prefillFields?,            // D41: [{ fieldId, fieldName?, value }]
+  folder?                    // D90: existing or new folder name, max 60 chars
 } }
 Auth:     Bearer, scope create, AND claims.isAdmin === true
-Success:  { canvasName, canvasKey, key, id, projectKey }   // key = seed ticket key = canvas key (D42)
+Success:  { canvasName, canvasKey, key, id, projectKey, folder }   // key = seed ticket key = canvas key (D42)
 ```
 
 - **Scope alone is insufficient.** `requireAdminClaims` runs before any business logic → 403 `INSUFFICIENT_SCOPE`.
@@ -623,8 +633,9 @@ Success:  { canvasName, canvasKey, key, id, projectKey }   // key = seed ticket 
 - `url` = canonical `targetUrl` if it is `http(s)`, else `https://example.com`.
 - Project is `payload.projectKey`, else the installation's `canvasTicketProject` when the caller may use it (always for user-identity calls, where Jira enforces access natively; claim-scoped otherwise), else the first enabled configured project the caller may use, else the first permitted project; none → `BAD_REQUEST`.
 - Issue type is `payload.issueTypeId`, else the project config default, else the first non-subtask type; none → `BAD_REQUEST`.
-- A canvas **registry record** is created from the seed ticket key (`canvas:<key>`, `canvasName:<normalised>`). The seed ticket key is the canvas key (D42).
-- **Field pre-fills (D41)** are validated with `normalizePrefillFields` (≤ 10 rows; value ≤ 2,000 chars; `fieldId` must not be a managed field; legacy `{ label, value, mode }` rows are accepted) → else `BAD_REQUEST`. They are stored in KVS under `canvasAux:<sha256(canvasKey).slice(0,32)>` as `{ version: 2, projectKey, prefillFields }`; an empty list deletes the key, so a recreated canvas never inherits stale values. Storage failure → `INTERNAL`.
+- A canvas **registry record** is created from the seed ticket key (`canvas:<key>`). The seed ticket key is the canvas key (D42); the display label is a separate field.
+- `folder` is trimmed and capped at 60 characters; blank means unfiled. The name is stored on `canvas:<key>.folder` and registered in `canvasFolders` (best-effort) so a newly typed folder appears in the dashboard rail immediately. The response echoes the stored `folder` (or `null`).
+- **Field pre-fills (D41)** are validated with `normalizePrefillFields` (≤ 10 rows; value ≤ 2,000 chars; `fieldId` must not be a managed field) → else `BAD_REQUEST`. They are stored in KVS under `canvasAux:<sha256(canvasKey).slice(0,32)>` as `{ version: 2, projectKey, prefillFields }`; an empty list deletes the key, so a recreated canvas never inherits stale values. Storage failure → `INTERNAL`.
 - Seed ticket created but metadata write failed → `INTERNAL` (the canvas would be invisible, so it is reported as a failure).
 
 ### 3.10 `getPriorities`
@@ -647,7 +658,7 @@ Success:  { ok: true, data: { colours: string[], fonts: string[] } }
 
 Reads the canvas record's `styleGuide`. A canvas with no guide answers with empty arrays,
 not an error, so the caller can fall back to the page's own `:root` tokens. Missing
-`canvasId` → `BAD_REQUEST`; a guest without the canvas in `permittedCanvases` →
+`canvasId` → `BAD_REQUEST`; a guest without the canvas key in `permittedCanvasKeys` →
 `INSUFFICIENT_SCOPE`.
 
 ### 3.12 `qaGetDecisions` / `qaSaveDecisions` (Q7)
@@ -789,6 +800,30 @@ Success:  { ok: true, data: {
   cannot overwrite each other's map.
 - A canvas the caller cannot access → `INSUFFICIENT_SCOPE`; a missing `canvasId`/`pageUrl` →
   `BAD_REQUEST`.
+
+### 3.15b `qaDictionaries` (D94)
+
+```text
+Request:  { action: "qaDictionaries", payload: {} }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success:  { ok: true, data: {
+              bundled: [{ id, name, nativeName }],
+              installed: ["fr", "de"],
+              available: [{ id, name, nativeName, version, licence,
+                            affUrl, dicUrl, affBytes, dicBytes,
+                            affSha256, dicSha256 }] } }
+```
+
+- Metadata only. The client downloads a pack from its pinned `cdn.jsdelivr.net` URL when a page
+  needs it; Forge never stores the bytes.
+- `installed` is the installation's permanent list (`installationConfig.qaInstalledLanguages`).
+  A page with that language in `lang` fetches it automatically.
+- A page language with no bundled or installed dictionary shows the dock's
+  `Download <name> dictionary` control. The download is temporary (page/session) and never
+  changes installation state.
+- The extension validates the fetched pair before use: allowed host/package, byte caps,
+  SHA-256, Hunspell parse, and 12 everyday words for the code (§3.20).
 
 ### 3.16 `qaContainer` (Q1)
 
@@ -947,13 +982,16 @@ Success:  { ok: true, data: {
   dictionary.
 
 
-### 3.20 Language packs — removed (D79)
+### 3.20 Dictionaries (D79, amended by D94)
 
-There is no `qaLangPack` action and no upload path. The build ships every dictionary it supports
-(English and Spanish today), a scan names only a language id, and a language without a bundled
-dictionary fails instead of being checked as English. A canvas still records a language preference
-(`auto` or one of the bundled ids); see §4.8. `setCanvasQaLanguage` accepts `auto` or a bundled id
-and refuses anything else with `BAD_REQUEST`.
+- **No upload.** There is no `qaLangPack` action and no customer `.aff`/`.dic` upload.
+- **Bundled:** English (US), English (UK), Spanish. A canvas records `auto` or a language id.
+- **On demand:** other free dictionaries come from the pinned catalogue in
+  `src/shared/dictionaryCatalogue.js`, fetched by the extension for a page or installed
+  permanently by an admin (`setQaInstalledLanguages`).
+- **Validation:** a fetched pair must parse, recognise its own words, suggest, and know at least
+  75% of the twelve everyday words for its code; size and digest must match. Failure is reported,
+  never checked as English.
 
 ---
 
@@ -982,31 +1020,41 @@ Canvas creation is **admin-only on both paths** (D21); the earlier "creation is 
 generateCanvasToken(context, payload)
   → { ok, data: { token, sessionJwt, apiUrl, sdkUrl, sdkVersion,
                   canvasId, canvasKey, canvasName, scope, permittedProjects } }
-Payload: { canvasName: string, scope: "create" | "view" }
+Payload: { canvasKey: string, scope: "create" | "view" }
 ```
 
-1. **Validation:** `canvasName` 1–255 chars; `scope` must be `create` or `view` → else `BAD_REQUEST`.
+1. **Validation:** `canvasKey` must name an existing canvas record (`NOT_FOUND` otherwise); `scope` must be `create` or `view` → else `BAD_REQUEST`.
 
 2. **Seat check:** `scope === "create"` and `userAccess.hasAccess === false` → `LICENSE_INACTIVE`. `view` is not seat-checked.
 
-3. **`computePermittedProjects(mode, canvasName)`:**
+3. **`computePermittedProjects(mode, record.name)`:**
    - `mode === "open"` → `"*"`.
    - Else `GET /rest/api/3/project/search?action=browse&maxResults=100` as the user; `projects.length >= 100` → `"*"`, else the key array.
    - With a canvas name and a non-`*` list: search `labels = "jiratack"` (100 max), collect the project keys of that canvas's tickets, intersect. Non-empty canvas and empty intersection → `NO_CANVAS_ACCESS`. An empty canvas issues the token; the viewer sees an empty overlay.
    - With no canvas name (personal and guest tokens) the intersection step is skipped.
 
-4. **Mint:** 64-hex token, record per §2.1 including `isAdmin`, TTL 30 days, plus a signed JWT so the caller can skip an exchange round-trip. Returns `apiUrl` and `sdkUrl` resolved independently (D10) and `sdkVersion` (D13). `canvasId` remains the label for older clients; `canvasKey` is the stable id (`null` when the canvas has no record yet).
+4. **Mint:** 64-hex token, record per §2.1 including `isAdmin`, TTL 30 days, plus a signed JWT so the caller can skip an exchange round-trip. Returns `apiUrl` and `sdkUrl` resolved independently (D10) and `sdkVersion` (D13). `canvasId` and `canvasKey` are both the canvas key; `canvasName` is the record's label.
 
 ### 4.2 `dashboardAggregate`
 
 ```text
-dashboardAggregate(context) → { ok, data: {
-  canvases: [CanvasSummary], configVersion, hasAccess, isAdmin, jiraBaseUrl,
+dashboardAggregate(context, {
+  refresh?: boolean,       // force a Jira rescan; bypass the cache
+  allowStale?: boolean,    // serve a stored summary even past the TTL, with stale:true
+  search?, page?, pageSize?
+}) → { ok, data: {
+  canvases: [CanvasSummary], accountId, cachedAt, stale,
+  configVersion, hasAccess, isAdmin, jiraBaseUrl,
   masterTicket: { key, project } | null, ticketProject: string | null,
   ticketProjects: [string], createProjects: [string],
   store: { chrome, firefox },
   meter: { users, guests, total, windowMinutes, unavailable }
 } }
+An admin's aggregate also includes canvases that exist as records but have no
+indexed ticket yet (a canvas just created): they appear with zero counts so the
+creator sees the canvas immediately, because Jira's property index can lag the
+seed ticket by minutes. Non-admins see only canvases with tickets they can read.
+
 CanvasSummary: { canvasName, ticketCount, openCount, urlCount,
                  urls: [{ url, ticketCount }], lastUpdated,
                  projectKeys: [string],
@@ -1018,12 +1066,28 @@ CanvasSummary: { canvasName, ticketCount, openCount, urlCount,
 `createProjects` (D60) lists the New-canvas project options: the canvas-ticket project first, then every project the admin can create in (live `project/search?action=create`), merged with the enabled configured projects. Projects disabled in settings are excluded. The dashboard `createCanvas` resolver already accepted `projectKey` and now receives the admin's explicit choice (Jira enforces access natively); omitting it keeps the previous default.
 
 - Query: `labels = "jiratack"` with properties, `ORDER BY created DESC`, pages of 100, cap 2,000.
-- Group by `metadata.pin.canvas`; `openCount` counts status category ≠ `done`; `urls` counts per normalised URL, sorted by count then URL; `participants` is capped at 5 (assignee and reporter).
+- Group by `metadata.pin.canvasId`; `openCount` counts status category ≠ `done`; `urls` counts per normalised URL, sorted by count then URL; `participants` is capped at 5 (assignee and reporter).
 - Canvases whose key is in `deletedCanvasKeys` are filtered out entirely; archived state is read from the canvas record (`archived: true`). A ticket without `pin.canvasId` is not attributed to any canvas.
 - Sorted by `lastUpdated` descending, then canvas name.
 - Runs `asUser()`, so Jira enforces project permissions natively. No `permittedProjects` filtering here.
 - `hasAccess` reflects `context.userAccess.hasAccess !== false`; `isAdmin` is resolved per §4.0. Both drive UI affordances only.
-- `meter` (D47) counts **distinct identities** with a heartbeat inside a 20-minute window: `user:<accountId>` and `guest:<bindingId>` (the person-level HMAC of their email, falling back to the per-invitation `guestId` on legacy invites). It is computed on every call rather than cached with the aggregate. `unavailable: true` means the scan failed — the UI must not render that as zero. **No ceiling is enforced anywhere.**
+- `meter` (D47) counts **distinct identities** with a heartbeat inside a 20-minute window: `user:<accountId>` and `guest:<bindingId>` (the person-level HMAC of their email, falling back to the per-invitation `guestId` on legacy invites). The count is cached for 60 seconds (`dashboardMeterCache`); `unavailable: true` means the scan failed — the UI must not render that as zero. **No ceiling is enforced anywhere.**
+- **Cache (D95).** The per-account summary lives in `canvasSummary:<accountId>` for **10 minutes**. A request without `refresh` may return a stored summary; if it is older than the TTL and `allowStale` is true, it is returned with `stale: true` and the client asks again with `refresh: true` after painting. `cachedAt` is when the summary was computed. A cached summary whose `configVersion` or `qaPackEnabled` no longer matches the installation is discarded. Cache writes larger than 220,000 characters are logged, not silently swallowed.
+- **Patches, not invalidation.** Create inserts the new zero-count summary; rename patches the label; archive flips `archived`; delete removes the entry. QA terms/language/packs/style-guide/preview writes do not touch the list cache. `dashboardCreateProjects:<account>:<configVersion>` is cached for an hour; `jiraBaseUrlCache` for a day.
+
+### 4.2b `canvasTickets`
+
+```text
+canvasTickets(context, { canvasKey, max? }) → { ok, data: { tickets, truncated } }
+tickets: [{ key, summary, status, statusCategory, updated, assignee, reporter, project, url }]
+```
+
+Scans `labels = "jiratack"` (property reads, cap 2,000) and keeps tickets whose
+`pin.canvasId` equals `canvasKey`. The canvas's own **seed ticket** (`issue.key ===
+canvasKey`) is excluded: it is bookkeeping, not review work, even though the counts
+already omit it. `max` is 1–300, default 100; `truncated` is true when the cap stopped
+the list. The "View tickets" JQL link (`buildJqlUrl`) applies the same exclusion with
+`AND key != "<canvasKey>"`.
 
 ### 4.3 `epicPanelData`
 
@@ -1080,13 +1144,14 @@ Payload: { tokenRef?: string, token?: string }
 
 ```text
 generateGuestToken(context, payload)
-  → { ok, data: { token, code, installerUrl, scope: "guest_create", permittedCanvases,
-                  permittedProjects, expiresAt, guestName, guestEmail } }
-Payload: { permittedCanvases: string[], guestName: string, guestEmail: string }
-         // 1–50 canvases (1–255 chars each); guestName 1–200; guestEmail valid
+  → { ok, data: { token, code, installerUrl, scope: "guest_create", permittedCanvasKeys,
+                  canvasAccess, permittedProjects, expiresAt, guestName, guestEmail } }
+Payload: { permittedCanvasKeys: string[], guestName: string, guestEmail: string }
+         // 1–50 keys, each an existing canvas record; guestName 1–200; guestEmail valid
 ```
 
 - Requires a **seat** (`hasAccess !== false`), not site-admin rights → else `LICENSE_INACTIVE`.
+- Each key is resolved to its record; an unknown key → `NOT_FOUND`. `canvasAccess` is the `{ key, name }` pair list the picker and session use; the names are labels only.
 - `permittedProjects` is frozen at issuance via `computePermittedProjects(mode, null)`.
 - Record has **no KVS TTL**: it carries `guestName`, `guestEmail`, `bindingId`, `issuer`, `issuedByName`, `state` (`active`|`inactive`), `issuedAt`, `linkExpiresAt` (90 days, D43) and `revoked`. The link expiry gates new devices only (D29).
 - `code` is the short typed credential (`JT-XXXX-XXXX`); only `sha256(code)` is stored (`guestCodeHashes:<hash>`, D46). `installerUrl` = install web trigger with `?code=<code>`; `null` if URL resolution fails.
@@ -1103,23 +1168,40 @@ revokeGuestInvites(context, { tokenRef }) → { ok, data: { revoked: number } }
 - An invitation without a `bindingId` (pre-D27) falls back to the single revoke.
 - Returns how many invitations were revoked.
 
+### 4.5e `setQaInstalledLanguages` — admin only (D94)
+
+```text
+setQaInstalledLanguages(context, { languages: string[] })
+  → { ok, data: { installedLanguages: ["fr"] } }
+```
+
+- Admin only. Every code must be in the free catalogue (`BAD_REQUEST` otherwise); duplicates are
+  removed.
+- Writes `installationConfig.qaInstalledLanguages`. Removal is refused with `VALIDATION_ERROR`
+  while any canvas explicitly selects that language, naming the canvas.
+- Installing makes pages in that language fetch the dictionary automatically; it does not
+  download or store the bytes server-side.
+- `getQaSettings` returns `languages` (bundled + installed), `installedLanguages`, and
+  `dictionaryCatalogue` for the settings UI. `getCanvasQaTerms` returns the same combined language
+  list for the canvas selector.
+
 ### 4.6 `recoverPinsFromDescriptions` — retired (D18)
 
 Removed with the description marker. The issue property is the source of truth, and there is no description-based recovery path.
 
 ### 4.7 `generateUserToken`
 ```text
-generateUserToken(context, { permittedCanvases? }) → { ok, data: { token, apiUrl, sdkUrl, sdkVersion } }
-Payload: permittedCanvases?: string[]   // omit or [] = all canvases (D43)
+generateUserToken(context, { permittedCanvasKeys? }) → { ok, data: { token, apiUrl, sdkUrl, sdkVersion } }
+Payload: permittedCanvasKeys?: string[]   // omit = all canvases; [] is refused (D43)
 ```
 
 1. `trackLicensedUser(context)` records the seat when present (best-effort, never throws).
 2. `scope` = `view` when `userAccess.hasAccess === false`, else `create`. **A missing seat does not error.**
 3. `permittedProjects` via `computePermittedProjects(mode, null)`.
-4. Mint 64-hex token, record per §2.3, TTL 90 days, including `permittedCanvasesJson` (an array of names or `"all"`).
+4. Mint 64-hex token, record per §2.3, TTL 90 days, including `permittedCanvasKeysJson` (an array of keys or `"all"`).
 5. Return token plus `apiUrl`, `sdkUrl`, `sdkVersion`. An empty selection → `VALIDATION_ERROR`.
 
-The session JWT carries `permittedCanvases`; `listCanvasesForUser` filters to it when it is an array.
+The session JWT carries `permittedCanvasKeys`; `listCanvasesForUser` filters to it when it is an array.
 
 ### 4.7b `createExtensionLogin`
 
@@ -1143,10 +1225,10 @@ No seat is required to call it: a user without a JiraTack seat still needs a wor
 ```text
 deleteCanvas(context, payload)  → { ok, data: { canvasKey, canvasName, deleted: true, ticketCount, seedTicket } }
 archiveCanvas(context, payload) → { ok, data: { canvasKey, canvasName, archived: true } }
-Payload: { canvasKey?: string, canvasName?: string }   // key preferred (D42)
+Payload: { canvasKey: string }
 ```
 
-- Admin only. Resolves the key from `canvasKey` or the name index, then scans `labels = "jiratack"` (cap 2,000) matching `pin.canvasId` or any historical name.
+- Admin only. Requires a key and a record (`canvasName` alone → `BAD_REQUEST`; an unknown key → `NOT_FOUND`). Scans `labels = "jiratack"` (cap 2,000) matching `pin.canvasId`.
 - Delete is refused while any ticket other than the canvas's own seed is not in status category `done` → `CANVAS_NOT_EMPTY` (409) with `{ openCount, total }` (`openCount` excludes the seed; `total` counts every canvas ticket including it). The seed goes with the canvas (deleted or marked below), so it never blocks its own canvas's deletion.
 - Delete appends the canvas **key** to `deletedCanvasKeys` and deletes the canvas record (`canvas:<key>`) plus its pre-fill config (`canvasAux:<hash>`, D41).
 - The seed ticket (record key, when it is a real issue key rather than generated) goes with the canvas: deleted outright, else — permission commonly withheld — marked with the `jiratack-deleted` label. `seedTicket` reports `deleted | marked | kept | none`.
@@ -1177,68 +1259,67 @@ assignCanvasFolder(context, { canvasKey, folder }) → { ok, data: { canvasKey, 
 
 ```text
 listConfiguredProjects(context) → { ok, data: { projects: ["TEST", …] } }
-getCanvasConfig(context, { canvasKey | canvasName }) → { ok, data: { canvasKey, canvasName, thumbnailCaptured, thumbnailNote, prefillFields } }
-setCanvasConfig(context, { canvasKey | canvasName, prefillFields }) → { ok, data: { canvasKey, prefillFields } }
+getCanvasConfig(context, { canvasKey }) → { ok, data: { canvasKey, canvasName, thumbnailCaptured, thumbnailNote, prefillFields } }
+setCanvasConfig(context, { canvasKey, prefillFields }) → { ok, data: { canvasKey, prefillFields } }
 renameCanvas(context, { canvasKey, canvasName }) → { ok, data: { canvasKey, canvasName } }
 listAvailableTextFields(context) → { ok, data: { fields: [{ id, name }] } }
 ```
 
-- All three require Jira admin.
+- All three require Jira admin and a canvas key; a label does not resolve.
 - `listConfiguredProjects` returns the enabled project keys from the installation config; the create-canvas modal picks one so the right text-field catalogue loads.
-- `getCanvasConfig` resolves a key or name, reads the record for the label, and reads `canvasAux:<hash>`; it normalises both the current and the legacy D41 shapes (the older record's `projectKey` is ignored). `thumbnailCaptured` reports whether the record holds a card preview (`thumbnailVersion: 2` plus image data) and `thumbnailNote` carries the last failure reason recorded by `createIssue`.
-- `createIssue` accepts `canvasThumbnail` (a `data:image/*` URL, ≤ 150 000 chars) and `canvasThumbnailNote` (≤ 200 chars). The preview is written to the canvas record as `thumbnail`/`thumbnailAt`/`thumbnailVersion: 2`; when no usable image arrives and the record has none, the note is stored as `thumbnailNote` so the dashboard can show why. A canvas id that is an existing record key (`c-…`) resolves to that record, not to a new record named after the key; a generated key that resolves to nothing answers `NOT_FOUND` (the canvas was deleted, and recreating a record named after the key would resurrect it). `pin.canvas` is always the canvas **label** and `pin.canvasId` the stable key, even when the client sent a key. A preview held by the pre-5.72 `canvasThumb:<key>` record is adopted onto the canvas record on first read (`adoptLegacyThumbnail`) and the old key deleted; `clearCanvasPreview` removes both.
+- `getCanvasConfig` reads the record for the label and reads `canvasAux:<hash>`. `thumbnailCaptured` reports whether the record holds a card preview (`thumbnailVersion: 2` plus image data) and `thumbnailNote` carries the last failure reason recorded by `createIssue`.
+- `createIssue` accepts `canvasThumbnail` (a `data:image/*` URL, ≤ 150 000 chars) and `canvasThumbnailNote` (≤ 200 chars). The preview is written to the canvas record as `thumbnail`/`thumbnailAt`/`thumbnailVersion: 2`; when no usable image arrives and the record has none, the note is stored as `thumbnailNote` so the dashboard can show why. `canvasId` must be a key with a record; anything else answers `NOT_FOUND` (a name is not an identity, and a deleted canvas is not recreated). `pin.canvas` is always the canvas **label** from the record and `pin.canvasId` the stable key. `clearCanvasPreview` clears `thumbnail`, `thumbnailVersion` and `thumbnailNote` on the record.
 - `setCanvasConfig` validates through `normalizePrefillFields` → `BAD_REQUEST` on a bad row, and replaces the stored pre-fills; the record is `{ version: 2, prefillFields }`.
-- `renameCanvas` changes only the label: the key and the ticket data are untouched, and every previous name stays indexed. A name already used by another canvas → `VALIDATION_ERROR`. Archive/delete name lists are rewritten to the new name.
+- `renameCanvas` changes only the label: the key and the ticket data are untouched, and the old label stays on the record's `names` as history. A label already used by another live canvas → `VALIDATION_ERROR`.
 - `listAvailableTextFields` returns the installation-level catalogue (`installationConfig.textFields`); while it is empty it unions the per-project lists from the first D41 cut, so existing configs keep working.
 
-### 4.8e Canvas identity (`resolveCanvas`) and `registryHealth` — admin only
+### 4.8e Canvas identity (`resolveCanvas`)
 
 ```text
-resolveCanvas({ canvasKey?, canvasName? }, { scan? })     // internal helper, not a resolver
-registryHealth(context, {})
-  → { ok, data: { canvases, nameIndexRows, orphanIndexRows, unindexedCanvases,
-                  duplicateLabels, legacyPreviewKeys, previews: { captured, missing },
-                  tickets: { scanned, withoutCanvasId, unresolved }, samples: {…} } }
-repairCanvasIndex(context, {}) → { ok, data: { canvases, repaired, skipped } }
-deleteStrayCanvasRecord(context, { canvasKey }) → { ok, data: { canvasKey, canvasName } }
+resolveCanvas({ canvasKey? })     // internal helper, not a resolver
+  → the `canvas:<key>` record, or null
+findCanvasKeyByLabel(name)        // duplicate-label guard only
+  → the live record's key whose current label matches, or null
 ```
 
-`resolveCanvas` is the only place that turns an id into a record. Order: the value as a
-record key → the `canvasName:` index → the deterministic `generatedCanvasKey(name)` (one
-read covers pre-seed canvases) → optionally a full record scan (a seed-key canvas whose
-index row was lost). A resolution that bypassed the index writes the missing
-`canvasName:<name>` row (best effort), so a lost index costs one scan rather than one per
-call — `getPins` runs every 15 seconds. `looksLikeRecordKey` only decides whether an attempted key read is
-worth doing; `isGeneratedCanvasKey` (`c-` plus eight hex characters) is the one shape that is
-never a human name, so it can be refused when unknown.
+A canvas is addressed by its **key** — the seed ticket key (`KAN-123`) or a generated
+`c-xxxxxxxx`. `canvasId` on the wire and in a JWT is that key. A display name is a label: it is
+returned for rendering, compared only when refusing a duplicate label, and never used to
+resolve a record. A request carrying a label therefore answers `NOT_FOUND`; it does not scan.
+
+`isGeneratedCanvasKey` (`c-` plus eight hex characters) distinguishes a generated key from a
+Jira key; it never decides identity. `createIssue` refuses an unknown key rather than creating
+a record, so a deleted canvas cannot be resurrected by writing to it.
+
+`canvas:<key>` is the only record:
+
+```json
+{
+  "version": 1,
+  "key": "KAN-123",
+  "name": "Current label",
+  "names": ["Current label", "Label at creation"],
+  "folder": "QA" | null,
+  "targetUrl": "https://example.com/" | null,
+  "createdAt": 1234567890000,
+  "createdBy": "accountId" | null,
+  "archived": false,
+  "styleGuideId": "guide-…" | null,
+  "thumbnailVersion": 2,
+  "thumbnail": "data:image/jpeg;base64,…",
+  "thumbnailNote": "why the last capture was not stored"
+}
+```
+
+`names` is history for people reading a record; nothing matches on it. Two live records may
+not share a current label: rename and creation both refuse with `NAME_TAKEN` /
+`VALIDATION_ERROR`.
 
 Card previews are cached separately from the dashboard summary
 (`canvasPreviewCache` + `canvasPreviewStamp`, ≤ 120k characters; absent when too large),
 because data URLs would exceed the KVS document limit. A write or clear bumps the stamp and
-the next dashboard read rebuilds the map once.
-
-The name index key is a KVS-safe suffix (`canvasName:<slug>-<sha1[0:8]>`) holding
-`{ name, canvasKey }`; the legacy shape (`canvasName:<normalised>` → key string) is still
-read. Canvas names are free text and characters such as `+` are rejected by the store, so
-the raw name can never be the key — that is why an index write could fail silently.
-
-`repairCanvasIndex` writes the missing rows (in the new shape) for every name a record has
-had. It is idempotent, never overwrites a name owned by another live record (that is
-reported as `skipped`), invalidates the launcher snapshot, and does not touch tickets.
-`registryHealth`'s `samples.duplicateLabels` entries are `{ label, name, records: [{ canvasKey,
-name, ticketCount }] }`; the ticket count is by resolved canvas key, not by the label a
-ticket happened to be captured under.
-
-`deleteStrayCanvasRecord` removes one duplicate record by key. It refuses unless another
-live record carries the same normalised name, refuses when any ticket resolves to it
-(`CANVAS_NOT_EMPTY`), deletes only the index rows that record owns, and never touches
-`deletedCanvasKeys` — deleting by name would hide the real canvas.
-
-`registryHealth` is read-only and admin-only. It reports orphaned index rows, records with
-an unindexed name, duplicate labels, previews stored versus missing, legacy
-`canvasThumb:` keys, and tickets that are missing `pin.canvasId` or resolve to no record —
-with up to five samples per category. It exists so compatibility fallbacks are deleted on
-evidence rather than assumption.
+the next dashboard read rebuilds the map once. Both stamps are `Date.now()-<random>` strings:
+a bare millisecond timestamp repeated within one millisecond and the cache looked current.
 
 ### 4.9 Configuration resolvers
 

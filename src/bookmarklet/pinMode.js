@@ -114,6 +114,22 @@ export function computePinPosition(element, clientX, clientY) {
   return { selector: null, pinPosition: `${absX},${absY}`, captureContext };
 }
 
+const HINT_IDLE = 'Pin an element, or select text to suggest an edit.';
+const HINT_ARMED = 'Click an element, or press Enter, to pin it. Esc cancels.';
+const TOOLTIP_ID = 'jiratack-pinmode-tooltip';
+
+function tooltipLine(text) {
+  const line = document.createElement('p');
+  line.textContent = text;
+  return line;
+}
+
+function tooltipHeading(text) {
+  const heading = document.createElement('strong');
+  heading.textContent = text;
+  return heading;
+}
+
 export function installPinMode(options = {}) {
   const { header, session, onCapture } = options;
   const canCreate = session
@@ -128,15 +144,67 @@ export function installPinMode(options = {}) {
   button.className = 'jiratack-pinmode-toggle';
   button.textContent = 'New Pin';
   button.setAttribute('aria-pressed', 'false');
-  button.title = 'Click an element to pin it, or select text to suggest an edit';
+  // A native title is a second, always-available path to the same guidance.
+  button.title = 'Click or hover + Enter to pin. Select text with New Pin off to suggest an edit.';
 
   const hint = document.createElement('div');
   hint.className = 'jiratack-pinmode-hint';
-  hint.textContent = 'Click an element to pin it, or select text to suggest an edit.';
+  hint.textContent = HINT_IDLE;
+
+  const help = document.createElement('button');
+  help.type = 'button';
+  help.className = 'jiratack-pinmode-help';
+  help.textContent = '?';
+  help.setAttribute('aria-label', 'How pinning works');
+  help.setAttribute('aria-expanded', 'false');
+  help.setAttribute('aria-describedby', TOOLTIP_ID);
+
+  const helpTooltip = document.createElement('div');
+  helpTooltip.className = 'jiratack-pinmode-tooltip';
+  helpTooltip.id = TOOLTIP_ID;
+  helpTooltip.setAttribute('role', 'tooltip');
+  helpTooltip.appendChild(tooltipHeading('Pinning'));
+  helpTooltip.appendChild(tooltipLine(
+    'Click an element, or hover it and press Enter, to place the pin. Esc cancels.',
+  ));
+  helpTooltip.appendChild(tooltipLine(
+    'While New Pin is on, links, ads and page controls are paused so the page cannot navigate.',
+  ));
+  helpTooltip.appendChild(tooltipHeading('Menus and dropdowns'));
+  helpTooltip.appendChild(tooltipLine(
+    'Open a menu before turning on New Pin, hover the option, then press Enter. '
+    + 'Native select options are browser UI and cannot be pinned — pin the field and name the option in the ticket.',
+  ));
+
+  function openTooltip() {
+    helpTooltip.classList.add('jiratack-pinmode-tooltip-open');
+    help.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeTooltip() {
+    helpTooltip.classList.remove('jiratack-pinmode-tooltip-open');
+    help.setAttribute('aria-expanded', 'false');
+  }
+
+  help.addEventListener('mouseenter', openTooltip);
+  help.addEventListener('focus', openTooltip);
+  help.addEventListener('mouseleave', closeTooltip);
+  help.addEventListener('blur', closeTooltip);
 
   shell.appendChild(button);
   shell.appendChild(hint);
+  shell.appendChild(help);
+  shell.appendChild(helpTooltip);
   header.appendChild(shell);
+
+  // While armed, one transparent element covers the page above every ad,
+  // iframe and full-bleed layer but below the JiraTack sidebar. Nothing on the
+  // page receives a pointer event, so no link, frame or background handler can
+  // navigate; the element under the cursor is recovered with elementsFromPoint
+  // so the pin still has a target.
+  const shield = document.createElement('div');
+  shield.className = 'jiratack-pin-shield';
+  shield.setAttribute('aria-hidden', 'true');
 
   const outline = document.createElement('div');
   outline.className = OUTLINE_CLASS;
@@ -145,19 +213,45 @@ export function installPinMode(options = {}) {
   outline.appendChild(tooltip);
 
   let active = false;
+  let lastPoint = null;
 
   function hideOutline() {
     outline.style.display = 'none';
   }
 
+  function pageTargetAt(clientX, clientY) {
+    let stack = [];
+    try {
+      stack = typeof document.elementsFromPoint === 'function'
+        ? document.elementsFromPoint(clientX, clientY)
+        : [document.elementFromPoint(clientX, clientY)];
+    } catch (e) {
+      stack = [];
+    }
+    return stack.find((element) => (
+      element
+      && element.nodeType === 1
+      && !(element.closest && element.closest('#jiratack-overlay, #jiratack-viewport-bar'))
+    )) || null;
+  }
+
+  function isOverlayTarget(node) {
+    return Boolean(node && node !== shield && node.nodeType === 1 && node.closest
+      && node.closest('#jiratack-overlay, #jiratack-viewport-bar'));
+  }
+
   function onMove(event) {
     if (!active) return;
-    const target = event.target;
-    if (!target || target.nodeType !== 1) return;
-    if (target.closest && target.closest('#jiratack-overlay, #jiratack-viewport-bar')) {
+    if (isOverlayTarget(event.target)) {
       hideOutline();
       return;
     }
+    const target = pageTargetAt(event.clientX, event.clientY);
+    if (!target) {
+      hideOutline();
+      return;
+    }
+    lastPoint = { x: event.clientX, y: event.clientY };
     const rect = target.getBoundingClientRect();
     outline.style.display = 'block';
     outline.style.left = `${rect.left}px`;
@@ -172,28 +266,10 @@ export function installPinMode(options = {}) {
     tooltip.textContent = `${tag}${id}${cls}`;
   }
 
-  function onClick(event) {
+  function placePin(clientX, clientY) {
     if (!active) return;
-    const target = event.target;
-    if (!target || target.nodeType !== 1) return;
-    if (target.closest && target.closest('#jiratack-overlay, #jiratack-viewport-bar')) return;
-
-    // A drag that ends on a text selection is the selection pill's gesture,
-    // not a pin. Let it through so the reviewer can suggest an edit.
-    try {
-      const selection = window.getSelection();
-      if (selection && selection.rangeCount > 0 && !selection.isCollapsed) {
-        const text = String(selection).trim();
-        if (text) return;
-      }
-    } catch (e) {
-      // Fall through to the pin path.
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-
-    const result = computePinPosition(target, event.clientX, event.clientY);
+    const target = pageTargetAt(clientX, clientY) || document.body;
+    const result = computePinPosition(target, clientX, clientY);
     const consoleSnapshot = getBufferSnapshot();
     const elementTag = target.tagName.toLowerCase();
 
@@ -204,14 +280,66 @@ export function installPinMode(options = {}) {
         consoleSnapshot,
         elementTag,
         textSelection: null,
-        clientX: event.clientX,
-        clientY: event.clientY,
+        clientX,
+        clientY,
       });
     }
   }
 
+  function onClick(event) {
+    if (!active) return;
+    if (isOverlayTarget(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    placePin(event.clientX, event.clientY);
+  }
+
+  function onShieldWheel(event) {
+    if (!active) return;
+    // The shield must not freeze the page. Forward wheel movement so the
+    // reviewer can scroll to the element they want.
+    event.preventDefault();
+    window.scrollBy(event.deltaX || 0, event.deltaY || 0);
+  }
+
+  /**
+   * Keep pointer events from bubbling out to page-level handlers. Target-level
+   * element handlers are already unreachable under the shield; this closes the
+   * bubble phase for anything listening on document/window.
+   */
+  function swallowPagePointer(event) {
+    if (active) event.stopPropagation();
+  }
+
+  const SHIELD_POINTER_EVENTS = [
+    'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick', 'contextmenu', 'dragstart',
+  ];
+
+  function isTypingTarget(node) {
+    if (!node || node.nodeType !== 1 || !node.closest) return false;
+    return Boolean(node.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'));
+  }
+
   function onKey(event) {
-    if (active && event.key === 'Escape') deactivate();
+    if (!active) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      deactivate();
+      return;
+    }
+    // Enter pins the element under the last pointer position without clicking
+    // it, so an open custom menu stays open and the option can be targeted.
+    if (event.key !== 'Enter') return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (isTypingTarget(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const point = lastPoint || {
+      x: Math.round(window.innerWidth / 2),
+      y: Math.round(window.innerHeight / 2),
+    };
+    placePin(point.x, point.y);
   }
 
   function activate() {
@@ -219,15 +347,19 @@ export function installPinMode(options = {}) {
     active = true;
     button.classList.add('jiratack-pinmode-toggle-active');
     button.setAttribute('aria-pressed', 'true');
-    hint.textContent = 'Click any element to place the pin. Esc cancels.';
+    hint.textContent = HINT_ARMED;
     shell.classList.add('jiratack-pinmode-armed');
     document.body.classList.add('jiratack-pin-mode');
-    try {
-      const scope = (header.closest && header.closest('#jiratack-overlay')) || document.body;
-      scope.appendChild(outline);
-    } catch (e) {
-      document.body.appendChild(outline);
-    }
+    lastPoint = null;
+
+    // First child of the overlay: above the page, below every sibling (pins,
+    // text previews, sidebar, popovers) because those paint later.
+    const scope = document.getElementById('jiratack-overlay') || document.documentElement;
+    scope.insertBefore(shield, scope.firstChild);
+    scope.appendChild(outline);
+
+    shield.addEventListener('wheel', onShieldWheel, { passive: false });
+    SHIELD_POINTER_EVENTS.forEach((name) => shield.addEventListener(name, swallowPagePointer, true));
     document.addEventListener('mousemove', onMove, true);
     document.addEventListener('click', onClick, true);
     document.addEventListener('keydown', onKey, true);
@@ -238,11 +370,16 @@ export function installPinMode(options = {}) {
     active = false;
     button.classList.remove('jiratack-pinmode-toggle-active');
     button.setAttribute('aria-pressed', 'false');
-    hint.textContent = 'Click an element to pin it, or select text to suggest an edit.';
+    hint.textContent = HINT_IDLE;
     shell.classList.remove('jiratack-pinmode-armed');
     document.body.classList.remove('jiratack-pin-mode');
     hideOutline();
     outline.remove();
+    shield.removeEventListener('wheel', onShieldWheel, { passive: false });
+    SHIELD_POINTER_EVENTS.forEach((name) => shield.removeEventListener(name, swallowPagePointer, true));
+    shield.remove();
+    closeTooltip();
+    lastPoint = null;
     document.removeEventListener('mousemove', onMove, true);
     document.removeEventListener('click', onClick, true);
     document.removeEventListener('keydown', onKey, true);

@@ -40,11 +40,9 @@ export async function qaGetTickets(payload, claims) {
   const request = validate(payload, claims);
   if (request.error) return request.error;
 
-  const canvas = await resolveCanvas(
-    canvasIdsFromPayload({ canvasId: request.canvasId }),
-    { scan: true },
-  );
-  const canvasKey = (canvas && canvas.key) || request.canvasId;
+  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId: request.canvasId }));
+  if (!canvas) return errorResult('NOT_FOUND', 'That canvas does not exist.');
+  const canvasKey = canvas.key;
 
   const container = await readContainer(canvasKey);
   const qaConfig = await readCanvasQaConfig(canvasKey);

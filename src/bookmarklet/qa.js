@@ -733,6 +733,7 @@ export function createQaLauncher({
   loadProjects,
   onToggleFinding,
   onApplyDictionaries,
+  onDownloadLanguage,
   dictionary,
   bindContainer,
   onOpenChange,
@@ -2218,6 +2219,11 @@ export function createQaLauncher({
         name: String(info.name || info.id),
         available: info.available !== false,
         detected: info.detected === true,
+        // A missing language can be fetched for this page (D94). The dock owns
+        // the button; the host owns the download.
+        canDownload: info.canDownload === true,
+        downloadBytes: Number(info.downloadBytes) > 0 ? Number(info.downloadBytes) : 0,
+        downloadBusy: info.downloadBusy === true,
         // Which dictionary actually ran. Without it, a wrong language and a
         // wrong dictionary look identical from the row.
         words: Number(info.words) > 0 ? Number(info.words) : null,
@@ -2769,7 +2775,7 @@ export function createQaLauncher({
       // grows a duplicate per re-render (the Review button did, then Language).
       Array.from(entry.decisionLine.querySelectorAll(
         '[data-qa-dictionary-count], [data-qa-dictionary-list], [data-qa-spell-review], '
-        + '[data-qa-language], [data-qa-packs], [data-qa-dicts]',
+        + '[data-qa-language], [data-qa-packs], [data-qa-dicts], [data-qa-download-language]',
       )).forEach((node) => node.remove());
       // Only the state that changes the result is stated in the row; the
       // count is a fact and lives in Details.
@@ -2791,10 +2797,32 @@ export function createQaLauncher({
         language.textContent = `Language: ${pageLanguage.name}${dictionaryOptions.manualLanguage ? ' (manual)' : (pageLanguage.detected ? ' (detected)' : '')}${count}${pageLanguage.available ? '' : ' \u00b7 no dictionary'}`;
         language.title = pageLanguage.available
           ? 'The base dictionary this page is checked with.'
-          : `No ${pageLanguage.name} dictionary is installed. Add one in QA settings.`;
+          : (pageLanguage.canDownload
+            ? `No ${pageLanguage.name} dictionary yet. Download it for this page, or install it permanently in QA settings.`
+            : `No ${pageLanguage.name} dictionary yet. Choose another language or add the words to Custom Terms.`);
         language.className = 'jt-fact';
         if (!pageLanguage.available) language.style.color = 'var(--jt-warning-text)';
         entry.decisionLine.appendChild(language);
+
+        if (!pageLanguage.available && pageLanguage.canDownload) {
+          const size = pageLanguage.downloadBytes
+            ? ` (${(pageLanguage.downloadBytes / (1024 * 1024)).toFixed(1)} MB)`
+            : '';
+          const download = qaButton({
+            label: pageLanguage.downloadBusy
+              ? 'Downloading\u2026'
+              : `Download ${pageLanguage.name} dictionary${size}`,
+            variant: 'ghost',
+            title: 'Download this dictionary for the current page only. An admin can install it permanently in QA settings.',
+            dataset: { qaDownloadLanguage: 'true' },
+            onClick: () => {
+              if (pageLanguage.downloadBusy || typeof onDownloadLanguage !== 'function') return;
+              onDownloadLanguage(pageLanguage.id);
+            },
+          });
+          download.disabled = pageLanguage.downloadBusy;
+          entry.decisionLine.appendChild(download);
+        }
       }
 
       if (activePacks.length > 0) {
@@ -4221,6 +4249,13 @@ export function createQaLauncher({
       const entry = rows.get(toolId);
       if (!entry || entry.running || !result) return false;
       applyResult(entry, result, { ...meta, restored: true });
+      return true;
+    },
+    /** Run one tool from the host, e.g. spelling after its dictionary arrived. */
+    run(toolId) {
+      const entry = rows.get(toolId);
+      if (!entry || entry.running) return false;
+      start(entry);
       return true;
     },
     width: () => Number(panel.dataset.qaWidth),

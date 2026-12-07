@@ -358,8 +358,18 @@ function apiServer(state) {
             canvases: [{
               canvasName: 'Fixture canvas',
               canvasKey: 'TEST-1',
+              folder: 'Production -Nero',
               urlCount: 1,
               urls: [],
+            }, {
+              canvasName: 'Second canvas',
+              canvasKey: 'TEST-2',
+              folder: 'Zeta',
+              urlCount: 0,
+              urls: [],
+              // Launcher switching opens the canvas's default page; /plain is
+              // a plain fixture so the resumed overlay is easy to assert.
+              targetUrl: state.pagesUrl ? state.pagesUrl + '/plain' : null,
             }],
           },
         });
@@ -644,6 +654,34 @@ function apiServer(state) {
         return;
       }
 
+      if (action === 'qaDictionaries') {
+        send({
+          ok: true,
+          data: {
+            bundled: [
+              { id: 'en', name: 'English' },
+              { id: 'en-GB', name: 'English (UK)' },
+              { id: 'es', name: 'Spanish' },
+            ],
+            installed: [],
+            available: [{
+              id: 'de',
+              name: 'German',
+              nativeName: 'Deutsch',
+              version: '3.0.0',
+              licence: 'GPL-2.0 OR GPL-3.0',
+              affUrl: 'https://cdn.jsdelivr.net/npm/dictionary-de@3.0.0/index.aff',
+              dicUrl: 'https://cdn.jsdelivr.net/npm/dictionary-de@3.0.0/index.dic',
+              affBytes: 19199,
+              dicBytes: 1118194,
+              affSha256: '57fdd1b16aac2131003c91e0cf2a488becb970382a402a9ce089307301cb3ef0',
+              dicSha256: 'b5c781a0cf6f285fb6b9b8ab02fbea104b987104a1efdda8a835837e89e3ec77',
+            }],
+          },
+        });
+        return;
+      }
+
       if (action === 'qaGetTickets') {
         const work = Object.entries(state.qaWork || {}).map(([tool, item]) => ({
           tool,
@@ -776,6 +814,7 @@ export async function startServers({ sdkVersion, sdkUrl }) {
     sdkVersion,
     sdkUrl: sdkUrl || null,
     apiUrl: null,
+    pagesUrl: null,
     uploadSeq: 0,
     uploads: new Map(),
     lastPinMove: null,
@@ -803,6 +842,7 @@ export async function startServers({ sdkVersion, sdkUrl }) {
 
   const pages = pageServer();
   const pagesUrl = await listen(pages);
+  state.pagesUrl = pagesUrl;
 
   return {
     pagesUrl,

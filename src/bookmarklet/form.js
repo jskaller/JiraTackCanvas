@@ -749,10 +749,14 @@ export function renderTicketForm(container, options) {
   evidenceSection.appendChild(attachRow);
   evidenceSection.appendChild(evidenceList);
 
+  const screenshotReason = options.screenshotFailure
+    ? String(options.screenshotFailure).trim()
+    : '';
   const screenshotWarning = el(
     'div',
     'jiratack-form-warning',
-    'Screenshot could not be captured due to site security. Ticket will be created without an image.',
+    `Screenshot could not be captured${screenshotReason ? `: ${screenshotReason}` : '.'} `
+      + 'Ticket will be created without an image.',
   );
   screenshotWarning.style.display = screenshotFailed ? 'block' : 'none';
   evidenceSection.appendChild(screenshotWarning);

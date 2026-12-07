@@ -41,6 +41,9 @@ const ALIASES = new Map([
   ['en-us', 'en'],
   ['en', 'en'],
   ['es', 'es'],
+  // The catalogue and the Hunspell pack call it nb; a `lang="no"` page is
+  // Norwegian Bokmål in practice.
+  ['no', 'nb'],
 ]);
 
 /**

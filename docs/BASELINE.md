@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.249.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-04T15:45Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.277.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-07T00:00Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `14ed190a58ca` | served `ETag`, `src/lib/version.js` |
-| SDK hash (tree) | `86da66a835c1` | `src/lib/version.js` |
-| Bookmarklet bundle (tree) | 362,911 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
+| SDK hash (deployed) | `6fe6cd139c7a` | served `ETag`, `src/lib/version.js` |
+| SDK hash (tree) | `6fe6cd139c7a` | `src/lib/version.js` |
+| Bookmarklet bundle (tree) | 580,837 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
 | Scopes (deployed) | `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user` | `forge version details` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-04.** Development runs the current tree as app **5.249.0**, SDK `14ed190a58ca`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-07.** Development runs the current tree as app **5.277.0**, SDK `6fe6cd139c7a`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -169,6 +169,34 @@
 | The Fit page switch logs at the click (what it requested, what the mode was), and a toggle that would be a no-op logs why instead of failing silently. With the layout and fixed-shift logs this makes every step of a Fit toggle visible in the console. | working tree (uncommitted) | **Deployed** 2026-11-22 as 5.179.0 |
 | JiraTack's diagnostic lines no longer depend on DevTools being attached to the right JavaScript context (the SDK runs in the page's main world, the bridge in an isolated one, and a console on the wrong world shows nothing). Every line is kept in a ring buffer, exposed as window.__jiratackLog, and shown in the tooltip of the sidebar's SDK line - hover the version line to read the last layout changes and fixed-element shifts without opening the console. | working tree (uncommitted) | **Deployed** 2026-11-22 as 5.180.0 |
 | Fixed widgets are never unshifted by a layout change: the resize handler no longer removes all shifts before rescanning (our own resize nudges made every toggle move the site's chat iframe 320px twice - visible in the log as fixed-shift - then + one second apart). The shift decision is now made on the unshifted geometry every scan, so nothing jumps and a genuine window resize still drops elements that stop overlapping. The harness asserts zero unshift lines across a dock close and two fit toggles. | working tree (uncommitted) | **Deployed** 2026-11-22 as 5.181.0 |
+| Canvas identity is the key everywhere: session/guest claims (permittedCanvasKeys, canvasAccess), launcher and picker selection, QA/deep links/client caches; name-index, registry-health and lazy-create paths removed; jiratackCanvas indexes pin.canvasId; launcher stamp is unique per write. | working tree (uncommitted) | **Deployed** 2026-12-04 as 5.250.0 |
+| generateUserToken verifies every selected canvas key exists before minting the token, so a stale picker cannot mint a scopeless link. | working tree (uncommitted) | **Deployed** 2026-12-04 as 5.251.0 |
+| A new canvas appears immediately: an admin's dashboard aggregate and launcher union registry records with the ticket scan, so a canvas is visible (zero counts) before Jira indexes its seed ticket's properties. | working tree (uncommitted) | **Deployed** 2026-12-04 as 5.252.0 |
+| Creating a canvas returns to the Canvases landing page with the new canvas first and a confirmation, instead of opening a blank details tab; the Canvas tab loads its stored pre-fills/preview/catalogue once; ticket rows and headers have proper spacing and singular wording. | working tree (uncommitted) | **Deployed** 2026-12-04 as 5.253.0 |
+| Canvas detail cleanup: preview state says checking instead of unavailable while loading; ticket wording/spacing kept consistent. | working tree (uncommitted) | **Deployed** 2026-12-04 as 5.254.0 |
+| The canvas seed ticket is excluded from the Tickets tab and the View tickets JQL; the seed-ticket link on a card uses a light overlay colour instead of Jira blue. | working tree (uncommitted) | **Deployed** 2026-12-04 as 5.255.0 |
+| The epic panel's canvas JQL also excludes the seed ticket, keeping every 'open canvas tickets' link on review work only. | working tree (uncommitted) | **Deployed** 2026-12-04 as 5.256.0 |
+| Language copy is accurate: Auto follows the page lang and falls back to English only when none is declared; an unshipped language stops spelling with a clear message rather than being checked as English. Fixed the literal \u2014 in the Auto option. | working tree (uncommitted) | **Deployed** 2026-12-04 as 5.257.0 |
+| Canvas QA pack links Manage glossaries (deep link to the glossaries section); language copy states plainly which three dictionaries spelling includes instead of enumerating languages it does not. | working tree (uncommitted) | **Deployed** 2026-12-04 as 5.258.0 |
+| On-demand dictionaries (D94): a page in an uninstalled language shows 'Download French dictionary' in the QA dock and fetches the pinned free pack for that page; QA settings installs/removes dictionaries permanently; bundled en/en-GB/es unchanged; no uploads or paid service. | working tree (uncommitted) | **Deployed** 2026-12-04 as 5.259.0 |
+| Fix duplicate Download-dictionary controls: the decision line removes the previous control on every render; the tool error is one short line, with the download action beside the language. | working tree (uncommitted) | **Deployed** 2026-12-04 as 5.260.0 |
+| New canvases can be created in a folder: the panel defaults to the rail's current folder, suggests existing names or accepts a new one, registers it, and stays in that folder with the new canvas first. | working tree (uncommitted) | **Deployed** 2026-12-04 as 5.261.0 |
+| Create-canvas folder suggestions use live folders only, so a canvas cannot be created into a folder the live rail does not show. | working tree (uncommitted) | **Deployed** 2026-12-04 as 5.262.0 |
+| Folder rail: counts share one right edge on every row, and each row carries a small folder icon (open when selected, closed otherwise). | working tree (uncommitted) | **Deployed** 2026-12-05 as 5.263.0 |
+| Dashboard performance (D95): browser snapshot paints instantly; 10-minute server summary with stale-while-revalidate and Refresh; create/rename/archive/delete patch the cache instead of rescanning; QA settings no longer invalidate the list; serverInfo/projects/meter cached; scan timings logged. | working tree (uncommitted) | **Deployed** 2026-12-06 as 5.264.0 |
+| Launcher sidebar groups canvases into compact collapsible folders with open/closed icons, counts, and folder-aware search; listCanvasesForUser returns the record folder. | working tree (uncommitted) | **Deployed** 2026-12-06 as 5.265.0 |
+| Launcher folders are an accordion: one folder open at a time, the first by default; hidden groups/folder bodies now actually hide (CSS [hidden] no longer loses to flex). | working tree (uncommitted) | **Deployed** 2026-12-06 as 5.266.0 |
+| Switch Canvas is a full-width primary action under the canvas title; removed the sidebar SDK/extension/enrolment stamp and the dashboard SDK/UI footer. Build identity remains in header data attributes and window.__jiratackLog. | working tree (uncommitted) | **Deployed** 2026-12-06 as 5.267.0 |
+| The Switch Canvas chooser has a Cancel action that returns to the canvas the reviewer was on; choosing or creating a canvas still clears it. | working tree (uncommitted) | **Deployed** 2026-12-06 as 5.268.0 |
+| Launcher mode survives navigation: the extension keeps canvasId=universal and stores the selected canvas as resumeCanvasId, so the resumed overlay returns to that canvas with Switch Canvas still present; the resume stays universal until the reviewer switches or closes. | working tree (uncommitted) | **Deployed** 2026-12-06 as 5.269.0 |
+| Screenshot capture can no longer hang the ticket: tab capture gets 2.5s (covering the worker retry), the in-page fallback is budgeted at 5s, and captureForTicket has a 9s hard budget, so the form opens with a missing-screenshot warning instead of an endless 'Preparing screenshot'. | working tree (uncommitted) | **Deployed** 2026-12-06 as 5.270.0 |
+| Screenshot failure is diagnosed, not mislabelled as site security: the form shows the real reason; tab capture retries four times; in-page fallback ignores video/iframe/object/embed and has a 3s image timeout; capture has 3s tab + 5s raster + 9s hard ceilings. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.271.0 |
+| Pin mode covers cross-origin iframes/objects/embeds with transparent shields while armed, so ad frames cannot navigate or swallow the click; ordinary text selection is unchanged; wheel over a shield still scrolls the page. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.272.0 |
+| Pin mode also blocks mousedown/pointerdown on links and pointer-cursor ad shapes (click still places the pin), and re-scans iframe/object/embed shields on DOM mutations and every second so lazy ads cannot arrive uncovered. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.273.0 |
+| Pin mode blocks pointerdown/up on non-text surfaces as well as links/pointer shapes, covering full-bleed ad backgrounds outside the page body while leaving selectable prose alone. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.274.0 |
+| Pin mode is one full-viewport shield below the sidebar: no page link, ad, iframe or background layer receives a pointer event. Click or Enter places the pin (Enter uses the last pointer position), Esc cancels, wheel scrolls. Text selection is a New Pin-off gesture. New Pin guidance is inline on a shared row with a help tooltip. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.275.0 |
+| Pin mode is one full-viewport shield below the sidebar: no page link, ad, iframe or background layer receives a pointer event, and pointer events do not bubble to page-level handlers. Click or Enter places the pin (Enter uses the last pointer position), Esc cancels, wheel scrolls. Text selection is a New Pin-off gesture. New Pin guidance is inline on a shared row with a keyboard-focusable help tooltip. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.276.0 |
+| Launcher canvas selection opens the canvas's default page: stored targetUrl, else first recorded URL, with jiratack_canvas so the extension resumes on that canvas and the bookmarklet opens it next run. Same-page selection still loads in place; a canvas with no page keeps the old behaviour. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.277.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

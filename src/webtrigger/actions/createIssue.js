@@ -10,7 +10,7 @@ import { normaliseTextChange } from '../../lib/metadataModel.js';
 import { recordPinForBinding } from '../../lib/bindings.js';
 import { pairingService } from '../../lib/credentials.js';
 import { kvsGet, kvsSet, kvsDelete } from '../../lib/kvs.js';
-import { ensureCanvasRecord, setCanvasThumbnail, setCanvasThumbnailNote } from '../../lib/canvasRegistry.js';
+import { setCanvasThumbnail, setCanvasThumbnailNote } from '../../lib/canvasRegistry.js';
 import { isGeneratedCanvasKey, resolveCanvas } from '../../lib/canvasIdentity.js';
 import {
   prefillConfigKey,
@@ -128,7 +128,7 @@ async function requestCreateIssue(fields) {
 }
 
 export async function createIssue(payload, claims) {
-  const canvasName = payload && payload.canvasId;
+  const canvasId = payload && payload.canvasId;
   const rawUrl = payload && payload.url;
   const pinPosition = payload && payload.pinPosition;
   const selector = (payload && payload.selector) || null;
@@ -137,7 +137,7 @@ export async function createIssue(payload, claims) {
   const projectKey = payload && payload.projectKey;
   const rawTextChange = payload && payload.textChange;
 
-  if (typeof canvasName !== 'string' || canvasName.length === 0) {
+  if (typeof canvasId !== 'string' || canvasId.length === 0) {
     return errorResult('BAD_REQUEST', 'canvasId is required.');
   }
   if (typeof rawUrl !== 'string' || rawUrl.length === 0) {
@@ -186,7 +186,7 @@ export async function createIssue(payload, claims) {
   const assigneeAccountId = (payload && payload.assigneeAccountId) || null;
 
   if (isGuest) {
-    if (!canAccessCanvas(claims, canvasName)) {
+    if (!canAccessCanvas(claims, canvasId)) {
       return errorResult('INSUFFICIENT_SCOPE', 'This canvas is not available to you.');
     }
 
@@ -234,29 +234,20 @@ export async function createIssue(payload, claims) {
   }
   const summary = rawSummary.startsWith('[JiraTack]') ? rawSummary : `[JiraTack] ${rawSummary}`;
 
-  // Canvas identity (D42): the key is stable across renames; the name is the
-  // label at capture time. The request id may be either, so one resolver
-  // decides. A canvas can exist before its seed ticket (manual ticket
-  // creation), so the record is ensured lazily for a name that is new.
-  const resolvedCanvas = await resolveCanvas({ canvasName });
-  if (!resolvedCanvas && isGeneratedCanvasKey(canvasName)) {
-    // A generated key that resolves to nothing means the canvas was deleted.
-    // Creating a record named after the key would resurrect a phantom canvas.
-    return errorResult('NOT_FOUND', 'That canvas is no longer available.');
-  }
-  const canvasRecord = resolvedCanvas
-    ? { record: resolvedCanvas, created: false }
-    : await ensureCanvasRecord({ name: canvasName });
-  const canvasKey = canvasRecord && canvasRecord.record ? canvasRecord.record.key : null;
+  // Identity is the key the client sends. A key with no record means the
+  // canvas was deleted; there is no lazy creation and no name fallback.
+  const resolvedCanvas = await resolveCanvas({ canvasKey: canvasId });
+  if (!resolvedCanvas) return errorResult('NOT_FOUND', 'That canvas is no longer available.');
+  const canvasKey = resolvedCanvas.key;
   // `pin.canvas` is a label, `pin.canvasId` is the key: never write an id into
   // the name field, which is what made grouping ambiguous.
-  const canvasLabel = (canvasRecord && canvasRecord.record && canvasRecord.record.name) || canvasName;
+  const canvasLabel = resolvedCanvas.name || canvasKey;
 
   // An identical capture submitted again within the window is the same
   // ticket. This fires before Jira is called, so a lost reply cannot produce
   // two issues with two keys (and two pins on the same word).
   const dedupe = dedupeDetails({
-    canvas: canvasKey || canvasLabel,
+    canvas: canvasKey,
     url: canonical,
     summary,
     textChange,
@@ -272,7 +263,7 @@ export async function createIssue(payload, claims) {
     // The ticket predates this read — but maybe also the index. Refresh its
     // entries so a deduplicated create still heals instead of just hitting.
     try {
-      await recordPinInIndex({ canvasKey: canvasKey || null, url: canonical, issueKey: recent.key });
+      await recordPinInIndex({ canvasKey, url: canonical, issueKey: recent.key });
     } catch (e) {
       // Best-effort; the repair path covers a miss.
     }
@@ -308,13 +299,13 @@ export async function createIssue(payload, claims) {
   const thumbnailNote = payload && typeof payload.canvasThumbnailNote === 'string'
     ? payload.canvasThumbnailNote.slice(0, 200)
     : '';
-  const alreadyCaptured = Boolean(canvasRecord.record
-    && canvasRecord.record.thumbnailVersion === 2
-    && canvasRecord.record.thumbnail);
+  const alreadyCaptured = Boolean(
+    resolvedCanvas.thumbnailVersion === 2 && resolvedCanvas.thumbnail,
+  );
   const usableThumbnail = typeof thumbnail === 'string'
     && thumbnail.indexOf('data:image/') === 0
     && thumbnail.length <= 150000;
-  if (canvasKey && canvasRecord.record && !alreadyCaptured) {
+  if (!alreadyCaptured) {
     try {
       if (usableThumbnail) {
         await setCanvasThumbnail(canvasKey, thumbnail);
@@ -460,7 +451,7 @@ export async function createIssue(payload, claims) {
   // failure must not fail the ticket.
   if (isGuest && bindingId) {
     try {
-      await recordPinForBinding(bindingId, { canvasName: canvasLabel });
+      await recordPinForBinding(bindingId, { canvasKey });
     } catch (e) {
       console.error('[JiraTack] Binding pin write failed:', e && e.message ? e.message : e);
     }

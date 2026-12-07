@@ -11,16 +11,20 @@ import {
 } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import {
   ensureCanvasRecord,
-  findCanvasKeyForName,
   readCanvasRecord,
   setCanvasThumbnail,
 } from '../../lib/canvasRegistry.js';
 import { createIssue } from './createIssue.js';
 import { CREATE_CLAIMS, THUMBNAIL } from '../../../scripts/test-support/fixtures.mjs';
 
-beforeEach(() => {
+let CANVAS_KEY = null;
+
+beforeEach(async () => {
   resetKvs();
   resetApi();
+  ({ record: { key: CANVAS_KEY } } = await ensureCanvasRecord({
+    name: 'Shopify + Example.com',
+  }));
   onPath('/rest/api/3/issue?', () => jsonResponse(201, {
     id: '10001',
     key: 'TEST-9',
@@ -31,7 +35,7 @@ beforeEach(() => {
 
 function payload(extra = {}) {
   return {
-    canvasId: 'Shopify + Example.com',
+    canvasId: CANVAS_KEY,
     url: 'https://shopify.example/page',
     pinPosition: '{"x":10,"y":20}',
     summary: 'Broken button',
@@ -52,17 +56,14 @@ test('stores the canvas preview on the record at the first ticket', async () => 
   assert.equal(result.ok, true);
   assert.equal(result.data.key, 'TEST-9');
 
-  const key = await findCanvasKeyForName('Shopify + Example.com');
-  assert.ok(key);
-  const record = await readCanvasRecord(key);
+  const record = await readCanvasRecord(CANVAS_KEY);
   assert.equal(record.thumbnail, THUMBNAIL);
   assert.equal(record.thumbnailVersion, 2);
   assert.deepEqual(unmatchedRequests(), []);
 });
 
 test('never overwrites a preview the canvas already has', async () => {
-  const { record } = await ensureCanvasRecord({ name: 'Shopify + Example.com' });
-  await setCanvasThumbnail(record.key, THUMBNAIL);
+  await setCanvasThumbnail(CANVAS_KEY, THUMBNAIL);
 
   const result = await createIssue(
     payload({ canvasThumbnail: 'data:image/jpeg;base64,REPLACEMENT' }),
@@ -70,7 +71,7 @@ test('never overwrites a preview the canvas already has', async () => {
   );
 
   assert.equal(result.ok, true);
-  assert.equal((await readCanvasRecord(record.key)).thumbnail, THUMBNAIL);
+  assert.equal((await readCanvasRecord(CANVAS_KEY)).thumbnail, THUMBNAIL);
 });
 
 test('records why no preview was stored instead of failing silently', async () => {
@@ -80,7 +81,7 @@ test('records why no preview was stored instead of failing silently', async () =
   );
 
   assert.equal(result.ok, true);
-  const record = await readCanvasRecord(await findCanvasKeyForName('Shopify + Example.com'));
+  const record = await readCanvasRecord(CANVAS_KEY);
   assert.equal(record.thumbnail, undefined);
   assert.equal(record.thumbnailNote, 'This page produced no screenshot.');
 });
@@ -91,7 +92,7 @@ test('rejects an oversized image and keeps the reason', async () => {
   const result = await createIssue(payload({ canvasThumbnail: oversized }), CREATE_CLAIMS);
 
   assert.equal(result.ok, true);
-  const record = await readCanvasRecord(await findCanvasKeyForName('Shopify + Example.com'));
+  const record = await readCanvasRecord(CANVAS_KEY);
   assert.equal(record.thumbnail, undefined);
   assert.equal(record.thumbnailNote, 'The captured image was too large to store.');
 });
@@ -102,39 +103,35 @@ test('the ticket metadata carries the canvas key and the label', async () => {
 
   const metadata = metadataWrite();
   assert.equal(metadata.pin.canvas, 'Shopify + Example.com');
-  assert.equal(metadata.pin.canvasId, await findCanvasKeyForName('Shopify + Example.com'));
+  assert.equal(metadata.pin.canvasId, CANVAS_KEY);
   assert.equal(metadata.pin.position, '{"x":10,"y":20}');
 });
 
-test('a canvas id that is already a record key resolves to that record', async () => {
-  const { record } = await ensureCanvasRecord({ name: 'Shopify + Example.com' });
+test('a display name is not an identity: a name-shaped id is refused', async () => {
+  const result = await createIssue(
+    payload({ canvasId: 'Shopify + Example.com' }),
+    CREATE_CLAIMS,
+  );
 
-  const result = await createIssue(payload({ canvasId: record.key, canvasThumbnail: THUMBNAIL }), CREATE_CLAIMS);
-
-  assert.equal(result.ok, true);
-  const stored = await readCanvasRecord(record.key);
-  assert.equal(stored.key, record.key);
-  assert.equal(stored.name, 'Shopify + Example.com');
-  assert.equal(stored.thumbnail, THUMBNAIL);
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
 });
 
-test('an unknown generated key is refused instead of creating a phantom canvas', async () => {
+test('an unknown key is refused instead of creating a phantom canvas', async () => {
   const result = await createIssue(payload({ canvasId: 'c-00000000' }), CREATE_CLAIMS);
 
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'NOT_FOUND');
-  assert.equal(await findCanvasKeyForName('c-00000000'), null);
+  assert.equal(await readCanvasRecord('c-00000000'), null);
 });
 
-test('a key-shaped canvas id records the label, not the key, in pin.canvas', async () => {
-  const { record } = await ensureCanvasRecord({ name: 'Shopify + Example.com' });
-
-  const result = await createIssue(payload({ canvasId: record.key }), CREATE_CLAIMS);
+test('the ticket stores the label in pin.canvas and the key in pin.canvasId', async () => {
+  const result = await createIssue(payload(), CREATE_CLAIMS);
 
   assert.equal(result.ok, true);
   const metadata = metadataWrite();
   assert.equal(metadata.pin.canvas, 'Shopify + Example.com');
-  assert.equal(metadata.pin.canvasId, record.key);
+  assert.equal(metadata.pin.canvasId, CANVAS_KEY);
 });
 
 

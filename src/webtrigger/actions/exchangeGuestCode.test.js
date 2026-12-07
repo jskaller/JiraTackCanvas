@@ -19,7 +19,8 @@ function inviteRecord(overrides = {}) {
     issuerEmail: 'sponsor@example.com',
     guestName: 'Guest User',
     guestEmail: 'guest@example.com',
-    permittedCanvases: ['Canvas A'],
+    permittedCanvasKeys: ['KAN-1'],
+    canvasAccess: [{ key: 'KAN-1', name: 'Canvas A' }],
     permittedProjectsJson: '["TEST"]',
     installationId: 'inst-1',
     state: 'active',
@@ -62,7 +63,8 @@ test('a guest code becomes the composite guest credential', async () => {
   assert.equal(result.data.scope, 'guest_create');
   assert.equal(result.data.guestName, 'Guest User');
   assert.equal(result.data.guestEmail, 'guest@example.com');
-  assert.deepEqual(result.data.permittedCanvases, ['Canvas A']);
+  assert.deepEqual(result.data.permittedCanvasKeys, ['KAN-1']);
+  assert.deepEqual(result.data.canvasAccess, [{ key: 'KAN-1', name: 'Canvas A' }]);
   assert.equal(result.data.apiUrl, 'https://stub.invalid/jiratack-api');
 });
 

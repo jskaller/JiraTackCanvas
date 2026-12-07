@@ -65,21 +65,21 @@ function requestScan(blocks, packs, language, timeoutMs = 30000) {
       // Pack words are checked before the dictionary; they are data, not code.
       packs: Array.isArray(packs) ? packs : [],
       // Which base dictionary to check with. `auto` is resolved before this.
-      // An uploaded pair is registered once (see `registerDictionary`) and is
-      // deliberately not sent with each scan: it is megabytes per request.
+      // A downloaded pair is registered once in the extension and deliberately
+      // not sent with each scan: it is megabytes per request.
       language: typeof language === 'string' ? language : 'en',
     }, '*');
   });
 }
 
 /**
- * Parse an uploaded dictionary in the extension, once per session.
+ * Ask the extension for one catalogue dictionary.
  *
- * This is the step that used to ride along with every scan. Registering it up
- * front means the scan request is text only, and a failure here is reported
- * instead of quietly checking a French page with the English words.
+ * The extension fetches the pinned pair, verifies its size and digest, parses
+ * it off the page thread and registers it for this session. The page never
+ * sees the bytes, and a page CSP cannot block the download.
  */
-export function registerDictionary(language, aff, dic, timeoutMs = 60000) {
+export function downloadDictionary(entry, timeoutMs = 90000) {
   return new Promise((resolve) => {
     if (typeof window === 'undefined' || !window.postMessage) {
       resolve({ ok: false, error: 'The dictionary can only be loaded in the browser extension.' });
@@ -91,13 +91,13 @@ export function registerDictionary(language, aff, dic, timeoutMs = 60000) {
       if (settled) return;
       settled = true;
       window.removeEventListener('message', onMessage);
-      resolve({ ok: false, error: 'The dictionary took too long to load.' });
+      resolve({ ok: false, error: 'The dictionary took too long to download.' });
     }, timeoutMs);
 
     function onMessage(event) {
       if (event.source !== window) return;
       const data = event.data;
-      if (!data || data.source !== 'jiratack' || data.type !== 'dictionary-result') return;
+      if (!data || data.source !== 'jiratack' || data.type !== 'dictionary-download-result') return;
       if (data.requestId !== requestId || settled) return;
       settled = true;
       window.clearTimeout(timer);
@@ -108,11 +108,15 @@ export function registerDictionary(language, aff, dic, timeoutMs = 60000) {
     window.addEventListener('message', onMessage);
     window.postMessage({
       source: 'jiratack',
-      type: 'dictionary-request',
+      type: 'dictionary-download-request',
       requestId,
-      language,
-      aff,
-      dic,
+      code: entry && entry.id,
+      affUrl: entry && entry.affUrl,
+      dicUrl: entry && entry.dicUrl,
+      affBytes: entry && entry.affBytes,
+      dicBytes: entry && entry.dicBytes,
+      affSha256: entry && entry.affSha256,
+      dicSha256: entry && entry.dicSha256,
     }, '*');
   });
 }

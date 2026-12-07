@@ -1,16 +1,15 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { kvs, kvsStats, resetKvs, seedKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetKvs, seedKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, onRequest, jsonResponse, unmatchedRequests, apiCalls } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import {
-  canvasNameIndexKey,
   ensureCanvasRecord,
   setCanvasThumbnail,
 } from '../../lib/canvasRegistry.js';
 import { getPinsForCanvasAndUrl } from './getPins.js';
 import { canonicalUrl } from '../../shared/urlNormalize.js';
-import { urlIndexKey, healUrlBucket, healCanvasEntry, repairHour, REPAIR_PER_HOUR } from '../../lib/readModel.js';
+import { healUrlBucket, healCanvasEntry, repairHour, REPAIR_PER_HOUR } from '../../lib/readModel.js';
 import { hashId } from '../../lib/usage.js';
 import {
   CREATE_CLAIMS,
@@ -44,7 +43,7 @@ test('returns the pins for the canvas and page', async () => {
   ]);
 
   const result = await getPinsForCanvasAndUrl(
-    { canvasId: 'Cancer Pages', url: 'https://montefioreeinstein.org/cancer', all: true },
+    { canvasId: record.key, url: 'https://montefioreeinstein.org/cancer', all: true },
     CREATE_CLAIMS,
   );
 
@@ -61,7 +60,7 @@ test('reports the canvas home project for the pin form default (D62)', async () 
   stubSearch([]);
 
   const seeded = await getPinsForCanvasAndUrl(
-    { canvasId: 'KAN-118', url: 'https://example.com/', all: true },
+    { canvasId: record.key, url: 'https://example.com/', all: true },
     CREATE_CLAIMS,
   );
   assert.equal(seeded.ok, true);
@@ -82,27 +81,21 @@ test('reports whether the canvas has a preview, from the record', async () => {
   stubSearch([]);
 
   const before = await getPinsForCanvasAndUrl(
-    { canvasId: 'Cancer Pages', url: 'https://example.com/', all: true },
+    { canvasId: record.key, url: 'https://example.com/', all: true },
     CREATE_CLAIMS,
   );
   assert.equal(before.data.canvasHasThumbnail, false);
 
   await setCanvasThumbnail(record.key, THUMBNAIL);
   const after = await getPinsForCanvasAndUrl(
-    { canvasId: 'Cancer Pages', url: 'https://example.com/', all: true },
+    { canvasId: record.key, url: 'https://example.com/', all: true },
     CREATE_CLAIMS,
   );
   assert.equal(after.data.canvasHasThumbnail, true);
 });
 
-/**
- * The `canvasName:` row can be missing for an old canvas. Resolving only
- * through that row returned no canvas key at all, which is how the launcher
- * ended up with a keyless duplicate.
- */
-test('resolves the canvas key by record name when the name index row is missing', async () => {
-  const { record } = await ensureCanvasRecord({ name: 'Shopify + Example.com' });
-  await kvs.delete(canvasNameIndexKey('Shopify + Example.com'));
+test('a display name is not an identity', async () => {
+  await ensureCanvasRecord({ name: 'Shopify + Example.com' });
   stubSearch([]);
 
   const result = await getPinsForCanvasAndUrl(
@@ -110,7 +103,18 @@ test('resolves the canvas key by record name when the name index row is missing'
     CREATE_CLAIMS,
   );
 
-  assert.equal(result.data.canvasKey, record.key);
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
+});
+
+test('an unknown key is refused', async () => {
+  const result = await getPinsForCanvasAndUrl(
+    { canvasId: 'KAN-404', url: 'https://example.com/', all: true },
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'NOT_FOUND');
 });
 
 test('filters pins to the requested page unless all is set', async () => {
@@ -127,13 +131,13 @@ test('filters pins to the requested page unless all is set', async () => {
   ]);
 
   const onePage = await getPinsForCanvasAndUrl(
-    { canvasId: 'Pages', url: 'https://example.com/a' },
+    { canvasId: record.key, url: 'https://example.com/a' },
     CREATE_CLAIMS,
   );
   assert.deepEqual(onePage.data.pins.map((pin) => pin.key), ['TEST-2']);
 
   const allPages = await getPinsForCanvasAndUrl(
-    { canvasId: 'Pages', url: 'https://example.com/a', all: true },
+    { canvasId: record.key, url: 'https://example.com/a', all: true },
     CREATE_CLAIMS,
   );
   assert.deepEqual(allPages.data.pins.map((pin) => pin.key).sort(), ['TEST-2', 'TEST-3']);
@@ -151,17 +155,13 @@ test('removed tickets never reach the client', async () => {
   ]);
 
   const result = await getPinsForCanvasAndUrl(
-    { canvasId: 'Removed', url: 'https://example.com/', all: true },
+    { canvasId: record.key, url: 'https://example.com/', all: true },
     CREATE_CLAIMS,
   );
 
   assert.deepEqual(result.data.pins, []);
 });
 
-/**
- * Clients may identify the canvas by key. Matching on the raw id alone then
- * returned no pins at all, because tickets store the label in `pin.canvas`.
- */
 test('a canvas identified by key returns its pins and the current label', async () => {
   const { record } = await ensureCanvasRecord({ name: 'Shopify + Example.com', seedKey: 'KAN-90' });
   stubSearch([
@@ -186,13 +186,14 @@ test('a canvas identified by key returns its pins and the current label', async 
   assert.equal(result.data.canvasKey, record.key);
 });
 
-test('a ticket carrying a stale canvas key still matches by name', async () => {
+test('a ticket carrying a different key is not on this canvas', async () => {
   const { record } = await ensureCanvasRecord({ name: 'Renamed canvas' });
   stubSearch([
     jiraIssue({
       key: 'TEST-10',
       metadata: pinMetadata({
         canvas: 'Renamed canvas',
+        // The same label, a different identity: it must not appear here.
         canvasId: 'c-00000000',
         url: 'https://example.com/',
       }),
@@ -200,52 +201,12 @@ test('a ticket carrying a stale canvas key still matches by name', async () => {
   ]);
 
   const result = await getPinsForCanvasAndUrl(
-    { canvasId: 'Renamed canvas', url: 'https://example.com/', all: true },
+    { canvasId: record.key, url: 'https://example.com/', all: true },
     CREATE_CLAIMS,
   );
 
-  assert.deepEqual(result.data.pins.map((pin) => pin.key), ['TEST-10']);
+  assert.deepEqual(result.data.pins.map((pin) => pin.key), []);
   assert.equal(result.data.canvasKey, record.key);
-});
-
-/**
- * A seed-key canvas with a lost index row can only be found by scanning. The
- * first call repairs the row; later polls must not scan again.
- */
-test('a lost index row is repaired so polling stops scanning every record', async () => {
-  const { record } = await ensureCanvasRecord({ name: 'Cancer Pages', seedKey: 'KAN-90' });
-  await kvs.delete(canvasNameIndexKey('Cancer Pages'));
-  stubSearch([
-    jiraIssue({
-      key: 'TEST-30',
-      metadata: pinMetadata({
-        canvas: 'Cancer Pages',
-        canvasId: record.key,
-        url: 'https://example.com/',
-      }),
-    }),
-  ]);
-
-  const first = await getPinsForCanvasAndUrl(
-    { canvasId: 'Cancer Pages', url: 'https://example.com/', all: true },
-    CREATE_CLAIMS,
-  );
-  assert.equal(first.data.canvasKey, record.key);
-  assert.equal((await kvs.get(canvasNameIndexKey('Cancer Pages'))).canvasKey, record.key);
-
-  const before = kvsStats();
-  const second = await getPinsForCanvasAndUrl(
-    { canvasId: 'Cancer Pages', url: 'https://example.com/', all: true },
-    CREATE_CLAIMS,
-  );
-  const after = kvsStats();
-
-  assert.equal(second.data.pins.length, 1);
-  assert.equal(
-    (after.queries['canvas:'] || 0) - (before.queries['canvas:'] || 0),
-    0,
-    'the second poll must not scan the records',
-  );
 });
 
 /**
@@ -275,7 +236,7 @@ test('a complete pair bucket serves without a full scan', async () => {
   );
 
   const result = await getPinsForCanvasAndUrl(
-    { canvasId: 'Cancer Pages', url: pageUrl },
+    { canvasId: record.key, url: pageUrl },
     CREATE_CLAIMS,
   );
 
@@ -297,7 +258,7 @@ test('a complete-but-empty bucket answers with zero Jira calls', async () => {
   await healUrlBucket(canonicalUrl('https://example.com/empty'), record.key, []);
 
   const result = await getPinsForCanvasAndUrl(
-    { canvasId: 'Cancer Pages', url: 'https://example.com/empty' },
+    { canvasId: record.key, url: 'https://example.com/empty' },
     CREATE_CLAIMS,
   );
 
@@ -308,13 +269,13 @@ test('a complete-but-empty bucket answers with zero Jira calls', async () => {
 });
 
 test('an exhausted repair budget serves truncated instead of scanning', async () => {
-  await ensureCanvasRecord({ name: 'Cancer Pages' });
+  const { record } = await ensureCanvasRecord({ name: 'Cancer Pages' });
   seedKvs({
     [`rm:repair:${hashId('inst-9')}:${repairHour(Date.now())}`]: { count: REPAIR_PER_HOUR },
   });
 
   const result = await getPinsForCanvasAndUrl(
-    { canvasId: 'Cancer Pages', url: 'https://example.com/new-page' },
+    { canvasId: record.key, url: 'https://example.com/new-page' },
     { ...CREATE_CLAIMS, aud: 'inst-9' },
   );
 
@@ -325,14 +286,14 @@ test('an exhausted repair budget serves truncated instead of scanning', async ()
 });
 
 test('a 429 during repair degrades to truncated instead of failing', async () => {
-  await ensureCanvasRecord({ name: 'Cancer Pages' });
+  const { record } = await ensureCanvasRecord({ name: 'Cancer Pages' });
   // No index entries at all: the repair scan runs straight into the storm.
   onPath('/rest/api/3/search/jql', () => jsonResponse(429, {
     errorMessages: ['Rate limit exceeded'],
   }, { 'Retry-After': '30' }), { method: 'POST' });
 
   const result = await getPinsForCanvasAndUrl(
-    { canvasId: 'Cancer Pages', url: 'https://example.com/storm' },
+    { canvasId: record.key, url: 'https://example.com/storm' },
     CREATE_CLAIMS,
   );
 
@@ -370,7 +331,7 @@ test('a 429 mid-render keeps the pins that already arrived', async () => {
   }, { method: 'POST' });
 
   const result = await getPinsForCanvasAndUrl(
-    { canvasId: 'Cancer Pages', url: pageUrl },
+    { canvasId: record.key, url: pageUrl },
     CREATE_CLAIMS,
   );
 

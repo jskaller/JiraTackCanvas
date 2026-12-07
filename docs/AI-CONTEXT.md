@@ -20,7 +20,7 @@ The on-page client is a `javascript:` bookmarklet, generated inside Jira and dra
 | Personal bookmarklet | `generateUserToken` | 90 days | Launcher: choose a canvas, optionally create one |
 | Guest link | `generateGuestToken` | 90 days (D43); grandfathered invites keep their original expiry | Selected canvases, public installer page |
 
-All three run the same SDK. Guest tokens carry `scope: "guest_create"`, `permittedCanvases`, and `isAdmin: false`.
+All three run the same SDK. Guest tokens carry `scope: "guest_create"`, `permittedCanvasKeys` plus `canvasAccess` (`{ key, name }` pairs for the picker), and `isAdmin: false`. A canvas is addressed by its key everywhere; the display name is only a label.
 
 ## 3. Data model
 

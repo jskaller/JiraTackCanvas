@@ -405,7 +405,35 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 // between scans. Every supported dictionary ships with the build, so a scan
 // names only the language (D79).
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
-  if (!message || message.type !== 'jiratack-offscreen-spelling') return;
+  if (!message) return;
+
+  if (message.type === 'jiratack-offscreen-dictionary-status') {
+    try {
+      sendResponse({
+        loaded: typeof window.__jiratackHasDictionary === 'function'
+          ? window.__jiratackHasDictionary(message.code) === true
+          : false,
+      });
+    } catch (e) {
+      sendResponse({ loaded: false });
+    }
+    return true;
+  }
+
+  if (message.type === 'jiratack-offscreen-dictionary-register') {
+    try {
+      if (typeof window.__jiratackRegisterDictionary !== 'function') {
+        sendResponse({ ok: false, error: 'The spelling engine did not load.' });
+        return true;
+      }
+      sendResponse(window.__jiratackRegisterDictionary(message.code, message.aff, message.dic));
+    } catch (e) {
+      sendResponse({ ok: false, error: (e && e.message) || 'The dictionary could not be registered.' });
+    }
+    return true;
+  }
+
+  if (message.type !== 'jiratack-offscreen-spelling') return;
   try {
     if (typeof window.__jiratackSpelling !== 'function') {
       sendResponse({ ok: false, error: 'The spelling engine did not load.' });

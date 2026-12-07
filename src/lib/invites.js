@@ -36,7 +36,8 @@ export async function createInvite({
   issuerEmail,
   guestName,
   guestEmail,
-  permittedCanvases,
+  permittedCanvasKeys,
+  canvasAccess,
   permittedProjects,
   installationId,
   now = Date.now(),
@@ -48,7 +49,7 @@ export async function createInvite({
   await ensureBinding({
     email: guestEmail,
     issuedBy: issuer,
-    canvasNames: permittedCanvases,
+    canvasKeys: permittedCanvasKeys,
     now,
   });
 
@@ -62,7 +63,9 @@ export async function createInvite({
     guestName: String(guestName).trim().slice(0, 200),
     guestEmail: String(guestEmail).trim().toLowerCase().slice(0, 320),
     bindingId,
-    permittedCanvases,
+    permittedCanvasKeys,
+    // Labels for the people reading an invitation, never used for identity.
+    canvasAccess,
     permittedProjectsJson: JSON.stringify(permittedProjects),
     installationId: String(installationId),
     state: 'active',
@@ -180,7 +183,7 @@ export async function listInvites({ viewerAccountId, isAdmin, now = Date.now() }
       pairingsLimit: 10,
       pinCount: binding ? binding.pinCount || 0 : 0,
       lastPinAt: binding ? binding.lastPinAt || null : null,
-      canvases: Array.isArray(record.permittedCanvases) ? record.permittedCanvases : [],
+      canvases: Array.isArray(record.canvasAccess) ? record.canvasAccess.map((item) => item.name) : [],
       installerUrl: installUrl && !record.revoked
         ? `${installUrl}${installUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(entry.token)}`
         : null,
@@ -293,7 +296,8 @@ export async function regenerateInvite({ ref, viewerAccountId, isAdmin, installa
     issuerEmail: entry.record.issuerEmail,
     guestName: entry.record.guestName,
     guestEmail: entry.record.guestEmail,
-    permittedCanvases: entry.record.permittedCanvases,
+    permittedCanvasKeys: entry.record.permittedCanvasKeys,
+    canvasAccess: entry.record.canvasAccess,
     permittedProjects,
     installationId: installationId || entry.record.installationId,
     now,

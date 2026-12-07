@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { router } from '@forge/bridge';
+import { router, view } from '@forge/bridge';
 import {
   aggregate,
   buildBrowseUrl,
@@ -23,10 +23,62 @@ import ConfirmDialog from './components/ConfirmDialog';
 import GuestLinkModal from './components/GuestLinkModal';
 import MoveCanvasModal from './components/MoveCanvasModal';
 import BookmarkScopeDrawer from './components/BookmarkScopeDrawer';
+import FolderIcon from './components/FolderIcon';
 
 const VIEW_KEY = 'jiratack:dashboardView';
+const SUMMARY_KEY_PREFIX = 'jiratack:dashboardSummary:v1:';
+const SUMMARY_MAX_CHARS = 2500000;
+const AUTO_REFRESH_MS = 10 * 60 * 1000;
 
+function summaryKey(accountId, siteId) {
+  return `${SUMMARY_KEY_PREFIX}${siteId || 'unknown'}:${accountId || 'unknown'}`;
+}
 
+function readSummaryCache(accountId, siteId) {
+  try {
+    const raw = window.localStorage.getItem(summaryKey(accountId, siteId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.accountId !== accountId) return null;
+    if (!parsed.data || !Array.isArray(parsed.data.canvases)) return null;
+    return parsed;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Keep the last successful aggregate in the browser so the dashboard paints
+ * immediately and refreshes behind it. Thumbnails are dropped if they would
+ * blow the (small) local storage budget.
+ */
+function writeSummaryCache(accountId, siteId, data) {
+  try {
+    const payload = { accountId, siteId, at: Date.now(), data };
+    let text = JSON.stringify(payload);
+    if (text.length > SUMMARY_MAX_CHARS) {
+      const slim = {
+        ...data,
+        canvases: (data.canvases || []).map(({ thumbnail, ...rest }) => rest),
+      };
+      text = JSON.stringify({ accountId, at: Date.now(), data: slim });
+    }
+    if (text.length > SUMMARY_MAX_CHARS) return;
+    window.localStorage.setItem(summaryKey(accountId, siteId), text);
+  } catch (e) {
+    // A full or unavailable store only costs the next visit a spinner.
+  }
+}
+
+function relativeAge(at) {
+  if (!at) return '';
+  const minutes = Math.max(0, Math.round((Date.now() - at) / 60000));
+  if (minutes < 1) return 'just now';
+  if (minutes === 1) return '1 min ago';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+}
 
 function readView() {
   try {
@@ -85,6 +137,9 @@ function requestId(prefix) {
 
 export default function App() {
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [cacheAt, setCacheAt] = useState(null);
+  const [, setClock] = useState(0);
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -96,10 +151,12 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [qaAvailable, setQaAvailable] = useState(false);
   const [meter, setMeter] = useState(null);
-  const [sdkVersion, setSdkVersion] = useState('');
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
+  // Set after a create so the new canvas is the first card, even before its
+  // seed ticket is indexed. Cleared when the reviewer opens a canvas.
+  const [createdKey, setCreatedKey] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [viewArchived, setViewArchived] = useState(false);
   const [guestMode, setGuestMode] = useState(null);
@@ -124,6 +181,12 @@ export default function App() {
   const [ticketProjects, setTicketProjects] = useState([]);
   const [createProjects, setCreateProjects] = useState([]);
   const [route, setRoute] = useState(readRouteKey);
+  const hasDataRef = useRef(false);
+  const hydratedRef = useRef(false);
+  const accountIdRef = useRef(null);
+  const siteIdRef = useRef(null);
+  const lastLoadedAtRef = useRef(0);
+  const loadRef = useRef(null);
 
   useEffect(() => {
     const onHash = () => setRoute(readRouteKey());
@@ -135,46 +198,118 @@ export default function App() {
     if (project && !ticketProjects.includes(project)) setProject('');
   }, [project, ticketProjects]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const applyAggregate = useCallback((data) => {
+    setCanvases(data.canvases || []);
+    setRegistryFolders(Array.isArray(data.folders) ? data.folders : []);
+    setHasAccess(data.hasAccess !== false);
+    setJiraBaseUrl(data.jiraBaseUrl || null);
+    setMasterTicket(data.masterTicket || null);
+    setTicketProjects(Array.isArray(data.ticketProjects) ? data.ticketProjects : []);
+    setCreateProjects(Array.isArray(data.createProjects) ? data.createProjects : []);
+    setStore(data.store || { chrome: '', firefox: '' });
+    setIsAdmin(data.isAdmin === true);
+    setQaAvailable(data.qaAvailable === true);
+    setMeter(data.meter || null);
+    setCacheAt(data.cachedAt || Date.now());
+    hasDataRef.current = true;
+  }, []);
+
+  const load = useCallback(async (options = {}) => {
+    const refresh = options.refresh === true;
+    const silent = options.silent === true;
+    let accountId = accountIdRef.current;
+    let siteId = siteIdRef.current;
+    if (!accountId) {
+      try {
+        const context = await view.getContext();
+        accountId = (context && context.accountId) || 'unknown';
+        siteId = (context && (context.cloudId || context.siteId)) || 'unknown';
+      } catch (e) {
+        accountId = 'unknown';
+        siteId = 'unknown';
+      }
+      accountIdRef.current = accountId;
+      siteIdRef.current = siteId;
+    }
+
+    // Paint from the last successful response before touching the network.
+    if (!hydratedRef.current) {
+      hydratedRef.current = true;
+      const local = readSummaryCache(accountId, siteId);
+      if (local) {
+        applyAggregate(local.data);
+        setCacheAt(local.data.cachedAt || local.at);
+        setLoading(false);
+      }
+    }
+
+    if (refresh) setRefreshing(true);
+    else if (!hasDataRef.current && !silent) setLoading(true);
     setError(null);
-    // The data is returned for callers that need it (the post-create wait),
-    // so the clearing of `loading` cannot live on an early return.
+
     let data = null;
+    let failed = false;
     try {
-      const aggregateResult = await aggregate();
+      // The first call may serve a stored server summary and mark it stale; the
+      // stale path below asks for a fresh one after the UI has painted.
+      const aggregateResult = await aggregate({ allowStale: !refresh, refresh });
       if (aggregateResult && aggregateResult.ok && aggregateResult.data) {
-        setCanvases(aggregateResult.data.canvases || []);
-        setRegistryFolders(Array.isArray(aggregateResult.data.folders) ? aggregateResult.data.folders : []);
-        setHasAccess(aggregateResult.data.hasAccess !== false);
-        setJiraBaseUrl(aggregateResult.data.jiraBaseUrl || null);
-        setMasterTicket(aggregateResult.data.masterTicket || null);
-        setTicketProjects(Array.isArray(aggregateResult.data.ticketProjects) ? aggregateResult.data.ticketProjects : []);
-        setCreateProjects(Array.isArray(aggregateResult.data.createProjects) ? aggregateResult.data.createProjects : []);
-        setStore(aggregateResult.data.store || { chrome: '', firefox: '' });
-        setIsAdmin(aggregateResult.data.isAdmin === true);
-        setQaAvailable(aggregateResult.data.qaAvailable === true);
-        setMeter(aggregateResult.data.meter || null);
-        setSdkVersion(aggregateResult.data.sdkVersion || '');
         data = aggregateResult.data;
+        applyAggregate(data);
+        writeSummaryCache(accountId, siteId, data);
+        lastLoadedAtRef.current = Date.now();
+        if (data.stale && !refresh) {
+          setRefreshing(true);
+          window.setTimeout(() => {
+            if (loadRef.current) loadRef.current({ refresh: true, silent: true });
+          }, 0);
+        }
       } else {
+        failed = true;
         setError(
           (aggregateResult && aggregateResult.error && aggregateResult.error.message)
             || 'Failed to load canvases.',
         );
-        setCanvases([]);
+        if (!hasDataRef.current) setCanvases([]);
       }
     } catch (e) {
+      failed = true;
       setError(e && e.message ? e.message : String(e));
-      setCanvases([]);
+      if (!hasDataRef.current) setCanvases([]);
     }
+
     setLoading(false);
+    if (refresh || failed || !data || !data.stale) setRefreshing(false);
     return data;
-  }, []);
+  }, [applyAggregate]);
+  loadRef.current = load;
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // Keep "Updated N min ago" honest without re-rendering for anything else.
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock((value) => value + 1), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Counts live in a 10-minute server cache. Returning to the tab after that
+  // window refreshes them; coming back sooner reuses the painted list.
+  useEffect(() => {
+    const maybeRefresh = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (!lastLoadedAtRef.current) return;
+      if (Date.now() - lastLoadedAtRef.current < AUTO_REFRESH_MS) return;
+      if (loadRef.current) loadRef.current({ refresh: true, silent: true });
+    };
+    window.addEventListener('focus', maybeRefresh);
+    document.addEventListener('visibilitychange', maybeRefresh);
+    return () => {
+      window.removeEventListener('focus', maybeRefresh);
+      document.removeEventListener('visibilitychange', maybeRefresh);
+    };
+  }, []);
 
   // Flow 1 (D46): ping the extension's Jira relay so the card can say whether
   // this browser already has it. Stops once connected, and is harmless when the
@@ -213,6 +348,7 @@ export default function App() {
   }
 
   function openCanvas(canvas) {
+    setCreatedKey(null);
     window.location.hash = `#/canvas/${encodeURIComponent(canvas.canvasKey)}`;
   }
 
@@ -292,7 +428,7 @@ export default function App() {
   }
 
   function handleOpenJira(canvas) {
-    const url = buildJqlUrl(jiraBaseUrl, canvas && canvas.canvasName);
+    const url = buildJqlUrl(jiraBaseUrl, canvas && canvas.canvasKey);
     if (!url) {
       setActionError({ canvasName: canvas && canvas.canvasName, message: 'Jira base URL is unavailable.' });
       return;
@@ -538,6 +674,15 @@ export default function App() {
       || String(canvas.canvasKey || '').toLowerCase().includes(search.trim().toLowerCase())),
   );
 
+  // A canvas the reviewer just created belongs at the top of the landing page.
+  const orderedCanvases = createdKey
+    ? [...filteredCanvases].sort((left, right) => {
+        if (left.canvasKey === createdKey) return -1;
+        if (right.canvasKey === createdKey) return 1;
+        return 0;
+      })
+    : filteredCanvases;
+
   const routedCanvas = route.key
     ? canvases.find((canvas) => canvas.canvasKey === route.key)
     : null;
@@ -764,6 +909,17 @@ export default function App() {
                   </button>
                 </span>
               )}
+              <div className="jt-refresh-status">
+                <span>{refreshing ? 'Updating…' : (cacheAt ? `Updated ${relativeAge(cacheAt)}` : '')}</span>
+                <button
+                  type="button"
+                  className="jt-link-button"
+                  disabled={refreshing}
+                  onClick={() => load({ refresh: true })}
+                >
+                  Refresh
+                </button>
+              </div>
               <div className="jt-view-toggle" role="group" aria-label="View">
                 <button
                   type="button"
@@ -840,31 +996,55 @@ export default function App() {
               <div id="canvas-create">
                 <CreateCanvasPanel
                   projects={createProjects}
+                  folders={folderNames}
+                  defaultFolder={folder === '__unfiled__' ? '' : folder}
                   onCancel={() => setCreateOpen(false)}
-                  onCreated={async (data) => {
+                  onCreated={(data) => {
                     setCreateOpen(false);
                     const key = data && data.canvasKey;
-                    if (!key) {
-                      await load();
-                      return;
+                    const createdName = data && data.canvasName;
+                    const createdFolder = (data && data.folder) || '';
+                    setFolder(createdFolder);
+                    setSearch('');
+                    setProject('');
+                    setViewArchived(false);
+                    window.location.hash = '#/canvases';
+
+                    // Show the new canvas before the refresh returns. The
+                    // aggregate is patched server-side too; this keeps the
+                    // interaction instant even on a cache miss.
+                    if (key) {
+                      const target = data.targetUrl || null;
+                      const entry = {
+                        canvasKey: key,
+                        canvasName: createdName || key,
+                        folder: createdFolder || null,
+                        names: [createdName || key],
+                        seedKey: data.key || (String(key).includes('-') ? key : null),
+                        seedProject: data.projectKey || null,
+                        ticketCount: 0,
+                        openCount: 0,
+                        urlCount: target ? 1 : 0,
+                        urls: target ? [{ url: target, ticketCount: 0 }] : [],
+                        targetUrl: target,
+                        lastUpdated: null,
+                        projectKeys: data.projectKey ? [data.projectKey] : [],
+                        participants: [],
+                        archived: false,
+                        thumbnail: null,
+                      };
+                      setCanvases((current) => [
+                        entry,
+                        ...current.filter((canvas) => canvas.canvasKey !== key),
+                      ]);
+                      setCreatedKey(key);
+                      setNotice(createdFolder
+                        ? `Canvas ${createdName || key} created in ${createdFolder}. It is first in the list below.`
+                        : `Canvas ${createdName || key} created. It is first in the list below.`);
                     }
-                    // The aggregate reads Jira search, which lags the write by a
-                    // moment. Opening the new key before it appears showed
-                    // "That canvas is not available" with no canvas. Wait for
-                    // the list to include it instead.
-                    for (let attempt = 0; attempt < 12; attempt += 1) {
-                      const fresh = await load();
-                      const seen = fresh && Array.isArray(fresh.canvases)
-                        && fresh.canvases.some((canvas) => canvas.canvasKey === key);
-                      if (seen) {
-                        window.location.hash = `#/canvas/${encodeURIComponent(key)}`;
-                        return;
-                      }
-                      await new Promise((resolve) => setTimeout(resolve, 800));
-                    }
-                    setNotice(
-                      `Canvas ${key} was created, but it is not in the list yet. It will appear when Jira finishes indexing it.`,
-                    );
+
+                    // Reconcile counts, folders and projects behind the list.
+                    load();
                   }}
                 />
               </div>
@@ -892,7 +1072,9 @@ export default function App() {
                   className={`jt-folder${folder === '' ? ' jt-folder-active' : ''}`}
                   onClick={() => setFolder('')}
                 >
-                  All canvases <span className="jt-folder-count">{visibleCanvases.length}</span>
+                  <FolderIcon open={folder === ''} />
+                  <span className="jt-folder-name">All canvases</span>
+                  <span className="jt-folder-count">{visibleCanvases.length}</span>
                 </button>
                 {unfiledCount > 0 && (
                   <button
@@ -900,7 +1082,9 @@ export default function App() {
                     className={`jt-folder${folder === '__unfiled__' ? ' jt-folder-active' : ''}`}
                     onClick={() => setFolder('__unfiled__')}
                   >
-                    No folder <span className="jt-folder-count">{unfiledCount}</span>
+                    <FolderIcon open={folder === '__unfiled__'} />
+                    <span className="jt-folder-name">No folder</span>
+                    <span className="jt-folder-count">{unfiledCount}</span>
                   </button>
                 )}
                 {shownFolders.map((name) => (
@@ -914,6 +1098,7 @@ export default function App() {
                       onClick={() => setFolder(name)}
                       title={name}
                     >
+                      <FolderIcon open={folder === name} />
                       <span className="jt-folder-name">{name}</span>
                       <span className="jt-folder-count">{folderCounts.get(name) || 0}</span>
                     </button>
@@ -1012,7 +1197,7 @@ export default function App() {
                   </div>
                 ) : view === 'cards' ? (
                   <CanvasCards
-                    canvases={filteredCanvases}
+                    canvases={orderedCanvases}
                     archivedView={viewArchived}
                     jiraBaseUrl={jiraBaseUrl}
                     onOpenCanvas={openCanvas}
@@ -1026,7 +1211,7 @@ export default function App() {
                   />
                 ) : (
                   <CanvasTable
-                    canvases={filteredCanvases}
+                    canvases={orderedCanvases}
                     jiraBaseUrl={jiraBaseUrl}
                     onOpenCanvas={openCanvas}
                     onOpenPage={openCanvasPage}
@@ -1088,15 +1273,13 @@ export default function App() {
         />
       )}
 
-      <footer className="jt-version">
-        JiraTack · SDK {sdkVersion || '—'} · UI {typeof __JIRATACK_UI_BUILD__ === 'string' ? __JIRATACK_UI_BUILD__ : 'dev'}
-      </footer>
-
       {guestMode && (
         <GuestLinkModal
           mode={guestMode}
           canvases={canvases.filter((canvas) => canvas.archived !== true)}
-          defaultCanvas={routedCanvas ? routedCanvas.canvasName : (canvases.find((canvas) => canvas.archived !== true)?.canvasName || null)}
+          defaultCanvas={routedCanvas
+            ? routedCanvas.canvasKey
+            : ((canvases.find((canvas) => canvas.archived !== true) || {}).canvasKey || null)}
           onClose={() => setGuestMode(null)}
         />
       )}

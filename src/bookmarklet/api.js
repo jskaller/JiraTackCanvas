@@ -206,6 +206,10 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'qaGetTickets', payload, true);
   }
 
+  async function getQaDictionaries(config, session) {
+    return postAction(config, session, 'qaDictionaries', {}, true);
+  }
+
   async function listCanvasesForUser(config, session) {
     return postAction(config, session, 'listCanvasesForUser', {}, true);
   }
@@ -320,6 +324,7 @@ export function createApiClient(options = {}) {
     getCachedWordPack,
     getCachedDictionary,
     getQaTickets,
+    getQaDictionaries,
     listCanvasesForUser,
     createCanvas,
     searchUsers,
@@ -352,6 +357,7 @@ export const getQaWordPacks = browserClient.getQaWordPacks;
 export const getCachedWordPack = browserClient.getCachedWordPack;
 export const getCachedDictionary = browserClient.getCachedDictionary;
 export const getQaTickets = browserClient.getQaTickets;
+export const getQaDictionaries = browserClient.getQaDictionaries;
 export const listCanvasesForUser = browserClient.listCanvasesForUser;
 export const createCanvas = browserClient.createCanvas;
 export const searchUsers = browserClient.searchUsers;

@@ -14,11 +14,11 @@ export default function BookmarkScopeDrawer({ canvases, onClose, onGenerated }) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
-  const toggle = (name) => {
+  const toggle = (canvasKey) => {
     setSelected((previous) => {
       const next = new Set(previous);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
+      if (next.has(canvasKey)) next.delete(canvasKey);
+      else next.add(canvasKey);
       return next;
     });
   };
@@ -80,11 +80,11 @@ export default function BookmarkScopeDrawer({ canvases, onClose, onGenerated }) 
               {visible.length === 0 ? (
                 <div className="jt-muted">No canvases match.</div>
               ) : visible.map((canvas) => (
-                <label className="jt-checkbox-row" key={canvas.canvasKey || canvas.canvasName}>
+                <label className="jt-checkbox-row" key={canvas.canvasKey}>
                   <input
                     type="checkbox"
-                    checked={selected.has(canvas.canvasName)}
-                    onChange={() => toggle(canvas.canvasName)}
+                    checked={selected.has(canvas.canvasKey)}
+                    onChange={() => toggle(canvas.canvasKey)}
                   />
                   <span className="jt-checkbox-label">
                     {canvas.canvasName}

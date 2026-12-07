@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { resetKvs, seedKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, jsonResponse, apiCalls } from '../../scripts/test-support/stubs/forge-api.mjs';
 import { defaultSeedProject, createSeedTicket } from './canvas.js';
+import { readCanvasRecord } from './canvasRegistry.js';
+import { readCanvasFolders } from './canvasFolders.js';
 
 beforeEach(() => {
   resetKvs();
@@ -244,4 +246,59 @@ test('a seed skips Epic for Task when the project lists Epic first', async () =>
 
   assert.equal(result.ok, true);
   assert.equal(createBody.fields.issuetype.id, '10003');
+});
+
+test('a canvas can be created inside a folder, and the folder is registered', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Foldered canvas',
+    folder: '  Production -Nero  ',
+    targetUrl: 'https://example.com/',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.folder, 'Production -Nero');
+  const record = await readCanvasRecord(result.data.canvasKey);
+  assert.equal(record.folder, 'Production -Nero');
+  assert.ok((await readCanvasFolders()).includes('Production -Nero'));
+});
+
+test('a blank folder leaves the canvas unfiled', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Unfiled canvas',
+    folder: '   ',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.folder, null);
+  assert.equal((await readCanvasRecord(result.data.canvasKey)).folder, null);
+});
+
+test('a folder name reuses the registry spelling rather than a second case', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  seedKvs({ canvasFolders: { names: ['Production -Nero'] } });
+  stubJira();
+
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Canonical folder canvas',
+    folder: 'production -nero',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.folder, 'Production -Nero');
+  assert.equal((await readCanvasRecord(result.data.canvasKey)).folder, 'Production -Nero');
 });

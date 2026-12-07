@@ -3,12 +3,12 @@ import { buildBookmarklet } from '../../shared/bookmarklet.js';
 
 export { buildBookmarklet };
 
-export function aggregate() {
-  return invoke('dashboardAggregate');
+export function aggregate(options) {
+  return invoke('dashboardAggregate', options || {});
 }
 
-export function generateUserToken(permittedCanvases) {
-  return invoke('generateUserToken', permittedCanvases ? { permittedCanvases } : {});
+export function generateUserToken(permittedCanvasKeys) {
+  return invoke('generateUserToken', permittedCanvasKeys ? { permittedCanvasKeys } : {});
 }
 
 // Flow 1 (D46): mint the one-time code the extension trades for a credential.
@@ -16,16 +16,17 @@ export function createExtensionLogin() {
   return invoke('createExtensionLogin');
 }
 
-export function generateGuestToken({ permittedCanvases, guestName, guestEmail }) {
-  return invoke('generateGuestToken', { permittedCanvases, guestName, guestEmail });
+export function generateGuestToken({ permittedCanvasKeys, guestName, guestEmail }) {
+  return invoke('generateGuestToken', { permittedCanvasKeys, guestName, guestEmail });
 }
 
-export function createCanvas(canvasName, targetUrl, prefillFields, projectKey) {
+export function createCanvas(canvasName, targetUrl, prefillFields, projectKey, folder) {
   return invoke('createCanvas', {
     canvasName,
     targetUrl,
     prefillFields: prefillFields || [],
     ...(projectKey ? { projectKey } : {}),
+    ...(folder ? { folder } : {}),
   });
 }
 
@@ -116,6 +117,10 @@ export function setCanvasQaTermsEnabled(canvasKey, enabled) {
   return invoke('setCanvasQaTermsEnabled', { canvasKey, enabled });
 }
 
+export function setQaInstalledLanguages(languages) {
+  return invoke('setQaInstalledLanguages', { languages: languages || [] });
+}
+
 export function setCanvasQaLanguage(canvasKey, language) {
   return invoke('setCanvasQaLanguage', { canvasKey, language });
 }
@@ -159,12 +164,16 @@ export function formatDate(value) {
   return date.toLocaleString();
 }
 
-export function buildJqlUrl(jiraBaseUrl, canvasName) {
-  if (!jiraBaseUrl || !canvasName) return null;
-  const escaped = String(canvasName).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  // `jiratackCanvas` is the search alias for com.jiratack.metadata.pin.canvas,
+export function buildJqlUrl(jiraBaseUrl, canvasKey) {
+  if (!jiraBaseUrl || !canvasKey) return null;
+  const escaped = String(canvasKey).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  // `jiratackCanvas` is the search alias for com.jiratack.metadata.pin.canvasId,
   // registered via the jira:entityProperty module.
-  const jql = `jiratackCanvas = "${escaped}"`;
+  // The seed ticket is the canvas's own bookkeeping. Exclude it by key: the
+  // seed's key is the canvas key, so this also holds for every existing canvas
+  // without relying on a label that was never written.
+  const seedExclusion = ` AND key != "${escaped}"`;
+  const jql = `jiratackCanvas = "${escaped}"${seedExclusion}`;
   return `${String(jiraBaseUrl).replace(/\/$/, '')}/issues/?jql=${encodeURIComponent(jql)}`;
 }
 

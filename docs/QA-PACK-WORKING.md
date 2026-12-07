@@ -499,9 +499,11 @@ from tranche 1 stay green, and the new surfaces sit behind the QA gate plus a pe
 - Guests are excluded from the pack; `claims.sub` for a guest is the sponsor, so the check
   must exclude `scope === 'guest_create'` explicitly.
 - Every QA write re-checks `qaAvailable` and returns `UPGRADE_REQUIRED`, never a silent fail.
-- MV3 forbids remote code, WASM included — engines ship in the package and instantiate lazily.
-- `spelling.js` is its own bundle; `dictionary-en` is vendored because it reads files with
-  `node:fs` and does not export the paths.
+- MV3 forbids remote **code**, WASM included — engines ship in the package and instantiate
+  lazily. Dictionary data is not code: a missing language is fetched from the pinned free
+  catalogue (D94), verified by size/SHA-256 and parsed in the offscreen document.
+- `spelling.js` is its own bundle; the bundled dictionaries are vendored because their packages
+  read files with `node:fs` and do not export the paths.
 - Page-world CSP blocks fetch and `wasm-eval`; axe/offscreen/WASM run outside it, link and
   asset probes run in the service worker.
 - Never render "no issues" for a tool that has not run — on screen **or** in the ticket.

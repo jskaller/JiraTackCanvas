@@ -129,7 +129,6 @@ function validate(payload, claims) {
       ? payload.cycleAt
       : new Date().toISOString(),
     reviewerName: String((payload && payload.reviewerName) || '').slice(0, 80),
-    canvasName: String((payload && payload.canvasName) || canvasId).slice(0, 120),
     work,
   };
 }
@@ -385,9 +384,10 @@ export async function qaRaise(payload, claims) {
   const request = validate(payload, claims);
   if (request.error) return request.error;
 
-  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId: request.canvasId }), { scan: true });
-  const canvasKey = (canvas && canvas.key) || request.canvasId;
-  const canvasName = (canvas && canvas.name) || request.canvasName;
+  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId: request.canvasId }));
+  if (!canvas) return errorResult('NOT_FOUND', 'That canvas does not exist.');
+  const canvasKey = canvas.key;
+  const canvasName = canvas.name;
 
   // The container is chosen before anything is raised. It is never invented
   // here: a raise that silently mints an epic makes "where did this go?" a

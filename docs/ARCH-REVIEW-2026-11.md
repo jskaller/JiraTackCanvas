@@ -64,9 +64,7 @@ Largest files (maintenance gravity wells):
 
 | Namespace | Owner | Writers | Readers | Generation / notes |
 |---|---|---|---|---|
-| `canvas:<key>` | `canvasRegistry` | registry | aggregate, getPins, admin, createIssue | **Record** v1; carries `thumbnail` (v2), `thumbnailNote`, `folder`, `names` |
-| `canvasName:<normalised>` | `canvasRegistry` | registry, ensure | registry, dashboard | Name index; rows can be missing (observed) |
-| `canvasThumb:<key>` | — | *none* | adopt + clear only | **Dead generation**; migration adopts and deletes on read |
+| `canvas:<key>` | `canvasRegistry` | registry | aggregate, getPins, admin, createIssue | **Record** v1; carries `thumbnail` (v2), `thumbnailNote`, `folder`, `names` (history, never matched) |
 | `canvasAux:<sha1(key)>` | `fieldPrefill` | admin, canvas create | createIssue, admin | Pre-fills; key is a digest, so only reachable from a canvas key |
 | `canvasSummary:<accountId>` | `dashboard` | aggregate | aggregate | Cache, 1 h TTL, invalidated on writes |
 | `canvasTokens:<token>` | `invites` + `admin` | token mint, exchange | exchange, install, list | **Dual use**: guest invitations *and* canvas tokens, split by `scope` |
@@ -92,42 +90,32 @@ Findings:
 
 ---
 
-## 4. Canvas identity — the codebase's main source of bugs
+## 4. Canvas identity — closed (D42 amendment, D93)
 
-There are eight distinct paths that decide "which canvas is this", and the *same field name
-means two different things* on two wires:
+This was the codebase's main source of bugs: eight paths decided "which canvas is this",
+and the same field name meant a name on one wire and a key on another. It is now one path.
 
-| # | Path | Where | Identity used |
-|---|---|---|---|
-| 1 | Request payload `canvasId` | `getPins`, `createIssue`, `listCanvasesForUser` filtering | **a name** |
-| 2 | `metadata.pin.canvas` | every ticket | name at capture time |
-| 3 | `metadata.pin.canvasId` | tickets written since D42 | **a key** |
-| 4 | `canvasName:` index | registry | name → key |
-| 5 | `canvas:<key>` record | registry | key → record (current name + aliases) |
-| 6 | Generated key | registry | `sha1(name)[0:8]`, for canvases with no seed ticket |
-| 7 | Seed ticket key | registry | `KAN-123` |
-| 8 | `canvasKeyFromPayload` | five admin actions | key, else name **via index only** |
+| Path | Identity |
+|---|---|
+| Request payload `canvasId` | **a key**; a name does not resolve |
+| Session JWT `canvasId` | **a key**; `canvasName` is the label, for display |
+| Guest claims | `permittedCanvasKeys`; `canvasAccess` is `[{ key, name }]` for the picker |
+| `metadata.pin.canvasId` | **a key**, matched by every read |
+| `metadata.pin.canvas` | label at capture time; never matched |
+| `canvas:<key>` record | key → current label + history (`names`) |
+| Generated key | `sha1(name)[0:8]`, for a canvas with no seed ticket |
+| Seed ticket key | `KAN-123` |
 
-**The trap:** `payload.canvasId` is a *name* (the client sets `canvasId: current.canvasName`,
-and that name is written to `pin.canvas`), while `pin.canvasId` is a *key*. One field name,
-two types, four call sites. Every bug of the last two days is downstream of this:
+**What the trap cost:** the launcher listed one canvas twice (a ticket without
+`pin.canvasId` fell into a keyless bucket); a preview was written under a key the card never
+read; a key-shaped id lazily created an orphan record named after the key. All three were
+answers to "resolved differently in different places".
 
-- the launcher showing one canvas twice (a ticket without `pin.canvasId` fell into a
-  keyless bucket);
-- the preview written under a key the card never read;
-- a key-shaped id creating an orphan record named after the key.
-
-**Asymmetry worth fixing regardless:** path 8 (`canvasKeyFromPayload`) has no
-record-name fallback, while `getPins` and the dashboard do. With a missing index row (the
-canvas that consumed yesterday), `getCanvasConfig`/`setCanvasConfig`/`clearCanvasPreview`
-by name answer `NOT_FOUND` while the overlay works fine. Delete and archive survive only
-because they also accept a raw name. Same canvas, five actions, two different answers.
-
-**Proposal (item 1):** `canvasId` means a registry key on every wire; the label travels as
-`canvasName`. One server resolver, `resolveCanvas({ canvasKey, canvasName })` → record,
-used by the five admin actions that take an id by name, `getPins` and `createIssue`, with
-legacy tolerance inside it only. Delete `canvasKeyFromPayload`'s duplicate logic, the dashboard's `ensure` branch,
-and the dead `resolveCanvasKey`.
+**Closed by:** removing the `canvasName:` index and its repair/health actions, making
+`resolveCanvas` key-only, refusing an unknown key in `createIssue` instead of lazily creating
+a record, and moving tokens, claims, the launcher, guest picker and client caches to keys in
+one deploy. The launcher snapshot stamp is a unique string rather than a bare millisecond, so
+two writes in one millisecond cannot leave a stale list.
 
 ---
 

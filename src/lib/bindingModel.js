@@ -26,13 +26,13 @@ export function monthKeyOf(now) {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-export function createBinding({ bindingId, email, issuedBy, canvasName, now }) {
+export function createBinding({ bindingId, email, issuedBy, canvasKey, now }) {
   return {
     bindingId,
     email: typeof email === 'string' ? email.trim() : '',
     state: 'issued',
     issuedBy: issuedBy || null,
-    canvasAccess: canvasName ? [canvasName] : [],
+    canvasAccess: canvasKey ? [canvasKey] : [],
     firstPinAt: null,
     lastPinAt: null,
     pinCount: 0,
@@ -49,7 +49,7 @@ export function createBinding({ bindingId, email, issuedBy, canvasName, now }) {
  * - issued → active on the first pin, with firstPinAt stamped once
  * - month counters roll over at the UTC month boundary; pinCount is lifetime
  */
-export function applyPin(binding, { canvasName, now }) {
+export function applyPin(binding, { canvasKey, now }) {
   const monthKey = monthKeyOf(now);
   const sameMonth = binding.monthKey === monthKey;
   const next = {
@@ -57,8 +57,8 @@ export function applyPin(binding, { canvasName, now }) {
     canvasAccess: Array.isArray(binding.canvasAccess) ? binding.canvasAccess.slice() : [],
   };
 
-  if (canvasName && !next.canvasAccess.includes(canvasName)) {
-    next.canvasAccess.push(canvasName);
+  if (canvasKey && !next.canvasAccess.includes(canvasKey)) {
+    next.canvasAccess.push(canvasKey);
   }
 
   next.pinCount = (binding.pinCount || 0) + 1;

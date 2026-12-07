@@ -82,10 +82,12 @@ export default function FieldPrefillEditor({ availableFields, rows, onChange, lo
         </button>
       )}
 
-      <p className="jt-prefill-hint">
-        Values are written to the chosen field when it is on the Create screen for the
-        ticket's type; otherwise they are added to the description.
-      </p>
+      {!loading && fields.length > 0 && (
+        <p className="jt-prefill-hint">
+          Values are written to the chosen field when it is on the Create screen for the
+          ticket's type; otherwise they are added to the description.
+        </p>
+      )}
     </div>
   );
 }

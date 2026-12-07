@@ -100,7 +100,7 @@ FORGE APP (single deployable, nodejs24.x)
     jira:projectSettingsPage   → Project configuration (UI Kit)
     jira:adminPage             → Installation configuration (UI Kit)
   Modules
-    jira:entityProperty        → indexes com.jiratack.metadata.pin.canvas as `jiratackCanvas`
+    jira:entityProperty        → indexes com.jiratack.metadata.pin.canvasId as `jiratackCanvas`
   Functions
     resolver                   → all in-Jira resolvers
     webtrigger-api             → POST <wt>/api, all client actions
@@ -128,10 +128,10 @@ The property is the machine-readable truth; the description is for humans.
 | Canvas token (`create`) | `create` | `generateCanvasToken` resolver | Seat (`userAccess.hasAccess !== false`) and browse access to the canvas | Token existence, then JWT `scope` |
 | Canvas token (`view`) | `view` | `generateCanvasToken` resolver | Browse access to ≥1 canvas ticket (`NO_CANVAS_ACCESS` otherwise) | JWT `scope` |
 | Personal token | `create` or `view` | `generateUserToken` resolver | Seat; `view` when the user has no seat | JWT `scope` |
-| Guest token | `guest_create` | `generateGuestToken` resolver | Seat + 1–50 permitted canvases | JWT `scope`, `permittedCanvases`, `permittedProjects` |
+| Guest token | `guest_create` | `generateGuestToken` resolver | Seat + 1–50 canvas keys | JWT `scope`, `permittedCanvasKeys`, `permittedProjects` |
 | Session JWT | inherits | `exchangeToken` web trigger | Token record valid + installation licensed | Every API call |
 
-Web triggers have no user identity and never call `userAccess` or `api.asUser()`. They enforce the JWT `scope`, the `permittedProjects`/`permittedCanvases` claims, and for admin-only actions the `isAdmin` claim.
+Web triggers have no user identity and never call `userAccess` or `api.asUser()`. They enforce the JWT `scope`, the `permittedProjects`/`permittedCanvasKeys` claims, and for admin-only actions the `isAdmin` claim.
 
 **`universal` is vestigial.** `src/webtrigger/api.js` still lists `universal` in several action allowlists, and the SDK treats `scope === 'universal'` as write-capable, but no token generator ever mints it. The string `universal` also appears as `canvasId` to mark the personal launcher; that is a different thing. Cleanup is tracked in the security review ledger; this document does not describe `universal` as a scope.
 
@@ -185,7 +185,7 @@ Every read path searches `labels = "jiratack"` and filters on the property in me
 
 ### 4.3 Search alias
 
-`manifest.yml` declares a `jira:entityProperty` module that indexes `pin.canvas` as the search alias `jiratackCanvas`. This is the only property indexed for JQL. Indexing is not retroactive: tickets created before the property existed, or before the module was deployed, may not be indexed.
+`manifest.yml` declares a `jira:entityProperty` module that indexes `pin.canvasId` as the search alias `jiratackCanvas`. This is the only property indexed for JQL. Indexing is not retroactive: tickets created before the property existed, or before the module was deployed, may not be indexed.
 
 ### 4.4 No migration, no marker
 
@@ -206,9 +206,9 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 
 ### 5.2 Issuance rules
 
-**`generateCanvasToken(canvasName, scope)`**
+**`generateCanvasToken(canvasKey, scope)`**
 
-1. `canvasName` must be 1–255 characters; `scope` must be `create` or `view` (else `BAD_REQUEST`).
+1. `canvasKey` must name an existing canvas record (`NOT_FOUND` otherwise); `scope` must be `create` or `view` (else `BAD_REQUEST`).
 
 2. For `create`: `context.userAccess.hasAccess === false` → `LICENSE_INACTIVE`, no token.
 
@@ -216,7 +216,7 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 
 4. The record stores `isAdmin` (D21), `permittedProjectsJson`, `scope`, `userId`, `installationId`, `issuedAt`, `expiresAt`.
 
-5. Returns `{ token, sessionJwt, apiUrl, sdkUrl, sdkVersion, canvasId, canvasName, scope, permittedProjects }`.
+5. Returns `{ token, sessionJwt, apiUrl, sdkUrl, sdkVersion, canvasId, canvasName, scope, permittedProjects }`; `canvasId` is the key, `canvasName` the record's label.
 
 **`generateUserToken()`**
 
@@ -226,17 +226,17 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 
 3. 90-day TTL. Returns `{ token, apiUrl, sdkUrl, sdkVersion }` with no canvas binding; the bookmarklet opens the launcher.
 
-**`generateGuestToken(permittedCanvases, guestName, guestEmail)`**
+**`generateGuestToken(permittedCanvasKeys, guestName, guestEmail)`**
 
 1. Requires a seat (`hasAccess !== false`) → else `LICENSE_INACTIVE`. Guest links are seat-gated, **not** admin-gated (D19).
 
    `guestName` and `guestEmail` are required: the sponsor names the reviewer at issuance, and the binding is created then in state `issued` (D29). The guest never enters identity in the sidebar.
 
-2. `permittedCanvases` must be 1–50 distinct names of 1–255 characters.
+2. `permittedCanvasKeys` must be 1–50 distinct keys, each resolving to a canvas record (`NOT_FOUND` otherwise). The record also stores `canvasAccess: [{ key, name }]`; the names are labels for the picker.
 
-3. Record is `scope: 'guest_create'`, `issuer`, `isAdmin: false`, `permittedCanvases`, `permittedProjectsJson`, `mintedAfterCutover: true`, 90-day link expiry (D43).
+3. Record is `scope: 'guest_create'`, `issuer`, `isAdmin: false`, `permittedCanvasKeys`, `canvasAccess`, `permittedProjectsJson`, `mintedAfterCutover: true`, 90-day link expiry (D43).
 
-4. Returns `{ token, code, installerUrl, scope, permittedCanvases, permittedProjects, expiresAt }`. `code` is a short typed credential (`JT-4F9K-2XQ7`) and only its SHA-256 is stored (D46); `installerUrl` is the install web trigger with `?code=…`. The full invite token is never shown to the guest.
+4. Returns `{ token, code, installerUrl, scope, permittedCanvasKeys, canvasAccess, permittedProjects, expiresAt }`. `code` is a short typed credential (`JT-4F9K-2XQ7`) and only its SHA-256 is stored (D46); `installerUrl` is the install web trigger with `?code=…`. The full invite token is never shown to the guest.
 
 ### 5.3 Exchange flow
 
@@ -248,7 +248,7 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 
 4. The web trigger looks up `userTokens:<token>`, then `canvasTokens:<token>`; rejects missing (`TOKEN_INVALID`), revoked (`TOKEN_INVALID`), or expired (`TOKEN_EXPIRED`) records.
 
-5. It mints an HS256 JWT and returns `{ sessionJwt, expiresAt, canvasId, canvasName, scope, permittedProjects, isAdmin, displayName, apiUrl, sdkUrl, jiraBaseUrl, configVersion, qaAvailable }`, plus `issuer` and `permittedCanvases` for guest tokens. `qaAvailable` reflects `installationConfig.qaPackEnabled` (D51): the client hides the QA UI without it, and the server re-checks every QA write.
+5. It mints an HS256 JWT and returns `{ sessionJwt, expiresAt, canvasId, canvasName, scope, permittedProjects, isAdmin, displayName, apiUrl, sdkUrl, jiraBaseUrl, configVersion, qaAvailable }`, plus `issuer`, `permittedCanvasKeys` and `canvasAccess` for guest tokens. For a canvas token, `canvasId` is the canvas **key**. `qaAvailable` reflects `installationConfig.qaPackEnabled` (D51): the client hides the QA UI without it, and the server re-checks every QA write.
 
 6. The SDK stores the JWT in `sessionStorage` and retries once with a forced exchange on `TOKEN_EXPIRED`/`TOKEN_INVALID`.
 
@@ -260,9 +260,9 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 | `sub` | Issuing user's `accountId` (for guests, the issuer's) |
 | `aud` | Installation id |
 | `scope` | `create`, `view`, or `guest_create` |
-| `canvasId`, `canvasName` | Canvas binding, when the token is canvas-bound |
+| `canvasId`, `canvasName` | Canvas binding when the token is canvas-bound: `canvasId` is the key, `canvasName` the label (display only) |
 | `permittedProjects` | Array of project keys, or `"*"` under `viewPermissionMode: "open"` |
-| `permittedCanvases` | Guest tokens only |
+| `permittedCanvasKeys` | Guest tokens only: the canvas keys the session may read and write |
 | `issuer` | Guest tokens only |
 | `isAdmin` | Resolved at issuance; **guests are always `false`** |
 | `iat`, `exp` | 8-hour session |
@@ -278,6 +278,7 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 - `revokeCanvasToken` deletes the record, accepting `tokenRef` or a raw `token` for programmatic callers.
 
 - Guest records have no `canvasName` or `userId`; they appear with those fields undefined and carry `scope: "guest_create"`.
+- A canvas token record written before canvas keys were introduced is refused at exchange with `TOKEN_INVALID`: it has no key, so there is nothing to authorise against. Re-issue the link.
 
 - **Revocation lag:** a live session JWT stays valid until `exp` (≤8 h). This is accepted (D11) and mitigated by automatic re-exchange.
 
@@ -285,20 +286,20 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 
 ```text
 canvasTokens:<token> → {
-  canvasName?, userId? | issuer, installationId, scope: "create"|"view"|"guest_create",
-  isAdmin, permittedProjectsJson, permittedCanvases?, issuedAt, expiresAt, revoked
+  canvasKey?, canvasName?, userId? | issuer, installationId,
+  scope: "create"|"view"|"guest_create", isAdmin, permittedProjectsJson,
+  permittedCanvasKeysJson? | permittedCanvasKeys?, canvasAccess?,
+  issuedAt, expiresAt, revoked
 }
 userTokens:<token>  → { userId, installationId, scope, isAdmin, permittedProjectsJson,
-                        issuedAt, expiresAt, revoked }
+                        permittedCanvasKeysJson, issuedAt, expiresAt, revoked }
 jiratack_licensed_users:<accountId> → true
 sessionSigningSecret → string
-canvas:<key> → { key, name, names, folder, archived, thumbnail?, thumbnailAt?, thumbnailVersion?, thumbnailNote? }
-canvasName:<safe-suffix> → { name, canvasKey }  // every name the canvas has ever had
-canvasName:<normalised> → <key>            // pre-5.87 shape, still read
-canvasPreviewStamp → number                // changes whenever a preview is written or cleared
+canvas:<key> → { key, name, names, folder, archived, styleGuideId?, thumbnail?, thumbnailAt?, thumbnailVersion?, thumbnailNote? }
+canvasPreviewStamp → string                // unique per preview write/clear
 canvasPreviewCache → { stamp, previews: { <key>: dataUrl } }   // ≤ 120k chars, else absent
-canvasRegistryStamp → number               // changes whenever a record is written or deleted
-canvasRegistryCache → { stamp, records, index }  // launcher snapshot, no preview data
+canvasRegistryStamp → string               // unique per record write/delete
+canvasRegistryCache → { stamp, records }   // launcher snapshot, no preview data
 ```
 
 The signing secret is created with `keyPolicy: 'FAIL_IF_EXISTS'` (the KVS API's actual compare-and-set; the older `must_be_missing` option is not supported and silently degraded to an overwrite until 2026-10-31). It is currently stored as a plain KVS value, not with `kvs.setSecret`; migration is tracked in the security review.
@@ -419,15 +420,17 @@ When `canvasId` is `universal`, the SDK does not bind to a canvas. It calls `lis
 
 - Auto-selects the single canvas that contains the current URL, if exactly one does.
 
-- Otherwise lists canvases to choose from.
+- **Selecting a canvas opens its default page (D97).** The default is the canvas's stored target URL (D43), else its first recorded URL. The tab navigates to it with `jiratack_canvas` set: the extension re-injects the overlay on that canvas, and the bookmarklet's next run consumes the parameter. Selecting the canvas already open loads its pins in place without a reload. A canvas with no page stays on the current page.
 
-- Lists every accessible canvas with **name and key**, and shows a filter box once there are more than six (D43).
+- Otherwise lists canvases to choose from. The chosen value is the canvas **key**; the name is the label. Opening the chooser from an existing canvas keeps a **Cancel** action at the top, which returns to that canvas without selecting a new one.
+
+- Lists every accessible canvas with **name and key**, grouped by the canvas's folder: a compact collapsible folder header (open/closed icon, name, count) with indented canvas rows, and a *No folder* group when folders exist. Folder groups start expanded, remember collapse state for the overlay session, and a search filters canvases and folders. A filter box appears once there are more than six canvases (D43).
 
 - Offers "Create canvas" when the session scope is not `view` (the server still enforces admin rights).
 
 ### 6.6 Guest bookmarklet
 
-A guest session renders only its `permittedCanvases`, in a dropdown, and defaults to the first. If the list is empty the sidebar shows "No canvases are available for this link." The guest cannot switch canvases or create one.
+A guest session renders only its `canvasAccess` pairs (`{ key, name }`) in a dropdown, sends the key on every request, and defaults to the first. If the list is empty the sidebar shows "No canvases are available for this link." The guest cannot create a canvas.
 
 ### 6.7 Navigation, filters, deep links
 
@@ -488,7 +491,7 @@ A guest session renders only its `permittedCanvases`, in a dropdown, and default
 | `beginScreenshotUpload` | `create`, `guest_create` | — |
 | `uploadScreenshotChunk` | `create`, `guest_create` | Upload owner must match `sub` |
 
-Guests are excluded from `listCanvasesForUser`: their canvas list comes from the JWT. Guest writes are confined to `permittedCanvases`.
+Guests are excluded from `listCanvasesForUser`: their canvas list comes from the JWT. Guest reads and writes are confined to `permittedCanvasKeys`; a request for any other key is `INSUFFICIENT_SCOPE` before anything is read.
 
 ### 7.3 Pin record
 
@@ -527,7 +530,7 @@ Filtering happens in memory: canvas match, `permittedProjects`, and the status r
 
 - Scans up to 2,000 issues across pages of 100.
 
-- Returns `{ pins, canvasName, configVersion, truncated }`.
+- `canvasId` is the canvas key. Returns `{ pins, canvasKey, canvasName, configVersion, truncated }`, where `canvasName` is the record's current label; a key with no record is `NOT_FOUND`. Tickets match only when their `pin.canvasId` equals the key.
 
 - `truncated` is `true` when the list may be partial — the scan cap stopped early, the repair budget was spent, or Jira rate-limited the read. The client shows a partial-list notice rather than implying completeness.
 
@@ -542,7 +545,7 @@ Client payload:
 
 Server:
 
-1. Validates required fields (`canvasId`, `url`, `pinPosition`, `summary`, `issueTypeId`, `projectKey`).
+1. Validates required fields (`canvasId`, `url`, `pinPosition`, `summary`, `issueTypeId`, `projectKey`). `canvasId` must be a key with a record (`NOT_FOUND` otherwise): a name is not resolved and a deleted canvas is not recreated.
 
 2. Guest branch: identity is resolved from the `pairingId` claim → invitation, never from the payload. The pairing and invitation must both be active. `assigneeAccountId` is required and must belong to a licensed JiraTack user (`jiratack_licensed_users:*`).
 
@@ -627,6 +630,7 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
 **Usage meter (D47).** Admins see *“N people active in the last 20 minutes”* under the page title, counting **distinct identities** — Jira users by account, guests by reviewer binding (D48) — whose credential was exchanged inside the window. Measurement only: no limit is enforced, and a failed count renders as unavailable rather than as zero.
 
 **Canvases (`#canvases`)**
+- **The list paints immediately from the last successful summary** kept in the browser, then refreshes behind it; a small `Updated N min ago` / **Refresh** control sits beside the view toggle. The server summary lives for 10 minutes and is patched on create/rename/archive/delete rather than thrown away, so routine edits do not trigger a full Jira scan. Coming back to the tab after the window refreshes counts in the background.
 - **New canvas** is a primary action in its own row above the list, not inside the filter toolbar; the empty state points at it.
 - A collapsible **How to create and work with canvases** tutorial sits under that action: three steps (create, review, run) with inline diagrams, and a *Create a canvas* button. It opens by default only when there are no canvases; the reviewer's own toggle wins afterwards.
 - Search matches the canvas name **or key**, and a project dropdown filters by the canvas's seed-ticket project, read from KVS rather than from the pin scan. Search, project, and *View archived* share the toolbar below the tutorial.
@@ -636,26 +640,24 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
 - A cards/list toggle (remembered in `localStorage`) switches between a card grid and a table; both show the name, folder, stable key, open/total counts, URL count, last updated and participants.
 - The **archived view mirrors the live one** — same action row, tutorial, folder rail and layout — with archive-specific actions and wording.
 - Each canvas links its **seed ticket** (`KAN-123 ↗`) from the KVS record; the section header links the **canvas index ticket** when a canvas-ticket project is configured. Both links are display only — no Jira lookup runs to render them.
-- **New canvas** opens an inline panel: name, target URL (optional), project (the canvas-ticket project first, then every project you can create in; projects disabled in settings are hidden, Jira enforces the admin's own access) and the **Pre-filled fields** rows (field from the installation catalogue + value, add/remove). Without a configured project the seed falls back to the installation's default project. The seed is a flat `Task` where the project offers one (never picked as Epic when any other non-subtask type exists); it is transitioned toward Done on creation so bookkeeping stays off boards. The type preference and the transition are best-effort and never fail creation by themselves (no usable issue type at all is still `BAD_REQUEST`). No modal.
+- **New canvas** opens an inline panel: name, target URL (optional), project (the canvas-ticket project first, then every project you can create in; projects disabled in settings are hidden, Jira enforces the admin's own access), **folder** and the **Pre-filled fields** rows (field from the installation catalogue + value, add/remove). The folder defaults to the folder currently selected in the rail (or No folder on All/Unfiled); it suggests existing folders and accepts a new name, which is registered so the rail shows it. After creation the reviewer stays in that folder with the new canvas first. Without a configured project the seed falls back to the installation's default project. The seed is a flat `Task` where the project offers one (never picked as Epic when any other non-subtask type exists); it is transitioned toward Done on creation so bookkeeping stays off boards. The type preference and the transition are best-effort and never fail creation by themselves (no usable issue type at all is still `BAD_REQUEST`). No modal. Creating returns to the **Canvases** landing page with the new canvas first in the list and a confirmation — not straight into a blank details tab — because a new canvas has no review to show yet.
 - Each canvas opens a **dedicated page** (`#/canvas/<key>`) with tabs:
   - **Pages** — the URLs with ticket counts, an *Open* action, and a **Default** marker on the canvas's target URL;
   - **Tickets** — the canvas's tickets (key, summary, status, assignee), fetched for the tab and capped at 100 with a note when there are more;
-  - **Canvas** — rename the canvas (the key never changes), set its folder, the card-preview state, and the per-canvas pre-fills;
+  - **Canvas** — rename the canvas (the key never changes), set its folder, the card-preview state, and the per-canvas pre-fills. Opening the tab loads its stored config (pre-fill rows, preview state, field catalogue) once; a failure is reported instead of an endless "Loading fields…";
   - **QA pack** — language, Custom Terms switch, glossaries and the attached style guide. **The tab is hidden unless the QA pack is enabled for the installation and the person holds a seat**, so a standard reviewer sees only Pages, Tickets, Canvas and Access;
   - **Access** — open the canvas in Jira, invite a guest.
 - Archive and delete are confirmed in a modal; delete is refused while any non-seed ticket is not Done — the canvas's own seed ticket goes with the canvas (deleted, or marker-labelled when Jira refuses) and never blocks deletion. Deleted and archived canvases are tracked in `installationConfig` and reflected on the registry record.
 
-**Canvas keys (D42).** A canvas is identified by its seed ticket key (`KAN-123`, or `c-xxxxxxxx` when no seed exists); the name is an editable label. Every historical name stays indexed, so tickets written before a rename still resolve to the canvas. One resolver decides which canvas an id refers to, whether the id is a key or a label: record key, then the name index, then the deterministic key derived from the name, then (only if needed) a scan of the records. A resolution that had to bypass the name index repairs that row, so a lost index costs one scan rather than one per call. A ticket records the **label** in `pin.canvas` and the **key** in `pin.canvasId`; a generated key that resolves to nothing is refused rather than recreated. The launcher shows one entry per canvas label.
+**Canvas keys (D42, D93).** A canvas is identified by its key: the seed ticket key (`KAN-123`), or `c-xxxxxxxx` when no seed exists. The name is an editable label: it is shown, and two live canvases may not share one, but it never resolves a record. Every request, JWT claim and selector carries the key — `canvasId` on the wire, `permittedCanvasKeys` in a guest session, `canvasAccess` pairs for the picker. A ticket records the **label at capture** in `pin.canvas` and the **key** in `pin.canvasId`; reads match only the key, so a rename never moves a ticket and a deleted canvas is never recreated by writing to it. The launcher and every picker show one entry per key with its current label.
 
-**Registry health (admin).** The admin page can report what is actually stored — canvases, name-index rows, orphaned rows, unindexed records, duplicate labels (with both keys and their ticket counts), previews, legacy preview keys, and tickets missing a canvas key or resolving to nothing — with samples. **Repair index** restores missing name-index rows without touching tickets, is safe to run repeatedly, and never takes a name another canvas owns. A duplicate label lists both records with their keys and ticket counts, and whichever record no ticket resolves to can be **removed by key** — never by name, which would hide the real canvas. The report exists so compatibility fallbacks are retired on evidence.
-
-**Counts are review tickets.** A canvas's ticket counts, URL list and participants come from tickets whose metadata names it. The **seed ticket** — the "Canvas created" bookkeeping ticket that establishes a canvas — is how the canvas is discovered but is **not counted**: a new canvas reads `0 open / 0 total`, and its target page is listed at zero. A canvas name can be created only once; a second create with the same name is refused before any ticket exists, so a failed attempt leaves nothing behind.
+**A canvas exists when its record does.** The list is records-first for an admin: a canvas just created appears immediately with zero counts, even while Jira's property index is still catching up with its seed ticket. Non-admins see a canvas once a ticket they can read carries its key. **Counts are review tickets.** A canvas's ticket counts, URL list and participants come from tickets whose metadata names it. The **seed ticket** — the "Canvas created" bookkeeping ticket that establishes a canvas — is how the canvas is discovered but is **not counted and not listed**: a new canvas reads `0 open / 0 total`, its target page is listed at zero, the Tickets tab omits it, and the *View tickets* JQL link excludes it by key. A canvas name can be created only once; a second create with the same name is refused before any ticket exists, so a failed attempt leaves nothing behind.
 
 **Card preview (D43).** The card image is a screenshot of the **top of the page**, captured locally by the reviewer's browser at the first ticket. The page is laid out narrower than the window while the sidebar reserves its width, so the clone used for the render has that reservation removed (`html` margin, body width/zoom, the fixed-widget shift) and is rendered at the full window width: the card shows the page where the sidebar was, not a strip beside it, and the live page never reflows. The capture never hides the reviewer's UI: in-page rendering omits JiraTack's chrome from the raster, and a tab capture keeps the sidebar on screen and crops or masks it out of the result. A render that exceeds ~2.5 s is abandoned in favour of the ticket's screenshot so a save is never held for a preview; the card fills its width and clips the bottom of a tall shot rather than cropping the sides; no third-party image service is used and JiraTack's own pins and overlay are excluded. It is stored on the canvas record (`thumbnail`, `thumbnailVersion: 2`) so **Clear preview** removes exactly what the card reads. If the page capture yields nothing, the ticket's own screenshot is downscaled and used instead; encoding steps down in size and quality until the data URL fits the storage cap. The canvas page shows the preview state (stored / not captured) under the title and at the top of **Fields**, with the reason recorded when an attempt produced no image.
 
 ### 8.2 Epic panel (`jira:issuePanel`, Epic condition)
 
-- Canvases referenced by the epic, with the epic ticket count, the canvas total ticket count, and the URL count per canvas.
+- Canvases referenced by the epic, grouped by `pin.canvasId` and labelled with the record's current name, with the epic ticket count, the canvas total ticket count, and the URL count per canvas.
 
   The total is counted in a separate `labels = "jiratack"` scan as the viewing user, so it reflects what that user can see. If that scan fails, the panel falls back to the epic count and reports a warning; if it hits the 2,000-issue cap, the panel reports that totals may be incomplete.
 
@@ -674,7 +676,6 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
 ### 8.4 Admin page (`jira:adminPage`)
 
 - License status, `viewPermissionMode` (`per_user_projects` | `open`), **QA pack** availability (D51 — the installation-level gate; each person still opts in per browser), **guest invitations** (reviewer, email, sponsor, status, pairings, pin count, link expiry, with Deactivate/Activate, New link, Revoke, and **Revoke guest** — every invitation for the same reviewer binding, D48), archived/deleted canvas lists.
-- **Canvas registry health** on demand: counts and samples for orphaned name-index rows, unindexed canvases, duplicate labels (both keys plus ticket counts), previews stored/missing, legacy preview keys, and tickets without a canvas key or without a canvas. **Repair index** restores missing index rows; it never edits tickets.
 - **Canvas tickets setup**: an admin chooses the Jira project that hosts the canvas index ticket and seed tickets. Saving verifies Jira create metadata, creates or verifies the master index ticket, and confirms its centered pin branding before writing the setting. The master is transitioned toward Done on creation (best-effort; a missing transition or refused write keeps the create status). Failures name the master key or permission; clearing the setting performs no Jira write (D55, D56).
 
 - Admin-only via `requireAdmin`.
@@ -800,11 +801,11 @@ Move mode (write scopes): hold ~400 ms, **or move while held**, then drag to rep
 
 ### 10.4 Capture (write scopes)
 
-**New Pin** is the only capture control. Its helper reads **"Click an element to pin it, or select text to suggest an edit."** Pressing it arms element capture; the button fills blue, the helper changes to "Click any element to place the pin. Esc cancels.", and `Esc` exits. There is no second mode.
+**New Pin** is the only capture control. The button and helper share one shaded row: **"Pin an element, or select text to suggest an edit."** A keyboard-focusable **?** beside them opens a tooltip covering click/Enter, `Esc`, the paused page, opening a custom menu before arming, and the native `<select>` limit. Pressing New Pin arms element capture; the button fills blue, the row tints, the helper changes to "Click an element, or press Enter, to pin it. Esc cancels.", and `Esc` exits. There is no second mode (D96).
 
-- **Pin** — cursor becomes crosshair; hovering an element draws a 2 px dashed `#1869DB` outline with a tag/id/class tooltip. Click computes selector and position, snapshots the console buffer, captures a screenshot, and opens an anchored composer at the click point (D36). The composer asks for **Summary** and **Description**; **Add to ticket** hands them to the sidebar and **Cancel** removes the pending pin. Nothing is written from the composer.
+- **Pin** — cursor becomes crosshair; hovering an element draws a 2 px dashed `#1869DB` outline with a tag/id/class tooltip. While armed, one transparent shield covers the viewport above the page — ads, iframes, full-bleed layers — and below the JiraTack sidebar. No page element receives a pointer event, so no link, frame or background handler can navigate. The element under the pointer is recovered with `elementsFromPoint`. Click **or Enter** places the pin; Enter uses the last pointer position and does not click, so a custom menu opened before arming stays open. The wheel still scrolls the page; the sidebar and `Esc` stay live. A click or Enter computes selector and position, snapshots the console buffer, captures a screenshot, and opens an anchored composer at the point (D36). The composer asks for **Summary** and **Description**; **Add to ticket** hands them to the sidebar and **Cancel** removes the pending pin. Nothing is written from the composer. Native `<select>` options are browser UI and cannot be pinned: pin the field and name the option in the ticket.
 
-- **Text suggestion** — a non-collapsed selection outside JiraTack and form controls shows a small **Suggest edit** pill at the selection once the mouse is released. The precise node path of the selection is stored with the suggestion, so the post-creation preview resolves it even when the same phrase appears more than once on the page. The preview never matches text inside JiraTack's own UI, and prefers an inline, single-text-node match so the replacement is shown in place rather than as a box-only outline. The pill keeps the cloned range even if the page collapses the native selection, so it stays interactive until the reviewer clicks away or presses `Esc`. Clicking it opens a composer with the selected quote, the **Suggested text**, and **View on page**. The composer never auto-opens and a selection alone never marks a pin as a text change. Selections over the overlay, a form control, an `input`/`textarea`, or beyond 2,000 characters are ignored.
+- **Text suggestion** — selection is a New Pin-off gesture: with the shield up the page cannot be selected. A non-collapsed selection outside JiraTack and form controls shows a small **Suggest edit** pill at the selection once the mouse is released. The precise node path of the selection is stored with the suggestion, so the post-creation preview resolves it even when the same phrase appears more than once on the page. The preview never matches text inside JiraTack's own UI, and prefers an inline, single-text-node match so the replacement is shown in place rather than as a box-only outline. The pill keeps the cloned range even if the page collapses the native selection, so it stays interactive until the reviewer clicks away or presses `Esc`. Clicking it opens a composer with the selected quote, the **Suggested text**, and **View on page**. The composer never auto-opens and a selection alone never marks a pin as a text change. Selections over the overlay, a form control, an `input`/`textarea`, or beyond 2,000 characters are ignored.
 
 - The composer is anchored to the click or selection, flips above the anchor when it would overflow the viewport, and clamps to an 8px edge margin. `Esc` cancels; `Cmd/Ctrl+Enter` adds to the ticket.
 
@@ -897,7 +898,11 @@ A workspace docked to the right-hand edge (D53), available only when `qaAvailabl
 - **Spelling writes on click.** One row is one finding: *Add to ticket* puts it on the page's spelling ticket and becomes *On ticket ✓*, which takes it off again. The first click creates the ticket — inheriting the assignee and epic from the container — and the row then shows its key; later clicks update the same ticket. There is no *Leave as is*, no second *Create ticket* and no bottom bar for this tool.
   - The work item is one per **page and tool**. The server holds the finding set, so clicks add and remove rather than replacing a set the panel happened to send. Removing the last finding rewrites the ticket to *No spelling suggestions at this time* and keeps it: deleting would break the key on the row and the link in the epic.
 - **Custom Terms**: words the site treats as correct, installation-wide. Add one from a finding's menu, by typing it into the dock's **Custom Terms** box (a word the page never flagged — a product name known in advance), or from **QA settings** (dashboard → QA settings), where the list is also imported from CSV and managed; each entry records who added it and when. **Adding is open to any QA-seat holder; removing or bulk-importing is admin-only**, because those are the writes that change what everyone sees and can bring a hidden flag back (D89). A canvas only switches the list on or off. The canvas page also holds the switch and the list; the dock shows a read-only `Custom Terms (n) · off` summary, so there is exactly one place to change them. A canvas **switches the list on or off** (default on); the list itself is shared, so switching it off for a run shows every flag and deletes nothing.
-- **Language** is per canvas: `Auto` follows the page's `lang` attribute and falls back to English, or an explicit language is chosen on the canvas page from the languages this build ships — **English (US), English (UK) and Spanish** (D79, D88). `en-GB` keeps its region (it is a different dictionary); other `en-*` locales use the US list. The dock shows `Language: Spanish (detected)`, so a wrong language is visible rather than inferred from the findings. A page whose language is not shipped is **not checked** — the run stops with a clear message instead of flagging every word against English. The English list is the official SCOWL `en_US` plus a small build-time **supplement** of modern vocabulary the base lacks (its per-stem affix flags leave words such as `transformative`, `scalable` and `onboarding` unknown); the supplement is plain words, so it cannot make a misspelling correct, and `scripts/lexicon-score.mjs` keeps that claim measured against a fixed typo list. Spelling runs in one base dictionary at a time, parsed in the extension's offscreen document (never the page's main thread, which a large dictionary would freeze) and built on first use; accented Latin letters are words (so `España` and `niño` are checked, not skipped). There is no customer dictionary upload: QA settings manages Custom Terms and glossaries, not languages.
+- **Language** is per canvas: `Auto` follows the page's `lang` attribute and uses English only when the page declares none. An explicit language can be chosen on the canvas page. **English (US), English (UK) and Spanish are bundled** (D79, D88); other free dictionaries — French, German, Italian, Portuguese, Dutch, Polish, Swedish, Danish, Norwegian, Czech, Romanian, Catalan, Hungarian and Turkish — are available from the pinned catalogue (D94). `en-GB` keeps its region; other `en-*` locales use the US list.
+  - **A missing dictionary is offered, not faked.** When `Auto` resolves a language the installation does not have, the QA dock states `Language: French (detected) · no dictionary` and offers **Download French dictionary** for the current page. The extension fetches the pinned `.aff`/`.dic`, checks its size and SHA-256, parses it off the page thread, proves it knows twelve everyday French words, and runs the scan. The pack is temporary: it lives for that page/session and is not written to installation state.
+  - **Permanent dictionaries live in QA settings.** An admin can install any catalogue language for the whole installation; pages then fetch it automatically on first use, with no prompt. Removing one is refused while a canvas explicitly selects it. Bundled languages need no installation.
+  - **No uploads, no paid service.** There is no customer dictionary upload. Dictionaries are data, fetched from their free published source at the moment they are needed and cached by the extension; Forge stores only the catalogue and the installed codes, never the megabytes. A page in a language with no dictionary and no download is **not checked** and says so — it is never run through English.
+  - The English list is the official SCOWL `en_US` plus a small build-time **supplement** of modern vocabulary the base lacks (its per-stem affix flags leave words such as `transformative`, `scalable` and `onboarding` unknown); the supplement is plain words, so it cannot make a misspelling correct, and `scripts/lexicon-score.mjs` keeps that claim measured against a fixed typo list. Spelling runs in one dictionary at a time, parsed in the extension's offscreen document (never the page's main thread, which a large dictionary would freeze) and built on first use; accented Latin letters are words (so `España` and `niño` are checked, not skipped).
   - **Suggestions are bounded, the scan is not.** `suggest` is far slower than `correct` (320 unknown words took 83 seconds in a benchmark), so a run stops computing suggestions after 1.5 seconds or 500 words and carries on checking every word. The finding still names the word; only the "→ …" list may be absent on a page with hundreds of unknown words. The scan itself is never cut short by this.
   - **Only prose is checked.** The text tools read text nodes, not `textContent`, so a `<script>` body, a `<style>` block, a `<noscript>` lazy-image fallback (raw markup once scripting is on) and code samples are not prose. Addresses are removed before scanning: URLs, e-mail addresses, bare domains (`Einsteinmed.edu`), file paths and filenames are not words a dictionary can judge. Text is read as **boxes, not as a character stream**: a block boundary or a line break separates words, so a link label and the headline beneath it are two words rather than one, while a word split across inline markup stays whole. This is why a `<picture><source srcset="/static/…">` fallback no longer produces findings for `srcset`, `picture` or the path segments; a visible typo in the same paragraph is still found.
   - **The whole page is checked, in batches.** Text is extracted up to 10,000 blocks (the summary says `rest of page not checked` if the page is longer) and scanned 150 at a time, with the row showing `Running… 450 of 812 blocks · 9,120 words · 12s` and a 30-second timeout per batch. A batch that fails stops the run with how far it got (`checked 450 of 812 blocks`), because a short result must not look like a complete one. Findings from later batches are marked and numbered exactly like the first, and the summary states the coverage (`6 misspellings · 608 blocks`).
@@ -1009,7 +1014,7 @@ Capture never anchors to `body`/`html` or to a box covering more than 80% of the
 
 ### 12.3 Deep links
 
-`<pageUrl>?jiratack_ticket=<key>` highlights and scrolls to a pin. `jiratack_canvas=<name>` opens the launcher directly on a canvas. Both are consumed and stripped before querying, and are hints only.
+`<pageUrl>?jiratack_ticket=<key>` highlights and scrolls to a pin. `jiratack_canvas=<canvasKey>` opens the launcher directly on a canvas; selecting a canvas in the launcher adds it before navigating to that canvas's default page (D97). Both are consumed and stripped before querying, and are hints only.
 
 ### 12.4 Selector generation
 
@@ -1139,11 +1144,11 @@ Two searches merged by key: company-managed `"Epic Link" = <epic>`, team-managed
 
 ### 16.4 Issue panel
 
-Canvas and URL come from the property; related tickets are all `labels = "jiratack"` issues with the same canvas and URL (cap 20, this issue excluded), scanned up to 2,000. The screenshot shown is the newest superseding file by filename timestamp; older attachments stay on the issue.
+Canvas key and URL come from the property; related tickets are all `labels = "jiratack"` issues whose `pin.canvasId` matches and whose URL matches (cap 20, this issue excluded), scanned up to 2,000. The screenshot shown is the newest superseding file by filename timestamp; older attachments stay on the issue.
 
 ### 16.5 Search alias
 
-`jiratackCanvas` (the `jira:entityProperty` alias) permits canvas-exact JQL where Jira has indexed it. In-memory filtering remains the primary path because indexing is not guaranteed for older tickets.
+`jiratackCanvas` (the `jira:entityProperty` alias) indexes `pin.canvasId` and permits canvas-exact JQL where Jira has indexed it. In-memory filtering remains the primary path because indexing is not guaranteed for every ticket.
 
 ---
 

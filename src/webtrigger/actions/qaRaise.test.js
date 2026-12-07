@@ -43,9 +43,11 @@ function workItem(extra = {}) {
   };
 }
 
+let CANVAS_KEY = null;
+
 function payload(extra = {}) {
   return {
-    canvasId: 'Fixture canvas',
+    canvasId: CANVAS_KEY,
     pageUrl: 'https://shopify.example/pricing?utm_source=mail',
     projectKey: 'TEST',
     cycleAt: '2026-11-11T10:00:00.000Z',
@@ -81,6 +83,7 @@ beforeEach(async () => {
   resetApi();
   const canvas = await ensureCanvasRecord({ name: 'Fixture canvas' });
   const canvasKey = canvas.record.key;
+  CANVAS_KEY = canvasKey;
   // The container is chosen before any raise; there is no lazy epic any more.
   // It is stored against the canvas *key*, which is what a raise resolves to.
   await writeContainer(canvasKey, { mode: 'epic', epicKey: 'DEV-1', projectKey: 'TEST' });
@@ -318,6 +321,7 @@ test('project mode files standalone tasks with no parent', async () => {
 
   const canvas = await ensureCanvasRecord({ name: 'Fixture canvas' });
   const canvasKey = canvas.record.key;
+  CANVAS_KEY = canvasKey;
   await writeContainer(canvasKey, { mode: 'project', projectKey: 'TEST' });
 
   const result = await qaRaise(payload(), reviewer());
@@ -347,6 +351,7 @@ test('a raise into a different project than the container is refused', async () 
 test('the task assignee is inherited from the container', async () => {
   const canvas = await ensureCanvasRecord({ name: 'Fixture canvas' });
   const canvasKey = canvas.record.key;
+  CANVAS_KEY = canvasKey;
   await writeContainer(canvasKey, {
     mode: 'epic',
     epicKey: 'DEV-1',

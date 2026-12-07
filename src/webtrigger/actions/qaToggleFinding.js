@@ -139,12 +139,10 @@ export async function qaToggleFinding(payload, claims) {
   const request = validate(payload, claims);
   if (request.error) return request.error;
 
-  const canvas = await resolveCanvas(
-    canvasIdsFromPayload({ canvasId: request.canvasId }),
-    { scan: true },
-  );
-  const canvasKey = (canvas && canvas.key) || request.canvasId;
-  const canvasName = (canvas && canvas.name) || request.canvasId;
+  const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId: request.canvasId }));
+  if (!canvas) return errorResult('NOT_FOUND', 'That canvas does not exist.');
+  const canvasKey = canvas.key;
+  const canvasName = canvas.name;
 
   const container = await readContainer(canvasKey);
   if (!container) {

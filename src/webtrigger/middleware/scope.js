@@ -6,6 +6,6 @@ export function canAccessProject(permittedProjects, projectKey) {
 
 export function canAccessCanvas(claims, canvasId) {
   if (!claims || claims.scope !== 'guest_create') return true;
-  if (!Array.isArray(claims.permittedCanvases)) return false;
-  return claims.permittedCanvases.includes(canvasId);
+  if (!Array.isArray(claims.permittedCanvasKeys)) return false;
+  return claims.permittedCanvasKeys.includes(canvasId);
 }

@@ -13,6 +13,45 @@ function make(tag, className, text) {
   return node;
 }
 
+// One folder is open at a time (an accordion), like the dashboard rail's
+// grouping. The choice lives for the overlay session, so switching canvas and
+// coming back keeps the reviewer's place.
+let openCanvasFolder = null;
+
+/** Open/closed folder glyph, built without innerHTML (Trusted Types). */
+function makeFolderIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'jiratack-folder-icon');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.4');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+
+  const closed = document.createElementNS(ns, 'path');
+  closed.setAttribute('data-folder-closed', '');
+  closed.setAttribute('d', 'M2.5 4.5c0-.55.45-1 1-1h2.35L7.3 5h5.7c.55 0 1 .45 1 1v5.05c0 .55-.45 1-1 1H3.5c-.55 0-1-.45-1-1V4.5Z');
+
+  const open = document.createElementNS(ns, 'g');
+  open.setAttribute('data-folder-open', '');
+  const top = document.createElementNS(ns, 'path');
+  top.setAttribute('d', 'M2.5 4.5c0-.55.45-1 1-1h2.35L7.3 5h5.7c.55 0 1 .45 1 1v1.05');
+  const front = document.createElementNS(ns, 'path');
+  front.setAttribute('d', 'M2.5 4.5v6.55c0 .55.45 1 1 1h8.9c.45 0 .85-.3.97-.73l.93-3.5c.16-.6-.3-1.18-.92-1.18H3.5');
+  open.appendChild(top);
+  open.appendChild(front);
+
+  svg.appendChild(closed);
+  svg.appendChild(open);
+  return svg;
+}
+
 function buildIssueUrl(config, session, key) {
   const explicit = (config && config.jiraBaseUrl) || (session && session.jiraBaseUrl);
   if (explicit) {
@@ -24,7 +63,7 @@ function buildIssueUrl(config, session, key) {
   return `/browse/${encodeURIComponent(key)}`;
 }
 
-function navigateToPin(pin, canvasName) {
+function navigateToPin(pin, canvasKey) {
   if (!pin.url) return false;
   // Stored URLs are untrusted: never assign a non-http(s) scheme to location.
   const safeUrl = toSafeHttpUrl(pin.url, window.location.href);
@@ -32,8 +71,8 @@ function navigateToPin(pin, canvasName) {
   try {
     const target = new URL(safeUrl);
     target.searchParams.set('jiratack_ticket', pin.key);
-    if (canvasName) {
-      target.searchParams.set('jiratack_canvas', canvasName);
+    if (canvasKey) {
+      target.searchParams.set('jiratack_canvas', canvasKey);
     }
     window.location.href = target.toString();
     return true;
@@ -114,7 +153,7 @@ function makeCloseButton() {
 }
 
 export function renderSidebar(container, options) {
-  const { canvasName, session, pins, config, onSelect, onToast, onDone, onEditStart, onHover } = options;
+  const { canvasName, canvasKey, session, pins, config, onSelect, onToast, onDone, onEditStart, onHover } = options;
   const activeTextChangeKey = options.activeTextChangeKey || null;
   const activeFilter = options.filter || 'all';
   const matchMode = options.matchMode === 'exact' || options.matchMode === 'path'
@@ -129,28 +168,6 @@ export function renderSidebar(container, options) {
   container.classList.toggle('jiratack-composing', composing);
 
   // A visible build stamp: "am I on the new SDK?" must be answerable at a glance.
-  function appendVersion(host) {
-    // The RUNNING bundle version, not the version frozen in the enrollment
-    // config: the latter never changes after the first connect, which made a
-    // stale stamp look like a stale build.
-    // The build replaces RUNNING_SDK_VERSION with the bundle hash; never compare
-    // against the placeholder literal here — the substitution would rewrite it.
-    const running = options.runningSdkVersion || 'dev';
-    const channel = (options.config && options.config.channel) || 'bookmarklet';
-    const enrolled = (options.config && options.config.sdkVersion) || '';
-    const suffix = enrolled && enrolled !== running ? ` (enrolled ${enrolled})` : '';
-    const version = make('div', 'jiratack-version', `SDK ${running} · ${channel}${suffix}`);
-    version.dataset.jtVersion = 'true';
-    // Diagnostics without DevTools: the console's context selector can be
-    // attached to the wrong world and show nothing, so the recent JiraTack
-    // lines travel with the UI. Hover to read them.
-    version.title = 'JiraTack diagnostics (last lines first-kept, newest at the end). '
-      + 'Also: window.__jiratackLog in the console.\n'
-      + (recentJiraTackLog().length > 0
-        ? recentJiraTackLog().slice(-12).join('\n')
-        : '(no lines yet)');
-    host.appendChild(version);
-  }
 
   const header = container.querySelector('.jiratack-sidebar-header');
   const selectorContainer = container.querySelector('.jiratack-canvas-selector');
@@ -158,6 +175,11 @@ export function renderSidebar(container, options) {
   const form = container.querySelector('.jiratack-new-ticket-form');
 
   header.textContent = '';
+  // Build identity stays available for diagnosis, but no longer occupies the
+  // header: window.__jiratackLog and these data attributes answer "which
+  // build is this?" without a visible stamp.
+  header.dataset.jtVersion = options.runningSdkVersion || 'dev';
+  header.dataset.jtChannel = (options.config && options.config.channel) || 'bookmarklet';
 
   // The same control, in the same place, as the QA workspace (D53). Switching
   // views should never mean hunting for a button that moved.
@@ -236,12 +258,12 @@ export function renderSidebar(container, options) {
     wrap.appendChild(make('span', 'jiratack-guest-canvas-label', 'Canvas'));
 
     const select = make('select', 'jiratack-canvas-dropdown');
-    (options.guestSelector.canvases || []).forEach((name) => {
-      const option = make('option', null, name);
-      option.value = name;
+    (options.guestSelector.canvases || []).forEach((canvas) => {
+      const option = make('option', null, canvas.name);
+      option.value = canvas.key;
       select.appendChild(option);
     });
-    if (canvasName) select.value = canvasName;
+    if (options.guestSelector.selected) select.value = options.guestSelector.selected;
     select.disabled = composing;
     if (composing) select.title = 'Finish or cancel the ticket first';
     select.addEventListener('change', () => {
@@ -257,7 +279,6 @@ export function renderSidebar(container, options) {
     }
     header.appendChild(badges);
     header.appendChild(makeCloseButton());
-    appendVersion(header);
 
     if (selectorContainer) renderHeaderControls();
   } else if (isUniversal) {
@@ -288,7 +309,6 @@ export function renderSidebar(container, options) {
     }
     if (badges.childNodes.length > 0) header.appendChild(badges);
     header.appendChild(makeCloseButton());
-    appendVersion(header);
 
     if (!hasSelectedCanvas) {
       if (loadError) {
@@ -297,6 +317,17 @@ export function renderSidebar(container, options) {
         selectorContainer.appendChild(loadingNode(loadingLabel || 'Loading canvases…'));
         selectorContainer.appendChild(skeletonCanvases());
       } else {
+        if (options.canvasSelector && options.canvasSelector.canCancel) {
+          const cancel = make('button', 'jiratack-cancel-switch', '\u2190 Cancel');
+          cancel.type = 'button';
+          cancel.title = options.canvasSelector.cancelTo
+            ? `Return to ${options.canvasSelector.cancelTo}`
+            : 'Return to the current canvas';
+          cancel.addEventListener('click', () => {
+            if (options.canvasSelector.onCancel) options.canvasSelector.onCancel();
+          });
+          selectorContainer.appendChild(cancel);
+        }
         selectorContainer.appendChild(makeLayoutRow());
         const canvases = (options.canvasSelector && options.canvasSelector.canvases) || [];
         if (canvases.length === 0) {
@@ -314,33 +345,130 @@ export function renderSidebar(container, options) {
             selectorContainer.appendChild(searchBox);
           }
 
-          const canvasList = make('div', 'jiratack-canvas-list');
-          const rows = canvases.map((canvas) => {
-            const button = make('button', 'jiratack-canvas-button');
-            button.type = 'button';
-            button.appendChild(make('span', 'jiratack-canvas-button-name', canvas.canvasName));
-            if (canvas.canvasKey) {
-              button.appendChild(make('span', 'jiratack-canvas-button-key', canvas.canvasKey));
-            }
-            button.dataset.name = String(canvas.canvasName || '').toLowerCase();
-            button.dataset.key = String(canvas.canvasKey || '').toLowerCase();
-            button.addEventListener('click', () => {
-              if (options.canvasSelector.onChange) options.canvasSelector.onChange(canvas.canvasName);
-            });
-            canvasList.appendChild(button);
-            return button;
+          const hasFolders = canvases.some((canvas) => String(canvas.folder || '').trim());
+          const grouped = new Map();
+          canvases.forEach((canvas) => {
+            const folderName = String(canvas.folder || '').trim();
+            const groupKey = folderName || '';
+            if (!grouped.has(groupKey)) grouped.set(groupKey, []);
+            grouped.get(groupKey).push(canvas);
           });
+          const orderedGroups = Array.from(grouped.entries()).sort(([left], [right]) => {
+            if (!left) return 1;
+            if (!right) return -1;
+            return left.localeCompare(right);
+          });
+
+          const groupKeys = orderedGroups.map(([folderName]) => folderName || '__unfiled__');
+          const primaryOpen = groupKeys.includes(openCanvasFolder)
+            ? openCanvasFolder
+            : (groupKeys[0] || null);
+
+          const canvasList = make('div', 'jiratack-canvas-groups');
+          const emptyNote = make('div', 'jiratack-canvas-empty', 'No canvases match.');
+          emptyNote.hidden = true;
+          const groupViews = [];
+
+          orderedGroups.forEach(([folderName, items]) => {
+            const groupKey = folderName || '__unfiled__';
+            const group = make('div', 'jiratack-canvas-group');
+            if (!hasFolders) group.classList.add('jiratack-canvas-group-flat');
+            group.dataset.folder = folderName.toLowerCase();
+
+            let header = null;
+            let chevron = null;
+            let icon = null;
+            const body = make('div', 'jiratack-canvas-folder-items');
+
+            if (hasFolders) {
+              const expanded = primaryOpen === groupKey;
+              header = make('button', 'jiratack-canvas-folder');
+              header.type = 'button';
+              header.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+              chevron = make('span', 'jiratack-canvas-folder-chevron', expanded ? '\u25be' : '\u25b8');
+              chevron.setAttribute('aria-hidden', 'true');
+              icon = makeFolderIcon();
+              icon.dataset.open = expanded ? 'true' : 'false';
+              header.appendChild(chevron);
+              header.appendChild(icon);
+              header.appendChild(make('span', 'jiratack-canvas-folder-name', folderName || 'No folder'));
+              header.appendChild(make('span', 'jiratack-canvas-folder-count', String(items.length)));
+              body.hidden = !expanded;
+              header.addEventListener('click', () => {
+                openCanvasFolder = openCanvasFolder === groupKey ? null : groupKey;
+                groupViews.forEach((view) => {
+                  if (!view.header) return;
+                  const open = view.groupKey === openCanvasFolder;
+                  view.body.hidden = !open;
+                  view.chevron.textContent = open ? '\u25be' : '\u25b8';
+                  view.icon.dataset.open = open ? 'true' : 'false';
+                  view.header.setAttribute('aria-expanded', open ? 'true' : 'false');
+                });
+              });
+              group.appendChild(header);
+            }
+
+            const rows = items.map((canvas) => {
+              const button = make('button', 'jiratack-canvas-button jiratack-canvas-row');
+              button.type = 'button';
+              button.appendChild(make('span', 'jiratack-canvas-button-name', canvas.canvasName));
+              if (canvas.canvasKey) {
+                button.appendChild(make('span', 'jiratack-canvas-button-key', canvas.canvasKey));
+              }
+              const name = String(canvas.canvasName || '').toLowerCase();
+              const key = String(canvas.canvasKey || '').toLowerCase();
+              button.dataset.name = name;
+              button.dataset.key = key;
+              button.addEventListener('click', () => {
+                if (options.canvasSelector.onChange) options.canvasSelector.onChange(canvas.canvasKey);
+              });
+              body.appendChild(button);
+              return { button, name, key };
+            });
+
+            group.appendChild(body);
+            canvasList.appendChild(group);
+            groupViews.push({
+              group,
+              body,
+              header,
+              chevron,
+              icon,
+              folderName: folderName.toLowerCase(),
+              groupKey,
+              rows,
+            });
+          });
+
+          canvasList.appendChild(emptyNote);
           selectorContainer.appendChild(canvasList);
 
           if (searchBox) {
             const applyFilter = () => {
               const needle = searchBox.value.trim().toLowerCase();
-              rows.forEach((row) => {
-                const match = !needle
-                  || row.dataset.name.includes(needle)
-                  || row.dataset.key.includes(needle);
-                row.style.display = match ? '' : 'none';
+              let anyVisible = false;
+              groupViews.forEach((view) => {
+                const folderMatch = Boolean(needle) && view.folderName.includes(needle);
+                let groupVisible = false;
+                view.rows.forEach((entry) => {
+                  const match = !needle
+                    || folderMatch
+                    || entry.name.includes(needle)
+                    || entry.key.includes(needle);
+                  entry.button.style.display = match ? '' : 'none';
+                  if (match) groupVisible = true;
+                });
+                view.group.hidden = !groupVisible;
+                if (groupVisible) anyVisible = true;
+                if (view.header) {
+                  const open = Boolean(needle) || view.groupKey === openCanvasFolder;
+                  view.body.hidden = !open;
+                  view.chevron.textContent = open ? '\u25be' : '\u25b8';
+                  view.icon.dataset.open = open ? 'true' : 'false';
+                  view.header.setAttribute('aria-expanded', open ? 'true' : 'false');
+                }
               });
+              emptyNote.hidden = anyVisible;
             };
             searchBox.addEventListener('input', applyFilter);
             searchBox.addEventListener('keydown', (event) => event.stopPropagation());
@@ -378,7 +506,6 @@ export function renderSidebar(container, options) {
     }
     if (badges.childNodes.length > 0) header.appendChild(badges);
     header.appendChild(makeCloseButton());
-    appendVersion(header);
     renderHeaderControls();
   }
 
@@ -733,7 +860,7 @@ export function renderSidebar(container, options) {
             window.clearTimeout(timer);
             timer = null;
           }
-          navigateToPin(pin, canvasName);
+          navigateToPin(pin, canvasKey);
         };
         const delay = options.onBeforeNavigate ? options.onBeforeNavigate(pin, proceed) : 0;
         if (delay > 0) {

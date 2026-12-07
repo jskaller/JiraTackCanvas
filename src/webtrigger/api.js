@@ -19,6 +19,7 @@ import { qaToggleFinding } from './actions/qaToggleFinding.js';
 import { qaDictionary } from './actions/qaDictionary.js';
 import { qaWordPacks } from './actions/qaWordPacks.js';
 import { qaGetTickets } from './actions/qaGetTickets.js';
+import { qaDictionaries } from './actions/qaDictionaries.js';
 import { listCanvasesForUser } from './actions/listCanvasesForUser.js';
 import { createCanvas } from './actions/createCanvas.js';
 import { beginScreenshotUpload, uploadScreenshotChunk } from './actions/screenshotUpload.js';
@@ -245,6 +246,12 @@ export const handler = async (req, context) => runWithUsage(async () => {
 
     // The tickets this page has already been raised to, so the panel can link
     // to them and attach a re-added comparison to one after a reload.
+    if (action === 'qaDictionaries') {
+      const auth = await authed(req, context, ['create', 'view', 'universal'], payload);
+      if (!auth.ok) return finish(auth);
+      return finish(await qaDictionaries(payload, auth.claims));
+    }
+
     if (action === 'qaGetTickets') {
       const auth = await authed(req, context, ['create', 'view', 'universal'], payload);
       if (!auth.ok) return finish(auth);

@@ -11,8 +11,8 @@ import { invoke, router } from '@forge/bridge';
 import { toSafeHttpUrl } from '../../shared/safeUrl';
 
 function buildBookmarklet(data) {
-  const canvasName = data.canvasName || data.canvasId || 'Canvas';
-  const canvasId = data.canvasId || canvasName;
+  const canvasName = data.canvasName || 'Canvas';
+  const canvasId = data.canvasId;
   const config = {
     token: data.token,
     apiUrl: data.apiUrl,
@@ -25,10 +25,12 @@ function buildBookmarklet(data) {
   return `javascript:${code}`;
 }
 
-function buildJqlUrl(jiraBaseUrl, canvasName) {
-  if (!jiraBaseUrl || !canvasName) return null;
-  const escaped = String(canvasName).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  return `${String(jiraBaseUrl).replace(/\/$/, '')}/issues/?jql=${encodeURIComponent(`jiratackCanvas = "${escaped}"`)}`;
+function buildJqlUrl(jiraBaseUrl, canvasKey) {
+  if (!jiraBaseUrl || !canvasKey) return null;
+  const escaped = String(canvasKey).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  // The seed ticket is the canvas itself, not work: exclude it by key.
+  const jql = `jiratackCanvas = "${escaped}" AND key != "${escaped}"`;
+  return `${String(jiraBaseUrl).replace(/\/$/, '')}/issues/?jql=${encodeURIComponent(jql)}`;
 }
 
 const EpicPanel = () => {
@@ -70,13 +72,13 @@ const EpicPanel = () => {
     };
   }, [epicKey]);
 
-  const generateBookmarklet = async (canvasName) => {
-    setGenerating(canvasName);
+  const generateBookmarklet = async (canvasKey, canvasName) => {
+    setGenerating(canvasKey);
     setError(null);
     try {
-      const res = await invoke('generateCanvasToken', { canvasName, scope: 'create' });
+      const res = await invoke('generateCanvasToken', { canvasKey, scope: 'create' });
       if (res && res.ok && res.data) {
-        setBookmarklet({ canvasName, url: buildBookmarklet(res.data) });
+        setBookmarklet({ canvasKey, canvasName, url: buildBookmarklet(res.data) });
       } else {
         setError((res && res.error && res.error.message) || 'Failed to generate bookmarklet.');
       }
@@ -86,8 +88,8 @@ const EpicPanel = () => {
     setGenerating(null);
   };
 
-  const openCanvas = (canvasName) => {
-    const safe = toSafeHttpUrl(buildJqlUrl(jiraBaseUrl, canvasName));
+  const openCanvas = (canvasKey) => {
+    const safe = toSafeHttpUrl(buildJqlUrl(jiraBaseUrl, canvasKey));
     if (safe) router.open(safe);
   };
 
@@ -110,19 +112,19 @@ const EpicPanel = () => {
       <Text>JiraTack Canvases referenced by this epic</Text>
       {error && <Text>{error}</Text>}
       {canvases.map((canvas) => (
-        <Stack key={canvas.canvasName} space="space.100">
+        <Stack key={canvas.canvasKey} space="space.100">
           <Text>{canvas.canvasName}</Text>
           <Text>
             {canvas.epicTicketCount} of {canvas.totalTicketCount} tickets · {canvas.urlCount} URLs
           </Text>
           <Button
-            onClick={() => generateBookmarklet(canvas.canvasName)}
-            isDisabled={generating === canvas.canvasName}
+            onClick={() => generateBookmarklet(canvas.canvasKey, canvas.canvasName)}
+            isDisabled={generating === canvas.canvasKey}
           >
-            {generating === canvas.canvasName ? 'Generating…' : 'Get write bookmarklet'}
+            {generating === canvas.canvasKey ? 'Generating…' : 'Get write bookmarklet'}
           </Button>
-          <Button onClick={() => openCanvas(canvas.canvasName)}>Open canvas</Button>
-          {bookmarklet && bookmarklet.canvasName === canvas.canvasName && (
+          <Button onClick={() => openCanvas(canvas.canvasKey)}>Open canvas</Button>
+          {bookmarklet && bookmarklet.canvasKey === canvas.canvasKey && (
             <Textfield label="Bookmarklet URL" value={bookmarklet.url} isReadOnly />
           )}
         </Stack>

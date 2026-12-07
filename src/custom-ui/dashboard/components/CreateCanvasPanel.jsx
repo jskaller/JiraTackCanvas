@@ -7,10 +7,14 @@ import FieldPrefillEditor from './FieldPrefillEditor';
  * The project picker offers the installation's canvas-ticket project first,
  * then the enabled configured projects; Jira enforces the admin's own access.
  */
-export default function CreateCanvasPanel({ projects, onCancel, onCreated }) {
+export default function CreateCanvasPanel({ projects, folders, defaultFolder, onCancel, onCreated }) {
   const [canvasName, setCanvasName] = useState('');
   const [targetUrl, setTargetUrl] = useState('');
   const [projectKey, setProjectKey] = useState('');
+  // The rail's current folder is the default: creating while looking at a
+  // folder should put the canvas there, not somewhere else.
+  const [folder, setFolder] = useState(defaultFolder || '');
+  const folderOptions = Array.isArray(folders) ? folders.filter(Boolean) : [];
   const options = Array.isArray(projects) ? projects.filter(Boolean) : [];
   const resolvedProject = projectKey || options[0] || '';
   const [availableFields, setAvailableFields] = useState([]);
@@ -19,6 +23,12 @@ export default function CreateCanvasPanel({ projects, onCancel, onCreated }) {
   const [rows, setRows] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+
+  // The rail is still live while the panel is open. Following it keeps the
+  // default truthful: click a folder, then create, and the canvas lands there.
+  useEffect(() => {
+    setFolder(defaultFolder || '');
+  }, [defaultFolder]);
 
   useEffect(() => {
     let alive = true;
@@ -68,7 +78,13 @@ export default function CreateCanvasPanel({ projects, onCancel, onCreated }) {
     setBusy(true);
     setError(null);
     try {
-      const result = await createCanvas(canvasName.trim(), targetUrl.trim(), prefillFields, resolvedProject || undefined);
+      const result = await createCanvas(
+        canvasName.trim(),
+        targetUrl.trim(),
+        prefillFields,
+        resolvedProject || undefined,
+        folder.trim() || undefined,
+      );
       if (result && result.ok && result.data) {
         if (onCreated) onCreated(result.data);
       } else {
@@ -117,6 +133,20 @@ export default function CreateCanvasPanel({ projects, onCancel, onCreated }) {
             </select>
           </label>
         )}
+        <label className="jt-form-field">
+          <span>Folder</span>
+          <input
+            className="jt-input"
+            list="jt-create-folders"
+            value={folder}
+            onChange={(event) => setFolder(event.target.value)}
+            placeholder="No folder"
+            maxLength={60}
+          />
+          <datalist id="jt-create-folders">
+            {folderOptions.map((name) => <option key={name} value={name} />)}
+          </datalist>
+        </label>
       </div>
 
       <details className="jt-accordion">
