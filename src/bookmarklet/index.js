@@ -1,6 +1,7 @@
 import { exchangeSession, clearSession } from './auth.js';
 import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, getQaDictionaries, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
+import { showCaptureInterstitial } from './captureInterstitial.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
 import { renderSidebar } from './sidebar.js';
 import { createQaLauncher } from './qa.js';
@@ -1556,22 +1557,42 @@ function captureWithinBudget(promise, ms = 9000) {
   return Promise.race([promise, timeout]).finally(() => window.clearTimeout(timer));
 }
 
-async function captureForTicket(clientX, clientY) {
+// The skeleton is an animation, not a flash. Even an instant capture leaves it
+// up long enough to read.
+const MIN_INTERSTITIAL_MS = 450;
+
+async function captureForTicket(clientX, clientY, options = {}) {
   const started = Date.now();
-  const pending = current && supportsTabScreenshot(current.config)
-    ? captureScreenshot(clientX, clientY, { captureTab: captureVisibleTab })
-    : captureScreenshot(clientX, clientY, { scale: 1 });
-  const shot = await captureWithinBudget(pending);
-  if (current) {
-    if (shot) {
-      current.lastScreenshotFailure = null;
-    } else {
-      current.lastScreenshotFailure = lastScreenshotFailure()
-        || 'The page took too long to prepare a screenshot.';
-      jlog(`[JiraTack] screenshot: no image after ${Date.now() - started}ms (${current.lastScreenshotFailure})`);
+  // The tab capture hides the composer for the instant it needs a clean
+  // bitmap, so the composer's busy line cannot be the visible wait. The
+  // sidebar skeleton is masked out of the evidence and stays on screen.
+  const interstitial = current && current.overlay && current.overlay.sidebarEl
+    ? showCaptureInterstitial(current.overlay.sidebarEl, { onCancel: options.onCancel })
+    : null;
+  try {
+    const pending = current && supportsTabScreenshot(current.config)
+      ? captureScreenshot(clientX, clientY, { captureTab: captureVisibleTab })
+      : captureScreenshot(clientX, clientY, { scale: 1 });
+    const shot = await captureWithinBudget(pending);
+    if (current) {
+      if (shot) {
+        current.lastScreenshotFailure = null;
+      } else {
+        current.lastScreenshotFailure = lastScreenshotFailure()
+          || 'The page took too long to prepare a screenshot.';
+        jlog(`[JiraTack] screenshot: no image after ${Date.now() - started}ms (${current.lastScreenshotFailure})`);
+      }
+    }
+    return shot;
+  } finally {
+    if (interstitial) {
+      const remaining = MIN_INTERSTITIAL_MS - (Date.now() - started);
+      if (remaining > 0) {
+        await new Promise((resolve) => window.setTimeout(resolve, remaining));
+      }
+      interstitial.destroy();
     }
   }
-  return shot;
 }
 
 /**
@@ -1645,13 +1666,9 @@ async function raiseQaFinding({ tool, finding }) {
     finding.url || window.location.href,
   ].filter(Boolean).join('\n');
 
-  // The QA finding has no popover to hold the wait, so the toast is
-  // immediate here — not delayed like the old capture path — and dismissed
-  // the moment the form opens, so it never outlives the wait (D61).
+  // The sidebar skeleton is the visible wait for this path too.
   prefetchFormLookups(computeDefaults().projectKey);
-  const dismissPreparing = showToast('Preparing screenshot…');
   const screenshotDataUrl = await captureForTicket(clientX, clientY);
-  try { dismissPreparing(); } catch (e) { /* already gone */ }
   if (!current) return;
 
   openTicketForm({
@@ -2092,7 +2109,14 @@ async function handleCapture(capture) {
       else return;
       let captured = null;
       try {
-        captured = await captureForTicket(capture.clientX, capture.clientY);
+        captured = await captureForTicket(capture.clientX, capture.clientY, {
+          onCancel: () => {
+            if (pop) {
+              try { pop.destroy(); } catch (e) { /* already gone */ }
+            }
+            clearPendingPin();
+          },
+        });
       } catch (e) {
         jlog(`[JiraTack] screenshot: capture threw (${e && e.message ? e.message : String(e)})`);
         captured = null;
@@ -2172,7 +2196,14 @@ async function handleTextSuggest(suggestion) {
       else return;
       let captured = null;
       try {
-        captured = await captureForTicket(suggestion.clientX, suggestion.clientY);
+        captured = await captureForTicket(suggestion.clientX, suggestion.clientY, {
+          onCancel: () => {
+            if (pop) {
+              try { pop.destroy(); } catch (e) { /* already gone */ }
+            }
+            clearPendingPin();
+          },
+        });
       } catch (e) {
         jlog(`[JiraTack] screenshot: capture threw (${e && e.message ? e.message : String(e)})`);
         captured = null;

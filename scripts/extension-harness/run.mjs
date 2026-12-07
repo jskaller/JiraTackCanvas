@@ -256,12 +256,17 @@ async function main() {
               url = cv.toDataURL('image/png');
             }
           } catch (e) { url = null; }
-          window.postMessage({
+          const finish = () => window.postMessage({
             source: 'jiratack',
             type: 'jiratack-capture-tab-result',
             requestId: data.requestId,
             dataUrl: url,
           }, '*');
+          // An optional delay lets a test observe the wait itself, not just
+          // the form that eventually replaces it.
+          const delay = Number(window.__jtCaptureDelayMs) || 0;
+          if (delay > 0) window.setTimeout(finish, delay);
+          else finish();
         });
       })()`;
       await page.send('Page.addScriptToEvaluateOnNewDocument', { source: captureStub });
@@ -4457,13 +4462,43 @@ async function main() {
         })()`);
 
         const addPoint = await pointFor('.jiratack-capture-popover[data-kind="pin"] .jiratack-capture-actions .jiratack-button-primary');
+        await page.evaluate('window.__jtCaptureDelayMs = 1200');
         if (addPoint.ok) await clickAt(addPoint);
+        await sleep(300);
+        const pinSkeleton = JSON.parse(await page.evaluate(`(() => {
+          const layer = document.querySelector('.jiratack-capture-interstitial');
+          const sidebar = document.getElementById('jiratack-sidebar');
+          const rect = layer ? layer.getBoundingClientRect() : null;
+          return JSON.stringify({
+            present: !!layer,
+            visible: !!(layer && rect && rect.width > 0 && getComputedStyle(layer).display !== 'none'),
+            inSidebar: !!(layer && sidebar && sidebar.contains(layer)),
+            label: layer ? layer.textContent : null,
+          });
+        })()`));
+        record(
+          'form: Add shows a ticket skeleton while the capture runs',
+          pinSkeleton.present === true
+            && pinSkeleton.visible === true
+            && pinSkeleton.inSidebar === true
+            && /Preparing ticket/.test(pinSkeleton.label || ''),
+          JSON.stringify(pinSkeleton),
+        );
 
         const opened = await waitFor(
           () => page.evaluate("!!document.querySelector('.jiratack-new-ticket-form .jiratack-form')"),
           { timeout: 20000 },
         );
         record('form: Add to ticket opens the sidebar', opened === true, String(opened));
+        const pinSkeletonGone = await page.evaluate(
+          "!document.querySelector('.jiratack-capture-interstitial')",
+        );
+        record(
+          'form: the pin skeleton is replaced by the form',
+          opened === true && pinSkeletonGone === true,
+          String(pinSkeletonGone),
+        );
+        await page.evaluate('window.__jtCaptureDelayMs = 0');
 
         const shotReady = await waitFor(
           () => page.evaluate("!!document.querySelector('.jiratack-screenshot-preview')"),
@@ -4477,6 +4512,9 @@ async function main() {
             return el ? el.getBoundingClientRect() : null;
           };
           const assignee = rect('#jiratack-assignee');
+          const priority = rect('#jiratack-priority');
+          const priorityEl = document.getElementById('jiratack-priority');
+          const parentEl = document.getElementById('jiratack-parent');
           const project = rect('#jiratack-project');
           const summary = rect('#jiratack-summary');
           const description = rect('#jiratack-description');
@@ -4496,6 +4534,19 @@ async function main() {
               ? document.querySelector('.jiratack-record-button').className
               : null,
             assigneeTop: assignee ? Math.round(assignee.top) : null,
+            assigneeRight: assignee ? Math.round(assignee.right) : null,
+            assigneeBottom: assignee ? Math.round(assignee.bottom) : null,
+            priorityTop: priority ? Math.round(priority.top) : null,
+            priorityLeft: priority ? Math.round(priority.left) : null,
+            priorityRight: priority ? Math.round(priority.right) : null,
+            priorityVisible: priorityEl ? priorityEl.getClientRects().length > 0 : false,
+            parentInDetails: parentEl
+              ? Boolean(parentEl.closest('details.jiratack-additional'))
+              : false,
+            additionalOpen: (() => {
+              const details = document.querySelector('.jiratack-additional');
+              return details ? details.open === true : null;
+            })(),
             projectTop: project ? Math.round(project.top) : null,
             summaryTop: summary ? Math.round(summary.top) : null,
             summaryBottom: summary ? Math.round(summary.bottom) : null,
@@ -4567,6 +4618,73 @@ async function main() {
             && layout.assigneeTop < layout.summaryTop,
           `assignee=${layout.assigneeTop}, project=${layout.projectTop}, summary=${layout.summaryTop}`,
         );
+        record(
+          'form: Priority is visible without opening Additional fields',
+          layout.priorityVisible === true && layout.additionalOpen === false,
+          JSON.stringify({
+            visible: layout.priorityVisible,
+            additionalOpen: layout.additionalOpen,
+          }),
+        );
+        record(
+          'form: Priority sits beside Assignee on one row',
+          layout.priorityTop !== null
+            && layout.assigneeTop !== null
+            && Math.abs(layout.priorityTop - layout.assigneeTop) <= 2
+            && layout.priorityLeft >= layout.assigneeRight - 1,
+          JSON.stringify({
+            assignee: [layout.assigneeTop, layout.assigneeRight],
+            priority: [layout.priorityTop, layout.priorityLeft],
+          }),
+        );
+        record(
+          'form: Parent stays in the collapsed Additional fields',
+          layout.parentInDetails === true && layout.additionalOpen === false,
+          JSON.stringify({ inDetails: layout.parentInDetails, open: layout.additionalOpen }),
+        );
+
+        // Narrow the sidebar: the same row wraps rather than clipping.
+        const narrowRestore = await page.evaluate(`(() => {
+          const sidebar = document.getElementById('jiratack-sidebar');
+          if (!sidebar) return null;
+          const previous = sidebar.style.width;
+          sidebar.style.width = '260px';
+          return previous;
+        })()`);
+        await sleep(150);
+        const narrowLayout = JSON.parse(await page.evaluate(`(() => {
+          const rect = (selector) => {
+            const el = document.querySelector(selector);
+            return el ? el.getBoundingClientRect() : null;
+          };
+          const assignee = rect('#jiratack-assignee');
+          const priority = rect('#jiratack-priority');
+          const card = rect('.jiratack-assignee-card');
+          return JSON.stringify({
+            assigneeTop: assignee ? Math.round(assignee.top) : null,
+            assigneeBottom: assignee ? Math.round(assignee.bottom) : null,
+            priorityTop: priority ? Math.round(priority.top) : null,
+            priorityRight: priority ? Math.round(priority.right) : null,
+            cardRight: card ? Math.round(card.right) : null,
+            visible: priority ? priority.offsetParent !== null : false,
+          });
+        })()`));
+        record(
+          'form: Priority wraps below Assignee when the sidebar is narrow',
+          narrowLayout.visible === true
+            && narrowLayout.priorityTop !== null
+            && narrowLayout.assigneeBottom !== null
+            && narrowLayout.priorityTop >= narrowLayout.assigneeBottom
+            && narrowLayout.priorityRight <= narrowLayout.cardRight,
+          JSON.stringify(narrowLayout),
+        );
+        if (narrowRestore !== null) {
+          await page.evaluate(`(() => {
+            const sidebar = document.getElementById('jiratack-sidebar');
+            if (sidebar) sidebar.style.width = ${JSON.stringify(narrowRestore)};
+          })()`);
+          await sleep(100);
+        }
         record(
           'form: the popover content is carried into the sidebar',
           layout.summaryValue === 'MVP bug' && layout.descriptionValue === 'Captured from the popover.',
@@ -5046,13 +5164,48 @@ async function main() {
         );
 
         const addPoint = await pointFor('.jiratack-capture-popover[data-kind="text"] .jiratack-capture-actions .jiratack-button-primary');
+        // Hold the capture open so the wait is observable. The tab capture
+        // hides the composer; the sidebar skeleton must still be on screen.
+        await page.evaluate('window.__jtCaptureDelayMs = 1500');
         if (addPoint.ok) await clickAt(addPoint);
+        await sleep(300);
+        const interstitial = JSON.parse(await page.evaluate(`(() => {
+          const layer = document.querySelector('.jiratack-capture-interstitial');
+          const line = layer ? layer.querySelector('.jiratack-interstitial-line') : null;
+          const sidebar = document.getElementById('jiratack-sidebar');
+          const rect = layer ? layer.getBoundingClientRect() : null;
+          return JSON.stringify({
+            present: !!layer,
+            visible: !!(layer && rect && rect.width > 0 && getComputedStyle(layer).display !== 'none'),
+            inSidebar: !!(layer && sidebar && sidebar.contains(layer)),
+            animation: line ? getComputedStyle(line).animationName : null,
+            label: layer ? layer.textContent : null,
+          });
+        })()`));
+        record(
+          'text: Add shows a ticket skeleton while the capture runs',
+          interstitial.present === true
+            && interstitial.visible === true
+            && interstitial.inSidebar === true
+            && /Preparing ticket/.test(interstitial.label || '')
+            && interstitial.animation !== 'none',
+          JSON.stringify(interstitial),
+        );
 
         const opened = await waitFor(
           () => page.evaluate("!!document.querySelector('.jiratack-new-ticket-form .jiratack-form')"),
           { timeout: 20000 },
         );
         record('text: Add to ticket opens the sidebar', opened === true, String(opened));
+        const interstitialGone = await page.evaluate(
+          "!document.querySelector('.jiratack-capture-interstitial')",
+        );
+        record(
+          'text: the skeleton is replaced by the form',
+          opened === true && interstitialGone === true,
+          String(interstitialGone),
+        );
+        await page.evaluate('window.__jtCaptureDelayMs = 0');
 
         const layout = JSON.parse(await page.evaluate(`(() => {
           const rect = (selector) => {

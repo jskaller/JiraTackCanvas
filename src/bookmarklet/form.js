@@ -163,6 +163,12 @@ export function renderTicketForm(container, options) {
   initialTypeOption.value = '';
   issueTypeSelect.appendChild(initialTypeOption);
 
+  const prioritySelect = el('select', 'jiratack-input jiratack-select');
+  prioritySelect.id = 'jiratack-priority';
+  const noPriority = el('option', null, 'No priority');
+  noPriority.value = '';
+  prioritySelect.appendChild(noPriority);
+
   const summaryInput = textInput('Pin Summary', options.initialSummary || '');
   summaryInput.id = 'jiratack-summary';
   summaryInput.className = 'jiratack-input jiratack-input-primary';
@@ -204,9 +210,9 @@ export function renderTicketForm(container, options) {
   descriptionField.appendChild(descriptionInput);
 
   const assigneeWrap = el('div', 'jiratack-field jiratack-field-assignee');
-  if (isGuest) {
-    assigneeWrap.appendChild(el('span', 'jiratack-field-label', 'Licensed user'));
-  }
+  // The card title is the section; the field labels line Assignee and Priority
+  // up when they share a row.
+  assigneeWrap.appendChild(el('span', 'jiratack-field-label', isGuest ? 'Licensed user' : 'Assignee'));
   const typeahead = el('div', 'jiratack-typeahead');
   const assigneeInput = textInput('Search by name', '');
   assigneeInput.id = 'jiratack-assignee';
@@ -382,9 +388,15 @@ export function renderTicketForm(container, options) {
 
   // The reviewer's key decision comes first: who is this for. Project and type
   // follow, then the content the popover captured.
+  const priorityField = field('Priority', prioritySelect);
+  priorityField.classList.add('jiratack-field-priority');
+  const assigneeRow = el('div', 'jiratack-assignee-row');
+  assigneeRow.appendChild(assigneeWrap);
+  assigneeRow.appendChild(priorityField);
+
   const assignSection = el('section', 'jiratack-form-section jiratack-assignee-card');
   assignSection.appendChild(sectionHead('Assigned to', 'Who should fix this?'));
-  assignSection.appendChild(assigneeWrap);
+  assignSection.appendChild(assigneeRow);
   if (!isGuest) assignSection.appendChild(reporterLine);
   form.appendChild(assignSection);
 
@@ -417,12 +429,6 @@ export function renderTicketForm(container, options) {
 
   const additional = el('details', 'jiratack-additional');
   additional.appendChild(el('summary', 'jiratack-additional-summary', 'Additional fields'));
-
-  const prioritySelect = el('select', 'jiratack-input jiratack-select');
-  const noPriority = el('option', null, 'No priority');
-  noPriority.value = '';
-  prioritySelect.appendChild(noPriority);
-  additional.appendChild(field('Priority', prioritySelect));
 
   const parentInput = textInput('e.g. MM-123', defaultParentKey || '');
   parentInput.id = 'jiratack-parent';

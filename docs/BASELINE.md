@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.280.0** | `forge deploy` output, `forge install list` |
+| App version (deployed) | **5.281.0** | `forge deploy` output, `forge install list` |
 | Development last deployed | 2026-12-07T00:00Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `e30a1eecf8ec` | served `ETag`, `src/lib/version.js` |
-| SDK hash (tree) | `e30a1eecf8ec` | `src/lib/version.js` |
-| Bookmarklet bundle (tree) | 582,257 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
+| SDK hash (deployed) | `0b5b268a9509` | served `ETag`, `src/lib/version.js` |
+| SDK hash (tree) | `0b5b268a9509` | `src/lib/version.js` |
+| Bookmarklet bundle (tree) | 587,060 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
 | Scopes (deployed) | `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user` | `forge version details` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-07.** Development runs the current tree as app **5.280.0**, SDK `e30a1eecf8ec`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-07.** Development runs the current tree as app **5.281.0**, SDK `0b5b268a9509`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -200,6 +200,7 @@
 | Text-change preview matching tolerates the whitespace difference a line break introduces: Selection.toString() reports a newline, Range.toString() concatenates the text nodes. View on page now turns on for selections spanning a <br> or inline elements, in the popover and reopened form. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.278.0 |
 | View on page replaces a multi-node text selection in place (including a <br> or inline elements) instead of drawing the old→new bubble with a struck original. Anchor matching ignores the newline Selection.toString inserts at a line break. The bubble remains only for stale ranges or several overlapping changes. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.279.0 |
 | The text composer anchors to the whole selection rectangle instead of its last line, so a multi-line selection is not covered by the card; at the viewport bottom it flips above the full selection. Placement remains clamped to the viewport. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.280.0 |
+| Add to ticket now shows a sidebar skeleton ticket (Preparing ticket…) for the whole screenshot wait, with shimmer, reduced-motion fallback and Cancel/Escape; it lives in the masked sidebar so it never enters the evidence. Priority moved out of Additional fields and sits beside Assignee, wrapping below when the sidebar is narrow; parent and console stay collapsed. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.281.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

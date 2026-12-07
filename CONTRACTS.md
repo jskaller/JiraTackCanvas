@@ -1484,7 +1484,9 @@ All classes are prefixed `jiratack-`. All overlay elements are removed on `__jir
         .jiratack-section-title      "Assigned to" / "Ticket" / "Evidence"
         .jiratack-section-hint
       .jiratack-form-section.jiratack-assignee-card
-        #jiratack-assignee           typeahead, focused on open
+        .jiratack-assignee-row        Assignee + Priority; wraps when narrow
+          #jiratack-assignee          typeahead, focused on open
+          #jiratack-priority          always visible; last-used → Medium → first
         .jiratack-form-meta          "Reporting as …"
       .jiratack-form-grid            Project / Issue type
       #jiratack-summary              carried from the composer, 0/215
@@ -1499,13 +1501,13 @@ All classes are prefixed `jiratack-`. All overlay elements are removed on `__jir
         .jiratack-attach-button
         .jiratack-record-button     .jiratack-recording while armed
       .jiratack-evidence-list        screenshot, files, video (below the row)
-      .jiratack-additional           priority, parent, console (collapsed)
+      .jiratack-additional           parent, console (collapsed)
       .jiratack-form-actions         sticky footer
 ```
 
 The hidden native file input is `.jiratack-attachment-input`; the visible button triggers it. Text previews add `.jiratack-text-preview-original` / `-replacement` inline, or `.jiratack-text-preview-layer` with `.jiratack-text-preview-box` / `-bubble` for the fallback. All preview DOM is removed or restored on hide/cancel/create.
 
-**Capture (D36).** There is no mode row. The single **New Pin** control is `.jiratack-pinmode-toggle` inside `.jiratack-pinmode`, with `.jiratack-pinmode-hint` under it and `aria-pressed` on the button. A selection outside JiraTack and form controls shows `.jiratack-suggest-pill`; clicking it opens `.jiratack-capture-popover[data-kind="text"]`. New Pin opens `.jiratack-capture-popover[data-kind="pin"]` with Summary/Description and an **Add to ticket** button. Both composers live in `#jiratack-capture-popover-host`. Both channels resolve the screenshot after **Add to ticket**, before the sidebar opens: the extension uses visible-tab capture with an in-page fallback, and the bookmarklet uses html2canvas. There is no pending form state. A ticket card with a text change adds `.jiratack-ticket-textchange` (the `Original → Suggested` pair plus a `.jiratack-textchange-switch`). The preview host `#jiratack-text-preview-host` is inserted before the sidebar so it is not cleared by pin re-renders.
+**Capture (D36).** There is no mode row. The single **New Pin** control is `.jiratack-pinmode-toggle` inside `.jiratack-pinmode`, with `.jiratack-pinmode-hint` under it and `aria-pressed` on the button. A selection outside JiraTack and form controls shows `.jiratack-suggest-pill`; clicking it opens `.jiratack-capture-popover[data-kind="text"]`. New Pin opens `.jiratack-capture-popover[data-kind="pin"]` with Summary/Description and an **Add to ticket** button. Both composers live in `#jiratack-capture-popover-host`. Both channels resolve the screenshot after **Add to ticket**, before the sidebar opens: the extension uses visible-tab capture with an in-page fallback, and the bookmarklet uses html2canvas. `.jiratack-capture-interstitial` in the sidebar is the visible skeleton wait; the tab capture hides the composer for its clean bitmap. There is no pending form state. A ticket card with a text change adds `.jiratack-ticket-textchange` (the `Original → Suggested` pair plus a `.jiratack-textchange-switch`). The preview host `#jiratack-text-preview-host` is inserted before the sidebar so it is not cleared by pin re-renders.
 
 **Current-tab recording (D37, D63, D66, D70).** In the extension, Record screen posts `{ source: "jiratack", type: "record-start", requestId, mode? }` to `bridge.js`; the bridge relays it to the background, which ensures `offscreen.html` exists, mints the tab stream id with `chrome.tabCapture.getMediaStreamId({ targetTabId })` (that document cannot mint it) and forwards `{ type: "jiratack-offscreen-start", requestId, tabId, streamId, mode }`. The recorder is **video only**: requesting tab audio kills the renderer in Chromium, so it is never asked for. It records WebM and posts `jiratack-record-started`, `jiratack-record-result` (`dataUrl`), `jiratack-record-result-chunk` (`{ index, total, data }` 1 MB pieces for results over 1 MB) or `jiratack-record-error` back through the bridge, which forwards chunk fields unchanged. The page reassembles chunks by `requestId` (out-of-order and duplicates tolerated, exact-count completion) and the 70 s watchdog still bounds a stalled relay. Timeouts: 3 s for a fallback stream id, 8 s for the video-only open, 12 s in the worker before it errors the tab. `record-stop` stops early; the recorder caps at 60 seconds. No picker is shown. The Chrome manifest adds `tabCapture` and `offscreen`; Firefox and the bookmarklet use `getDisplayMedia` as the fallback.
 
