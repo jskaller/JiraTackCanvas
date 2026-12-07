@@ -5667,18 +5667,26 @@ async function main() {
               checked: document.querySelector('.jiratack-capture-popover[data-kind="text"] .jiratack-switch')
                 ? document.querySelector('.jiratack-capture-popover[data-kind="text"] .jiratack-switch').getAttribute('aria-checked')
                 : null,
-              previews: document.querySelectorAll('.jiratack-text-preview, .jiratack-text-preview-bubble, .jiratack-text-preview-box').length,
+              previews: document.querySelectorAll('.jiratack-text-preview').length,
+              bubbles: document.querySelectorAll('.jiratack-text-preview-bubble').length,
+              boxes: document.querySelectorAll('.jiratack-text-preview-box').length,
               replacement: document.querySelector('.jiratack-text-preview-replacement')
                 ? document.querySelector('.jiratack-text-preview-replacement').textContent
+                : null,
+              pageText: document.getElementById('br-phrase')
+                ? document.getElementById('br-phrase').textContent
                 : null,
               error: document.querySelector('.jiratack-capture-error')
                 ? document.querySelector('.jiratack-capture-error').textContent
                 : null,
             }))()`));
             record(
-              'text: a line-break selection previews on page from the popover',
+              'text: a line-break selection previews in place from the popover',
               brState.checked === 'true' && brState.previews > 0
-                && /skip all your appointments/.test(brState.replacement || ''),
+                && brState.bubbles === 0 && brState.boxes === 0
+                && /skip all your appointments/.test(brState.replacement || '')
+                && /skip all your appointments/.test(brState.pageText || '')
+                && !/Schedule appointments/.test(brState.pageText || ''),
               JSON.stringify(brState),
             );
 
@@ -5699,14 +5707,21 @@ async function main() {
                 checked: document.querySelector('.jiratack-textchange-toggle')
                   ? document.querySelector('.jiratack-textchange-toggle').getAttribute('aria-checked')
                   : null,
-                previews: document.querySelectorAll('.jiratack-text-preview, .jiratack-text-preview-bubble, .jiratack-text-preview-box').length,
+                previews: document.querySelectorAll('.jiratack-text-preview').length,
+                bubbles: document.querySelectorAll('.jiratack-text-preview-bubble').length,
+                boxes: document.querySelectorAll('.jiratack-text-preview-box').length,
+                pageText: document.getElementById('br-phrase')
+                  ? document.getElementById('br-phrase').textContent
+                  : null,
                 hint: document.querySelector('.jiratack-textchange-hint')
                   ? document.querySelector('.jiratack-textchange-hint').textContent
                   : null,
               }))()`));
               record(
-                'text: the form switch previews a line-break selection',
-                brFormState.checked === 'true' && brFormState.previews > 0,
+                'text: the form switch previews a line-break selection in place',
+                brFormState.checked === 'true' && brFormState.previews > 0
+                  && brFormState.bubbles === 0 && brFormState.boxes === 0
+                  && /skip all your appointments/.test(brFormState.pageText || ''),
                 JSON.stringify(brFormState),
               );
               await page.evaluate(
@@ -5742,13 +5757,13 @@ async function main() {
                 log: (window.__jiratackLog || []).slice(-8),
               });
             })()`);
-            record('text: a line-break selection previews on page from the popover', false, brWhy);
-            record('text: the form switch previews a line-break selection', false, brWhy);
+            record('text: a line-break selection previews in place from the popover', false, brWhy);
+            record('text: the form switch previews a line-break selection in place', false, brWhy);
           }
         } else {
           record('text: a selection with a line break offers Suggest edit', false, 'selection points missing');
-          record('text: a line-break selection previews on page from the popover', false, 'selection points missing');
-          record('text: the form switch previews a line-break selection', false, 'selection points missing');
+          record('text: a line-break selection previews in place from the popover', false, 'selection points missing');
+          record('text: the form switch previews a line-break selection in place', false, 'selection points missing');
         }
       }
 

@@ -1297,7 +1297,9 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Resolution:** the inline preview now **replaces** the removed words: they are not rendered at all, and the replacement carries the existing green background plus a dotted green underline, which marks it without adding width. The paragraph therefore reads at roughly the length the edit will actually produce. What was removed is still recorded in three places — the ticket card's `Original → Suggested`, the form's text-change card, and the issue metadata — so the page preview was never the only record. The floating `old → new` bubble is deliberately unchanged: it sits outside the page flow, so it cannot reflow anything, and it is the only place the pair is visible when the inline preview cannot apply.
 
-**Rejected alternatives:** keeping the strikethrough (the reflow is the bug); colour alone without the underline (easy to miss on an already colourful page, and the harness proves the underline survives); collapsing the bubble too (it would remove the only pair view in the fallback path).
+**Amended 2026-12-07 — multi-node selections replace too.** A selection spanning a `<br>` or inline element used to fall back to the bubble, which showed a struck original over the page and did not read as the proposed change. The whole range is now extracted and replaced in place, so the page still shows only the suggested text. The bubble remains only when a range cannot be replaced safely (stale/unusable, or several overlapping changes shown together).
+
+**Rejected alternatives:** keeping the strikethrough (the reflow is the bug); colour alone without the underline (easy to miss on an already colourful page, and the harness proves the underline survives); collapsing the bubble entirely (it is still the honest fallback when a range cannot be replaced).
 
 **Applies to:** `src/bookmarklet/textPreview.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.5.
 

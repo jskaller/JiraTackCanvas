@@ -180,6 +180,11 @@ export function createTextPreview() {
     groups.forEach((entry) => {
       try {
         if (!entry.wrapper.isConnected) return;
+        if (entry.fragment) {
+          entry.wrapper.parentNode.insertBefore(entry.fragment, entry.wrapper);
+          entry.wrapper.remove();
+          return;
+        }
         entry.parent.insertBefore(entry.node, entry.wrapper);
         entry.wrapper.remove();
       } catch (e) {
@@ -252,6 +257,62 @@ export function createTextPreview() {
       frame = null;
       drawBubble(entry);
     });
+  }
+
+  /**
+   * A range that spans several text nodes (a <br>, an inline element) cannot
+   * be rebuilt by editing one node. Replace the whole range in place instead:
+   * the page shows only the proposed text, with no struck original and no
+   * separate bubble. The extracted fragment is kept so hiding restores the
+   * page exactly.
+   */
+  function canReplaceRange(range) {
+    try {
+      const start = range.startContainer;
+      const end = range.endContainer;
+      const startEl = start && (start.nodeType === 1 ? start : start.parentElement);
+      const endEl = end && (end.nodeType === 1 ? end : end.parentElement);
+      if (!startEl || !endEl) return false;
+      const own = '#jiratack-overlay, #jiratack-viewport-bar';
+      if (startEl.closest && startEl.closest(own)) return false;
+      if (endEl.closest && endEl.closest(own)) return false;
+      if (startEl.closest && startEl.closest('input, textarea, select, [contenteditable="true"]')) return false;
+      if (endEl.closest && endEl.closest('input, textarea, select, [contenteditable="true"]')) return false;
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function replaceRange(range, replacement, segments) {
+    if (!canReplaceRange(range)) return null;
+    let fragment;
+    try {
+      fragment = range.extractContents();
+    } catch (e) {
+      return null;
+    }
+    const holder = document.createElement('span');
+    holder.className = 'jiratack-text-preview jiratack-text-preview-across';
+    if (segments && segments.length > 0) {
+      segmentNodes(segments).forEach((part) => holder.appendChild(part));
+    } else {
+      const inserted = document.createElement('span');
+      inserted.className = 'jiratack-text-preview-replacement';
+      inserted.textContent = replacement;
+      holder.appendChild(inserted);
+    }
+    try {
+      range.insertNode(holder);
+    } catch (e) {
+      try {
+        range.insertNode(fragment);
+      } catch (restoreError) {
+        // The page moved under us; leave it as the browser left it.
+      }
+      return null;
+    }
+    return { fragment, wrapper: holder, parent: holder.parentNode };
   }
 
   function showBubble(range, replacement) {
@@ -528,7 +589,11 @@ export function createTextPreview() {
           segments: Array.isArray(item.segments) ? item.segments : null,
         });
       } else {
-        fallbacks.push({ range, replacement });
+        fallbacks.push({
+          range,
+          replacement,
+          segments: Array.isArray(item.segments) ? item.segments : null,
+        });
       }
     });
 
@@ -584,6 +649,17 @@ export function createTextPreview() {
     });
 
     fallbacks.forEach((item) => {
+      // The text-change surfaces show one item; replace a multi-node range in
+      // place before falling back to the bubble. Several simultaneous items
+      // can overlap, so they keep the non-destructive bubble.
+      if (list.length === 1) {
+        const inline = replaceRange(item.range, item.replacement, item.segments);
+        if (inline) {
+          groups.push(inline);
+          rendered += 1;
+          return;
+        }
+      }
       const bubble = showBubble(item.range, item.replacement);
       if (bubble) {
         bubbles.push(bubble);
