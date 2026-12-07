@@ -807,7 +807,7 @@ Move mode (write scopes): hold ~400 ms, **or move while held**, then drag to rep
 
 - **Text suggestion** — selection is a New Pin-off gesture: with the shield up the page cannot be selected. A non-collapsed selection outside JiraTack and form controls shows a small **Suggest edit** pill at the selection once the mouse is released. The precise node path of the selection is stored with the suggestion, so the post-creation preview resolves it even when the same phrase appears more than once on the page. The preview never matches text inside JiraTack's own UI, and prefers an inline match so the replacement is shown in place rather than as a box-only outline. The pill keeps the cloned range even if the page collapses the native selection, so it stays interactive until the reviewer clicks away or presses `Esc`. Clicking it opens a composer with the selected quote, the **Suggested text**, and **View on page**. The composer never auto-opens and a selection alone never marks a pin as a text change. Selections over the overlay, a form control, an `input`/`textarea`, or beyond 2,000 characters are ignored.
 
-- The composer is anchored to the click or selection, flips above the anchor when it would overflow the viewport, and clamps to an 8px edge margin. `Esc` cancels; `Cmd/Ctrl+Enter` adds to the ticket.
+- The composer is anchored to the click or the whole selection rectangle (not its last line), flips above the anchor when it would overflow the viewport, and clamps to an 8px edge margin. A multi-line selection is therefore kept clear of the card. `Esc` cancels; `Cmd/Ctrl+Enter` adds to the ticket.
 
 ### 10.5 New ticket form
 

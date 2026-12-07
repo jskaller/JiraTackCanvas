@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.279.0** | `forge deploy` output, `forge install list` |
+| App version (deployed) | **5.280.0** | `forge deploy` output, `forge install list` |
 | Development last deployed | 2026-12-07T00:00Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `7b9451b1453e` | served `ETag`, `src/lib/version.js` |
-| SDK hash (tree) | `7b9451b1453e` | `src/lib/version.js` |
-| Bookmarklet bundle (tree) | 582,040 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
+| SDK hash (deployed) | `e30a1eecf8ec` | served `ETag`, `src/lib/version.js` |
+| SDK hash (tree) | `e30a1eecf8ec` | `src/lib/version.js` |
+| Bookmarklet bundle (tree) | 582,257 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
 | Scopes (deployed) | `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user` | `forge version details` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-07.** Development runs the current tree as app **5.279.0**, SDK `7b9451b1453e`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-07.** Development runs the current tree as app **5.280.0**, SDK `e30a1eecf8ec`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -199,6 +199,7 @@
 | Launcher canvas selection opens the canvas's default page: stored targetUrl, else first recorded URL, with jiratack_canvas so the extension resumes on that canvas and the bookmarklet opens it next run. Same-page selection still loads in place; a canvas with no page keeps the old behaviour. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.277.0 |
 | Text-change preview matching tolerates the whitespace difference a line break introduces: Selection.toString() reports a newline, Range.toString() concatenates the text nodes. View on page now turns on for selections spanning a <br> or inline elements, in the popover and reopened form. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.278.0 |
 | View on page replaces a multi-node text selection in place (including a <br> or inline elements) instead of drawing the old→new bubble with a struck original. Anchor matching ignores the newline Selection.toString inserts at a line break. The bubble remains only for stale ranges or several overlapping changes. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.279.0 |
+| The text composer anchors to the whole selection rectangle instead of its last line, so a multi-line selection is not covered by the card; at the viewport bottom it flips above the full selection. Placement remains clamped to the viewport. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.280.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

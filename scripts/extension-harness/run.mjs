@@ -5690,6 +5690,26 @@ async function main() {
               JSON.stringify(brState),
             );
 
+            const brClear = JSON.parse(await page.evaluate(`(() => {
+              const card = document.querySelector('.jiratack-capture-popover[data-kind="text"]');
+              const phrase = document.getElementById('br-phrase');
+              if (!card || !phrase) return JSON.stringify({ ok: false });
+              const c = card.getBoundingClientRect();
+              const p = phrase.getBoundingClientRect();
+              const overlap = !(c.right <= p.left || c.left >= p.right || c.bottom <= p.top || c.top >= p.bottom);
+              return JSON.stringify({
+                ok: true,
+                overlap,
+                card: [Math.round(c.left), Math.round(c.top), Math.round(c.right), Math.round(c.bottom)],
+                phrase: [Math.round(p.left), Math.round(p.top), Math.round(p.right), Math.round(p.bottom)],
+              });
+            })()`));
+            record(
+              'text: the composer stays clear of the selected text',
+              brClear.ok === true && brClear.overlap === false,
+              JSON.stringify(brClear),
+            );
+
             const brAdd = await pointFor('.jiratack-capture-popover[data-kind="text"] .jiratack-capture-actions .jiratack-button-primary');
             if (brAdd.ok) await clickAt(brAdd);
             const brForm = await waitFor(() => page.evaluate(
@@ -5730,6 +5750,72 @@ async function main() {
               await sleep(200);
             } else {
               record('text: the form switch previews a line-break selection', false, 'form did not open');
+            }
+
+            // When the selection sits at the bottom of the viewport the card
+            // must flip above the whole two-line selection, not over its first
+            // line. The pill is clicked programmatically because the viewport
+            // bar can sit over it down there; its clickability is asserted
+            // above.
+            const bottomSetup = JSON.parse(await page.evaluate(`(() => {
+              let p = document.getElementById('br-bottom');
+              if (!p) {
+                p = document.createElement('p');
+                p.id = 'br-bottom';
+                p.appendChild(document.createTextNode('Schedule appointments,'));
+                p.appendChild(document.createElement('br'));
+                p.appendChild(document.createTextNode('view test results and more.'));
+                document.body.appendChild(p);
+              }
+              p.scrollIntoView({ block: 'end' });
+              const range = document.createRange();
+              range.selectNodeContents(p);
+              const rects = Array.from(range.getClientRects())
+                .filter((rect) => rect.width > 1 && rect.height > 1);
+              if (rects.length === 0) return JSON.stringify({ ok: false });
+              // Set the selection directly: the phrase is at the bottom edge,
+              // where the viewport bar can intercept the actual mouse press.
+              const sel = window.getSelection();
+              sel.removeAllRanges();
+              sel.addRange(range);
+              return JSON.stringify({ ok: true });
+            })()`));
+            if (bottomSetup.ok) {
+              await waitFor(() => page.evaluate(`(() => {
+                const el = document.querySelector('.jiratack-suggest-pill');
+                return el && el.style.display !== 'none' ? true : null;
+              })()`), { timeout: 6000 });
+              await page.evaluate("document.querySelector('.jiratack-suggest-pill').click()");
+              const bottomPopover = await waitFor(() => page.evaluate(
+                "!!document.querySelector('.jiratack-capture-popover[data-kind=\"text\"]')",
+              ), { timeout: 6000 });
+              const bottomClear = bottomPopover ? JSON.parse(await page.evaluate(`(() => {
+                const card = document.querySelector('.jiratack-capture-popover[data-kind="text"]');
+                const phrase = document.getElementById('br-bottom');
+                const c = card.getBoundingClientRect();
+                const p = phrase.getBoundingClientRect();
+                const overlap = !(c.right <= p.left || c.left >= p.right || c.bottom <= p.top || c.top >= p.bottom);
+                return JSON.stringify({
+                  overlap,
+                  card: [Math.round(c.left), Math.round(c.top), Math.round(c.right), Math.round(c.bottom)],
+                  phrase: [Math.round(p.left), Math.round(p.top), Math.round(p.right), Math.round(p.bottom)],
+                });
+              })()`)) : null;
+              const bottomWhy = await page.evaluate(`(() => JSON.stringify({
+                pill: !!document.querySelector('.jiratack-suggest-pill'),
+                selection: String(window.getSelection()).slice(0, 100),
+                composing: !!document.querySelector('.jiratack-form'),
+                popover: !!document.querySelector('.jiratack-capture-popover'),
+                canvas: window.__jiratackActiveCanvas || null,
+              }))()`);
+              record(
+                'text: a bottom-edge selection keeps the composer off the text',
+                bottomPopover === true && bottomClear !== null && bottomClear.overlap === false,
+                JSON.stringify({ clear: bottomClear, open: bottomPopover, state: JSON.parse(bottomWhy) }),
+              );
+              await pressEscape();
+            } else {
+              record('text: a bottom-edge selection keeps the composer off the text', false, 'selection points missing');
             }
           } else {
             const brWhy = await page.evaluate(`(() => {

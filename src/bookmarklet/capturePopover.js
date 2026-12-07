@@ -35,6 +35,25 @@ function cardShell(host, titleText) {
   return card;
 }
 
+/**
+ * Place against the whole selection, not its last line. The pill sits beside
+ * the end of the selection, but using that last-line rect for the composer
+ * made a two-line selection put the card over its first line.
+ */
+function selectionAnchor(anchor, selection) {
+  const range = selection && selection.range;
+  if (!range) return anchor;
+  try {
+    const rect = range.getBoundingClientRect();
+    if (rect && rect.width > 1 && rect.height > 1) {
+      return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+    }
+  } catch (e) {
+    // A detached range falls back to the stored anchor.
+  }
+  return anchor;
+}
+
 function positionCard(card, anchor) {
   const rect = card.getBoundingClientRect();
   const spot = placePopover({
@@ -334,13 +353,14 @@ export function openTextPopover(options = {}) {
       submit();
     }
   }
+  const cardAnchor = () => selectionAnchor(anchor, selection);
   function reposition() {
-    if (!closed) positionCard(card, anchor);
+    if (!closed) positionCard(card, cardAnchor());
   }
 
   const buttons = actions(card, submitLabel, submit, cancel);
   card.style.visibility = '';
-  positionCard(card, anchor);
+  positionCard(card, cardAnchor());
   replacement.focus({ preventScroll: true });
   if (replacement.value) replacement.select();
   document.addEventListener('keydown', onKey, true);
