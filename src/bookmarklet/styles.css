@@ -660,11 +660,6 @@ body.jiratack-pin-drag-armed * {
   margin-top: -2px;
 }
 
-.jiratack-field-assignee .jiratack-input {
-  padding: 8px 10px;
-  font-size: 15px;
-  font-weight: 500;
-}
 
 /* Priority sits beside the assignee when the sidebar is wide enough, and
    wraps below it rather than clipping when it is not. */
@@ -675,14 +670,20 @@ body.jiratack-pin-drag-armed * {
   gap: 8px;
 }
 
-.jiratack-assignee-row .jiratack-field-assignee {
-  flex: 1 1 160px;
-  min-width: 0;
+.jiratack-assignee-row .jiratack-field-assignee,
+.jiratack-assignee-row .jiratack-field-priority {
+  flex: 1 1 130px;
+  min-width: 130px;
 }
 
-.jiratack-assignee-row .jiratack-field-priority {
-  flex: 0 1 104px;
-  min-width: 92px;
+/* Both controls are the same control: equal columns and equal height. */
+.jiratack-assignee-row .jiratack-field-assignee .jiratack-input,
+.jiratack-assignee-row .jiratack-field-priority .jiratack-input {
+  box-sizing: border-box;
+  height: 40px;
+  padding: 8px 10px;
+  font-size: 15px;
+  font-weight: 500;
 }
 
 .jiratack-form-top {

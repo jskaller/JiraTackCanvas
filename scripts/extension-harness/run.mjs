@@ -4536,9 +4536,13 @@ async function main() {
             assigneeTop: assignee ? Math.round(assignee.top) : null,
             assigneeRight: assignee ? Math.round(assignee.right) : null,
             assigneeBottom: assignee ? Math.round(assignee.bottom) : null,
+            assigneeWidth: assignee ? Math.round(assignee.width) : null,
+            assigneeHeight: assignee ? Math.round(assignee.height) : null,
             priorityTop: priority ? Math.round(priority.top) : null,
             priorityLeft: priority ? Math.round(priority.left) : null,
             priorityRight: priority ? Math.round(priority.right) : null,
+            priorityWidth: priority ? Math.round(priority.width) : null,
+            priorityHeight: priority ? Math.round(priority.height) : null,
             priorityVisible: priorityEl ? priorityEl.getClientRects().length > 0 : false,
             parentInDetails: parentEl
               ? Boolean(parentEl.closest('details.jiratack-additional'))
@@ -4635,6 +4639,17 @@ async function main() {
           JSON.stringify({
             assignee: [layout.assigneeTop, layout.assigneeRight],
             priority: [layout.priorityTop, layout.priorityLeft],
+          }),
+        );
+        record(
+          'form: Assignee and Priority controls are the same size',
+          layout.assigneeWidth !== null
+            && layout.priorityWidth !== null
+            && Math.abs(layout.assigneeWidth - layout.priorityWidth) <= 1
+            && Math.abs(layout.assigneeHeight - layout.priorityHeight) <= 1,
+          JSON.stringify({
+            assignee: [layout.assigneeWidth, layout.assigneeHeight],
+            priority: [layout.priorityWidth, layout.priorityHeight],
           }),
         );
         record(
