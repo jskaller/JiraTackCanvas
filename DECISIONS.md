@@ -747,6 +747,8 @@ Guests never receive QA-pack entitlements. Because a guest session's `sub` is th
 
 **Rejected alternatives:** a credential-free bookmarklet (a login popup on every new origin, because browser storage is per-origin); embedding the short guest code in the bookmarklet (a guessable eight-character credential in a bookmarks-bar URL); a separate Atlassian OAuth app for the extension (registration and external review for a flow a Jira tab already satisfies); collecting Jira credentials inside the extension (a phishing surface and a Web Store rejection).
 
+**Amended 2026-12-08 — one connection at a time, documented where people switch.** The extension stores one `jiratackConfig`; `Connect this browser` on a different Jira site replaces it. There is no separate password to enter. Get started and the extension options say this in end-user language, and the options paste box is labelled as the fallback for when the button does not work. No in-extension connection manager is added.
+
 **Known limitations:** the extension needs a Jira tab for its first login; it cannot sign in while no Jira session exists. The login code is deleted before the token is minted, so two requests racing on one code can both succeed — both mint tokens for the same account, so the outcome is two valid tokens rather than a cross-account leak. The bookmarklet link remains a bearer credential for 90 days and must not be shared. Guest codes are only as strong as their length and the rate limit on exchange.
 
 **Applies to:** SPEC §6.5, §6.6, §8.1, §8.6; CONTRACTS §3.1, §4.7, Part 12; `src/extension/background.js`, `src/extension/options.*`, `src/resolvers/actions/admin.js`, `src/webtrigger/actions/exchangeToken.js`, `src/webtrigger/api.js`, `docs/EXTENSION-DISTRIBUTION.md`.

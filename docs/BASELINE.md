@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.283.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-07T00:00Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.284.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-08T00:00Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
 | SDK hash (deployed) | `bc1e64a46ff0` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `bc1e64a46ff0` | `src/lib/version.js` |
-| Extension manifest version | **5.283.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Extension manifest version | **5.284.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
 | Bookmarklet bundle (tree) | 587,942 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
@@ -28,7 +28,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-07.** Development runs the current tree as app **5.283.0**, SDK `bc1e64a46ff0`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-08.** Development runs the current tree as app **5.284.0**, SDK `bc1e64a46ff0`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -204,6 +204,7 @@
 | Add to ticket now shows a sidebar skeleton ticket (Preparing ticket…) for the whole screenshot wait, with shimmer, reduced-motion fallback and Cancel/Escape; it lives in the masked sidebar so it never enters the evidence. Priority moved out of Additional fields and sits beside Assignee, wrapping below when the sidebar is narrow; parent and console stay collapsed. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.281.0 |
 | View on page hides the relevant pin while the preview is on (pending pin in the composer/form, ticket pin on a card switch) and restores it when the preview is off or the page is restored. Extension manifests move to the same 5.282.0 version as the app. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.282.0 |
 | Assignee and Priority are equal columns with the same 40px control height, so the first card reads as one row; they still wrap when narrow. Extension manifests move to 5.283.0. | working tree (uncommitted) | **Deployed** 2026-12-07 as 5.283.0 |
+| Get started documents how to switch Jira sites: open the same JiraTack page on the new site and click Connect this browser; the new connection replaces the old one, with no reinstall. Extension options repeat the instruction and relabel the paste box as the fallback. Extension manifests move to 5.284.0. | working tree (uncommitted) | **Deployed** 2026-12-08 as 5.284.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

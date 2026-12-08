@@ -51,6 +51,7 @@
     <h1>JiraTack</h1>
     <p>Click the toolbar icon on any page to drop pins. No bookmarklet, so it works on sites whose security policy blocks one.</p>
     <p>Supported: Chrome, Edge and Firefox. Safari is not supported in this release; use one of those three.</p>
+    <p>JiraTack is connected to one Jira site at a time. To switch, open this same JiraTack page on the new Jira site and click <strong>Connect this browser</strong>. The new connection replaces the current one.</p>
 
     <div id="pending" hidden style="margin:16px 0;padding:12px;border:1px solid #ffab00;border-radius:6px;background:#fff7e6;">
       <strong>Another JiraTack installation is asking to connect.</strong>
@@ -74,11 +75,11 @@
       </label>
     </div>
 
-    <label for="input">Canvas link (repair path)</label>
+    <label for="input">If Connect this browser does not work</label>
     <p>
-      Usually you never need this: click the JiraTack toolbar button on a page
-      where the bookmarklet overlay is open — the extension connects itself and
-      repairs stale settings. Paste a canvas link here only as a fallback.
+      Paste the JiraTack link from the site you want to connect here. You usually
+      do not need this: open JiraTack on that site and click Connect this browser
+      instead.
     </p>
     <textarea id="input" spellcheck="false" placeholder="javascript:(function(){var c={&quot;token&quot;:&quot;…&quot;,…};if(window.__jiratackActiveCanvas…"></textarea>
     <div class="row">

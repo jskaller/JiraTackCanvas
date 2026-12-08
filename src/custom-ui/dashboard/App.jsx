@@ -786,6 +786,30 @@ export default function App() {
                               ? 'Extension not detected in this browser yet.'
                               : 'Checking for the extension…'}
                   </p>
+                  <details className="jt-note">
+                    <summary>Using more than one Jira site</summary>
+                    <p>
+                      JiraTack is installed separately on each Jira site. This browser is
+                      connected to one site at a time.
+                    </p>
+                    <p>To switch:</p>
+                    <ol>
+                      <li>
+                        Open this same JiraTack page on the new Jira site
+                        (<code>Apps → JiraTack</code>).
+                      </li>
+                      <li>Click <strong>Connect this browser</strong>.</li>
+                    </ol>
+                    <p>
+                      The new site replaces the old connection. You do not need to uninstall or
+                      reinstall the extension. Sign in with your Jira account for that site —
+                      there is no separate JiraTack password.
+                    </p>
+                    <p>
+                      If you use the bookmarklet instead, open JiraTack on the new site and use
+                      that site&apos;s bookmarklet link.
+                    </p>
+                  </details>
                   {/* TEMPORARY (D46): the unpacked fallback goes away with the store listing. */}
                   <details className="jt-note">
                     <summary>Installing the unpacked build</summary>
