@@ -32,6 +32,28 @@ const INSTALL_ID_KEY = `jiratack:installId:${APP_ID}`;
 const PHASE_FLAG = 'jiratack:phase1At';
 
 const HTML_HEADERS = { 'Content-Type': ['text/html; charset=utf-8'], 'Cache-Control': ['no-store'] };
+// Invite tokens are 64 lowercase hex; the composite form adds the 32-hex
+// installId. Rejecting anything else keeps arbitrary text out of both the KVS
+// key and the inline script below.
+const INSTALLER_TOKEN_RE = /^[a-f0-9]{64}(?:\.[a-f0-9]{32})?$/;
+
+function isInstallerToken(value) {
+  return typeof value === 'string' && INSTALLER_TOKEN_RE.test(value);
+}
+
+/**
+ * JSON.stringify is not HTML-safe: a `</script>` inside a value closes the
+ * script element from inside the string literal. These escapes keep the
+ * generated JavaScript valid while removing the HTML/line-terminator hazards.
+ */
+function jsonForScript(value) {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
 
 function escapeHtml(value) {
   return String(value)
@@ -130,7 +152,7 @@ function phaseOne(token, urls, mode) {
 </noscript>
 <script>
 (function () {
-  var token = ${JSON.stringify(token)};
+  var token = ${jsonForScript(token)};
   try {
     var last = Number(sessionStorage['${PHASE_FLAG}'] || 0);
     var recent = Date.now() - last < 5000;
@@ -149,9 +171,9 @@ function phaseOne(token, urls, mode) {
       id = '';
     }
 
-    location.replace('?token=' + encodeURIComponent(token) + '&installId=' + encodeURIComponent(recent ? '' : id) + ${JSON.stringify(mode === 'extension' ? '&mode=extension' : '')});
+    location.replace('?token=' + encodeURIComponent(token) + '&installId=' + encodeURIComponent(recent ? '' : id) + ${jsonForScript(mode === 'extension' ? '&mode=extension' : '')});
   } catch (e) {
-    location.replace('?token=' + encodeURIComponent(token) + '&installId=' + ${JSON.stringify(mode === 'extension' ? '&mode=extension' : '')});
+    location.replace('?token=' + encodeURIComponent(token) + '&installId=' + ${jsonForScript(mode === 'extension' ? '&mode=extension' : '')});
   }
 })();
 </script>`;
@@ -222,17 +244,17 @@ ${extensionFirst ? extensionCard + bookmarkCard : bookmarkCard + extensionCard}
 // The extension enrolls from this page (D43). The token carries the invitation;
 // nothing is stored until the extension validates it with a real exchange.
 window.__jiratackConfig = {
-  token: ${JSON.stringify(buildCompositeToken(token, installId))},
-  apiUrl: ${JSON.stringify(urls.apiUrl)},
-  sdkUrl: ${JSON.stringify(urls.sdkUrl)},
+  token: ${jsonForScript(buildCompositeToken(token, installId))},
+  apiUrl: ${jsonForScript(urls.apiUrl)},
+  sdkUrl: ${jsonForScript(urls.sdkUrl)},
   canvasId: 'guest',
   canvasName: 'Guest canvases',
-  sdkVersion: ${JSON.stringify(SDK_VERSION)}
+  sdkVersion: ${jsonForScript(SDK_VERSION)}
 };
 
 // If the extension is published and known, enrol without any click. The
 // extension still validates the token before storing it.
-var JT_EXTENSION_ID = ${JSON.stringify(EXTENSION_ID)};
+var JT_EXTENSION_ID = ${jsonForScript(EXTENSION_ID)};
 if (JT_EXTENSION_ID && typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
   try {
     chrome.runtime.sendMessage(JT_EXTENSION_ID, {
@@ -297,9 +319,9 @@ function codePage(code, urls, mode) {
 <p id="jt-code-status" class="muted"></p>
 <script>
 (function () {
-  var apiUrl = ${JSON.stringify(urls.apiUrl)};
-  var mode = ${JSON.stringify(mode)};
-  var INSTALL_KEY = ${JSON.stringify(INSTALL_ID_KEY)};
+  var apiUrl = ${jsonForScript(urls.apiUrl)};
+  var mode = ${jsonForScript(mode)};
+  var INSTALL_KEY = ${jsonForScript(INSTALL_ID_KEY)};
 
   function installId() {
     try {
@@ -365,7 +387,7 @@ export const handler = async (req) => {
   const rawCode = query.code;
   const code = Array.isArray(rawCode) ? rawCode[0] : rawCode;
 
-  const hasToken = typeof token === 'string' && token.length > 0;
+  const hasToken = isInstallerToken(token);
   const hasCode = typeof code === 'string' && code.length > 0;
   if (!hasToken && !hasCode) return notFound();
 
