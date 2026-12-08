@@ -668,11 +668,11 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
 
 ### 8.3 Issue panel (`jira:issuePanel`, all types)
 
-- Reads `com.jiratack.metadata` via a search on `key = "<key>"` with `properties`.
+- Reads the issue with `asUser()` first; a 404 or 403 means the viewer cannot browse it, so the resolver returns `NOT_FOUND`. Only after that permission check does it read `com.jiratack.metadata` via an app-identity search on `key = "<key>"` with `properties`.
 
 - Unindexed or non-JiraTack tickets show a minimal "Not a JiraTack ticket" state.
 
-- Otherwise: canvas name, page URL, guest identity when present, pin position and selector, the suggested text change as `Text change: Original → Suggested` when present, the newest screenshot (highest filename timestamp, falling back to the newest image) rendered from a base64 `data:` URL (fetched with `asApp()` because UI Kit cannot authenticate a raw attachment URL), "copy link to this pin", "copy review bookmarklet", and related tickets (cap 20).
+- Otherwise: canvas name, page URL, guest identity when present, pin position and selector, the suggested text change as `Text change: Original → Suggested` when present, the newest screenshot (highest filename timestamp, falling back to the newest image) rendered from a base64 `data:` URL (fetched with `asUser()` because UI Kit cannot authenticate a raw attachment URL), "copy link to this pin", "copy review bookmarklet", and related tickets (cap 20).
 
 ### 8.4 Admin page (`jira:adminPage`)
 

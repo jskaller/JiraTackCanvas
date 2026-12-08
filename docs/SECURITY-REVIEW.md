@@ -42,6 +42,7 @@ One chokepoint, `src/webtrigger/middleware/auth.js`, correctly implemented:
 - Every action carries an explicit scope allowlist (`webtrigger/api.js:60-104`); `exchangeToken` is the only unauthenticated path.
 - `updateIssue`/`getTransitions` enforce per-issue canvas+project access (`lib/issueContext.js`), so a JWT is never the sole check for *which* issue.
 - No `asUser()` in any web trigger handler — the AGENTS.md constraint holds.
+- Resolver read surfaces are viewer-scoped: `issuePanelData` fetches the issue, attachments and newest screenshot with `asUser()` and proves browse access before the app-identity metadata lookup (C-2).
 
 **Remaining gaps:** no `jti`/nonce and no session allowlist, so a captured JWT is replayable for its whole lifetime. CORS is implicit (see 1.6).
 
