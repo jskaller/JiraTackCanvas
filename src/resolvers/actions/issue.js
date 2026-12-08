@@ -63,7 +63,7 @@ async function loadScreenshot(attachments, issueKey) {
   if (!image) return null;
 
   try {
-    const res = await api.asApp().requestJira(
+    const res = await api.asUser().requestJira(
       route`/rest/api/3/attachment/content/${image.id}`,
     );
     if (!res.ok) return null;
@@ -140,22 +140,13 @@ export async function issuePanelData(context, payload) {
     return errorResult('BAD_REQUEST', 'issueKey is required.');
   }
 
-  const metadataResult = await readMetadataBySearch(issueKey);
-  if (metadataResult.lookupFailed) {
-    return errorResult('INTERNAL', 'Could not load this ticket from Jira right now.');
-  }
-  const metadata = metadataResult.metadata;
-  if (!metadata) {
-    return { ok: true, data: { isJiraTack: false } };
-  }
-
   let issue;
   try {
-    const res = await api.asApp().requestJira(
+    const res = await api.asUser().requestJira(
       route`/rest/api/3/issue/${issueKey}?fields=summary,status,issuetype,attachment,project`,
     );
     if (!res.ok) {
-      if (res.status === 404) {
+      if (res.status === 404 || res.status === 403) {
         return errorResult('NOT_FOUND', 'Issue not found.');
       }
       return errorResult('INTERNAL', `Failed to read issue with HTTP ${res.status}.`);
@@ -163,6 +154,18 @@ export async function issuePanelData(context, payload) {
     issue = await res.json();
   } catch (e) {
     return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+  }
+
+  // The viewer's issue read above is the permission gate. Only then may the
+  // app-identity metadata lookup run: metadata carries guest name/email and
+  // must not be readable for issues the viewer cannot browse.
+  const metadataResult = await readMetadataBySearch(issueKey);
+  if (metadataResult.lookupFailed) {
+    return errorResult('INTERNAL', 'Could not load this ticket from Jira right now.');
+  }
+  const metadata = metadataResult.metadata;
+  if (!metadata) {
+    return { ok: true, data: { isJiraTack: false } };
   }
 
   const issueFields = (issue && issue.fields) || {};

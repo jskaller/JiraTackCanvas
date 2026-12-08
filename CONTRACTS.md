@@ -1113,13 +1113,13 @@ issuePanelData(context, payload) → { ok, data: {
 Payload: { issueKey: string }
 ```
 
-- Reads the property via `readMetadataBySearch` (`key = "<key>"` with `properties`). Absent → `{ ok: true, data: { isJiraTack: false } }`.
+- First fetches the issue with `asUser()` to prove the viewer can browse it; Jira 404 or 403 → `NOT_FOUND`. Only after that read succeeds does it call `readMetadataBySearch` (`key = "<key>"` with `properties`) via `asApp()`. Absent metadata → `{ ok: true, data: { isJiraTack: false } }`.
 - A failed lookup returns `INTERNAL`, never `isJiraTack: false`, so "could not verify" is not reported as "not JiraTack".
 - `pin` is the full `{ canvas, url, position, selector }`; `guest` is `{ name, email }` or `null`; `textChange` is `{ original, suggested }` or `null`.
-- `screenshot` is `{ filename, mimeType, dataUrl }` or `null`. It is fetched with `asApp()` from `/rest/api/3/attachment/content/{id}` and returned as a base64 `data:` URL, because UI Kit cannot authenticate a raw Jira attachment URL. The chosen file is the superseding screenshot with the highest filename timestamp (`jiratack-<key>-<epoch-ms>.<ext>`); if none exists, the newest image attachment by creation time (pre-D33 tickets have one `jiratack-<key>.<ext>`). Old attachments are never deleted, so list order is not relied on.
+- `screenshot` is `{ filename, mimeType, dataUrl }` or `null`. It is fetched with `asUser()` from `/rest/api/3/attachment/content/{id}` and returned as a base64 `data:` URL, because UI Kit cannot authenticate a raw Jira attachment URL. The chosen file is the superseding screenshot with the highest filename timestamp (`jiratack-<key>-<epoch-ms>.<ext>`); if none exists, the newest image attachment by creation time (pre-D33 tickets have one `jiratack-<key>.<ext>`). Old attachments are never deleted, so list order is not relied on.
 - `relatedTickets` scans `labels = "jiratack"` (cap 2,000, result cap 20) matching `pin.canvas` and `pin.url` exactly, excluding self, via `asUser()`.
 - `deepLink` is the page URL with `jiratack_ticket=<key>` appended.
-- Jira 404 on the issue → `NOT_FOUND`.
+- Jira 404 or 403 on the issue → `NOT_FOUND`.
 
 ### 4.5 `fieldMappingAudit` — retired (D18)
 
