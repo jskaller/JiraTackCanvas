@@ -66,7 +66,7 @@ One chokepoint, `src/webtrigger/middleware/auth.js`, correctly implemented:
 
 ### 1.5 Input sanitisation / XSS — clean
 - Server-side user text is emitted as **ADF text nodes**, never HTML (`lib/issueDescription.js:5-19`) — Jira owns rendering.
-- Installer escapes every interpolation including the bookmarklet `href` (`webtrigger/install.js:8-15,107`).
+- Installer validates the `token` query parameter against the invite-token shape before it is interpolated or used as a KVS key, and escapes every inline-script JSON interpolation (`<`, `>`, `&`, U+2028, U+2029) as well as HTML text/attributes and the bookmarklet `href` (`webtrigger/install.js`).
 - Bookmarklet renders via `textContent`/`createElement` and builds URLs with `encodeURIComponent`/the `URL` API (`bookmarklet/sidebar.js:13-37`, `form.js`, `inlineEdit.js`). No `innerHTML = userInput` path anywhere.
 - Guest fields validated and bounded (`createIssue.js:138-145`); summary length-bounded and prefix-normalised (`updateIssue.js`).
 - JQL injection surface collapsed by D18 (fixed `labels = "jiratack"` + in-memory property filtering; interpolated values escaped).
