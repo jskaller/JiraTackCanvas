@@ -14,7 +14,7 @@ export async function searchUsers(payload, claims) {
   const maxResults = guest ? 50 : 10;
 
   const res = await api.asApp().requestJira(
-    route`/rest/api/3/user/assignable/search?project=${projectKey}&query=${encodeURIComponent(query)}&maxResults=${maxResults}`,
+    route`/rest/api/3/user/assignable/search?project=${projectKey}&query=${query}&maxResults=${maxResults}`,
   );
   if (!res.ok) {
     if (res.status === 404) {

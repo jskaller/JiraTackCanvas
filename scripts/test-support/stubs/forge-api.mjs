@@ -10,9 +10,20 @@
 const calls = [];
 const handlers = [];
 
+// Optional per-test hook. The real @forge/api `route` tagged template
+// percent-encodes each interpolation; the default here is raw concatenation so
+// existing tests are unaffected. A test can opt in with
+// setRouteEncoder(encodeURIComponent) to simulate the real encoding (H-1).
+let routeEncoder = null;
+
+export function setRouteEncoder(fn) {
+  routeEncoder = fn;
+}
+
 export function resetApi() {
   calls.length = 0;
   handlers.length = 0;
+  routeEncoder = null;
 }
 
 export function apiCalls() {
@@ -78,7 +89,10 @@ export function route(strings, ...values) {
   let out = '';
   strings.forEach((chunk, index) => {
     out += chunk;
-    if (index < values.length) out += String(values[index]);
+    if (index < values.length) {
+      const raw = String(values[index]);
+      out += routeEncoder ? routeEncoder(raw) : raw;
+    }
   });
   return out;
 }
