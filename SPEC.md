@@ -262,7 +262,7 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 | `scope` | `create`, `view`, or `guest_create` |
 | `canvasId`, `canvasName` | Canvas binding when the token is canvas-bound: `canvasId` is the key, `canvasName` the label (display only) |
 | `permittedProjects` | Array of project keys, or `"*"` under `viewPermissionMode: "open"` |
-| `permittedCanvasKeys` | Guest tokens only: the canvas keys the session may read and write |
+| `permittedCanvasKeys` | Guest tokens: the canvas keys the session may read and write; personal tokens: the selected-canvas keys or `"all"` (D43). Required by `listCanvasesForUser` |
 | `issuer` | Guest tokens only |
 | `isAdmin` | Resolved at issuance; **guests are always `false`** |
 | `iat`, `exp` | 8-hour session |
@@ -416,7 +416,7 @@ The overlay is fixed so pins are immune to CSS transforms on `body` or ancestors
 
 ### 6.5 Personal (launcher) bookmarklet
 
-When `canvasId` is `universal`, the SDK does not bind to a canvas. It calls `listCanvasesForUser`, shows a "JiraTack Launcher" sidebar, and:
+When `canvasId` is `universal`, the SDK does not bind to a canvas. It calls `listCanvasesForUser` and shows a "JiraTack Launcher" sidebar. **The launcher requires a session minted with `permittedProjects` and `permittedCanvasKeys`** — a session without those claims is refused rather than treated as unrestricted (CONTRACTS §3.8). The sidebar:
 
 - Auto-selects the single canvas that contains the current URL, if exactly one does.
 
@@ -486,7 +486,7 @@ A guest session renders only its `canvasAccess` pairs (`{ key, name }`) in a dro
 | `searchUsers` | `create`, `guest_create` | `canAccessProject` |
 | `getPriorities` | `create`, `guest_create` | — |
 | `getIssueTypes` | `create`, `guest_create` | `canAccessProject` |
-| `listCanvasesForUser` | `create`, `view` | — |
+| `listCanvasesForUser` | `create`, `view` | **valid minted claims** (`sub`, `scope`, `permittedProjects`, `permittedCanvasKeys`); a missing claim is `INSUFFICIENT_SCOPE` |
 | `createCanvas` | `create` | **`isAdmin` claim** (D21) |
 | `beginScreenshotUpload` | `create`, `guest_create` | — |
 | `uploadScreenshotChunk` | `create`, `guest_create` | Upload owner must match `sub` |
