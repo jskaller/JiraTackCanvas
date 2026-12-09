@@ -40,7 +40,7 @@ test('H-1: query is percent-encoded exactly once (no double encoding)', async ()
 
   const result = await searchUsers(
     { projectKey: 'TEST', query: 'foo bar & baz:qux' },
-    { scope: 'create' },
+    { scope: 'create', permittedProjects: ['TEST'] },
   );
 
   const path = capturedSearchPath();
@@ -70,7 +70,7 @@ test('guest search still uses maxResults=50 and succeeds', async () => {
 
   const result = await searchUsers(
     { projectKey: 'TEST', query: 'plainuser' },
-    { scope: 'guest_create' },
+    { scope: 'guest_create', permittedProjects: ['TEST'] },
   );
 
   const path = capturedSearchPath();
@@ -82,4 +82,88 @@ test('guest search still uses maxResults=50 and succeeds', async () => {
   );
   assert.equal(result.ok, true);
   assert.deepEqual(result.data.users, []);
+});
+
+// --- H-7: enumeration is confined to permittedProjects ----------------------
+
+function searchCalls() {
+  return apiCalls().filter(
+    (call) => call.method === 'GET' && call.path.startsWith(SEARCH),
+  );
+}
+
+function assertDenied(result) {
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
+  // No assignable-user lookup: a denied project must not be able to enumerate
+  // its users, even when a live stub would happily answer the request.
+  assert.deepEqual(searchCalls(), []);
+}
+
+test('H-7: a seat cannot search users in a project outside permittedProjects', async () => {
+  stubSearch(() => jsonResponse(200, [{ accountId: 'acc-other', displayName: 'Other' }]));
+
+  const result = await searchUsers(
+    { projectKey: 'OTHER' },
+    { scope: 'create', permittedProjects: ['TEST'] },
+  );
+
+  assertDenied(result);
+});
+
+test('H-7: a guest cannot search users in a project outside permittedProjects', async () => {
+  stubSearch(() => jsonResponse(200, [{ accountId: 'acc-other', displayName: 'Other' }]));
+
+  const result = await searchUsers(
+    { projectKey: 'OTHER' },
+    { scope: 'guest_create', permittedProjects: ['TEST'] },
+  );
+
+  assertDenied(result);
+});
+
+test('H-7: a missing permittedProjects claim fails closed for searchUsers', async () => {
+  stubSearch(() => jsonResponse(200, [{ accountId: 'acc-test', displayName: 'Test' }]));
+
+  const result = await searchUsers({ projectKey: 'TEST' }, { scope: 'create' });
+
+  assertDenied(result);
+});
+
+test('H-7: a non-array permittedProjects claim fails closed for searchUsers', async () => {
+  stubSearch(() => jsonResponse(200, [{ accountId: 'acc-test', displayName: 'Test' }]));
+
+  const result = await searchUsers(
+    { projectKey: 'TEST' },
+    { scope: 'create', permittedProjects: null },
+  );
+
+  assertDenied(result);
+});
+
+test('H-7: an unnormalised lowercase project key fails closed against an uppercase snapshot', async () => {
+  // Unlike getIssueTypes/qaContainer, searchUsers does not trim or uppercase
+  // projectKey; canAccessProject compares the snapshot exactly, so a case
+  // mismatch is refused rather than widened into an allow.
+  stubSearch(() => jsonResponse(200, []));
+
+  const result = await searchUsers(
+    { projectKey: 'test' },
+    { scope: 'create', permittedProjects: ['TEST'] },
+  );
+
+  assertDenied(result);
+});
+
+test('H-7: a wildcard permittedProjects claim still allows the user search', async () => {
+  stubSearch(() => jsonResponse(200, []));
+
+  const result = await searchUsers(
+    { projectKey: 'OTHER' },
+    { scope: 'create', permittedProjects: '*' },
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(searchCalls().length, 1);
+  assert.ok(searchCalls()[0].path.includes('project=OTHER'));
 });

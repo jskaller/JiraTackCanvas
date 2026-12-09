@@ -331,3 +331,101 @@ test('H-3: a project bind with an empty snapshot succeeds when Jira grants CREAT
   assert.equal(permissionsChecks().length, 1);
   assert.equal(result.data.container.projectKey, 'ET');
 });
+
+// --- H-7: the epic list is confined to permittedProjects --------------------
+
+function jqlCalls() {
+  return apiCalls().filter(
+    (call) => call.method === 'POST' && call.path.includes('/search/jql'),
+  );
+}
+
+function stubEpicList() {
+  onRequest(
+    (request) => request.method === 'POST' && request.path.includes('/search/jql'),
+    () => jsonResponse(200, {
+      issues: [{
+        key: 'OTHER-4',
+        fields: {
+          summary: 'Private sprint',
+          status: { name: 'In progress', statusCategory: { name: 'In Progress' } },
+          assignee: null,
+        },
+      }],
+    }),
+  );
+}
+
+function assertListDenied(result) {
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
+  // No JQL search: epic titles must not be enumerable outside the snapshot.
+  assert.deepEqual(jqlCalls(), []);
+}
+
+test('H-7: an epic list for a project outside permittedProjects is refused', async () => {
+  stubEpicList();
+
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    op: 'list',
+    projectKey: 'OTHER',
+  }, reviewer());
+
+  assertListDenied(result);
+});
+
+test('H-7: an epic list with no permittedProjects claim fails closed', async () => {
+  stubEpicList();
+  const claims = reviewer();
+  delete claims.permittedProjects;
+
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    op: 'list',
+    projectKey: 'ET',
+  }, claims);
+
+  assertListDenied(result);
+});
+
+test('H-7: a wildcard permittedProjects claim still allows the epic list', async () => {
+  stubEpicList();
+
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    op: 'list',
+    projectKey: 'OTHER',
+  }, reviewer({ permittedProjects: '*' }));
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.projectKey, 'OTHER');
+  assert.deepEqual(result.data.epics.map((epic) => epic.key), ['OTHER-4']);
+  assert.equal(jqlCalls().length, 1);
+});
+
+test('H-7: a stored container in a denied project cannot be listed', async () => {
+  const written = await writeContainer(canvasKey, { mode: 'project', projectKey: 'OTHER' });
+  assert.equal(written, true);
+  stubEpicList();
+
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    op: 'list',
+  }, reviewer());
+
+  assertListDenied(result);
+});
+
+test('H-7: no projectKey and no container is still BAD_REQUEST', async () => {
+  stubEpicList();
+
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    op: 'list',
+  }, reviewer());
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'BAD_REQUEST');
+  assert.deepEqual(jqlCalls(), []);
+});
