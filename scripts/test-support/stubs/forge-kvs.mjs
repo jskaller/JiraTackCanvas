@@ -22,6 +22,15 @@ export function setKvsFailure(prefixes) {
   failingKeyPrefixes = Array.isArray(prefixes) ? prefixes : [];
 }
 
+// Mirrors setKvsFailure for query reads: a test can make a prefix scan fail so
+// a caller cannot mistake an unavailable registry for "no canvases" (H-5).
+// Default is empty, so existing tests are unaffected.
+let failingQueryPrefixes = [];
+
+export function setKvsQueryFailure(prefixes) {
+  failingQueryPrefixes = Array.isArray(prefixes) ? prefixes : [];
+}
+
 function clone(value) {
   return value === undefined ? undefined : structuredClone(value);
 }
@@ -34,6 +43,7 @@ export function resetKvs() {
   stats.deletes = 0;
   stats.queries = {};
   failingKeyPrefixes = [];
+  failingQueryPrefixes = [];
 }
 
 export function kvsStats() {
@@ -123,6 +133,9 @@ export const kvs = {
       async getMany() {
         const prefix = condition && condition.type === 'beginsWith' ? condition.value : '(all)';
         stats.queries[prefix] = (stats.queries[prefix] || 0) + 1;
+        if (failingQueryPrefixes.some((failing) => String(prefix).startsWith(failing))) {
+          throw new Error('Injected KVS query failure.');
+        }
         const keys = [...store.keys()].filter((key) => matches(key, condition)).sort();
         const start = cursor ? keys.indexOf(cursor) + 1 : 0;
         const slice = keys.slice(start, start + limit);

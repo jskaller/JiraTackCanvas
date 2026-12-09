@@ -1,8 +1,8 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { kvsStats, resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
-import { resetApi, onPath, jsonResponse, unmatchedRequests } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { kvsStats, readKvs, resetKvs, setKvsQueryFailure } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetApi, onPath, jsonResponse, apiCalls, unmatchedRequests } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
 import { listCanvasesForUser } from './listCanvasesForUser.js';
 import { CREATE_CLAIMS, jiraIssue, pinMetadata, searchPage } from '../../../scripts/test-support/fixtures.mjs';
@@ -182,4 +182,42 @@ test('the launcher carries each canvas folder for grouping', async () => {
 
   assert.equal(result.ok, true);
   assert.equal(result.data.canvases[0].folder, 'Production -Nero');
+});
+
+/**
+ * H-5: a swallowed KVS query failure produced an empty registry, an empty
+ * stamped snapshot, and an empty launcher list. Fail closed and do not cache
+ * the empty result.
+ */
+test('a failed registry read fails the launcher without saving an empty snapshot', async () => {
+  await ensureCanvasRecord({ name: 'Registry canvas', seedKey: 'KAN-118' });
+  setKvsQueryFailure(['canvas:']);
+
+  const result = await listCanvasesForUser({}, CREATE_CLAIMS);
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'REGISTRY_UNAVAILABLE');
+  assert.match(result.error.message, /registry is unavailable/i);
+  assert.equal(result.data, undefined);
+  assert.equal(readKvs('canvasRegistryCache'), undefined, 'no snapshot saved on failure');
+  assert.ok(
+    !apiCalls().some((call) => call.path.includes('/rest/api/3/search/jql')),
+    'no Jira ticket scan on a failed registry read',
+  );
+});
+
+test('with no injected failure the launcher still lists the canvas', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Healthy canvas' });
+  setIssues([
+    jiraIssue({
+      key: 'TEST-41',
+      metadata: pinMetadata({ canvas: 'Healthy canvas', canvasId: record.key, url: 'https://example.com/' }),
+    }),
+  ]);
+
+  const result = await listCanvasesForUser({}, CREATE_CLAIMS);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.canvases.length, 1);
+  assert.equal(result.data.canvases[0].canvasKey, record.key);
 });

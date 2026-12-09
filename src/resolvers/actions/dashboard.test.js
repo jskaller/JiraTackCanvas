@@ -1,7 +1,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { kvsStats, readKvs, resetKvs, seedKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { kvsStats, readKvs, resetKvs, seedKvs, setKvsQueryFailure } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, jsonResponse, apiCalls } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { addCanvasFolder } from '../../lib/canvasFolders.js';
 import { ensureCanvasRecord, readCanvasRecord, setCanvasThumbnail } from '../../lib/canvasRegistry.js';
@@ -533,4 +533,68 @@ test('a zero-count summary keeps the target page for a new canvas', async () => 
   assert.equal(entry.urlCount, 1);
   assert.deepEqual(entry.urls, [{ url: 'https://example.com/new', ticketCount: 0 }]);
   assert.equal(entry.seedKey, 'KAN-149');
+});
+
+/**
+ * H-5: a swallowed KVS query failure made the aggregate paint "no canvases"
+ * and cache an empty summary that stayed warm for ten minutes. Fail closed.
+ */
+test('a failed registry read fails the aggregate instead of caching an empty summary', async () => {
+  await ensureCanvasRecord({ name: 'Registry canvas', seedKey: 'KAN-118' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-80',
+      metadata: pinMetadata({ canvas: 'Registry canvas', canvasId: 'KAN-118', url: 'https://example.com/' }),
+    }),
+  ]);
+  setKvsQueryFailure(['canvas:']);
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'REGISTRY_UNAVAILABLE');
+  assert.match(result.error.message, /registry is unavailable/i);
+  assert.equal(result.data, undefined, 'no empty summary is painted');
+  assert.equal(readKvs(`canvasSummary:${ADMIN_CONTEXT.accountId}`), undefined, 'no summary cache written');
+  assert.ok(
+    !apiCalls().some((call) => call.path.includes('/rest/api/3/search/jql')),
+    'no Jira ticket scan on a failed registry read',
+  );
+});
+
+test('a failed registry read on the preview rebuild path fails closed too', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Preview cache canvas' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-81',
+      metadata: pinMetadata({
+        canvas: 'Preview cache canvas',
+        canvasId: record.key,
+        url: 'https://example.com/',
+      }),
+    }),
+  ]);
+
+  const first = await dashboardAggregate(ADMIN_CONTEXT, {});
+  assert.equal(first.ok, true);
+  assert.ok(readKvs(`canvasSummary:${ADMIN_CONTEXT.accountId}`), 'a warm summary exists');
+  assert.ok(readKvs('canvasPreviewCache'), 'a preview cache exists');
+
+  // A preview write bumps the stamp, so this view rebuilds the preview map by
+  // reading the records instead of using the cached map.
+  await setCanvasThumbnail(record.key, THUMBNAIL);
+  const searchesBefore = apiCalls().filter((call) => call.path.includes('/search/jql')).length;
+  setKvsQueryFailure(['canvas:']);
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, {});
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'REGISTRY_UNAVAILABLE');
+  assert.match(result.error.message, /registry is unavailable/i);
+  assert.equal(result.data, undefined);
+  assert.equal(
+    apiCalls().filter((call) => call.path.includes('/search/jql')).length,
+    searchesBefore,
+    'no Jira rescan on the cached-summary path',
+  );
 });
