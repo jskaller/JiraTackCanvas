@@ -1390,7 +1390,7 @@ OPTIONS is answered by the handler with 204 (the platform may front it with 200)
 
 The body is the bundle with `__JIRATACK_SDK_VERSION__` already replaced (D13). CORS is required by the inline fallback (D31), not by the `<script src>` path, which is not a cross-origin `fetch`.
 
-**Enrollment contract (extension, D39).** The background reads `window.__jiratackConfig` (plus a truthy `window.__jiratackActiveCanvas`) from the tab's MAIN world on a toolbar click. A candidate is only stored when `pickEnrollConfig` accepts its shape (token non-empty, https `apiUrl`) **and** a real `exchangeToken` POST to the candidate's `apiUrl` returns `ok: true`. When a stored config exists, a candidate that differs (`apiUrl` or token) must win that exchange before it replaces anything; a failed exchange keeps the stored config. This is why the extension no longer depends on a pasted bookmark and why stale `apiUrl` values self-heal with one toolbar click.
+**Enrollment contract (extension, D39).** The background reads `window.__jiratackConfig` (plus a truthy `window.__jiratackActiveCanvas`) from the tab's MAIN world on a toolbar click. A candidate is only stored when `pickEnrollConfig` accepts its shape (token non-empty, https `apiUrl`, optional https `jiraBaseUrl`) **and** a real `exchangeToken` POST to the candidate's `apiUrl` returns `ok: true`. When a stored config exists, a candidate that differs (`apiUrl` or token) must win that exchange before it replaces anything; a failed exchange keeps the stored config. This is why the extension no longer depends on a pasted bookmark and why stale `apiUrl` values self-heal with one toolbar click. The stored config also carries `jiraBaseUrl` from the connect response; `loadProjects` uses only that host.
 
 **Bridge message shapes (D37, D40).** The page world posts to the isolated-world `bridge.js`, which validates and relays:
 
@@ -1426,6 +1426,8 @@ The body is the bundle with `__JIRATACK_SDK_VERSION__` already replaced (D13). C
   ← runtime: { ok, blocks: [{ label, issues: [{ word, suggestions }] }],
                checked, unknown, names } → page: spelling-result
 ```
+
+**Probe authorisation (C-3).** `overlay-state` (open), `link-check-request`, `asset-probe-request` and `projects-request` carry `probeToken` from `window.__jiratackProbeToken`, which the worker writes only into the bridge's ISOLATED world when it starts an overlay. The worker refuses these runtime messages unless the token matches the per-tab session value **and** the overlay is open; a page script cannot mint or read it. Link and asset probes use `credentials: 'omit'`. `jiratack-projects` ignores any page-supplied base URL and calls only the stored config's `jiraBaseUrl`.
 
 **Spelling transport (D51).** A language is registered once, before any text is checked: the page
 sends the pair in `dictionary-request` (`.aff` < 2.1 MB, `.dic` < 6.3 MB), the worker parses it in

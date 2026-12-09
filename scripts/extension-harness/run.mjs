@@ -130,6 +130,7 @@ async function main() {
       canvasId: 'universal',
       canvasName: 'Fixture canvas',
       sdkVersion,
+      jiraBaseUrl: 'https://example.atlassian.net',
       // background.js sets this; the harness calls init directly, so mirror it
       channel: 'extension',
       qaTools: true,
@@ -359,6 +360,20 @@ async function main() {
       await ext.evaluate(`chrome.scripting.executeScript({
         target: { tabId: ${tabId} },
         files: ['bridge.js'],
+      })`);
+
+      // The worker authorises probes with a per-overlay token held only in the
+      // isolated world. Mirror that setup: the harness injects the bridge and
+      // SDK directly instead of going through startOverlay().
+      const probeToken = `harness-probe-${tabId}`;
+      await ext.evaluate(`new Promise((resolve) => {
+        chrome.storage.session.set({ 'probeToken:${tabId}': ${JSON.stringify(probeToken)} }, function () {
+          chrome.scripting.executeScript({
+            target: { tabId: ${tabId} },
+            func: function (token) { window.__jiratackProbeToken = token; },
+            args: [${JSON.stringify(probeToken)}],
+          }, function () { void chrome.runtime.lastError; resolve('done'); });
+        });
       })`);
 
       await ext.evaluate(`chrome.scripting.executeScript({
@@ -883,6 +898,194 @@ async function main() {
           /2 broken/.test(String(qaLinks)) && /[2-9] pages/.test(String(qaLinks)),
           String(qaLinks),
         );
+
+        // --- C-3 regression (Step 2): the service worker must never act as a
+        // cookie-bearing fetch/probing oracle for an arbitrary web page. -----
+        // Drive the real page -> bridge -> worker chain from the page world and
+        // spy on self.fetch inside the worker. The test captures and restores
+        // the tab's overlay/token state so it is non-invasive, and it works
+        // both before and after the overlay-gate fix is applied.
+        {
+          const swTargets = await targets(chrome.port);
+          const swTarget = (swTargets || []).find(
+            (t) => t.type === 'service_worker' && String(t.url || '').indexOf('background.js') >= 0,
+          );
+          const sw = swTarget ? await connect(swTarget.webSocketDebuggerUrl) : null;
+
+          if (!sw) {
+            record('C-3: a service worker target is available to spy on', false, 'no service worker target');
+          } else {
+            // Capture original state so teardown restores it exactly (the harness
+            // or a future gate fix may already have the overlay flag set).
+            const before = JSON.parse(await ext.evaluate(`(async () => {
+              const flag = await chrome.storage.session.get('overlay:${tabId}');
+              const token = await new Promise((resolve) => {
+                chrome.scripting.executeScript({
+                  target: { tabId: ${tabId} },
+                  func: function () { return window.__jiratackProbeToken || ''; },
+                }, function (r) { void chrome.runtime.lastError; resolve((r && r[0] && r[0].result) || ''); });
+              });
+              return JSON.stringify({ overlayFlag: Boolean(flag['overlay:${tabId}']), token: token });
+            })()`));
+
+            // Record every fetch with its credentials; a passive observer also
+            // captures the relayed probe messages. Test-only URLs are answered
+            // with a synthetic Response so the (timeout-less) pinned project
+            // fetch never touches the real network. Everything else delegates.
+            await sw.evaluate(`(() => {
+              self.__jtC3FetchCalls = [];
+              self.__jtC3ProbeMsgs = [];
+              if (!self.__jtC3SpyInstalled) {
+                self.__jtC3SpyInstalled = true;
+                self.__jtC3OriginalFetch = self.fetch;
+                self.fetch = function (input, init) {
+                  try {
+                    const url = typeof input === 'string' ? input : (input && input.url) || String(input);
+                    self.__jtC3FetchCalls.push({ url: String(url), credentials: (init && init.credentials) || '' });
+                    if (/attacker\\.invalid|example\\.atlassian\\.net|example\\.com\\/c3/.test(String(url))) {
+                      return Promise.resolve(new Response('{"values":[]}', {
+                        status: 200, headers: { 'content-type': 'application/json' },
+                      }));
+                    }
+                  } catch (e) {}
+                  return self.__jtC3OriginalFetch.apply(self, arguments);
+                };
+                self.__jtC3MsgListener = function (message) {
+                  try {
+                    if (message && (message.type === 'jiratack-link-check'
+                      || message.type === 'jiratack-projects' || message.type === 'jiratack-asset-check')) {
+                      self.__jtC3ProbeMsgs.push({
+                        type: message.type,
+                        probeToken: typeof message.probeToken === 'string' ? message.probeToken : '(absent)',
+                        jiraBaseUrl: typeof message.jiraBaseUrl === 'string' ? message.jiraBaseUrl : '(absent)',
+                      });
+                    }
+                  } catch (e) {}
+                };
+                chrome.runtime.onMessage.addListener(self.__jtC3MsgListener);
+              }
+            })()`);
+
+            const postRequest = async (type, extra, resultType) => page.evaluate(`new Promise((resolve) => {
+              const requestId = 'c3req-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+              let settled = false;
+              const finish = (value) => {
+                if (settled) return;
+                settled = true;
+                window.removeEventListener('message', handler);
+                resolve(JSON.stringify(value));
+              };
+              const handler = (event) => {
+                if (event.source !== window) return;
+                const d = event.data;
+                if (!d || d.source !== 'jiratack' || d.type !== ${JSON.stringify(resultType)} || d.requestId !== requestId) return;
+                finish(d.result);
+              };
+              window.addEventListener('message', handler);
+              window.postMessage(Object.assign({ source: 'jiratack', type: ${JSON.stringify(type)}, requestId: requestId }, ${JSON.stringify(extra)}), '*');
+              setTimeout(() => finish({ ok: null, reason: 'timeout' }), 4000);
+            })`);
+            const fetchCalls = async () => JSON.parse(await sw.evaluate('JSON.stringify(self.__jtC3FetchCalls || [])'));
+            const probeMsgs = async () => JSON.parse(await sw.evaluate('JSON.stringify(self.__jtC3ProbeMsgs || [])'));
+            const resetSpies = async () => { await sw.evaluate('self.__jtC3FetchCalls = []; self.__jtC3ProbeMsgs = [];'); };
+            const setIsolatedToken = async (value) => ext.evaluate(`new Promise((resolve) => {
+              chrome.scripting.executeScript({
+                target: { tabId: ${tabId} },
+                func: function (v) { if (v === null) delete window.__jiratackProbeToken; else window.__jiratackProbeToken = v; },
+                args: [${JSON.stringify(value)}],
+              }, function () { void chrome.runtime.lastError; resolve('done'); });
+            })`);
+            const setOverlayFlag = async (present) => ext.evaluate(`new Promise((resolve) => {
+              const key = 'overlay:${tabId}';
+              if (${JSON.stringify(present)}) {
+                const p = {}; p[key] = true;
+                chrome.storage.session.set(p, function () { void chrome.runtime.lastError; resolve('done'); });
+              } else {
+                chrome.storage.session.remove([key], function () { void chrome.runtime.lastError; resolve('done'); });
+              }
+            })`);
+
+            // (a) Unauthorised page probe: clear the isolated-world token and
+            // ask the worker to probe an attacker URL from the page world.
+            await resetSpies();
+            await setIsolatedToken(null);
+            const unauthResult = JSON.parse(await postRequest('link-check-request', {
+              links: ['https://attacker.invalid/c3-probe'], baseHost: '', depth: 0,
+            }, 'link-check-result'));
+            const unauthCalls = await fetchCalls();
+            const unauthMsgs = await probeMsgs();
+            record(
+              'C-3 (a): the bridge relays an empty probeToken for an unauthorised probe',
+              unauthMsgs.some((m) => m.type === 'jiratack-link-check' && m.probeToken === ''),
+              JSON.stringify(unauthMsgs),
+            );
+            record(
+              'C-3 (a): the worker refuses the unauthorised probe',
+              Boolean(unauthResult) && unauthResult.ok === false,
+              JSON.stringify(unauthResult),
+            );
+            record(
+              'C-3 (a): no fetch is made to the attacker URL',
+              !unauthCalls.some((c) => /attacker\.invalid/.test(c.url)),
+              JSON.stringify(unauthCalls.filter((c) => /attacker\.invalid/.test(c.url))),
+            );
+
+            // Restore the valid token and make the overlay gate satisfiable for
+            // the legitimate-path checks below (captured state restored at end).
+            await setIsolatedToken(before.token);
+            await setOverlayFlag(true);
+
+            // (b) A page-supplied jiraBaseUrl must not steer the project fetch
+            // to the attacker host: loadProjects pins the stored base URL.
+            await resetSpies();
+            const projectsResult = JSON.parse(await postRequest('projects-request', {
+              jiraBaseUrl: 'https://attacker.invalid',
+            }, 'projects-result'));
+            const projectsCalls = await fetchCalls();
+            const projectsMsgs = await probeMsgs();
+            record(
+              'C-3 (b): the bridge does not forward a page-supplied jiraBaseUrl',
+              projectsMsgs.filter((m) => m.type === 'jiratack-projects').every((m) => m.jiraBaseUrl === '(absent)'),
+              JSON.stringify(projectsMsgs),
+            );
+            record(
+              'C-3 (b): no project fetch goes to the attacker host',
+              !projectsCalls.some((c) => /attacker\.invalid/.test(c.url)),
+              JSON.stringify(projectsCalls.filter((c) => /attacker\.invalid/.test(c.url))),
+            );
+            record(
+              'C-3 (b): the project fetch uses the stored Jira base URL',
+              projectsCalls.some((c) => /example\.atlassian\.net\/rest\/api\/3\/project\/search/.test(c.url)),
+              JSON.stringify(projectsCalls.map((c) => c.url)) + ' result:' + JSON.stringify(projectsResult && projectsResult.ok),
+            );
+
+            // (c) A legitimate link probe must not carry the browser's cookies.
+            await resetSpies();
+            await postRequest('link-check-request', {
+              links: ['https://example.com/c3-legit'], baseHost: '', depth: 0,
+            }, 'link-check-result');
+            const probeCalls = (await fetchCalls()).filter((c) => /example\.com\/c3/.test(c.url));
+            record(
+              'C-3 (c): the legitimate probe actually ran in the worker',
+              probeCalls.length > 0,
+              JSON.stringify(probeCalls),
+            );
+            record(
+              'C-3 (c): every probe fetch uses credentials omit (not include)',
+              probeCalls.length > 0 && probeCalls.every((c) => c.credentials === 'omit'),
+              JSON.stringify(probeCalls),
+            );
+
+            // Teardown: restore captured tab state and the SW spy.
+            await setOverlayFlag(before.overlayFlag);
+            await setIsolatedToken(before.token);
+            await sw.evaluate(`(() => {
+              try { if (self.__jtC3OriginalFetch) self.fetch = self.__jtC3OriginalFetch; } catch (e) {}
+              try { if (self.__jtC3MsgListener) chrome.runtime.onMessage.removeListener(self.__jtC3MsgListener); } catch (e) {}
+            })()`);
+            sw.close();
+          }
+        }
 
         // One severity is one list, so the chips would only repeat the count
         // ("All (4)  Warnings (4)"): they stay hidden (D86).

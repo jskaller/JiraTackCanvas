@@ -49,10 +49,11 @@ function pickEnrollConfig(candidate) {
   if (!candidate || typeof candidate !== 'object') return null;
   var out = {};
   var keys = ['token', 'apiUrl', 'sdkUrl', 'canvasId', 'canvasName', 'sdkVersion',
-    'resumeCanvasId', 'resumeCanvasName'];
+    'jiraBaseUrl', 'resumeCanvasId', 'resumeCanvasName'];
   for (var i = 0; i < keys.length; i++) {
     if (typeof candidate[keys[i]] === 'string') out[keys[i]] = candidate[keys[i]];
   }
+  if (out.jiraBaseUrl && !/^https:\/\//i.test(out.jiraBaseUrl)) delete out.jiraBaseUrl;
   if (!out.token || !out.apiUrl || !/^https:\/\//i.test(out.apiUrl)) return null;
   return out;
 }
@@ -170,6 +171,7 @@ function connectExtension(message, sendResponse) {
       canvasId: 'universal',
       canvasName: 'JiraTack',
       sdkVersion: data.currentSdkVersion || '',
+      jiraBaseUrl: data.jiraBaseUrl || '',
       accountId: data.accountId || null,
       displayName: data.displayName || null,
       connectedVia: 'extension_login',
@@ -214,7 +216,7 @@ function probeOnce(url, method) {
     fetch(url, {
       method: method,
       redirect: 'follow',
-      credentials: 'include',
+      credentials: 'omit',
       signal: controller.signal,
     }).then(function (response) {
       clearTimeout(timer);
@@ -320,7 +322,7 @@ async function fetchPage(url) {
     var response = await fetch(url, {
       method: 'GET',
       redirect: 'follow',
-      credentials: 'include',
+      credentials: 'omit',
       signal: controller.signal,
     });
     clearTimeout(timer);
@@ -441,7 +443,7 @@ async function probeAsset(url) {
     var head = await fetch(url, {
       method: 'HEAD',
       redirect: 'follow',
-      credentials: 'include',
+      credentials: 'omit',
       signal: controller.signal,
     });
     clearTimeout(timer);
@@ -458,7 +460,7 @@ async function probeAsset(url) {
           method: 'GET',
           headers: { Range: 'bytes=0-0' },
           redirect: 'follow',
-          credentials: 'include',
+          credentials: 'omit',
           signal: rangeController.signal,
         });
         clearTimeout(rangeTimer);
@@ -897,6 +899,8 @@ function isActive(tabId, cb) {
 
 function closeOverlay(tabId) {
   delete carryOverlay[tabId];
+  clearProbeToken(tabId);
+  setOverlayOpen(tabId, false);
   chrome.scripting.executeScript({
     target: { tabId: tabId },
     world: 'MAIN',
@@ -1088,24 +1092,36 @@ function injectBridge(tabId, cb) {
 }
 
 function startOverlayWithConfig(tabId, config, resume) {
-  // The bridge is isolated-world on purpose: the SDK cannot call chrome APIs.
-  injectBridge(tabId, function (ready) {
-    if (!ready) {
-      // One retry covers the page replacing its document mid-injection. If
-      // even that fails, say so: an overlay without a bridge looks fine and
-      // then hangs every request that needs the extension.
-      setTimeout(function () {
-        injectBridge(tabId, function (retried) {
-          if (retried) {
-            injectOverlaySdk(tabId, config, resume);
-            return;
-          }
-          console.warn('[JiraTack] overlay not injected: the bridge could not be placed in tab', tabId);
+  // Mint a per-overlay token before the bridge can relay any probe. It lives
+  // only in the isolated world, so a page script cannot authorise itself.
+  var token = makeProbeToken();
+  setProbeToken(tabId, token, function () {
+    injectBridge(tabId, function (ready) {
+      if (!ready) {
+        // One retry covers the page replacing its document mid-injection. If
+        // even that fails, say so: an overlay without a bridge looks fine and
+        // then hangs every request that needs the extension.
+        setTimeout(function () {
+          injectBridge(tabId, function (retried) {
+            if (retried) {
+              authorizeBridge(tabId, token, function () {
+                setOverlayOpen(tabId, true, function () {
+                  injectOverlaySdk(tabId, config, resume);
+                });
+              });
+              return;
+            }
+            console.warn('[JiraTack] overlay not injected: the bridge could not be placed in tab', tabId);
+          });
+        }, 250);
+        return;
+      }
+      authorizeBridge(tabId, token, function () {
+        setOverlayOpen(tabId, true, function () {
+          injectOverlaySdk(tabId, config, resume);
         });
-      }, 250);
-      return;
-    }
-    injectOverlaySdk(tabId, config, resume);
+      });
+    });
   });
 }
 
@@ -1203,7 +1219,7 @@ function sanitizeTabConfig(candidate) {
   if (!candidate || typeof candidate !== 'object') return null;
   var out = {};
   var keys = ['token', 'apiUrl', 'sdkUrl', 'canvasId', 'canvasName', 'sdkVersion',
-    'resumeCanvasId', 'resumeCanvasName'];
+    'jiraBaseUrl', 'resumeCanvasId', 'resumeCanvasName'];
   for (var i = 0; i < keys.length; i++) {
     if (typeof candidate[keys[i]] === 'string') out[keys[i]] = candidate[keys[i]];
   }
@@ -1259,6 +1275,99 @@ function setOverlayOpen(tabId, open, cb) {
   }
 }
 
+function probeTokenKey(tabId) {
+  return 'probeToken:' + tabId;
+}
+
+function makeProbeToken() {
+  return 'probe-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+}
+
+function setProbeToken(tabId, token, cb) {
+  if (!chrome.storage || !chrome.storage.session) {
+    if (cb) cb();
+    return;
+  }
+  var key = probeTokenKey(tabId);
+  var done = function () { void chrome.runtime.lastError; if (cb) cb(); };
+  if (token) {
+    var payload = {};
+    payload[key] = token;
+    chrome.storage.session.set(payload, done);
+  } else {
+    chrome.storage.session.remove(key, done);
+  }
+}
+
+function clearProbeToken(tabId, cb) {
+  if (chrome.scripting && chrome.scripting.executeScript) {
+    try {
+      chrome.scripting.executeScript({
+        target: { tabId: tabId },
+        func: function () { delete window.__jiratackProbeToken; },
+      }, function () { void chrome.runtime.lastError; });
+    } catch (e) {
+      // The tab may already be gone.
+    }
+  }
+  setProbeToken(tabId, null, cb);
+}
+
+function authorizeBridge(tabId, token, cb) {
+  if (!chrome.scripting || !chrome.scripting.executeScript) {
+    if (cb) cb();
+    return;
+  }
+  try {
+    chrome.scripting.executeScript({
+      target: { tabId: tabId },
+      // Isolated world: page scripts cannot read or set this token. Only the
+      // worker can authorise the bridge to relay probe requests.
+      func: function (value) { window.__jiratackProbeToken = value; },
+      args: [token],
+    }, function () { void chrome.runtime.lastError; if (cb) cb(); });
+  } catch (e) {
+    if (cb) cb();
+  }
+}
+
+function probeTokenMatches(tabId, token, cb) {
+  if (!chrome.storage || !chrome.storage.session || !token) {
+    cb(false);
+    return;
+  }
+  chrome.storage.session.get([probeTokenKey(tabId)], function (stored) {
+    void chrome.runtime.lastError;
+    cb(Boolean(stored && stored[probeTokenKey(tabId)] === token));
+  });
+}
+
+function withProbeToken(sender, message, sendResponse, run) {
+  if (!sender || !sender.tab || typeof sender.tab.id !== 'number') {
+    sendResponse({ ok: false, error: 'No active JiraTack overlay in this tab.' });
+    return;
+  }
+  probeTokenMatches(sender.tab.id, message.probeToken, function (tokenOk) {
+    if (!tokenOk) {
+      sendResponse({ ok: false, error: 'No active JiraTack overlay in this tab.' });
+      return;
+    }
+    run();
+  });
+}
+
+function withProbeGate(sender, message, sendResponse, run) {
+  withProbeToken(sender, message, sendResponse, function () {
+    isOverlayOpen(sender.tab.id, function (open) {
+      if (!open) {
+        sendResponse({ ok: false, error: 'No active JiraTack overlay in this tab.' });
+        return;
+      }
+      run();
+    });
+  });
+}
+
 function isOverlayOpen(tabId, cb) {
   if (!chrome.storage || !chrome.storage.session) {
     cb(false);
@@ -1275,7 +1384,7 @@ chrome.tabs.onRemoved.addListener(function (tabId) {
   delete previousWidths[tabId];
   if (chrome.storage && chrome.storage.session) {
     chrome.storage.session.remove(
-      ['qaPanel:' + tabId, overlayKey(tabId), tabConfigKey(tabId)],
+      ['qaPanel:' + tabId, overlayKey(tabId), tabConfigKey(tabId), probeTokenKey(tabId)],
       function () { void chrome.runtime.lastError; },
     );
   }
@@ -1319,31 +1428,35 @@ chrome.tabs.onUpdated.addListener(function (tabId, changeInfo) {
  * identity and the token's project list is a snapshot from connection time.
  * `action=create` is the set Jira itself would offer when creating an issue.
  */
-function loadProjects(jiraBaseUrl, sendResponse) {
-  var base = typeof jiraBaseUrl === 'string' ? jiraBaseUrl.replace(/\/+$/, '') : '';
-  if (!/^https:\/\/[a-z0-9.-]+/i.test(base)) {
-    sendResponse({ ok: false, reason: 'No Jira base URL.' });
-    return;
-  }
-  var url = base + '/rest/api/3/project/search?action=create&maxResults=1000';
-  fetch(url, {
-    credentials: 'include',
-    headers: { Accept: 'application/json' },
-  })
-    .then(function (response) {
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      return response.json();
+function loadProjects(sendResponse) {
+  withConfig(function (stored) {
+    var base = stored && typeof stored.jiraBaseUrl === 'string'
+      ? stored.jiraBaseUrl.replace(/\/+$/, '')
+      : '';
+    if (!/^https:\/\/[a-z0-9.-]+/i.test(base)) {
+      sendResponse({ ok: false, reason: 'No Jira base URL.' });
+      return;
+    }
+    var url = base + '/rest/api/3/project/search?action=create&maxResults=1000';
+    fetch(url, {
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
     })
-    .then(function (data) {
-      var values = (data && data.values) || [];
-      var projects = values
-        .map(function (project) { return project && project.key; })
-        .filter(function (key) { return typeof key === 'string' && key.length > 0; });
-      sendResponse({ ok: true, projects: projects });
-    })
-    .catch(function (error) {
-      sendResponse({ ok: false, reason: error && error.message ? error.message : 'Project list failed.' });
-    });
+      .then(function (response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+      })
+      .then(function (data) {
+        var values = (data && data.values) || [];
+        var projects = values
+          .map(function (project) { return project && project.key; })
+          .filter(function (key) { return typeof key === 'string' && key.length > 0; });
+        sendResponse({ ok: true, projects: projects });
+      })
+      .catch(function (error) {
+        sendResponse({ ok: false, reason: error && error.message ? error.message : 'Project list failed.' });
+      });
+  });
 }
 
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
@@ -1370,12 +1483,16 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   if (message.type === 'jiratack-projects') {
-    loadProjects(message.jiraBaseUrl, sendResponse);
+    withProbeGate(sender, message, sendResponse, function () {
+      loadProjects(sendResponse);
+    });
     return true;
   }
 
   if (message.type === 'jiratack-link-check') {
-    checkLinks(message, sendResponse);
+    withProbeGate(sender, message, sendResponse, function () {
+      checkLinks(message, sendResponse);
+    });
     return true;
   }
 
@@ -1396,11 +1513,20 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
 
   if (message.type === 'jiratack-overlay-state' && sender && sender.tab) {
     if (message.open === true) {
-      rememberTabConfig(sender.tab.id, message.config, message.selectedCanvas, message.selectedCanvasName);
-    } else {
-      rememberTabConfig(sender.tab.id, null);
+      withProbeToken(sender, message, sendResponse, function () {
+        rememberTabConfig(sender.tab.id, message.config, message.selectedCanvas, message.selectedCanvasName);
+        setOverlayOpen(sender.tab.id, true, function () {
+          sendResponse({ ok: true });
+        });
+      });
+      return true;
     }
-    setOverlayOpen(sender.tab.id, message.open === true, function () {
+    // The token belongs to the overlay the worker authorised for this tab, not
+    // to one SDK close/re-init cycle: the SDK tears down and re-inits in place
+    // (and on resume), so only an explicit toolbar close or tab removal clears
+    // it. Clearing here would strand the next overlay-state open message.
+    rememberTabConfig(sender.tab.id, null);
+    setOverlayOpen(sender.tab.id, false, function () {
       sendResponse({ ok: true });
     });
     return true;
@@ -1433,7 +1559,9 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   if (message.type === 'jiratack-asset-check') {
-    checkAssets(message.urls, sendResponse);
+    withProbeGate(sender, message, sendResponse, function () {
+      checkAssets(message.urls, sendResponse);
+    });
     return true;
   }
 

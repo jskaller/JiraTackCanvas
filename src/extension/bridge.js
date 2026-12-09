@@ -133,7 +133,7 @@ window.addEventListener('message', function (event) {
     try {
       chrome.runtime.sendMessage({
         type: 'jiratack-projects',
-        jiraBaseUrl: typeof data.jiraBaseUrl === 'string' ? data.jiraBaseUrl : '',
+        probeToken: window.__jiratackProbeToken || '',
       }, function (response) {
         void chrome.runtime.lastError;
         window.postMessage({
@@ -165,6 +165,7 @@ window.addEventListener('message', function (event) {
     try {
       chrome.runtime.sendMessage({
         type: 'jiratack-link-check',
+        probeToken: window.__jiratackProbeToken || '',
         urls: urls,
         baseHost: typeof data.baseHost === 'string' ? data.baseHost : '',
         depth: Number(data.depth) || 0,
@@ -290,6 +291,7 @@ window.addEventListener('message', function (event) {
     try {
       chrome.runtime.sendMessage({
         type: 'jiratack-asset-check',
+        probeToken: window.__jiratackProbeToken || '',
         urls: data.urls,
       }, function (response) {
         void chrome.runtime.lastError;
@@ -335,6 +337,7 @@ window.addEventListener('message', function (event) {
     try {
       chrome.runtime.sendMessage({
         type: 'jiratack-overlay-state',
+        probeToken: window.__jiratackProbeToken || '',
         open: data.open === true,
         // The page's own config: the canvas it was opened with, which is the
         // one the reviewer expects to see again after a navigation.
