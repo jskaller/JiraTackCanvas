@@ -28,7 +28,12 @@ export async function listCanvasesForUser(payload, claims) {
   // caps — so it is served from a stamped snapshot when one is valid.
   let registry = await loadRegistrySnapshot();
   if (!registry) {
-    const freshRecords = await loadCanvasRecords();
+    let freshRecords;
+    try {
+      freshRecords = await loadCanvasRecords();
+    } catch (e) {
+      return errorResult('REGISTRY_UNAVAILABLE', 'The canvas registry is unavailable; try again in a moment.');
+    }
     registry = { records: freshRecords };
     await saveRegistrySnapshot(freshRecords);
   }

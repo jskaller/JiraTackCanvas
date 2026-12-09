@@ -613,6 +613,9 @@ Used by the personal bookmarklet's launcher. The registry it groups against is r
 `canvasRegistryStamp` rebuilds it once from `loadCanvasRecords`. Stamps are unique per write
 (timestamp plus random suffix), so two writes in one millisecond cannot leave a stale list.
 Guests get their canvas list from the JWT instead.
+A failed `loadCanvasRecords` read is **not** an empty registry: the action returns
+`REGISTRY_UNAVAILABLE` (503) and no snapshot is saved, so the launcher reports that the registry
+is unavailable rather than showing no canvases (Part 9, D42).
 
 ### 3.9 `createCanvas` — admin only (D21)
 
@@ -1075,6 +1078,7 @@ CanvasSummary: { canvasName, ticketCount, openCount, urlCount,
 - `meter` (D47) counts **distinct identities** with a heartbeat inside a 20-minute window: `user:<accountId>` and `guest:<bindingId>` (the person-level HMAC of their email, falling back to the per-invitation `guestId` on legacy invites). The count is cached for 60 seconds (`dashboardMeterCache`); `unavailable: true` means the scan failed — the UI must not render that as zero. **No ceiling is enforced anywhere.**
 - **Cache (D95).** The per-account summary lives in `canvasSummary:<accountId>` for **10 minutes**. A request without `refresh` may return a stored summary; if it is older than the TTL and `allowStale` is true, it is returned with `stale: true` and the client asks again with `refresh: true` after painting. `cachedAt` is when the summary was computed. A cached summary whose `configVersion` or `qaPackEnabled` no longer matches the installation is discarded. Cache writes larger than 220,000 characters are logged, not silently swallowed.
 - **Patches, not invalidation.** Create inserts the new zero-count summary; rename patches the label; archive flips `archived`; delete removes the entry. QA terms/language/packs/style-guide/preview writes do not touch the list cache. `dashboardCreateProjects:<account>:<configVersion>` is cached for an hour; `jiraBaseUrlCache` for a day.
+- **Registry failure is a distinct state.** `loadCanvasRecords` throws when the KVS query fails. `dashboardAggregate` returns `REGISTRY_UNAVAILABLE` (503) instead of an empty `canvases` list — both when computing the aggregate and when rebuilding the preview map from the records (Part 9, D42).
 
 ### 4.2b `canvasTickets`
 
@@ -1781,6 +1785,7 @@ Rules:
 | `PROJECT_DISABLED` | 422 | JiraTack disabled for the target project | Inline error on the project selector |
 | `VALIDATION_ERROR` | 422 | Invalid input, expired upload, or Jira rejected the payload | Inline field errors plus Jira's messages |
 | `UPGRADE_REQUIRED` | 403 | The QA pack is not enabled for this installation (`qaAvailable` claim false) | Hide the QA surface; never a silent failure |
+| `REGISTRY_UNAVAILABLE` | 503 | The canvas registry (`canvas:*` KVS query) could not be read | Dashboard banner / launcher error: "The canvas registry is unavailable; try again in a moment." Never an empty canvas list |
 | `INTERNAL` | 500 | Unexpected server failure | Toast "Something went wrong — try again." plus a `[JiraTack]` log line |
 
 ---

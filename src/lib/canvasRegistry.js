@@ -385,22 +385,22 @@ export async function deleteCanvasRecord(key) {
   }
 }
 
-/** All records, one paged query. */
+/**
+ * All records, one paged query. A failed read throws: an empty map is not
+ * "no canvases", and consumers must say the registry is unavailable instead of
+ * showing a list where every ticket looks unattributable.
+ */
 export async function loadCanvasRecords({ max = 2000 } = {}) {
   const map = new Map();
-  try {
-    const entries = await kvsQueryAll(RECORD_PREFIX, { max, pageSize: 50 });
-    entries.forEach((row) => {
-      const record = row && row.value;
-      if (!record || !record.key) return;
-      map.set(record.key, {
-        ...record,
-        names: Array.isArray(record.names) ? record.names : [record.name],
-      });
+  const entries = await kvsQueryAll(RECORD_PREFIX, { max, pageSize: 50 });
+  entries.forEach((row) => {
+    const record = row && row.value;
+    if (!record || !record.key) return;
+    map.set(record.key, {
+      ...record,
+      names: Array.isArray(record.names) ? record.names : [record.name],
     });
-  } catch (e) {
-    // An unavailable registry degrades to the ticket scan below.
-  }
+  });
   return map;
 }
 

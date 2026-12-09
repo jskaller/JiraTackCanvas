@@ -197,7 +197,12 @@ async function computeAggregate(context) {
   // Identity is the key on the ticket (`pin.canvasId`). A ticket without one is
   // not attributable and is ignored; nothing is resolved by display name.
   const recordsStarted = Date.now();
-  const records = await loadCanvasRecords();
+  let records;
+  try {
+    records = await loadCanvasRecords();
+  } catch (e) {
+    return errorResult('REGISTRY_UNAVAILABLE', 'The canvas registry is unavailable; try again in a moment.');
+  }
   const recordsMs = Date.now() - recordsStarted;
   const isAdmin = await computeIsAdmin(context);
 
@@ -606,7 +611,12 @@ export async function dashboardAggregate(context, payload) {
     if (cachedPreviews && cachedPreviews.stamp === stamp) {
       previews = cachedPreviews.previews;
     } else {
-      const records = await loadCanvasRecords();
+      let records;
+      try {
+        records = await loadCanvasRecords();
+      } catch (e) {
+        return errorResult('REGISTRY_UNAVAILABLE', 'The canvas registry is unavailable; try again in a moment.');
+      }
       previews = {};
       for (const [recordKey, record] of records) {
         if (record.thumbnailVersion === 2 && record.thumbnail) previews[recordKey] = record.thumbnail;
