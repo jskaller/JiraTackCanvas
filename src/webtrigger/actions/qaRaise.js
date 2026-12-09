@@ -169,9 +169,13 @@ async function userCanCreateIn(projectKey, accountId) {
 }
 
 export async function projectIsAllowed(projectKey, claims) {
-  const listed = Array.isArray(claims.permittedProjects) && claims.permittedProjects.length > 0;
-  if (!listed) return true;
-  if (claims.permittedProjects.includes(projectKey)) return true;
+  const permitted = claims && claims.permittedProjects;
+  if (permitted === '*') return true;
+  // A token minted without the claim is not an unrestricted token. Fail closed.
+  if (!Array.isArray(permitted)) return false;
+  if (permitted.includes(projectKey)) return true;
+  // An empty snapshot is not an allow-all; it goes through the live Jira check
+  // below, just like a project missing from a non-empty snapshot.
   if (claims.scope === 'view') return false;
 
   const allowed = await userCanCreateIn(projectKey, claims.sub);

@@ -604,7 +604,7 @@ Jira 400/422 is mapped to `VALIDATION_ERROR` with Jira's `errorMessages` and `er
 
 - `getStyleGuide` — the canvas's configured style tokens, if any.
 
-- `qaRaiseGroup` — creates the master QA task and its per-tool subtasks from the kept findings.
+- `qaRaiseGroup` — creates the master QA task and its per-tool subtasks from the kept findings. The destination project must be in the session's `permittedProjects` claim or pass a live `CREATE_ISSUES` check; an empty snapshot uses the live check and a missing claim is refused (CONTRACTS §3.14).
 
 - `qaGetDecisions` / `qaSaveDecisions` — the reviewer's own Keep/Stet triage for one canvas+page+tool. **Per reviewer, never shared:** the store is keyed by the calling account, so decisions follow a person between browsers and a second reviewer sees nothing of the first. The ticket is the shared audit trail. Gated on `qaAvailable`; guests refused. See CONTRACTS §3.12 for the shape and the key.
 
