@@ -399,6 +399,10 @@ export async function exchangeLoginCode(payload, request) {
     permittedProjects = [];
   }
 
+  // The resolver stamps the intended scope on the code record; fail closed to
+  // view-only when it is absent, rather than granting create (H-2).
+  const scope = record.scope === 'create' ? 'create' : 'view';
+
   const token = crypto.randomBytes(32).toString('hex');
   const issuedAt = Date.now();
   const expiresAt = issuedAt + USER_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000;
@@ -407,7 +411,7 @@ export async function exchangeLoginCode(payload, request) {
     await kvsSet(`userTokens:${token}`, {
       userId: String(record.accountId || ''),
       installationId: String(record.installationId || ''),
-      scope: 'create',
+      scope,
       isAdmin: record.isAdmin === true,
       issuedAt,
       expiresAt,

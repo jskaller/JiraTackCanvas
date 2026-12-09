@@ -287,9 +287,9 @@ Success:  { token, accountId, isAdmin, permittedProjects, permittedCanvasKeys,
 ```
 
 - `code` is 32 random bytes as 64 lowercase hex characters. Anything else → `TOKEN_INVALID` without a store read.
-- The record is `extensionLoginCodes:<code>` → `{ accountId, installationId, isAdmin, permittedProjectsJson, issuedAt, expiresAt }`, written by `createExtensionLogin` (§4.7b) with a 10-minute KVS TTL and a 120-second `expiresAt`.
+- The record is `extensionLoginCodes:<code>` → `{ accountId, installationId, isAdmin, permittedProjectsJson, scope, issuedAt, expiresAt }`, written by `createExtensionLogin` (§4.7b) with a 10-minute KVS TTL and a 120-second `expiresAt`. `scope` is the intended token scope, stamped at issuance.
 - **Single use:** the record is deleted before the token is minted. A second exchange → `TOKEN_INVALID`; an expired record → `TOKEN_EXPIRED`.
-- The returned `token` is an ordinary personal token: `userTokens:<token>` with `scope: "create"`, `permittedCanvasKeysJson: "\"all\""`, `issuedVia: "extension_login"`, TTL 90 days. Nothing downstream distinguishes it from a token minted by `generateUserToken`, so the SDK exchange path is unchanged.
+- The returned `token` is an ordinary personal token: `userTokens:<token>` with the `scope` stamped on the code record (fail closed to `view` when absent), `permittedCanvasKeysJson: "\"all\""`, `issuedVia: "extension_login"`, TTL 90 days. Nothing downstream distinguishes it from a token minted by `generateUserToken`, so the SDK exchange path is unchanged.
 - `isAdmin` and the permitted projects are copied from the code record, which the resolver filled from the real Jira context — never from the client.
 
 Errors: `TOKEN_INVALID`, `TOKEN_EXPIRED`, `INTERNAL`.
@@ -1213,12 +1213,14 @@ createExtensionLogin(context) → { ok, data: { code, apiUrl, sdkUrl, sdkVersion
 
 1. Requires a signed-in user (`context.accountId || context.userId`); otherwise `BAD_REQUEST`.
 2. `trackLicensedUser(context)` records the seat when present (best-effort).
-3. `isAdmin` via `isJiraAdmin(context)` — resolved at issuance (D21), never read from the client.
-4. `permittedProjects` via `computePermittedProjects(mode, null)`.
-5. Writes `extensionLoginCodes:<code>` (see §3.1b) with a 10-minute KVS TTL and a 120-second `expiresAt`.
-6. Returns the code plus `apiUrl`/`sdkUrl`, so the extension never needs a pasted link to learn its endpoints.
+3. **Seat gate:** `userAccess.hasAccess === false` → `LICENSE_INACTIVE`, no code written (H-2).
+4. `scope` = `create`, the only scope this issuer may grant.
+5. `isAdmin` via `isJiraAdmin(context)` — resolved at issuance (D21), never read from the client.
+6. `permittedProjects` via `computePermittedProjects(mode, null)`.
+7. Writes `extensionLoginCodes:<code>` (see §3.1b) including `scope`, with a 10-minute KVS TTL and a 120-second `expiresAt`.
+8. Returns the code plus `apiUrl`/`sdkUrl`, so the extension never needs a pasted link to learn its endpoints.
 
-No seat is required to call it: a user without a JiraTack seat still needs a working connection to be told that their seat is inactive.
+A seat is required: an unlicensed user cannot obtain a login code that would exchange for a 90-day create token.
 
 ### 4.8 `deleteCanvas` / `archiveCanvas`
 

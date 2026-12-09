@@ -1,7 +1,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs, seedKvs, readKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetKvs, seedKvs, readKvs, kvsKeys } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, jsonResponse, unmatchedRequests } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import {
   ensureCanvasRecord,
@@ -15,6 +15,7 @@ import {
   archiveCanvas,
   assignCanvasFolder,
   clearCanvasPreview,
+  createExtensionLogin,
   deleteCanvas,
   generateUserToken,
   getCanvasConfig,
@@ -393,6 +394,42 @@ test('installing a dictionary is admin-only and rejects an unknown code', async 
   const unknown = await setQaInstalledLanguages(ADMIN_CONTEXT, { languages: ['zz'] });
   assert.equal(unknown.ok, false);
   assert.equal(unknown.error.code, 'BAD_REQUEST');
+});
+
+/**
+ * H-2: extension login is a token issuer, so it must be seat-gated. An
+ * unlicensed user must not get a code the exchange can turn into a 90-day
+ * create token. Assert on the store, not just the reply: the bug was the code
+ * being written at all.
+ */
+test('createExtensionLogin refuses an unlicensed user and writes no login code', async () => {
+  const result = await createExtensionLogin({
+    accountId: 'acc-user',
+    userAccess: { hasAccess: false, isAdmin: false },
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'LICENSE_INACTIVE');
+  assert.equal(result.error.message, 'JiraTack license is not active.');
+  assert.deepEqual(kvsKeys().filter((key) => key.startsWith('extensionLoginCodes:')), []);
+  assert.deepEqual(kvsKeys(), []);
+});
+
+test('createExtensionLogin stamps a licensed user code with the create scope', async () => {
+  // computePermittedProjects reads the user's browsable projects; no projects
+  // keeps the assertion on the stamped field and the identity claims narrow.
+  onPath('/rest/api/3/project/search', () => jsonResponse(200, { values: [] }));
+
+  const result = await createExtensionLogin(USER_CONTEXT);
+
+  assert.equal(result.ok, true);
+  assert.match(result.data.code, /^[a-f0-9]{64}$/);
+
+  const record = readKvs(`extensionLoginCodes:${result.data.code}`);
+  assert.equal(record.scope, 'create');
+  assert.equal(record.isAdmin, false);
+  assert.equal(typeof record.permittedProjectsJson, 'string');
+  assert.deepEqual(JSON.parse(record.permittedProjectsJson), []);
 });
 
 test('rename and archive patch the cached summary instead of dropping it', async () => {

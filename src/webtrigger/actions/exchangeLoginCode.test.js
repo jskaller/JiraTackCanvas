@@ -13,6 +13,7 @@ function loginRecord(overrides = {}) {
     installationId: 'inst-1',
     isAdmin: false,
     permittedProjectsJson: '["TEST"]',
+    scope: 'create',
     issuedAt: Date.now(),
     expiresAt: Date.now() + 120 * 1000,
     ...overrides,
@@ -45,6 +46,34 @@ test('a login code becomes a 90-day user token for the same account', async () =
   assert.equal(stored.issuedVia, 'extension_login');
   assert.equal(stored.permittedCanvasKeysJson, '"all"');
   assert.ok(stored.expiresAt > Date.now() + 80 * 24 * 60 * 60 * 1000);
+});
+
+/**
+ * H-2: the exchange must fail closed. A code record without the scope the
+ * resolver stamps (missing, or written by something else) must never mint a
+ * 90-day create credential; it degrades to view-only instead. The response
+ * envelope is unchanged — no scope field is exposed to the extension.
+ */
+test('a login code with no scope mints only a view token', async () => {
+  const record = loginRecord({ scope: undefined });
+  delete record.scope;
+  seedKvs({ [`extensionLoginCodes:${CODE}`]: record });
+
+  const result = await exchangeLoginCode({ code: CODE }, { headers: {} });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.scope, undefined);
+  assert.equal(readKvs(`userTokens:${result.data.token}`).scope, 'view');
+});
+
+test('a login code with a foreign scope mints only a view token', async () => {
+  seedKvs({ [`extensionLoginCodes:${CODE}`]: loginRecord({ scope: 'garbage' }) });
+
+  const result = await exchangeLoginCode({ code: CODE }, { headers: {} });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.scope, undefined);
+  assert.equal(readKvs(`userTokens:${result.data.token}`).scope, 'view');
 });
 
 test('a login code is single-use', async () => {

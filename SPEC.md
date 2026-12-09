@@ -1193,6 +1193,8 @@ The project's hidden-status list is the **default** show/hide rule; the reviewer
 | `generateCanvasToken(scope: "view")` | Not checked; browse access only |
 | `generateUserToken` | Downgrades to `view` without a seat |
 | `generateGuestToken` | Required; guest links are seat-gated |
+| `createExtensionLogin` | Required; otherwise `LICENSE_INACTIVE` (H-2) |
+| `exchangeLoginCode` | Mints the code record's stamped `scope`; missing scope → `view` |
 | `exchangeToken` | Installation `license.active` only |
 | Every API action | Scope only, no seat re-check |
 
