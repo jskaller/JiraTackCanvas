@@ -192,7 +192,7 @@ Guest records have no `canvasName` and no `userId`. `listCanvasTokens` returns t
 }
 ```
 
-`permittedCanvasKeys`, `issuer` and `guestId` appear only on guest tokens. `canvasId`/`canvasName` are absent for personal and guest tokens. `guestId` is stable for the life of the invitation, so an extension session and a bookmarklet session for the same guest meter as one identity. A guest session's `canvasId` is never the literal `guest`; the client picks a real key from `canvasAccess`.
+`issuer` and `guestId` appear only on guest tokens; `permittedCanvasKeys` also appears on personal-token sessions (an array of selected canvas keys, or `"all"`), and `listCanvasesForUser` requires it (§3.8). `canvasId`/`canvasName` are absent for personal and guest tokens. `guestId` is stable for the life of the invitation, so an extension session and a bookmarklet session for the same guest meter as one identity. A guest session's `canvasId` is never the literal `guest`; the client picks a real key from `canvasAccess`.
 
 **`isAdmin` (D21).** Resolved at issuance from resolver context (`userAccess.isAdmin`, falling back to `mypermissions?permissions=ADMINISTER`), persisted in the record and copied into every session JWT. Guests are always `false`. A missing claim is treated as `false`, so tokens minted before D21 cannot perform admin-only actions until re-issued.
 
@@ -615,6 +615,10 @@ Used by the personal bookmarklet's launcher. The registry it groups against is r
 `canvasRegistryStamp` rebuilds it once from `loadCanvasRecords`. Stamps are unique per write
 (timestamp plus random suffix), so two writes in one millisecond cannot leave a stale list.
 Guests get their canvas list from the JWT instead.
+**Claims are required, never defaulted.** The action accepts only minted claims: `sub` and `scope`
+as strings, `permittedProjects` as `"*"` or an array, and `permittedCanvasKeys` as `"all"` or an
+array. A missing, empty or foreign-shaped claim → `INSUFFICIENT_SCOPE` before any KVS or Jira
+read; there is no `"*"` / `"all"` default (D43).
 A failed `loadCanvasRecords` read is **not** an empty registry: the action returns
 `REGISTRY_UNAVAILABLE` (503) and no snapshot is saved, so the launcher reports that the registry
 is unavailable rather than showing no canvases (Part 9, D42).

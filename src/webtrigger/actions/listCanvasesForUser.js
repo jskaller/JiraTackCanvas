@@ -13,7 +13,29 @@ import {
 const PAGE_SIZE = 100;
 const MAX_TICKETS = 2000;
 
+/**
+ * The launcher's confinement is minted at exchange (D43/D46). A verified JWT
+ * without those claims is not an unrestricted launcher: deny before reading
+ * the registry or Jira rather than defaulting to '*' / 'all'.
+ */
+function mintedClaims(claims) {
+  if (!claims || typeof claims.sub !== 'string' || claims.sub.length === 0) return null;
+  if (typeof claims.scope !== 'string' || claims.scope.length === 0) return null;
+  if (claims.permittedProjects !== '*' && !Array.isArray(claims.permittedProjects)) return null;
+  if (claims.permittedCanvasKeys !== 'all' && !Array.isArray(claims.permittedCanvasKeys)) return null;
+  return {
+    permittedProjects: claims.permittedProjects,
+    permittedCanvasKeys: claims.permittedCanvasKeys,
+  };
+}
+
 export async function listCanvasesForUser(payload, claims) {
+  const minted = mintedClaims(claims);
+  if (!minted) {
+    return errorResult('INSUFFICIENT_SCOPE', 'A valid launcher session with canvas and project permissions is required.');
+  }
+  const { permittedProjects, permittedCanvasKeys } = minted;
+
   const config = await getInstallationConfig();
   const deletedKeys = new Set(
     Array.isArray(config.deletedCanvasKeys) ? config.deletedCanvasKeys : [],
@@ -38,9 +60,6 @@ export async function listCanvasesForUser(payload, claims) {
     await saveRegistrySnapshot(freshRecords);
   }
   const { records } = registry;
-  const permittedProjects = (claims && claims.permittedProjects !== undefined)
-    ? claims.permittedProjects
-    : '*';
   const canvases = new Map();
   const blankEntry = (canvasKey, record) => ({
     canvasKey,
@@ -127,17 +146,14 @@ export async function listCanvasesForUser(payload, claims) {
     } while (fetched < MAX_TICKETS);
 
     // Selected-canvases bookmarks (D43): a list restricts the launcher to those
-    // keys; 'all' (or a missing claim) keeps every accessible canvas.
-    const permittedCanvasKeys = (claims && claims.permittedCanvasKeys !== undefined)
-      ? claims.permittedCanvasKeys
-      : 'all';
+    // keys; 'all' keeps every accessible canvas. Both are minted claims; a
+    // missing or foreign-shaped claim was refused before any read.
     const canvasAllowed = (entry) => {
-      if (permittedCanvasKeys === 'all' || !Array.isArray(permittedCanvasKeys)) return true;
+      if (permittedCanvasKeys === 'all') return true;
       return permittedCanvasKeys.includes(entry.canvasKey);
     };
     const canAccess = (entry) => {
       if (permittedProjects === '*') return true;
-      if (!Array.isArray(permittedProjects)) return false;
       if (entry.projectKeys.size === 0) return true;
       return Array.from(entry.projectKeys).some((key) => permittedProjects.includes(key));
     };
