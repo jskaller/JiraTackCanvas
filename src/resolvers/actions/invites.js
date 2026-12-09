@@ -115,5 +115,8 @@ export async function regenerateGuestInvite(context, payload) {
     installerUrl = null;
   }
 
-  return { ok: true, data: { installerUrl, code: result.data.code, tokenRef: payload.tokenRef } };
+  return {
+    ok: true,
+    data: { installerUrl, code: result.data.code, tokenRef: payload.tokenRef, warning: result.data.warning || null },
+  };
 }

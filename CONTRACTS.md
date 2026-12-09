@@ -1186,6 +1186,18 @@ setQaInstalledLanguages(context, { languages: string[] })
   `dictionaryCatalogue` for the settings UI. `getCanvasQaTerms` returns the same combined language
   list for the canvas selector.
 
+### 4.5f `regenerateGuestInvite` — new link, same reviewer (H-4)
+
+```text
+regenerateGuestInvite(context, { tokenRef })
+  → { ok, data: { installerUrl, code, tokenRef, warning } }
+```
+
+- Admin, or the invitation's sponsor with a seat; `tokenRef` required. Revoked invitation → `TOKEN_INVALID`, unknown → `NOT_FOUND`, another sponsor's guest → `INSUFFICIENT_SCOPE`.
+- The replacement invitation is created **first**, reusing the binding and resetting the pairing cap; only then is the old invitation revoked. A failed create leaves the working invitation intact.
+- If the revoke fails (or throws), the response is still `ok: true` with a non-fatal `warning` string; `warning` is `null` when both steps succeeded. The new link is usable either way; the old invitation stays listed so it can be revoked manually (a guest code index row alone is unusable, because every exchange re-reads the invitation).
+- `installerUrl` is the install web trigger with `?code=<code>`; `null` if URL resolution fails. `code` is the short typed credential.
+
 ### 4.6 `recoverPinsFromDescriptions` — retired (D18)
 
 Removed with the description marker. The issue property is the source of truth, and there is no description-based recovery path.

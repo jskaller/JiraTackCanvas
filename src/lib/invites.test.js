@@ -1,9 +1,9 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs, readKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetKvs, readKvs, setKvsFailure } from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi } from '../../scripts/test-support/stubs/forge-api.mjs';
-import { createInvite, revokeGuestByRef } from './invites.js';
+import { createInvite, regenerateInvite, revokeGuestByRef } from './invites.js';
 import { tokenReference } from './tokenRef.js';
 import { hashGuestCode, codeIndexKey } from './guestCodes.js';
 
@@ -76,4 +76,75 @@ test('an admin can revoke any guest', async () => {
 
   assert.equal(result.ok, true);
   assert.equal(readKvs(`canvasTokens:${invite.token}`).revoked, true);
+});
+
+/**
+ * H-4: regeneration revoked the working invite before creating its
+ * replacement. Inject a failure in createInvite's very first persisted write
+ * (the guest-code index) and prove the old invitation is still usable.
+ * Assert on the store, not just the rejection: the bug was the tombstone.
+ */
+test('a failed create during regeneration leaves the working invitation intact', async () => {
+  const invite = await createInvite(BASE);
+  setKvsFailure(['guestCodeHashes:']);
+
+  await assert.rejects(
+    () => regenerateInvite({
+      ref: tokenReference(invite.token),
+      viewerAccountId: 'acc-sponsor',
+      isAdmin: false,
+      installationId: 'inst-1',
+    }),
+    /Injected KVS write failure/,
+  );
+
+  const oldRecord = readKvs(`canvasTokens:${invite.token}`);
+  assert.ok(oldRecord, 'the working invitation must still exist');
+  assert.ok(!oldRecord.revoked, 'a failed create must not revoke the working invitation');
+});
+
+test('regeneration creates a new active invite and revokes the old one', async () => {
+  const invite = await createInvite(BASE);
+
+  const result = await regenerateInvite({
+    ref: tokenReference(invite.token),
+    viewerAccountId: 'acc-sponsor',
+    isAdmin: false,
+    installationId: 'inst-1',
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.data.warning, null);
+  assert.equal(typeof result.data.code, 'string');
+  assert.ok(result.data.code.length > 0);
+  assert.notEqual(result.data.token, invite.token);
+  assert.equal(readKvs(`canvasTokens:${invite.token}`).revoked, true);
+
+  const newRecord = readKvs(`canvasTokens:${result.data.token}`);
+  assert.ok(newRecord, 'the replacement invitation must be stored');
+  assert.equal(newRecord.revoked, false);
+  assert.equal(newRecord.state, 'active');
+  assert.ok(readKvs(codeIndexKey(hashGuestCode(result.data.code))), 'the new typed code must be indexed');
+});
+
+test('a failed revoke after a successful create is reported as a non-fatal warning', async () => {
+  const invite = await createInvite(BASE);
+  setKvsFailure([`canvasTokens:${invite.token}`]);
+
+  const result = await regenerateInvite({
+    ref: tokenReference(invite.token),
+    viewerAccountId: 'acc-sponsor',
+    isAdmin: false,
+    installationId: 'inst-1',
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(typeof result.data.warning, 'string');
+  assert.ok(result.data.warning.length > 0);
+  assert.equal(typeof result.data.code, 'string');
+
+  const newRecord = readKvs(`canvasTokens:${result.data.token}`);
+  assert.ok(newRecord, 'the replacement invitation must exist despite a failed revoke');
+  assert.equal(newRecord.revoked, false);
+  assert.equal(newRecord.state, 'active');
 });
