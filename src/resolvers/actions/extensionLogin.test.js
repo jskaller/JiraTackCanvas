@@ -33,6 +33,7 @@ test('mints a one-time code bound to the signed-in user', async () => {
   assert.equal(record.installationId, 'inst-1');
   assert.equal(record.isAdmin, false);
   assert.equal(record.permittedProjectsJson, '["TEST"]');
+  assert.equal(record.scope, 'create');
   assert.ok(record.expiresAt > Date.now());
 });
 

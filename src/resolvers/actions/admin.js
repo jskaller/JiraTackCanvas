@@ -1221,6 +1221,15 @@ export async function createExtensionLogin(context) {
 
   await trackLicensedUser(context);
 
+  // The extension login path is seat-gated like the other token issuers: an
+  // unlicensed user must not be able to mint a 90-day create token (H-2).
+  if (context && context.userAccess && context.userAccess.hasAccess === false) {
+    return errorResult('LICENSE_INACTIVE', 'JiraTack license is not active.');
+  }
+
+  // Stamp the code with the scope the exchange is allowed to mint.
+  const scope = 'create';
+
   const config = await getInstallationConfig();
 
   let permitted;
@@ -1241,6 +1250,7 @@ export async function createExtensionLogin(context) {
       installationId: String(resolveInstallationId(context)),
       isAdmin: await isJiraAdmin(context),
       permittedProjectsJson: JSON.stringify(permitted.permittedProjects),
+      scope,
       issuedAt,
       expiresAt,
     }, { ttl: { value: 10, unit: 'MINUTES' } });

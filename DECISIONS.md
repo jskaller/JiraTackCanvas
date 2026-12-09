@@ -749,6 +749,8 @@ Guests never receive QA-pack entitlements. Because a guest session's `sub` is th
 
 **Amended 2026-12-08 — one connection at a time, documented where people switch.** The extension stores one `jiratackConfig`; `Connect this browser` on a different Jira site replaces it. There is no separate password to enter. Get started and the extension options say this in end-user language, and the options paste box is labelled as the fallback for when the button does not work. No in-extension connection manager is added.
 
+**Amended 2026-12-09 — seat gate and stamped scope (H-2).** `createExtensionLogin` now returns `LICENSE_INACTIVE` when `userAccess.hasAccess === false`; the login-code record carries its intended `scope`, and `exchangeLoginCode` mints that scope, failing closed to `view` when it is absent. This closes the bypass where an unlicensed user obtained a 90-day `create` token through the extension login path.
+
 **Known limitations:** the extension needs a Jira tab for its first login; it cannot sign in while no Jira session exists. The login code is deleted before the token is minted, so two requests racing on one code can both succeed — both mint tokens for the same account, so the outcome is two valid tokens rather than a cross-account leak. The bookmarklet link remains a bearer credential for 90 days and must not be shared. Guest codes are only as strong as their length and the rate limit on exchange.
 
 **Applies to:** SPEC §6.5, §6.6, §8.1, §8.6; CONTRACTS §3.1, §4.7, Part 12; `src/extension/background.js`, `src/extension/options.*`, `src/resolvers/actions/admin.js`, `src/webtrigger/actions/exchangeToken.js`, `src/webtrigger/api.js`, `docs/EXTENSION-DISTRIBUTION.md`.
