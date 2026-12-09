@@ -2,7 +2,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
-import { jsonResponse, onRequest, resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { apiCalls, jsonResponse, onRequest, resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
 import { readContainer, readWorkItem, writeContainer, writeTicket } from '../../lib/qaTickets.js';
 import { qaContainer } from './qaContainer.js';
@@ -254,4 +254,80 @@ test('the pack gate applies to the container too', async () => {
   }, reviewer({ qaAvailable: false }));
 
   assert.equal(result.error.code, 'UPGRADE_REQUIRED');
+});
+
+// --- H-3: an absent or empty permittedProjects snapshot is not allow-all -----
+
+function permissionsChecks() {
+  return apiCalls().filter((call) => call.path.includes('/permissions/check'));
+}
+
+function stubCreatePermission(projectKey, projects) {
+  onRequest(
+    (request) => request.method === 'GET' && request.path.includes(`/rest/api/3/project/${projectKey}`),
+    () => jsonResponse(200, { id: '10001', key: projectKey }),
+  );
+  onRequest(
+    (request) => request.method === 'POST' && request.path.includes('/permissions/check'),
+    () => jsonResponse(200, {
+      projectPermissions: projects.length ? [{ projects }] : [],
+    }),
+  );
+}
+
+function bindProject(projectKey = 'ET') {
+  return {
+    canvasId: canvasKey,
+    mode: 'project',
+    op: 'bind',
+    projectKey,
+  };
+}
+
+test('H-3: a project bind with an empty snapshot is refused when Jira denies CREATE_ISSUES', async () => {
+  stubCreatePermission('ET', []);
+
+  const result = await qaContainer(bindProject(), reviewer({ permittedProjects: [] }));
+
+  assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
+  assert.equal(permissionsChecks().length, 1);
+  assert.equal(await readContainer(canvasKey), null);
+});
+
+test('H-3: a project bind with no permittedProjects claim fails closed', async () => {
+  const claims = reviewer();
+  delete claims.permittedProjects;
+
+  const result = await qaContainer(bindProject(), claims);
+
+  assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
+  assert.deepEqual(permissionsChecks(), []);
+  assert.equal(await readContainer(canvasKey), null);
+});
+
+test('H-3: an epic bind with an empty snapshot is refused when Jira denies CREATE_ISSUES', async () => {
+  stubCreatePermission('ET', []);
+
+  const result = await qaContainer({
+    canvasId: canvasKey,
+    mode: 'epic',
+    op: 'bind',
+    action: 'create',
+    projectKey: 'ET',
+  }, reviewer({ permittedProjects: [] }));
+
+  assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
+  assert.equal(permissionsChecks().length, 1);
+  assert.equal(created, 0);
+  assert.equal(await readContainer(canvasKey), null);
+});
+
+test('H-3: a project bind with an empty snapshot succeeds when Jira grants CREATE_ISSUES', async () => {
+  stubCreatePermission('ET', [10001]);
+
+  const result = await qaContainer(bindProject(), reviewer({ permittedProjects: [] }));
+
+  assert.equal(result.ok, true);
+  assert.equal(permissionsChecks().length, 1);
+  assert.equal(result.data.container.projectKey, 'ET');
 });

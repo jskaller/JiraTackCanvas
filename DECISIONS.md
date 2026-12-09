@@ -857,6 +857,8 @@ Uploads are decoded by the `.aff`'s declared encoding and checked against a doze
 10. **Trust boundary, stated honestly.** Purely local analysis can be unlocked by patching the extension; that is unavoidable for any client-side feature. The gate therefore protects what has value: the UI is hidden unless `qaAvailable`, and every write is server-checked.
 11. **Staleness.** The session lasts 8 h, so a downgrade hides the UI at the next exchange while writes are refused immediately. If the server cannot be reached, the gate stays closed rather than half-working on defaults.
 
+**Amended 2026-12-09 — QA project authorisation fails closed (H-3).** `projectIsAllowed` refuses a token whose `permittedProjects` claim is missing; `"*"` remains allow-all, and an empty snapshot is routed through `userCanCreateIn` (`CREATE_ISSUES` check) rather than granting any project. This closes the gap where an anomalous token could raise QA tickets into projects its own `createIssue` path would deny.
+
 **Rejected alternatives:** two extensions (listings, review, migration); a companion add-on (IPC, same problems); remote-loaded engines (MV3 forbids it, WASM included); a browser side panel as the primary surface (split UI, two APIs); client-only gating (no protection for writes).
 
 **Known limitations:** the pack cannot be sold before the extension is published and editions are enabled; `editionsEnabled` is irreversible; local-only tools are patchable by design.

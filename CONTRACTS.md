@@ -748,13 +748,14 @@ Success:  { ok: true, data: {
 - Summaries carry **no counts** — `[/page] [Tool]: label`. A count is only meaningful inside the
   QA session that produced it, so it lives in the body.
 - Bodies are built server-side by `src/lib/qaBodies.js`; the client never sends ADF.
-- `projectKey` is authorised two ways. A key in the session's `permittedProjects` snapshot is
-  allowed immediately. Otherwise the action asks Jira whether this **account** may create issues
-  in that project (`POST /rest/api/3/permissions/check` with `accountId` and `CREATE_ISSUES`). If
-  that check is unavailable, a `create`/`universal` token still proceeds — createmeta has to
-  resolve, and a licensed user holding a canvas token is not anonymous — while a `view` token is
-  refused. The snapshot is a fast path, not the authority: a Jira space created after the browser
-  connected is not in it.
+- `projectKey` is authorised two ways. A `"*"` claim or a key in the session's
+  `permittedProjects` snapshot is allowed immediately. Otherwise — including an **empty** snapshot —
+  the action asks Jira whether this **account** may create issues in that project
+  (`POST /rest/api/3/permissions/check` with `accountId` and `CREATE_ISSUES`). If that check is
+  unavailable, a `create`/`universal` token still proceeds — createmeta has to resolve, and a
+  licensed user holding a canvas token is not anonymous — while a `view` token is refused. A
+  **missing** `permittedProjects` claim fails closed. The snapshot is a fast path, not the
+  authority: a Jira space created after the browser connected is not in it.
 - Findings are capped at 100 per work item; more than 30 work items in one raise is rejected.
 - **`copy-diff` findings** carry
   `evidence: { actual, expected, segments, section, comparison, lowConfidence }`. `actual` and

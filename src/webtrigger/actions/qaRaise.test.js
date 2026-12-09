@@ -2,10 +2,10 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
-import { jsonResponse, onRequest, resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { apiCalls, jsonResponse, onRequest, resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
 import { writeContainer } from '../../lib/qaTickets.js';
-import { qaRaise } from './qaRaise.js';
+import { projectIsAllowed, qaRaise } from './qaRaise.js';
 
 function reviewer(extra = {}) {
   return {
@@ -273,6 +273,101 @@ test('a view token is still held to its snapshot', async () => {
     reviewer({ scope: 'view', permittedProjects: ['OTHER'] }),
   );
   assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
+});
+
+// --- H-3: an absent or empty permittedProjects snapshot is not allow-all -----
+
+function permissionsChecks() {
+  return apiCalls().filter((call) => call.path.includes('/permissions/check'));
+}
+
+function stubCreatePermission(projectKey, projects) {
+  onRequest(
+    (request) => request.method === 'GET' && request.path.includes(`/rest/api/3/project/${projectKey}`),
+    () => jsonResponse(200, { id: '10001', key: projectKey }),
+  );
+  onRequest(
+    (request) => request.method === 'POST' && request.path.includes('/permissions/check'),
+    () => jsonResponse(200, {
+      projectPermissions: projects.length ? [{ projects }] : [],
+    }),
+  );
+}
+
+test('H-3: a token with no permittedProjects claim fails closed', async () => {
+  const allowed = await projectIsAllowed('TEST', { sub: 'acc', scope: 'create' });
+
+  assert.equal(allowed, false);
+  assert.deepEqual(permissionsChecks(), []);
+});
+
+test('H-3: a non-array permittedProjects claim also fails closed', async () => {
+  assert.equal(await projectIsAllowed('TEST', { sub: 'acc', scope: 'create', permittedProjects: 'TEST' }), false);
+  assert.equal(await projectIsAllowed('TEST', null), false);
+  assert.deepEqual(permissionsChecks(), []);
+});
+
+test('H-3: an empty snapshot goes through the live CREATE_ISSUES check', async () => {
+  stubCreatePermission('TEST', [10001]);
+  const claims = { sub: 'acc', scope: 'create', permittedProjects: [] };
+
+  assert.equal(await projectIsAllowed('TEST', claims), true);
+  assert.equal(permissionsChecks().length, 1);
+  assert.equal(permissionsChecks()[0].method, 'POST');
+  assert.deepEqual(permissionsChecks()[0].body.projectPermissions[0].permissions, ['CREATE_ISSUES']);
+});
+
+test('H-3: an empty snapshot is refused when Jira denies CREATE_ISSUES', async () => {
+  stubCreatePermission('TEST', []);
+  const claims = { sub: 'acc', scope: 'create', permittedProjects: [] };
+
+  assert.equal(await projectIsAllowed('TEST', claims), false);
+  assert.equal(permissionsChecks().length, 1);
+});
+
+test('H-3: an empty snapshot on a view token is still held to its list', async () => {
+  const claims = { sub: 'acc', scope: 'view', permittedProjects: [] };
+
+  assert.equal(await projectIsAllowed('TEST', claims), false);
+  assert.deepEqual(permissionsChecks(), []);
+});
+
+test("H-3: a '*' claim is still allow-all without a Jira check", async () => {
+  const claims = { sub: 'acc', scope: 'create', permittedProjects: '*' };
+
+  assert.equal(await projectIsAllowed('TEST', claims), true);
+  assert.deepEqual(permissionsChecks(), []);
+});
+
+test('H-3: a raise with an empty snapshot is refused when Jira denies CREATE_ISSUES', async () => {
+  stubCreatePermission('TEST', []);
+
+  const result = await qaRaise(payload(), reviewer({ permittedProjects: [] }));
+
+  assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
+  assert.equal(permissionsChecks().length, 1);
+  assert.equal(created, 0);
+});
+
+test('H-3: a raise with no permittedProjects claim is refused', async () => {
+  const claims = reviewer();
+  delete claims.permittedProjects;
+
+  const result = await qaRaise(payload(), claims);
+
+  assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
+  assert.deepEqual(permissionsChecks(), []);
+  assert.equal(created, 0);
+});
+
+test('H-3: a raise with an empty snapshot succeeds when Jira grants CREATE_ISSUES', async () => {
+  stubCreatePermission('TEST', [10001]);
+
+  const result = await qaRaise(payload(), reviewer({ permittedProjects: [] }));
+
+  assert.equal(result.ok, true);
+  assert.equal(permissionsChecks().length, 1);
+  assert.equal(created, 1);
 });
 
 test('the pack gate and the guest exclusion still apply', async () => {
