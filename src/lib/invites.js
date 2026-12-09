@@ -288,8 +288,6 @@ export async function regenerateInvite({ ref, viewerAccountId, isAdmin, installa
     }
   }
 
-  await revokeInvite({ ref, viewerAccountId, isAdmin, reason: 'regenerated', now });
-
   const created = await createInvite({
     issuer: entry.record.issuer,
     issuedByName: entry.record.issuedByName,
@@ -303,5 +301,18 @@ export async function regenerateInvite({ ref, viewerAccountId, isAdmin, installa
     now,
   });
 
-  return { ok: true, data: { token: created.token, record: created.record, code: created.code } };
+  // Revoke only once the replacement exists: a failed create must leave the
+  // working invitation intact. A failed revoke is non-fatal — the new link is
+  // usable, and the old invitation stays listed so it can be revoked manually.
+  let warning = null;
+  try {
+    const revoked = await revokeInvite({ ref, viewerAccountId, isAdmin, reason: 'regenerated', now });
+    if (!revoked.ok) {
+      warning = 'The previous invitation could not be revoked; it may remain usable until an admin revokes it.';
+    }
+  } catch (e) {
+    warning = 'The previous invitation could not be revoked; it may remain usable until an admin revokes it.';
+  }
+
+  return { ok: true, data: { token: created.token, record: created.record, code: created.code, warning } };
 }

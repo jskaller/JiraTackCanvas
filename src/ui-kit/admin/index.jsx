@@ -207,6 +207,9 @@ const AdminApp = () => {
         throw new Error((res && res.error && res.error.message) || 'Action failed.');
       }
       await loadInvites();
+      // Regeneration can succeed while the old invite fails to revoke; show
+      // that warning without treating the new link as an error.
+      if (res.data && res.data.warning) setInvitesError(res.data.warning);
     } catch (err) {
       setInvitesError(err && err.message ? err.message : 'Action failed.');
     } finally {

@@ -676,7 +676,7 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
 
 ### 8.4 Admin page (`jira:adminPage`)
 
-- License status, `viewPermissionMode` (`per_user_projects` | `open`), **QA pack** availability (D51 — the installation-level gate; each person still opts in per browser), **guest invitations** (reviewer, email, sponsor, status, pairings, pin count, link expiry, with Deactivate/Activate, New link, Revoke, and **Revoke guest** — every invitation for the same reviewer binding, D48), archived/deleted canvas lists.
+- License status, `viewPermissionMode` (`per_user_projects` | `open`), **QA pack** availability (D51 — the installation-level gate; each person still opts in per browser), **guest invitations** (reviewer, email, sponsor, status, pairings, pin count, link expiry, with Deactivate/Activate, New link, Revoke, and **Revoke guest** — every invitation for the same reviewer binding, D48), archived/deleted canvas lists. **New link** creates the replacement before revoking the old invitation; a failed revoke shows a non-fatal warning while the new link remains usable (CONTRACTS §4.5f).
 - **Canvas tickets setup**: an admin chooses the Jira project that hosts the canvas index ticket and seed tickets. Saving verifies Jira create metadata, creates or verifies the master index ticket, and confirms its centered pin branding before writing the setting. The master is transitioned toward Done on creation (best-effort; a missing transition or refused write keeps the create status). Failures name the master key or permission; clearing the setting performs no Jira write (D55, D56).
 
 - Admin-only via `requireAdmin`.

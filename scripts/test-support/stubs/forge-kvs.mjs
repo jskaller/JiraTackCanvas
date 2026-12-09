@@ -13,6 +13,15 @@ const secrets = new Map();
 // call-budget work) instead of trusting a comment.
 const stats = { gets: 0, sets: 0, deletes: 0, queries: {} };
 
+// Optional per-test hook, mirroring setRouteEncoder in forge-api.mjs: a test
+// can make writes to selected key prefixes fail to prove create-before-revoke
+// ordering (H-4). Default is empty, so existing tests are unaffected.
+let failingKeyPrefixes = [];
+
+export function setKvsFailure(prefixes) {
+  failingKeyPrefixes = Array.isArray(prefixes) ? prefixes : [];
+}
+
 function clone(value) {
   return value === undefined ? undefined : structuredClone(value);
 }
@@ -24,6 +33,7 @@ export function resetKvs() {
   stats.sets = 0;
   stats.deletes = 0;
   stats.queries = {};
+  failingKeyPrefixes = [];
 }
 
 export function kvsStats() {
@@ -68,6 +78,9 @@ export const kvs = {
   },
   async set(key, value, options) {
     stats.sets += 1;
+    if (failingKeyPrefixes.some((prefix) => String(key).startsWith(prefix))) {
+      throw new Error('Injected KVS write failure.');
+    }
     if (options && options.keyPolicy === 'FAIL_IF_EXISTS' && store.has(key)) {
       throw new Error('The key already exists.');
     }
