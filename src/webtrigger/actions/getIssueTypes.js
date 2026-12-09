@@ -1,13 +1,17 @@
 import api, { route } from '@forge/api';
 import { errorResult } from '../../lib/errors.js';
+import { canAccessProject } from '../middleware/scope.js';
 
-export async function getIssueTypes(payload) {
+export async function getIssueTypes(payload, claims) {
   try {
     const rawKey = payload && payload.projectKey;
     const projectKey = typeof rawKey === 'string' ? rawKey.trim().toUpperCase() : '';
 
     if (!projectKey) {
       return errorResult('BAD_REQUEST', 'projectKey is required.');
+    }
+    if (!canAccessProject(claims && claims.permittedProjects, projectKey)) {
+      return errorResult('INSUFFICIENT_SCOPE', 'You cannot read issue types for this project.');
     }
 
     console.log('[JiraTack] getIssueTypes for project:', projectKey);

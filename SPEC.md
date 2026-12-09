@@ -483,15 +483,15 @@ A guest session renders only its `canvasAccess` pairs (`{ key, name }`) in a dro
 | `updateIssue` | `create`, `guest_create` | `canAccessCanvas`, `canAccessProject` |
 | `updatePinPosition` | `create`, `universal`, `guest_create` | `canAccessCanvas`, `canAccessProject` |
 | `getTransitions` | `create`, `view`, `guest_create` | `canAccessCanvas` |
-| `searchUsers` | `create`, `guest_create` | — |
+| `searchUsers` | `create`, `guest_create` | `canAccessProject` |
 | `getPriorities` | `create`, `guest_create` | — |
-| `getIssueTypes` | `create`, `guest_create` | — |
+| `getIssueTypes` | `create`, `guest_create` | `canAccessProject` |
 | `listCanvasesForUser` | `create`, `view` | — |
 | `createCanvas` | `create` | **`isAdmin` claim** (D21) |
 | `beginScreenshotUpload` | `create`, `guest_create` | — |
 | `uploadScreenshotChunk` | `create`, `guest_create` | Upload owner must match `sub` |
 
-Guests are excluded from `listCanvasesForUser`: their canvas list comes from the JWT. Guest reads and writes are confined to `permittedCanvasKeys`; a request for any other key is `INSUFFICIENT_SCOPE` before anything is read.
+Guests are excluded from `listCanvasesForUser`: their canvas list comes from the JWT. Guest reads and writes are confined to `permittedCanvasKeys`; a request for any other key is `INSUFFICIENT_SCOPE` before anything is read. Helper actions that enumerate Jira data (`searchUsers`, `getIssueTypes`, and the QA pack's `qaContainer` epic list) are confined to `permittedProjects` in the same way, so neither a guest link nor a seat can browse assignable users, issue types or epic titles in a project outside its snapshot (CONTRACTS §3.6, §3.7, §3.16).
 
 ### 7.3 Pin record
 

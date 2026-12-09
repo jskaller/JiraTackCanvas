@@ -1,6 +1,7 @@
 import api, { route } from '@forge/api';
 import { errorResult } from '../../lib/errors.js';
 import { findLicensedUsers } from '../../lib/license.js';
+import { canAccessProject } from '../middleware/scope.js';
 
 export async function searchUsers(payload, claims) {
   const projectKey = payload && payload.projectKey;
@@ -8,6 +9,9 @@ export async function searchUsers(payload, claims) {
 
   if (typeof projectKey !== 'string' || projectKey.length === 0) {
     return errorResult('BAD_REQUEST', 'projectKey is required.');
+  }
+  if (!canAccessProject(claims && claims.permittedProjects, projectKey)) {
+    return errorResult('INSUFFICIENT_SCOPE', 'You cannot search for users in this project.');
   }
 
   const guest = Boolean(claims && claims.scope === 'guest_create');

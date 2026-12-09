@@ -1,6 +1,6 @@
 import api, { route } from '@forge/api';
 import { errorResult } from '../../lib/errors.js';
-import { canAccessCanvas } from '../middleware/scope.js';
+import { canAccessCanvas, canAccessProject } from '../middleware/scope.js';
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
 import { writeMetadata } from '../../lib/metadata.js';
 import { qaEpicBody, qaEpicSummary } from '../../lib/qaBodies.js';
@@ -234,6 +234,9 @@ export async function qaContainer(payload, claims) {
   if (request.op === 'list') {
     const projectKey = request.projectKey || (await readContainer(canvasKey) || {}).projectKey;
     if (!projectKey) return errorResult('BAD_REQUEST', 'projectKey is required.');
+    if (!canAccessProject(claims.permittedProjects, projectKey)) {
+      return errorResult('INSUFFICIENT_SCOPE', 'You cannot list epics in that project.');
+    }
     const epics = await listEpics(projectKey);
     if (epics === null) return errorResult('INTERNAL', 'The epic list could not be read.');
     return { ok: true, data: { projectKey, epics } };

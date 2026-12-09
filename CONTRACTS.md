@@ -579,6 +579,7 @@ Success:  { users: [{ accountId, displayName, avatarUrl }] }
 
 Proxies `GET /rest/api/3/user/assignable/search?project={projectKey}&query={query}&maxResults=N`. Handles both a plain array and `{ values: [] }`.
 
+- `projectKey` must pass `canAccessProject(claims.permittedProjects, projectKey)` before any Jira call; a project outside the snapshot (or a missing claim) → `INSUFFICIENT_SCOPE`. `'*'` allows any key.
 - Non-guest `maxResults=10`.
 - Guest `maxResults=50`, then filtered to `jiratack_licensed_users` via one batched read (`findLicensedUsers`), because guests may only assign to licensed users.
 - Jira 404 → `NOT_FOUND`.
@@ -591,7 +592,7 @@ Auth:     Bearer, scope create | guest_create
 Success:  { issueTypes: [{ id, name, subtask }] }
 ```
 
-`projectKey` is uppercased and trimmed. Proxies `GET /rest/api/3/issue/createmeta/{projectKey}/issuetypes`; accepts `{ issueTypes: [] }` or `{ values: [] }`. `id` is returned as a string. Jira 404 → `NOT_FOUND`.
+`projectKey` is uppercased and trimmed, then checked with `canAccessProject(claims.permittedProjects, projectKey)` before any Jira call; a project outside the snapshot (or a missing claim) → `INSUFFICIENT_SCOPE`. `'*'` allows any key. Proxies `GET /rest/api/3/issue/createmeta/{projectKey}/issuetypes`; accepts `{ issueTypes: [] }` or `{ values: [] }`. `id` is returned as a string. Jira 404 → `NOT_FOUND`.
 
 ### 3.8 `listCanvasesForUser`
 
@@ -859,7 +860,12 @@ Success:  { ok: true, data: {
   by the panel rather than silently meaning "unassigned".
 - A project with no epic type cannot create one → `VALIDATION_ERROR` naming the project-only
   option. A cross-project epic → `VALIDATION_ERROR`.
-- `op: "list"` returns up to 20 open epics in the project
+- `op: "list"` checks `canAccessProject(claims.permittedProjects, projectKey)` on the resolved key
+  (payload, else the stored container) before the Jira search → `INSUFFICIENT_SCOPE` otherwise;
+  `'*'` allows any key. Binds keep their separate `projectIsAllowed` gate (§3.14); unlike a bind,
+  the list has no live `CREATE_ISSUES` fallback, because enumerating epic titles is a read — a
+  project outside the snapshot stays refused until the session is re-issued. It returns up
+  to 20 open epics in the project
   (`project = X AND issuetype = Epic AND statusCategory != Done`, newest first) so joining is a
   choice rather than a key to recall. Completed epics are not a place to file new work; the panel
   filters on `statusCategory` as well, so a stale query cannot offer one.
