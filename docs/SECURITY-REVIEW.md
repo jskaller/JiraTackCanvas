@@ -43,6 +43,7 @@ One chokepoint, `src/webtrigger/middleware/auth.js`, correctly implemented:
 - `updateIssue`/`getTransitions` enforce per-issue canvas+project access (`lib/issueContext.js`), so a JWT is never the sole check for *which* issue.
 - No `asUser()` in any web trigger handler — the AGENTS.md constraint holds.
 - Resolver read surfaces are viewer-scoped: `issuePanelData` fetches the issue, attachments and newest screenshot with `asUser()` and proves browse access before the app-identity metadata lookup (C-2).
+- Extension probe messages (`link-check`, `asset-check`, `projects`) are gated by a per-overlay token held only in the bridge's ISOLATED world; link/asset fetches omit cookies and `loadProjects` is pinned to the stored Jira base URL (C-3).
 
 **Remaining gaps:** no `jti`/nonce and no session allowlist, so a captured JWT is replayable for its whole lifetime. CORS is implicit (see 1.6).
 
