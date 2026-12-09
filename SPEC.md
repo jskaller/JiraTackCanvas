@@ -1224,7 +1224,7 @@ The project's hidden-status list is the **default** show/hide rule; the reviewer
 | Screenshot attach failure, or a sent screenshot the server cannot assemble | `warning: "screenshot-not-attached"`; the toast says the ticket was created but its screenshot was lost |
 | Screenshot upload expired (15 min) | Same as above — the expired id is a sent screenshot the server cannot assemble |
 | No screenshot sent (capture failed, or the reviewer removed it) | No warning; the composer already said the ticket would have no image |
-| `updateIssue` failure | Revert plus toast |
+| `updateIssue` failure | Revert plus toast. Field updates are applied before the status transition; if the transition then fails, the error says the other changes were already applied and carries `partialUpdate` details (CONTRACTS §3.5) |
 | Selector miss, absolute mismatch | Detached cluster; never silently skipped |
 | Console buffer empty | Console checkbox not rendered |
 | View scope attempts a write | Controls absent; server returns `INSUFFICIENT_SCOPE` |

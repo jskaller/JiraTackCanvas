@@ -83,36 +83,6 @@ export async function updateIssue(payload, claims) {
     updateFields.description = mergeDescription(input.descriptionText, split);
   }
 
-  if (input.statusId) {
-    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/transitions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ transition: { id: input.statusId } }),
-    });
-    if (!res.ok) {
-      let detail = '';
-      try {
-        detail = await res.text();
-      } catch (e) {
-        detail = '';
-      }
-      console.error('[JiraTack] transition failed:', issueKey, input.statusId, res.status, detail.slice(0, 400));
-      if (res.status === 400) {
-        return errorResult('VALIDATION_ERROR', 'Jira rejected the transition.');
-      }
-      if (Number(res.status) === 429) {
-        return rateLimitedResult(res.status, () => responseHeader(res, 'Retry-After'), 'status transition');
-      }
-      return errorResult('INTERNAL', `Jira transition failed with HTTP ${res.status}.`);
-    }
-    console.log('[JiraTack] transition ok:', issueKey, input.statusId);
-    try {
-      await recordWriteSpend(claims && claims.aud, 1);
-    } catch (e) {
-      // ignore — telemetry must not fail the update
-    }
-  }
-
   if (Object.keys(updateFields).length > 0) {
     const headers = { 'Content-Type': 'application/json' };
     const body = JSON.stringify({ fields: updateFields });
@@ -160,6 +130,51 @@ export async function updateIssue(payload, claims) {
       return errorResult('INTERNAL', `Jira issue update failed with HTTP ${res.status}.`, { raw: detail.slice(0, 500) });
     }
     console.log('[JiraTack] updateIssue applied:', issueKey, Object.keys(updateFields), res.status);
+    try {
+      await recordWriteSpend(claims && claims.aud, 1);
+    } catch (e) {
+      // ignore — telemetry must not fail the update
+    }
+  }
+
+  if (input.statusId) {
+    // Field updates run first. If this second write fails, the changes above
+    // are already in Jira; report that instead of a clean-looking failure.
+    const appliedFields = Object.keys(updateFields);
+    const withPartial = (result) => (appliedFields.length === 0 ? result : {
+      ok: false,
+      error: {
+        ...result.error,
+        message: `${result.error.message} The other changes were already applied.`,
+        details: {
+          ...(result.error.details || {}),
+          partialUpdate: { appliedFields, failed: 'statusId' },
+        },
+      },
+    });
+
+    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/transitions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transition: { id: input.statusId } }),
+    });
+    if (!res.ok) {
+      let detail = '';
+      try {
+        detail = await res.text();
+      } catch (e) {
+        detail = '';
+      }
+      console.error('[JiraTack] transition failed:', issueKey, input.statusId, res.status, detail.slice(0, 400));
+      if (res.status === 400) {
+        return withPartial(errorResult('VALIDATION_ERROR', 'Jira rejected the transition.'));
+      }
+      if (Number(res.status) === 429) {
+        return withPartial(rateLimitedResult(res.status, () => responseHeader(res, 'Retry-After'), 'status transition'));
+      }
+      return withPartial(errorResult('INTERNAL', `Jira transition failed with HTTP ${res.status}.`));
+    }
+    console.log('[JiraTack] transition ok:', issueKey, input.statusId);
     try {
       await recordWriteSpend(claims && claims.aud, 1);
     } catch (e) {

@@ -524,7 +524,8 @@ Behaviour:
   - `assignee: { accountId }` | `null`.
   - `summary` re-adds `[JiraTack]`; empty or >215 chars → `VALIDATION_ERROR`.
   - `description` replaces **only the user body**. The server splits the existing ADF, keeps the header, console block, and page footer verbatim, and re-merges (`splitDescription` / `mergeDescription`). A description without the `[JiraTack…]` header → `VALIDATION_ERROR` ("This description is missing the JiraTack header. Edit it in Jira instead.").
-- Transition applies before the field PUT. Jira 400 → `VALIDATION_ERROR`. Jira 429 on either call → `RATE_LIMITED` with `details: { retryAfterSec? }`: the reviewer waits; nothing was applied.
+- The field PUT runs **before** the transition, so a rejected field update leaves the status untouched. Jira 400 → `VALIDATION_ERROR`. Jira 429 on either call → `RATE_LIMITED` with `details: { retryAfterSec? }`: the reviewer waits.
+- If the transition (the second write) fails after field updates were applied, the error reports the partial state: the message ends "The other changes were already applied." and `error.details` carries `partialUpdate: { appliedFields: [string], failed: "statusId" }` alongside any `retryAfterSec`. A status-only request has no partial state and keeps the existing error shape.
 
 ### 3.5b `updatePinPosition` (D33)
 
