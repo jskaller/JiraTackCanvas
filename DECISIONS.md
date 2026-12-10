@@ -1652,6 +1652,21 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** CONTRACTS Part 9 / §9.1; SPEC §7.1; `src/lib/errors.js`, `src/resolvers/index.js`, `src/webtrigger/api.js` and all server-side catch sites.
 
+### D99 — The session audience is mandatory
+
+**Status:** Resolved (2026-12-10)
+
+**Question:** `authenticate` only compared `claims.aud` with the installation ARI when both were present, so a session JWT with no `aud` (or a request whose installation context could not be resolved) passed as unrestricted. Why is that unsafe, and what replaces the optional check?
+
+**Resolution:**
+- **Required on both sides.** `claims.aud` must be a non-empty string and the expected audience must resolve to a non-empty string (`getAppContext().installationAri`, else `req.context.installContext`/`installationId`). Anything else → `TOKEN_INVALID` before the scope allowlist runs.
+- **Log the server-side case.** When no installation audience is available, `[JiraTack] Installation audience unavailable for this request.` is logged; a client-side missing/mismatched `aud` is a normal denial.
+- **No fallback path.** Minting already stamps `aud` from the installation id (§2.2, §3.1), so no legacy reader or compatibility branch is added. A session that cannot name its installation is refused until re-issued.
+
+**Rejected alternatives:** treating a missing `aud` as "same installation" (the M-2 fail-open); accepting any of several installation ids (a token from another site would work); a per-request KVS lookup of the installation (extra read on every web-trigger call, and the ARI is already in the app context).
+
+**Applies to:** CONTRACTS §2.2 (validation), SPEC §5.4; `src/webtrigger/middleware/auth.js`.
+
 ## How to update this file
 
 When a decision is resolved:

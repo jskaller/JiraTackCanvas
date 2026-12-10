@@ -258,7 +258,7 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 | --- | --- |
 | `iss` | `jiratack` |
 | `sub` | Issuing user's `accountId` (for guests, the issuer's) |
-| `aud` | Installation id |
+| `aud` | Installation id — **required**; a session without one cannot call a web trigger (D99) |
 | `scope` | `create`, `view`, or `guest_create` |
 | `canvasId`, `canvasName` | Canvas binding when the token is canvas-bound: `canvasId` is the key, `canvasName` the label (display only) |
 | `permittedProjects` | Array of project keys, or `"*"` under `viewPermissionMode: "open"` |
@@ -267,7 +267,7 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 | `isAdmin` | Resolved at issuance; **guests are always `false`** |
 | `iat`, `exp` | 8-hour session |
 
-**Fail closed.** A missing `isAdmin` claim is treated as `false`, so tokens issued before D21 cannot perform admin-only actions until re-issued.
+**Fail closed.** A missing `isAdmin` claim is treated as `false`, so tokens issued before D21 cannot perform admin-only actions until re-issued. A missing `aud`, an unknown installation audience, or an `aud` that differs from the current installation ARI/context is `TOKEN_INVALID` before any action runs (CONTRACTS §2.2, D99).
 
 ### 5.5 Revocation and listing
 

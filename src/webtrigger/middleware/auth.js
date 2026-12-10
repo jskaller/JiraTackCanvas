@@ -43,8 +43,19 @@ export async function authenticate(req, context, allowedScopes) {
   }
 
   const expectedAud = expectedAudience(req, context);
-  if (expectedAud && claims.aud && claims.aud !== expectedAud) {
-    return { ok: false, error: errorResponse('TOKEN_INVALID', 'Session token audience mismatch.') };
+  const knownAudience = typeof expectedAud === 'string' && expectedAud.length > 0;
+  if (!knownAudience) {
+    console.error('[JiraTack] Installation audience unavailable for this request.');
+  }
+  // A session without an `aud`, or one whose audience we cannot name, is not
+  // an unrestricted session: every web-trigger request must name this install.
+  if (!knownAudience
+    || typeof claims.aud !== 'string' || claims.aud.length === 0
+    || claims.aud !== expectedAud) {
+    return {
+      ok: false,
+      error: errorResponse('TOKEN_INVALID', 'Session token audience is missing or does not match this installation.'),
+    };
   }
 
   if (Array.isArray(allowedScopes) && allowedScopes.length > 0 && !allowedScopes.includes(claims.scope)) {

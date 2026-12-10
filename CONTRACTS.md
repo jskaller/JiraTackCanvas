@@ -198,7 +198,7 @@ Guest records have no `canvasName` and no `userId`. `listCanvasTokens` returns t
 
 **`universal` is not a scope.** It survives in some allowlists and SDK checks but no generator mints it. Treat it as vestigial.
 
-**Validation.** Verify signature and `exp > now`, then compare `claims.aud` with the current installation ARI (falling back to `req.context.installContext`/`installationId`); a mismatch is `TOKEN_INVALID`. Reject missing/malformed headers, expired signatures (`TOKEN_EXPIRED`), and disallowed scopes (`INSUFFICIENT_SCOPE`).
+**Validation.** Verify signature and `exp > now`, then require a non-empty string `claims.aud` that equals the current installation ARI (falling back to `req.context.installContext`/`installationId`). A missing `aud`, an unknown installation audience (neither source yields a value), or a mismatch is `TOKEN_INVALID`; there is no allow-all default (D99). Reject missing/malformed headers, expired signatures (`TOKEN_EXPIRED`), and disallowed scopes (`INSUFFICIENT_SCOPE`).
 
 **Expiry comparison.** Token records store `expiresAt` in epoch **milliseconds** and are compared with `Date.now()`. The JWT `exp` is epoch **seconds**.
 
