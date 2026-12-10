@@ -1,3 +1,4 @@
+import { internalError } from '../../lib/errors.js';
 import api, { route } from '@forge/api';
 import { getInstallationConfig, mutateInstallationConfig } from '../../lib/config.js';
 import { requireAdmin } from '../../lib/access.js';
@@ -106,6 +107,6 @@ export async function getProjectStatuses(context, payload) {
       },
     };
   } catch (e) {
-    return { ok: false, error: { code: 'INTERNAL', message: e && e.message ? e.message : String(e) } };
+    return internalError(e, 'getProjectStatuses');
   }
 }

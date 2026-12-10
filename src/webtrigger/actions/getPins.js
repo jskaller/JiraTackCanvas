@@ -1,6 +1,6 @@
 import api, { route } from '@forge/api';
 import { getInstallationConfig } from '../../lib/config.js';
-import { errorResult } from '../../lib/errors.js';
+import { errorResult, internalError } from '../../lib/errors.js';
 import { canonicalUrl, normalizeUrl } from '../../shared/urlNormalize.js';
 import { isFilteredStatus, isRemovedStatus } from '../../lib/statusFilter.js';
 import { canAccessCanvas, canAccessProject } from '../middleware/scope.js';
@@ -250,7 +250,7 @@ async function runFullScan(considerIssue) {
       if (!nextPageToken || issues.length === 0) break;
     } while (scanned < MAX_SCANNED);
   } catch (e) {
-    return { ok: false, error: errorResult('INTERNAL', e && e.message ? e.message : e) };
+    return { ok: false, error: internalError(e, 'runFullScan') };
   }
   return { ok: true, truncated: scanned >= MAX_SCANNED && Boolean(nextPageToken) };
 }
@@ -277,7 +277,7 @@ async function fetchKeysIn(issueKeys, considerIssue) {
       }
     }
   } catch (e) {
-    return { ok: false, error: errorResult('INTERNAL', e && e.message ? e.message : e) };
+    return { ok: false, error: internalError(e, 'fetchKeysIn') };
   }
   return { ok: true, truncated: false };
 }

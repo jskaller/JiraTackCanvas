@@ -1,12 +1,12 @@
 import api, { route } from '@forge/api';
-import { errorResult } from '../../lib/errors.js';
+import { errorResult, internalError } from '../../lib/errors.js';
 
 export async function getPriorities() {
   let res;
   try {
     res = await api.asApp().requestJira(route`/rest/api/3/priority`);
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'getPriorities');
   }
 
   if (!res.ok) {

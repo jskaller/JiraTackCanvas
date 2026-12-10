@@ -1,4 +1,4 @@
-import { errorResponse, STATUS_BY_CODE } from '../lib/errors.js';
+import { errorResponse, STATUS_BY_CODE, internalErrorResponse } from '../lib/errors.js';
 import { authenticate } from './middleware/auth.js';
 import { exchangeToken, exchangeLoginCode } from './actions/exchangeToken.js';
 import { exchangeGuestCode } from './actions/exchangeGuestCode.js';
@@ -276,7 +276,6 @@ export const handler = async (req, context) => runWithUsage(async () => {
 
     return finish(errorResponse('BAD_REQUEST', `Unknown action: ${action}`));
   } catch (e) {
-    console.error('[JiraTack] Webtrigger error:', e);
-    return finish(errorResponse('INTERNAL', e && e.message ? e.message : String(e)));
+    return finish(internalErrorResponse(e, 'webtrigger'));
   }
 });

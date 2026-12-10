@@ -1797,7 +1797,23 @@ Rules:
 | `VALIDATION_ERROR` | 422 | Invalid input, expired upload, or Jira rejected the payload | Inline field errors plus Jira's messages |
 | `UPGRADE_REQUIRED` | 403 | The QA pack is not enabled for this installation (`qaAvailable` claim false) | Hide the QA surface; never a silent failure |
 | `REGISTRY_UNAVAILABLE` | 503 | The canvas registry (`canvas:*` KVS query) could not be read | Dashboard banner / launcher error: "The canvas registry is unavailable; try again in a moment." Never an empty canvas list |
-| `INTERNAL` | 500 | Unexpected server failure | Toast "Something went wrong — try again." plus a `[JiraTack]` log line |
+| `INTERNAL` | 500 | Unexpected server failure | Toast "Something went wrong — try again." with a `ref <correlationId>`; `error.details.correlationId` keys the `[JiraTack]` log line (§9.1) |
+
+### 9.1 Correlation ids for internal errors (D98)
+
+`src/lib/errors.js` owns the boundary. `internalError(error, where)` — and
+`internalErrorResponse` for the web-trigger envelope — generates a 16-hex `correlationId`,
+logs the **raw** error as `[JiraTack] <where> failed (<id>): <error>`, and returns
+`INTERNAL` with `message: "Something went wrong — try again. (ref <id>)"` and
+`details: { correlationId }`. No `e.message`, stack, Jira/KVS internals or serialised
+payload from a caught exception reaches one of these responses; the id lets a reported
+failure be matched to its log line.
+Every unexpected-failure catch in resolvers and web triggers uses this helper, so the
+same shape arrives over `@forge/bridge` invoke and the web-trigger envelope (HTTP 500).
+Hard-coded, actionable messages for other codes (`VALIDATION_ERROR`, `REGISTRY_UNAVAILABLE`,
+rate limits, partial updates) and their deliberate Jira field-error `details` are unchanged;
+the few pre-existing `INTERNAL` results that forward Jira's structured response body as
+`details` are outside this helper's boundary.
 
 ---
 

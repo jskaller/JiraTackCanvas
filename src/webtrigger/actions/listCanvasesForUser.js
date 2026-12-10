@@ -1,6 +1,6 @@
 import api, { route } from '@forge/api';
 import { getInstallationConfig } from '../../lib/config.js';
-import { errorResult } from '../../lib/errors.js';
+import { errorResult, internalError } from '../../lib/errors.js';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
 import { isSeedTicketKey, projectOfSeedKey } from '../../lib/canvasTickets.js';
@@ -188,6 +188,6 @@ export async function listCanvasesForUser(payload, claims) {
 
     return { ok: true, data: { canvases: result } };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'listCanvasesForUser');
   }
 }

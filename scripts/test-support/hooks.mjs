@@ -13,5 +13,10 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier === '@forge/kvs') {
     return { url: new URL('./stubs/forge-kvs.mjs', import.meta.url).href, shortCircuit: true };
   }
+  // The real @forge/resolver is CJS, so its default export is not constructible
+  // from ESM in a plain Node process. Dispatch-level tests need a real class.
+  if (specifier === '@forge/resolver') {
+    return { url: new URL('./stubs/forge-resolver.mjs', import.meta.url).href, shortCircuit: true };
+  }
   return nextResolve(specifier, context);
 }

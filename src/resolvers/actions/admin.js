@@ -5,7 +5,7 @@ import { getInstallationConfig, mutateInstallationConfig } from '../../lib/confi
 import { kvs, kvsGet, kvsSet, kvsQueryAll, kvsDelete } from '../../lib/kvs.js';
 import { trackLicensedUser } from '../../lib/license.js';
 import { generateSessionJwt } from '../../lib/tokens.js';
-import { errorResponse, errorResult } from '../../lib/errors.js';
+import { errorResponse, errorResult, internalError } from '../../lib/errors.js';
 import { resolveWebtriggerUrls } from '../../lib/webtriggerUrls.js';
 import { createSeedTicket } from '../../lib/canvas.js';
 import { isGeneratedCanvasKey } from '../../lib/canvasIdentity.js';
@@ -395,7 +395,7 @@ export async function listTextFields(context) {
 
     return { ok: true, data: { fields: list } };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'listTextFields');
   }
 }
 
@@ -436,7 +436,7 @@ export async function getCanvasConfig(context, payload) {
       },
     };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'getCanvasConfig');
   }
 }
 
@@ -467,7 +467,7 @@ export async function setCanvasConfig(context, payload) {
       data: { canvasKey, prefillFields: normalised.fields },
     };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'setCanvasConfig');
   }
 }
 
@@ -513,7 +513,7 @@ export async function renameCanvas(context, payload) {
     });
     return { ok: true, data: { canvasKey, canvasName } };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'renameCanvas');
   }
 }
 
@@ -551,7 +551,7 @@ export async function assignCanvasFolder(context, payload) {
     });
     return { ok: true, data: { canvasKey, folder: updated.folder || null } };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'assignCanvasFolder');
   }
 }
 
@@ -632,7 +632,7 @@ export async function setCanvasStyleGuide(context, payload) {
     if (!updated) return errorResult('NOT_FOUND', 'That canvas is not known.');
     return { ok: true, data: { canvasKey, styleGuideId } };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'setCanvasStyleGuide');
   }
 }
 
@@ -718,7 +718,7 @@ export async function clearCanvasPreview(context, payload) {
     await clearCanvasThumbnail(canvasKey);
     return { ok: true, data: { canvasKey } };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'clearCanvasPreview');
   }
 }
 
@@ -748,7 +748,7 @@ export async function listAvailableTextFields(context) {
 
     return { ok: true, data: { fields } };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'listAvailableTextFields');
   }
 }
 
@@ -852,7 +852,7 @@ export async function generateCanvasToken(context, payload) {
   try {
     permitted = await computePermittedProjects(config.viewPermissionMode, canvasName);
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'generateCanvasToken');
   }
   if (!permitted.ok) return permitted;
 
@@ -904,7 +904,7 @@ export async function generateCanvasToken(context, payload) {
     console.log('[JiraTack] Saving token record:', record);
     await kvsSet(`canvasTokens:${token}`, record, { ttl: { value: 30, unit: 'DAYS' } });
   } catch (e) {
-    return errorResult('INTERNAL', `Failed to persist canvas token: ${e && e.message ? e.message : e}`);
+    return internalError(e, 'generateCanvasToken');
   }
 
   const iat = Math.floor(Date.now() / 1000);
@@ -928,7 +928,7 @@ export async function generateCanvasToken(context, payload) {
   try {
     sessionJwt = await generateSessionJwt(claims);
   } catch (e) {
-    return errorResult('INTERNAL', `Failed to sign session JWT: ${e && e.message ? e.message : e}`);
+    return internalError(e, 'generateCanvasToken');
   }
 
   const { apiUrl, sdkUrl } = await resolveWebtriggerUrls(config);
@@ -987,7 +987,7 @@ export async function generateGuestToken(context, payload) {
   try {
     permitted = await computePermittedProjects(config.viewPermissionMode, null);
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'generateGuestToken');
   }
   if (!permitted.ok) return permitted;
 
@@ -1018,7 +1018,7 @@ export async function generateGuestToken(context, payload) {
       installationId,
     });
   } catch (e) {
-    return errorResult('INTERNAL', `Failed to create the guest invitation: ${e && e.message ? e.message : e}`);
+    return internalError(e, 'generateGuestToken');
   }
   const token = created.token;
 
@@ -1076,7 +1076,7 @@ export async function listCanvasTokens(context) {
 
     return { ok: true, data: { tokens } };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'listCanvasTokens');
   }
 }
 
@@ -1120,7 +1120,7 @@ export async function revokeCanvasToken(context, payload) {
     );
     return { ok: true, data: { revoked: true } };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'revokeCanvasToken');
   }
 }
 
@@ -1137,7 +1137,7 @@ export async function generateUserToken(context, payload) {
   try {
     permitted = await computePermittedProjects(config.viewPermissionMode, null);
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'generateUserToken');
   }
   if (!permitted.ok) return permitted;
 
@@ -1191,7 +1191,7 @@ export async function generateUserToken(context, payload) {
     });
     await kvsSet(`userTokens:${token}`, record, { ttl: { value: USER_TOKEN_TTL_DAYS, unit: 'DAYS' } });
   } catch (e) {
-    return errorResult('INTERNAL', `Failed to persist user token: ${e && e.message ? e.message : e}`);
+    return internalError(e, 'generateUserToken');
   }
 
   const { apiUrl, sdkUrl } = await resolveWebtriggerUrls(config);
@@ -1236,7 +1236,7 @@ export async function createExtensionLogin(context) {
   try {
     permitted = await computePermittedProjects(config.viewPermissionMode, null);
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'createExtensionLogin');
   }
   if (!permitted.ok) return permitted;
 
@@ -1255,7 +1255,7 @@ export async function createExtensionLogin(context) {
       expiresAt,
     }, { ttl: { value: 10, unit: 'MINUTES' } });
   } catch (e) {
-    return errorResult('INTERNAL', `Failed to persist the login code: ${e && e.message ? e.message : e}`);
+    return internalError(e, 'createExtensionLogin');
   }
 
   const { apiUrl, sdkUrl } = await resolveWebtriggerUrls(config);
@@ -1310,7 +1310,7 @@ export async function createCanvas(context, payload) {
     }
     return result;
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'createCanvas');
   }
 }
 
@@ -1356,7 +1356,7 @@ export async function deleteCanvas(context, payload) {
       if (!nextPageToken) break;
     }
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'deleteCanvas');
   }
 
   const canvasIssues = issues.filter((issue) => {
@@ -1390,7 +1390,7 @@ export async function deleteCanvas(context, payload) {
     await kvsDelete(prefillConfigKey(canvasKey));
     await deleteCanvasRecord(canvasKey);
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'deleteCanvas');
   }
 
   // The seed ticket goes with the canvas. Delete permission is commonly
@@ -1440,7 +1440,7 @@ export async function archiveCanvas(context, payload) {
   try {
     await setCanvasArchived(canvasKey, true);
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'archiveCanvas');
   }
 
   // The seed ticket carries a marker so the archive is visible in Jira too.

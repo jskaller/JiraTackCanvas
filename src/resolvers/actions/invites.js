@@ -1,4 +1,4 @@
-import { errorResult } from '../../lib/errors.js';
+import { errorResult, internalError } from '../../lib/errors.js';
 import { isJiraAdmin } from '../../lib/access.js';
 import { listInvites, setInviteState, revokeInvite, revokeGuestByRef, regenerateInvite } from '../../lib/invites.js';
 import { resolveWebtriggerUrls } from '../../lib/webtriggerUrls.js';
@@ -26,7 +26,7 @@ export async function listGuestInvites(context) {
     const invites = await listInvites({ viewerAccountId: viewer, isAdmin: admin });
     return { ok: true, data: { invites, isAdmin: admin } };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'listGuestInvites');
   }
 }
 

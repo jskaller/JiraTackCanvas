@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 export const ERROR_CODES = {
   BAD_REQUEST: 'BAD_REQUEST',
   TOKEN_INVALID: 'TOKEN_INVALID',
@@ -26,6 +28,31 @@ export function errorResponse(code, message, details = null) {
 
 export function errorResult(code, message, details = null) {
   return { ok: false, error: errorResponse(code, message, details) };
+}
+
+/** Generic copy for an unexpected failure; the raw error stays in the log. */
+export const INTERNAL_MESSAGE = 'Something went wrong — try again.';
+
+function logInternalError(error, where) {
+  const correlationId = crypto.randomBytes(8).toString('hex');
+  console.error(`[JiraTack] ${where} failed (${correlationId}):`, error);
+  return correlationId;
+}
+
+/**
+ * An unexpected failure is reported to the client as generic copy plus the id
+ * that keys the raw error in the server log (CONTRACTS Part 9, D98). Never put
+ * `e.message`, a stack or Jira/KVS internals in a response.
+ */
+export function internalError(error, where = 'request') {
+  const correlationId = logInternalError(error, where);
+  return errorResult('INTERNAL', `${INTERNAL_MESSAGE} (ref ${correlationId})`, { correlationId });
+}
+
+/** Same contract for the web-trigger envelope, which takes a bare error object. */
+export function internalErrorResponse(error, where = 'request') {
+  const correlationId = logInternalError(error, where);
+  return errorResponse('INTERNAL', `${INTERNAL_MESSAGE} (ref ${correlationId})`, { correlationId });
 }
 export const STATUS_BY_CODE = {
   BAD_REQUEST: 400,

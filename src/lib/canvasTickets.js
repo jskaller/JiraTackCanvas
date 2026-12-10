@@ -1,5 +1,5 @@
 import api, { route } from '@forge/api';
-import { errorResult } from './errors.js';
+import { errorResult, internalError } from './errors.js';
 import { kvsGet, kvsSet, kvsSetIfAbsent, kvsDelete } from './kvs.js';
 import { rateLimitedResult, responseHeader } from './rateLimit.js';
 import { attachScreenshot } from '../webtrigger/actions/attachments.js';
@@ -514,7 +514,7 @@ async function ensureMasterTicketUnlocked(projectKey) {
     }
     created = await res.json();
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'ensureMasterTicketUnlocked');
   }
 
   if (!created || !created.key) {

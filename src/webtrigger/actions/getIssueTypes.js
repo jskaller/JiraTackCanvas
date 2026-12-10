@@ -1,5 +1,5 @@
 import api, { route } from '@forge/api';
-import { errorResult } from '../../lib/errors.js';
+import { errorResult, internalError } from '../../lib/errors.js';
 import { canAccessProject } from '../middleware/scope.js';
 
 export async function getIssueTypes(payload, claims) {
@@ -44,7 +44,6 @@ export async function getIssueTypes(payload, claims) {
 
     return { ok: true, data: { issueTypes } };
   } catch (e) {
-    console.error('[JiraTack] getIssueTypes exception:', e);
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'getIssueTypes');
   }
 }

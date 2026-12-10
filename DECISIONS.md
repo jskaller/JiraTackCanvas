@@ -1637,6 +1637,21 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** SPEC §6.5, §6.7, §12.3; CONTRACTS §3.8; ARCHITECTURE §7; `src/webtrigger/actions/listCanvasesForUser.js`, `src/bookmarklet/index.js`; `scripts/extension-harness/{server,run}.mjs`.
 
+### D98 — Internal errors are correlated, not descriptive
+
+**Status:** Resolved (2026-12-10)
+
+**Question:** the resolver wrappers and the web-trigger dispatch catch returned `e.message` to the client, so an unexpected failure could disclose Jira/KVS internals, stack text or payload fragments. How should an unexpected failure be reported without losing diagnosability?
+
+**Resolution:**
+- **One boundary.** `src/lib/errors.js` exports `internalError(error, where)` and `internalErrorResponse(error, where)` (the latter for the web-trigger envelope). Both generate a 16-hex correlation id, log the raw error as `[JiraTack] <where> failed (<id>): <error>`, and return `INTERNAL` with generic copy plus that id in the message and in `details.correlationId`.
+- **Everywhere.** All unexpected-failure catches in `src/resolvers/index.js`, `src/webtrigger/api.js`, resolver/web-trigger actions and shared libs call the helper; no raw error message is returned anywhere on the server. Logging-only uses of `e.message` stay server-side.
+- **Other codes keep their copy.** Actionable, hard-coded messages (`VALIDATION_ERROR`, `REGISTRY_UNAVAILABLE`, `RATE_LIMITED`, `partialUpdate` details) are not unexpected failures and are unchanged. A client that wants to show the reference can read `error.details.correlationId`.
+
+**Rejected alternatives:** returning `e.message` with the raw detail scrubbed by an allowlist (every new error shape needs a rule, and scrubbing is bypassable); a per-request KVS log record keyed by the id (extra write on the failure path when Forge logs already exist); hiding the id from clients (a support report cannot be matched to a log line).
+
+**Applies to:** CONTRACTS Part 9 / §9.1; SPEC §7.1; `src/lib/errors.js`, `src/resolvers/index.js`, `src/webtrigger/api.js` and all server-side catch sites.
+
 ## How to update this file
 
 When a decision is resolved:

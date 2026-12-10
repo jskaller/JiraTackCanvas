@@ -7,7 +7,7 @@ import { pairingService } from '../../lib/credentials.js';
 import { parseCompositeToken } from '../../lib/tokenParser.js';
 import { invitationState, canPairNewDevice } from '../../lib/inviteModel.js';
 import { pairingIdFor } from '../../lib/credentialsModel.js';
-import { errorResult } from '../../lib/errors.js';
+import { errorResult, internalError } from '../../lib/errors.js';
 import { resolveWebtriggerUrls } from '../../lib/webtriggerUrls.js';
 import { heartbeat } from '../../lib/metering.js';
 import { SDK_VERSION } from '../../lib/version.js';
@@ -421,7 +421,7 @@ export async function exchangeLoginCode(payload, request) {
       issuedVia: 'extension_login',
     }, { ttl: { value: USER_TOKEN_TTL_DAYS, unit: 'DAYS' } });
   } catch (e) {
-    return errorResult('INTERNAL', `Failed to persist the extension credential: ${e && e.message ? e.message : e}`);
+    return internalError(e, 'exchangeLoginCode');
   }
 
   const config = await getInstallationConfig();

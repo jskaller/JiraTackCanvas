@@ -1,6 +1,6 @@
 import api, { route } from '@forge/api';
 import { getInstallationConfig } from './config.js';
-import { errorResult } from './errors.js';
+import { errorResult, internalError } from './errors.js';
 import { canAccessCanvas, canAccessProject } from '../webtrigger/middleware/scope.js';
 import { readMetadataBySearch } from './metadata.js';
 
@@ -22,7 +22,7 @@ export async function loadJiraTackIssue(issueKey, claims) {
   } catch (e) {
     return {
       ok: false,
-      error: errorResult('INTERNAL', e && e.message ? e.message : String(e)),
+      error: internalError(e, 'loadJiraTackIssue'),
     };
   }
 

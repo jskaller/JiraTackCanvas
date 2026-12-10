@@ -1,5 +1,5 @@
 import api, { route } from '@forge/api';
-import { errorResult } from '../../lib/errors.js';
+import { errorResult, internalError } from '../../lib/errors.js';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue, readMetadataBySearch } from '../../lib/metadata.js';
 import { screenshotTimestamp } from '../../shared/pinMove.js';
@@ -153,7 +153,7 @@ export async function issuePanelData(context, payload) {
     }
     issue = await res.json();
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'issuePanelData');
   }
 
   // The viewer's issue read above is the permission gate. Only then may the

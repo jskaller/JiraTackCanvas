@@ -1,7 +1,7 @@
 import api, { route } from '@forge/api';
 import { mergeFolderNames, readCanvasFolders } from '../../lib/canvasFolders.js';
 import { getInstallationConfig } from '../../lib/config.js';
-import { errorResult } from '../../lib/errors.js';
+import { errorResult, internalError } from '../../lib/errors.js';
 import { normalizeUrl, stripDeepLinkParams } from '../../shared/urlNormalize.js';
 import { trackLicensedUser } from '../../lib/license.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
@@ -434,7 +434,7 @@ async function computeAggregate(context) {
       },
     };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'computeAggregate');
   }
 }
 
@@ -526,7 +526,7 @@ export async function canvasTickets(context, payload) {
       data: { tickets, truncated: tickets.length >= max },
     };
   } catch (e) {
-    return errorResult('INTERNAL', e && e.message ? e.message : String(e));
+    return internalError(e, 'canvasTickets');
   }
 }
 

@@ -471,7 +471,7 @@ A guest session renders only its `canvasAccess` pairs (`{ key, name }`) in a dro
 | `CANVAS_NOT_EMPTY` | 409 | Delete refused: open tickets remain |
 | `PROJECT_DISABLED` | 422 | JiraTack disabled for the project |
 | `VALIDATION_ERROR` | 422 | Invalid input or Jira rejected the payload |
-| `INTERNAL` | 500 | Unhandled failure |
+| `INTERNAL` | 500 | Unexpected failure: generic copy plus a correlation id (CONTRACTS §9.1, D98) |
 
 ### 7.2 Actions
 
