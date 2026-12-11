@@ -400,6 +400,9 @@ the original on `fix/review-remediation`.
 | M-4a | Live test: the form never enforced the ceiling, evidence could not be removed, errors sat below the fold | Shared ceiling, per-file and recording removal, `role=alert` reveal | `0962817` / `5c722bf` | 5.289.0 |
 | M-4b | Live test: the skip message was styled as the grey hint | Dedicated red `role=alert` line above the note | `a6502ea` / `ef149b2` | 5.290.0 |
 | M-4c | Live test: the red alert was still below the fold | The alert reveals itself through the sticky-aware scroll | `88e70fe` / `e8f01ed` | 5.291.0 |
+| M-5 | `beginScreenshotUpload` was unthrottled | Per-identity burst quota (60 per 60 s) with `RATE_LIMITED`; key carries no installation ARI, which KVS rejects (D103) | `51b88ca` / `72eb20e` | 5.293.0 |
+| M-6 | Chunk assembly read one chunk per round trip | One `Promise.all` over the manifest's chunks, order preserved (D103) | `51b88ca` / `72eb20e` | 5.293.0 |
+| M-7 | Display-name cache grew without bound | 500-entry LRU cache in `src/lib/displayNameCache.js` (D104) | `b663338` / `6e7c9f1` | 5.293.0 |
 
 ### Follow-ups from the reviews (D102)
 
@@ -419,7 +422,7 @@ mandatory-audience check (M-2) and the form behaviours found by live testing
 (M-4a–c) — the deployed behaviour was confirmed with `forge logs` and a live
 capture, not inferred from a green suite.
 
-**Not yet remediated:** the remaining Medium findings (M-5 onward) and the Low
+**Not yet remediated:** the remaining Medium findings (M-8 onward) and the Low
 findings from the same review are still open and are tracked in the review
 output rather than in this table; add them here as they land. The Stage 1/§9
 items listed as open earlier in this document remain open.
