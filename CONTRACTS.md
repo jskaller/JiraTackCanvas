@@ -477,7 +477,9 @@ attachmentLimits       → { enabled, uploadLimit }     // Jira's own ceiling, i
 
 - Another session's upload reports `NOT_FOUND`, not `FORBIDDEN`; existence is not disclosed.
 
-- Errors: `BAD_REQUEST` (invalid id/index), `VALIDATION_ERROR` (chunk empty or oversized), `NOT_FOUND` (missing, expired, or wrong owner).
+- **Upload starts are throttled** (D103): a fixed 60-second window allows 60 `beginScreenshotUpload` calls per identity (`claims.guestId || claims.sub`). Exceeding it → `RATE_LIMITED` with `details: { retryAfterSec }` (1–60) and the copy `Too many uploads. Wait about N seconds, then try again.` Forge storage is already scoped to the installation, so the installation is not part of the key (its ARI contains `/`, which KVS rejects); the identity is scrubbed to the KVS key class for the same reason. The counter is best-effort: a KVS read failure fails open, and the read-modify-write can lose a count under two simultaneous starts. Validation runs first, so a malformed request does not spend quota.
+- **Chunks assemble concurrently** (D103): `readScreenshotUpload` reads all `manifest.chunks` (≤72) in one `Promise.all`, preserving index order; a missing or empty chunk is still `VALIDATION_ERROR` "incomplete".
+- Errors: `BAD_REQUEST` (invalid id/index), `VALIDATION_ERROR` (chunk empty or oversized), `NOT_FOUND` (missing, expired, or wrong owner), `RATE_LIMITED` (quota window exhausted).
 
 - No request carries the whole image, so the ~5 MiB web-trigger body limit is never approached; the KVS 240 KiB per-value limit is why chunks are capped as they are.
 

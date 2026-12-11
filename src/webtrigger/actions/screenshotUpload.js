@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { kvs, kvsGet, kvsSet } from '../../lib/kvs.js';
 import { errorResult } from '../../lib/errors.js';
 import { sanitiseFilename } from '../../shared/filename.js';
+import { consumeUploadStart } from '../../lib/uploadQuota.js';
 
 /**
  * Screenshots never travel through a single request. The client uploads
@@ -39,6 +40,16 @@ export async function beginScreenshotUpload(payload, claims) {
   }
   if (!Number.isInteger(size) || size <= 0 || size > CHUNK_SIZE * MAX_CHUNKS) {
     return errorResult('VALIDATION_ERROR', 'File is too large for this upload path.');
+  }
+
+  // Counted after validation so a malformed request does not spend the quota.
+  const quota = await consumeUploadStart(claims);
+  if (!quota.ok) {
+    return errorResult(
+      'RATE_LIMITED',
+      `Too many uploads. Wait about ${quota.retryAfterSec} second${quota.retryAfterSec === 1 ? '' : 's'}, then try again.`,
+      { retryAfterSec: quota.retryAfterSec },
+    );
   }
 
   const uploadId = crypto.randomBytes(16).toString('hex');
@@ -101,13 +112,13 @@ export async function readScreenshotUpload(uploadId, claims) {
     return { ok: false, error: errorResult('VALIDATION_ERROR', 'Screenshot upload is missing or expired.') };
   }
 
-  const parts = [];
-  for (let i = 0; i < manifest.chunks; i += 1) {
-    const part = await kvsGet(chunkKey(uploadId, i));
-    if (typeof part !== 'string' || part.length === 0) {
-      return { ok: false, error: errorResult('VALIDATION_ERROR', 'Screenshot upload is incomplete.') };
-    }
-    parts.push(part);
+  // Chunks are independent reads; doing them together removes the per-chunk
+  // round trip from every attachment (D103). Order is preserved by index.
+  const parts = await Promise.all(
+    Array.from({ length: manifest.chunks }, (_, i) => kvsGet(chunkKey(uploadId, i))),
+  );
+  if (parts.some((part) => typeof part !== 'string' || part.length === 0)) {
+    return { ok: false, error: errorResult('VALIDATION_ERROR', 'Screenshot upload is incomplete.') };
   }
 
   return {

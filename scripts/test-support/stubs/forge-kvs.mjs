@@ -11,7 +11,16 @@ const secrets = new Map();
 
 // Call counters, so a test can prove a flow stopped scanning (the point of the
 // call-budget work) instead of trusting a comment.
-const stats = { gets: 0, sets: 0, deletes: 0, secretGets: 0, secretSets: 0, queries: {} };
+const stats = {
+  gets: 0,
+  sets: 0,
+  deletes: 0,
+  secretGets: 0,
+  secretSets: 0,
+  queries: {},
+  getsInFlight: 0,
+  peakGetsInFlight: 0,
+};
 
 // Optional per-test hook, mirroring setRouteEncoder in forge-api.mjs: a test
 // can make writes to selected key prefixes fail to prove create-before-revoke
@@ -31,8 +40,48 @@ export function setKvsQueryFailure(prefixes) {
   failingQueryPrefixes = Array.isArray(prefixes) ? prefixes : [];
 }
 
+// Mirrors setKvsFailure for reads: a test can make `get` fail so a caller's
+// fail-open path (a best-effort throttle, D103) is exercised rather than
+// assumed. Default is empty, so existing tests are unaffected.
+let failingGetPrefixes = [];
+
+export function setKvsGetFailure(prefixes) {
+  failingGetPrefixes = Array.isArray(prefixes) ? prefixes : [];
+}
+
+// Optional concurrency probe. A synchronous in-memory `get` settles before the
+// next call is even made, so sequential and batched reads are indistinguishable
+// from the outside. When enabled, `get` yields one microtask before answering:
+// a caller that issues reads together then has several in flight, while a
+// caller that awaits each one in turn never does. Off by default, so no other
+// test sees a different store.
+let probeGets = false;
+
+export function beginGetConcurrencyProbe() {
+  probeGets = true;
+  stats.getsInFlight = 0;
+  stats.peakGetsInFlight = 0;
+}
+
+export function peakGetsInFlight() {
+  return stats.peakGetsInFlight;
+}
+
 function clone(value) {
   return value === undefined ? undefined : structuredClone(value);
+}
+
+// Forge rejects a key outside this class (or over 500 chars) with INVALID_KEY.
+// Reproducing that here turns "the throttle is a silent no-op because its key
+// contains the installation ARI" into a test failure instead of a production
+// silence (D103).
+const VALID_KEY = /^(?!\s+$)[a-zA-Z0-9:._\s#-]+$/;
+
+function assertKey(key) {
+  const value = String(key);
+  if (!VALID_KEY.test(value) || value.length > 500) {
+    throw new Error(`INVALID_KEY: ${value}`);
+  }
 }
 
 export function resetKvs() {
@@ -44,8 +93,12 @@ export function resetKvs() {
   stats.secretGets = 0;
   stats.secretSets = 0;
   stats.queries = {};
+  stats.getsInFlight = 0;
+  stats.peakGetsInFlight = 0;
   failingKeyPrefixes = [];
   failingQueryPrefixes = [];
+  failingGetPrefixes = [];
+  probeGets = false;
 }
 
 export function kvsStats() {
@@ -87,10 +140,22 @@ function matches(key, condition) {
 
 export const kvs = {
   async get(key) {
+    assertKey(key);
     stats.gets += 1;
-    return clone(store.get(key));
+    stats.getsInFlight += 1;
+    if (stats.getsInFlight > stats.peakGetsInFlight) stats.peakGetsInFlight = stats.getsInFlight;
+    try {
+      if (probeGets) await null;
+      if (failingGetPrefixes.some((prefix) => String(key).startsWith(prefix))) {
+        throw new Error('Injected KVS read failure.');
+      }
+      return clone(store.get(key));
+    } finally {
+      stats.getsInFlight -= 1;
+    }
   },
   async set(key, value, options) {
+    assertKey(key);
     stats.sets += 1;
     if (failingKeyPrefixes.some((prefix) => String(key).startsWith(prefix))) {
       throw new Error('Injected KVS write failure.');
@@ -101,6 +166,7 @@ export const kvs = {
     store.set(key, clone(value));
   },
   async delete(key) {
+    assertKey(key);
     stats.deletes += 1;
     store.delete(key);
   },

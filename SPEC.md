@@ -579,13 +579,15 @@ Jira 400/422 is mapped to `VALIDATION_ERROR` with Jira's `errorMessages` and `er
 | `beginScreenshotUpload` | `{ mimeType, size }` | `{ uploadId, chunkSize }` |
 | `uploadScreenshotChunk` | `{ uploadId, index, data }` | `{ received }` |
 
-- `chunkSize` is 200 KiB of base64 characters (~150 KiB raw); maximum 20 chunks.
+- `chunkSize` is 200 KiB of base64 characters (~150 KiB raw); maximum 72 chunks (`MAX_CHUNKS`), so a file is at most ~14.7 MB of base64 (~10 MB binary).
 
 - `uploadId` is 32 hex characters; the manifest and chunks are KVS values with a 15-minute TTL, bound to the JWT `sub`.
 
-- `size` must be a positive integer no larger than 20 × chunk size.
+- `size` must be a positive integer no larger than `MAX_CHUNKS` × chunk size.
 
-- Sequential upload; the client sends chunks in order.
+- **Upload starts are throttled**: 60 starts per identity per fixed 60-second window; beyond that the start is `RATE_LIMITED` with `retryAfterSec` and the reviewer waits. Validation runs first, so a malformed request does not spend the quota.
+
+- Uploads are sequential from the client; the server assembles the chunks concurrently when the ticket reads them back.
 
 ### 7.7 Other actions
 

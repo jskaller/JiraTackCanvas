@@ -1719,6 +1719,19 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** CONTRACTS §1.1, §4.8c, Part 9; SPEC §7.1; `src/webtrigger/api.js`, `src/lib/canvasNames.js`, `src/lib/canvas.js`, `src/lib/metadataModel.js`, `src/resolvers/actions/admin.js`.
 
+### D103 — Upload starts are throttled and chunks assemble concurrently
+
+**Status:** Resolved (2026-12-11)
+
+**Question:** `beginScreenshotUpload` was unthrottled (one KVS manifest per call, each fillable with ~14 MB of chunks), and `readScreenshotUpload` read chunks one at a time.
+
+**Resolution:**
+- **A burst quota, per person.** `src/lib/uploadQuota.js` counts starts in a fixed 60-second window (60 per window) keyed by `guestId || sub`; the identity is scrubbed to the KVS key class, and the installation is not in the key because Forge storage is already installation-scoped (the ARI's `/` is not a legal key character — the first version did include it and was a silent no-op). A guest's `sub` is the sponsor, so keying on it alone would let one invitation's guests exhaust the sponsor's quota. Exceeding it returns `RATE_LIMITED` with `retryAfterSec`. The counter is best-effort: a read failure fails open (a throttle must not block uploads during a storage blip) and the read-modify-write may lose a count under simultaneous starts — a throttle needs to stop a loop, not to be exact.
+- **Chunks in one batch.** Assembly issues one `Promise.all` over the manifest's chunks (≤72, bounded by `MAX_CHUNKS`) and checks every part before joining, so order and the incomplete-upload refusal are unchanged.
+**Rejected alternatives:** a token bucket (more state for the same burst bound); per-hour quotas (a script paces itself and still accumulates; a reviewer working all day hits it); throttling in the client (a request is not the browser).
+
+**Applies to:** CONTRACTS §3.3b; `src/lib/uploadQuota.js`, `src/webtrigger/actions/screenshotUpload.js`.
+
 ## How to update this file
 
 When a decision is resolved:
