@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.288.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-11T14:54Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.289.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-11T18:02Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `bc1e64a46ff0` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `3d239c0fe4c9` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `bc1e64a46ff0` | `src/lib/version.js` |
-| Extension manifest version | **5.288.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Extension manifest version | **5.289.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
 | Bookmarklet bundle (tree) | 587,942 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
@@ -28,7 +28,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-11.** Development runs the current tree as app **5.288.0**, SDK `bc1e64a46ff0`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-11.** Development runs the current tree as app **5.289.0**, SDK `3d239c0fe4c9`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -209,6 +209,7 @@
 | M-1: unexpected failures no longer return e.message. A shared internalError/internalErrorResponse helper logs the raw error with a 16-hex correlation id and returns generic copy plus details.correlationId across every resolver catch, the web-trigger dispatch and server action/lib catches. Extension manifests move to 5.286.0. | working tree (uncommitted) | **Deployed** 2026-12-10 as 5.286.0 |
 | M-2: web-trigger authentication now requires a non-empty session aud equal to the installation audience; absent, unknown or mismatched audiences are TOKEN_INVALID with a server-side diagnostic. Extension manifests move to 5.287.0. The ledger checker now validates the extension manifest row against both manifests and the app version, closing the drift that let it lag two deploys. | working tree (uncommitted) | **Deployed** 2026-12-11 as 5.287.0 |
 | M-3: client description inputs are bounded server-side (20,000 chars / 500 block nodes / 2,000 inline nodes / depth 8, console log 8,000, capture values clamped and mapped, canonical URL 2,048, update body 20,000, seed name 215) with visible truncation notes; the D51 capture line and console block are now server-owned through a description edit. M-4: attachmentUploadIds is capped at ten entries before the dedupe claim and any read. Extension manifests move to 5.288.0. | working tree (uncommitted) | **Deployed** 2026-12-11 as 5.288.0 |
+| M-4a: the attachment ceiling is enforced in the form from one shared constant (10 files, recording included), a selection past it is truncated with the skips named, Attach/Record disable at the limit, every file and the recording can be removed, and a clip landing after a slot was freed evicts the surplus file. Validation errors are role=alert and scrolled clear of the sticky bars, including on a reopened draft. Extension manifests move to 5.289.0; the SDK hash changes because form.js is bundled. | working tree (uncommitted) | **Deployed** 2026-12-11 as 5.289.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
