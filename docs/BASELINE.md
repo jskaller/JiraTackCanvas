@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.296.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-11T23:12Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.297.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-11T23:48Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
 | SDK hash (deployed) | `5a66397067c5` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `bc1e64a46ff0` | `src/lib/version.js` |
-| Extension manifest version | **5.296.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Extension manifest version | **5.297.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
 | Bookmarklet bundle (tree) | 587,942 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
@@ -28,7 +28,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-11.** Development runs the current tree as app **5.296.0**, SDK `5a66397067c5`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-11.** Development runs the current tree as app **5.297.0**, SDK `5a66397067c5`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -217,6 +217,7 @@
 | M-8/M-9: qaRaise runs up to twelve work items concurrently, reserving each item's worst-case Jira cost (four for a create, three for an update) so a 120-call ceiling cannot be overshot; results and pin offsets follow payload order, every item has a task record, and a capped raise returns warning raise-capped. The epic description is rewritten under a per-epic KVS lock and re-read inside it, so concurrent raises compose; same-updateKey items are serialised. Extension manifests move to 5.294.0. | working tree (uncommitted) | **Deployed** 2026-12-11 as 5.294.0 |
 | M-10: QA decisions, the Custom Terms dictionary, canvas ignore lists, canvas records and pin metadata now serialise their read-modify-write under the per-key lock from M-9 (FAIL_IF_EXISTS token, TTL, token-checked release). A lock miss is RATE_LIMITED, never a silent success: archive, clear-preview and rename check the result before side effects, and a pin move that cannot re-read its property fails closed. Decisions remain a snapshot by design. Extension manifests move to 5.295.0. | working tree (uncommitted) | **Deployed** 2026-12-11 as 5.295.0 |
 | M-11: related tickets and the canvas-token project gate now match pin.canvasId, not the display label. A rename no longer empties the related list or skips the NO_CANVAS_ACCESS gate (which had been issuing tokens with the viewer's whole browse list). Docs corrected in CONTRACTS 4.1/4.3/7.5 and SPEC 5.2; ARCH-REVIEW records the date. Extension manifests move to 5.296.0. | working tree (uncommitted) | **Deployed** 2026-12-11 as 5.296.0 |
+| M-12: exchangeToken mints exactly create or view from a token record and falls back to view for anything else, on both the user-token and canvas-token branches; the response and JWT carry the minted value. A record with no scope no longer becomes a create session. Docs: CONTRACTS 2.3, D107. Extension manifests move to 5.297.0. | working tree (uncommitted) | **Deployed** 2026-12-11 as 5.297.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
