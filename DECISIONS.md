@@ -1732,6 +1732,18 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** CONTRACTS §3.3b; `src/lib/uploadQuota.js`, `src/webtrigger/actions/screenshotUpload.js`.
 
+### D104 — The display-name cache is capped
+
+**Status:** Resolved (2026-12-11)
+
+**Question:** `exchangeToken`'s `displayNameCache` was a module-level `Map` that never evicted. A warm Forge instance is long-lived, so every distinct account that ever exchanged a token stayed in memory, and a renamed person kept their old display name indefinitely.
+
+**Resolution:** `src/lib/displayNameCache.js` owns the cache: `accountId → displayName` only (never a credential), capped at 500 entries with least-recently-used eviction. A hit refreshes recency; a miss costs one Jira user lookup and re-caches. The cap is deliberately far above the number of people who exchange repeatedly on one installation, and an eviction has no user-visible effect.
+
+**Rejected alternatives:** no cap (a slow leak and permanently stale names); a time-based expiring cache (a timestamp per entry for no extra safety); caching the whole user profile (only the display name is ever read).
+
+**Applies to:** `src/lib/displayNameCache.js`, `src/webtrigger/actions/exchangeToken.js`.
+
 ## How to update this file
 
 When a decision is resolved:

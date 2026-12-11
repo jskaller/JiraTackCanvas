@@ -1,6 +1,7 @@
 import api, { route } from '@forge/api';
 import crypto from 'crypto';
 import { kvsGet, kvsSet, kvsDelete } from '../../lib/kvs.js';
+import { readDisplayName, writeDisplayName } from '../../lib/displayNameCache.js';
 import { getInstallationConfig } from '../../lib/config.js';
 import { generateSessionJwt } from '../../lib/tokens.js';
 import { pairingService } from '../../lib/credentials.js';
@@ -17,17 +18,17 @@ const SESSION_TTL_SECONDS = 8 * 60 * 60;
 // stores after login is the same family the pasted link used to carry.
 const USER_TOKEN_TTL_DAYS = 90;
 let cachedJiraBaseUrl = null;
-const displayNameCache = new Map();
 
 async function getDisplayName(accountId) {
   if (!accountId) return null;
-  if (displayNameCache.has(accountId)) return displayNameCache.get(accountId);
+  const cached = readDisplayName(accountId);
+  if (cached.hit) return cached.name;
   try {
     const res = await api.asApp().requestJira(route`/rest/api/3/user?accountId=${accountId}`);
     if (res.ok) {
       const data = await res.json();
       const name = data && data.displayName ? data.displayName : null;
-      displayNameCache.set(accountId, name);
+      writeDisplayName(accountId, name);
       return name;
     }
   } catch (e) {

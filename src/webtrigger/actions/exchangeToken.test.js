@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 
 import { readKvs, resetKvs, seedKvs, kvsKeys } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
-import { resetApi, onPath, jsonResponse, unmatchedRequests } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { apiCalls, resetApi, onPath, jsonResponse, unmatchedRequests } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { exchangeToken } from './exchangeToken.js';
 import { getSigningSecret } from '../../lib/tokens.js';
+import { displayNameCacheSize } from '../../lib/displayNameCache.js';
 
 const TOKEN = 'a'.repeat(64);
 const NOW = Date.now();
@@ -290,4 +291,55 @@ test('qaAvailable follows the installation flag and defaults off', async () => {
   assert.equal(on.ok, true);
   assert.equal(on.data.qaAvailable, true);
   assert.equal((await claimsOf(on.data.sessionJwt)).qaAvailable, true);
+});
+
+// D104: the display-name cache is process-global and capped, so a warm instance
+// cannot slowly fill with names (or keep them after they change).
+function userCalls() {
+  return apiCalls().filter((call) => call.path.includes('/rest/api/3/user')).length;
+}
+
+test('a display name is looked up once and then served from the shared cache', async () => {
+  const firstToken = 'b'.repeat(64);
+  const secondToken = 'c'.repeat(64);
+  const userId = 'acc-display-cache';
+  const record = {
+    userId,
+    installationId: 'inst-1',
+    scope: 'create',
+    isAdmin: false,
+    expiresAt: NOW + 24 * 60 * 60 * 1000,
+    revoked: false,
+    permittedProjectsJson: '*',
+    permittedCanvasKeysJson: '"all"',
+  };
+  seedKvs({ [`userTokens:${firstToken}`]: record, [`userTokens:${secondToken}`]: record });
+
+  const sizeBefore = displayNameCacheSize();
+  const first = await exchangeToken({ canvasToken: firstToken }, { headers: {} });
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.equal(first.data.displayName, 'Reviewer');
+  assert.equal(displayNameCacheSize(), sizeBefore + 1, 'the miss was cached');
+  assert.equal(userCalls(), 1);
+
+  const second = await exchangeToken({ canvasToken: secondToken }, { headers: {} });
+  assert.equal(second.ok, true, JSON.stringify(second));
+  assert.equal(second.data.displayName, 'Reviewer');
+  assert.equal(displayNameCacheSize(), sizeBefore + 1, 'a hit does not grow the cache');
+  assert.equal(userCalls(), 1, 'the second exchange made no extra Jira lookup');
+});
+
+test('an exchange with no account id caches nothing and asks Jira nothing', async () => {
+  seedKvs({ [`canvasTokens:${TOKEN}`]: canvasRecord({ userId: '' }) });
+
+  const sizeBefore = displayNameCacheSize();
+  const result = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.data.displayName, null);
+  assert.equal(result.data.accountId, null);
+  // exchangeToken returns before touching the cache for a falsy id, so an
+  // anonymous name never occupies a slot.
+  assert.equal(displayNameCacheSize(), sizeBefore);
+  assert.equal(userCalls(), 0);
 });
