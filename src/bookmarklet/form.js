@@ -549,6 +549,11 @@ export function renderTicketForm(container, options) {
       attachmentWarning.textContent =
         `${skippedFiles} file${skippedFiles === 1 ? ' was' : 's were'} not added — `
         + `up to ${MAX_ATTACHMENTS_PER_TICKET} can be attached, including a recording.`;
+      // The list grew before this line, so the refusal sits below the fold.
+      revealInForm(attachmentWarning);
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => revealInForm(attachmentWarning));
+      }
     } else {
       attachmentWarning.style.display = 'none';
       attachmentWarning.textContent = '';
@@ -931,18 +936,20 @@ export function renderTicketForm(container, options) {
 
   // The form scrolls (72vh); an error appended near the bottom is otherwise
   // invisible, which made every validation failure look like nothing happened.
-  function revealError() {
-    if (errorBox.style.display === 'none') return;
+  function revealInForm(node) {
+    if (!node || node.style.display === 'none') return;
     try {
-      const box = errorBox.getBoundingClientRect();
+      const box = node.getBoundingClientRect();
       const view = form.getBoundingClientRect();
-      // The form has sticky bars at both ends; the error must clear the
+      // The form has sticky bars at both ends; the message must clear the
       // footer, not merely the scrollport, or it lands underneath the buttons.
       const footer = actions.getBoundingClientRect().height || 0;
       const header = topBar.getBoundingClientRect().height || 0;
       const visibleBottom = view.bottom - footer;
       const visibleTop = view.top + header;
       if (box.bottom > visibleBottom) {
+        // The message is the last content before the pinned actions, so the
+        // end of the form is exactly where it becomes readable.
         form.scrollTop = form.scrollHeight;
       } else if (box.top < visibleTop) {
         form.scrollTop -= visibleTop - box.top + 8;
@@ -950,6 +957,10 @@ export function renderTicketForm(container, options) {
     } catch (e) {
       // Measuring can fail before layout; the message is still shown.
     }
+  }
+
+  function revealError() {
+    revealInForm(errorBox);
   }
 
   function showError(message) {

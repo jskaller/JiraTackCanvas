@@ -5069,12 +5069,31 @@ async function main() {
             hidden: warningEl ? warningEl.offsetParent === null : null,
             text: warningEl ? warningEl.textContent : null,
           };
+          // The reviewer is at the Attach control when files are picked, not
+          // at the bottom of the form: start there so a refusal that lands
+          // below the fold is observable.
+          const formEl = document.querySelector('.jiratack-form');
+          if (formEl) formEl.scrollTop = 0;
           pick(11, 'ceiling');
+          const warningVisible = (() => {
+            if (!warningEl || warningEl.offsetParent === null) return false;
+            const wr = warningEl.getBoundingClientRect();
+            const fr = formEl ? formEl.getBoundingClientRect() : null;
+            const bar = document.querySelector('.jiratack-form-actions');
+            const br = bar ? bar.getBoundingClientRect() : null;
+            const bottom = fr && br ? Math.min(fr.bottom, br.top) : (fr ? fr.bottom : 0);
+            const hit = document.elementFromPoint(
+              Math.round(wr.left + wr.width / 2),
+              Math.round(wr.top + wr.height / 2),
+            );
+            return wr.top >= (fr ? fr.top : 0) - 1
+              && wr.bottom <= bottom + 1
+              && Boolean(hit && (hit === warningEl || warningEl.contains(hit)));
+          })();
           // The warning is above the standing note, both below the attachment
           // list, and the sticky footer is below both. Scroll to the bottom so
           // the sticky footer is measured in its natural place rather than
           // stuck over content that has scrolled past it.
-          const formEl = document.querySelector('.jiratack-form');
           if (formEl) formEl.scrollTop = formEl.scrollHeight;
           const rectOf = (selector) => {
             const node = document.querySelector(selector);
@@ -5104,6 +5123,7 @@ async function main() {
             warningDisplay: shownStyle ? shownStyle.display : null,
             warningColor: shownStyle ? shownStyle.color : null,
             warningBackground: shownStyle ? shownStyle.backgroundColor : null,
+            warningVisible,
             emptyAlert,
             order,
           };
@@ -5186,6 +5206,11 @@ async function main() {
             && /including a recording/.test(ceiling.first.note)
             && !/not added/.test(ceiling.first.note),
           JSON.stringify(ceiling.first),
+        );
+        record(
+          'form: the skipped-files alert is scrolled into view',
+          ceiling.first.warningVisible === true,
+          String(ceiling.first.warningVisible),
         );
         record(
           'form: skipped files are a red alert, not a grey hint',
