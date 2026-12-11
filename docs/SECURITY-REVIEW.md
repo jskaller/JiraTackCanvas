@@ -2,6 +2,7 @@
 
 **Reviewed at:** commit `304459e` (app 4.87.0, SDK `971b6781d087`) · **Date:** 2026-10-28
 **Addendum:** §9.6 added 2026-10-30 at commit `027d590` (app 4.92.0, SDK `731d221968a1`) — CSP delivery finding 13 and D22.
+**Ledger:** §10 records the December 2026 C/H/M review findings, their commits and the version each shipped in.
 **Scope:** webtriggers, JWT/KVS, resolvers, Forge panels, Custom UI dashboard, bookmarklet SDK.
 **Method:** read-through of every module cited; line numbers verified against the working tree.
 
@@ -360,3 +361,65 @@ The extension now declares `host_permissions: ["<all_urls>"]`. Without it the ov
 Guest invitation links now live for **90 days** instead of 72 hours. The link is a bearer credential: anyone who obtains it can use the invitation until it expires, is paused, or is revoked. Mitigations: per-invite revocation and pause take effect on the next request, pairings are capped at 10 devices, and guest sessions are confined to `permittedCanvasKeys` with `isAdmin: false` (D19). Accepted because re-onboarding a reviewer every three days was driving reviewers back to unmanaged channels.
 
 Distribution note: Chrome cannot install an extension from a web page outside the Web Store (self-hosted CRX is blocked for normal users); Firefox requires an AMO-signed XPI. The dashboard therefore links to listings rather than installing directly, and the documented fallback is the bookmarklet.
+
+
+---
+
+## 10. December 2026 review — findings ledger
+
+A second read-through of the tree found three Critical, eight High and a set of
+Medium findings. Each was remediated on its own branch commit, verified by a
+separate regression run and an independent diff audit, cherry-picked to `main`,
+and deployed. `main` commit is what `main` carries today; the branch commit is
+the original on `fix/review-remediation`.
+
+### Critical and High
+
+| ID | Finding | Fix | Commits (branch / main) | Shipped |
+| --- | --- | --- | --- | --- |
+| C-1 | Installer page interpolated the token into HTML/JSON without validation | Token shape checked, script-JSON escaped | `0385d72` / `e1e018b` | 5.285.0 |
+| C-2 | Issue panel read the issue, attachments and screenshot as the app, not the viewer | Viewer-scoped reads with browse proof before the metadata lookup | `f0df247` / `5601475` | 5.285.0 |
+| C-3 | Extension probes trusted page-supplied values; project fetch could be aimed at any host | Per-overlay probe token, `credentials: omit`, project host pinned to the stored base URL | `eccfbc7` / `645e56c` | 5.285.0 |
+| H-1 | User-search query reached Jira double-encoded | Raw query passed to `route` once | `325d1c7` / `e099ded` | 5.285.0 |
+| H-2 | Extension login minted a `create` credential for an unlicensed account | Seat gate at issuer, scope stamped on the code record, fail-closed mint | `754d058` / `1acb5c0` | 5.285.0 |
+| H-3 | QA project authorisation failed open on an empty/missing `permittedProjects` | Missing claim refused; empty snapshot routed through the live `CREATE_ISSUES` check | `e6aa22e` / `7dfb934` | 5.285.0 |
+| H-4 | Invite regeneration revoked the working link before creating its replacement | Create first, revoke second, non-fatal `warning` on a failed revoke | `3c80e27` / `38de0f6` | 5.285.0 |
+| H-5 | A KVS read failure looked like an empty canvas registry | Distinct `REGISTRY_UNAVAILABLE` (503); no empty snapshot is cached | `91f1a04` / `521d750` | 5.285.0 |
+| H-6 | `updateIssue` transitioned status before the field write with no compensation | Field PUT first; a failed transition reports `partialUpdate` details | `7cc078a` / `a1bd9e5` | 5.285.0 |
+| H-7 | Guests/seats could enumerate users, issue types and epic titles outside `permittedProjects` | `canAccessProject` on `searchUsers`, `getIssueTypes` and `qaContainer op:list` | `2e64e92` / `1e875a6` | 5.285.0 |
+| H-8 | Launcher defaulted a missing claim to `'*'`/`'all'` (fail open) | Minted claims required; no allow-all default | `902acd7` / `55658ad` | 5.285.0 |
+
+### Medium (remediated so far)
+
+| ID | Finding | Fix | Commits (branch / main) | Shipped |
+| --- | --- | --- | --- | --- |
+| M-1 | Internal error text returned to clients | Generic copy + 16-hex correlation id; raw error logged (D98) | `d6f4e0e` / `e5595e6` | 5.286.0 |
+| M-2 | `aud` check passed when the claim was absent | `aud` required and matched against the installation ARI/context (D99) | `c6ba084` / `8a3f138` | 5.287.0 |
+| M-3 | Client supplied unbounded description inputs | Body/console/capture/URL ceilings with visible truncation; capture line and console block survive an edit (D100) | `21d5574` / `6e23a45` | 5.288.0 |
+| M-4 | `attachmentUploadIds` had no length cap | Ten-entry ceiling before any read (D101) | `69d2925` / `b5a31af` | 5.288.0 |
+| M-4a | Live test: the form never enforced the ceiling, evidence could not be removed, errors sat below the fold | Shared ceiling, per-file and recording removal, `role=alert` reveal | `0962817` / `5c722bf` | 5.289.0 |
+| M-4b | Live test: the skip message was styled as the grey hint | Dedicated red `role=alert` line above the note | `a6502ea` / `ef149b2` | 5.290.0 |
+| M-4c | Live test: the red alert was still below the fold | The alert reveals itself through the sticky-aware scroll | `88e70fe` / `e8f01ed` | 5.291.0 |
+
+### Follow-ups from the reviews (D102)
+
+| Item | Fix | Commits (branch / main) | Shipped |
+| --- | --- | --- | --- |
+| No request-body cap | 5 MiB byte cap before parse, `PAYLOAD_TOO_LARGE` (413) | `5ac5fe0` / `11dae45` | 5.292.0 |
+| Canvas names capped only on create | One `MAX_CANVAS_NAME` (215) across create and rename | `5ac5fe0` / `11dae45` | 5.292.0 |
+| `pin.url` unbounded in the property | Refused above 2,048 characters, and refused before a seed ticket is created | `5ac5fe0` / `11dae45` | 5.292.0 |
+| Skip wording / secret coverage | Recording-eviction wording; KVS stub counts secret reads | `5ac5fe0` / `11dae45` | 5.292.0 |
+
+### Verification and what remains
+
+Every row above shipped with: focused regression tests, a full `npm test` run,
+`forge lint`, a build whose SDK hash was recorded, and an independent diff
+audit. Where a runtime layer could not be exercised by the harness — the
+mandatory-audience check (M-2) and the form behaviours found by live testing
+(M-4a–c) — the deployed behaviour was confirmed with `forge logs` and a live
+capture, not inferred from a green suite.
+
+**Not yet remediated:** the remaining Medium findings (M-5 onward) and the Low
+findings from the same review are still open and are tracked in the review
+output rather than in this table; add them here as they land. The Stage 1/§9
+items listed as open earlier in this document remain open.
