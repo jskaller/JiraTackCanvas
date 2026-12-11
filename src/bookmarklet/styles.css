@@ -898,6 +898,15 @@ body.jiratack-pin-drag-armed * {
   flex: 0 0 auto;
 }
 
+.jiratack-attachment-warning {
+  padding: 6px 8px;
+  border-radius: 3px;
+  background: #ffebe6;
+  color: #bf2600;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .jiratack-recording-row {
   display: flex;
   align-items: center;

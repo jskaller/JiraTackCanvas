@@ -501,6 +501,13 @@ export function renderTicketForm(container, options) {
   const attachmentList = el('div', 'jiratack-attachment-list');
   evidenceList.appendChild(attachmentList);
 
+  // A skipped selection is a refusal, not a hint: it gets the error palette and
+  // an alert role, directly above the standing ceiling note.
+  const attachmentWarning = el('div', 'jiratack-attachment-warning', '');
+  attachmentWarning.setAttribute('role', 'alert');
+  attachmentWarning.style.display = 'none';
+  evidenceList.appendChild(attachmentWarning);
+
   const attachmentNote = el('div', 'jiratack-form-hint', '');
   evidenceList.appendChild(attachmentNote);
 
@@ -533,13 +540,19 @@ export function renderTicketForm(container, options) {
     if (attachmentLimit > 0) {
       parts.push(`Up to ${Math.round(attachmentLimit / (1024 * 1024))} MB per file, as set by Jira.`);
     }
-    if (skippedFiles > 0) {
-      parts.push(
-        `${skippedFiles} file${skippedFiles === 1 ? ' was' : 's were'} not added — `
-        + `${MAX_ATTACHMENTS_PER_TICKET} is the limit.`,
-      );
-    }
     attachmentNote.textContent = parts.join(' ');
+
+    if (skippedFiles > 0) {
+      // Reveal before the mutation: a live region that is display:none when its
+      // text changes is not reliably announced (same rule as showError).
+      attachmentWarning.style.display = 'block';
+      attachmentWarning.textContent =
+        `${skippedFiles} file${skippedFiles === 1 ? ' was' : 's were'} not added — `
+        + `up to ${MAX_ATTACHMENTS_PER_TICKET} can be attached, including a recording.`;
+    } else {
+      attachmentWarning.style.display = 'none';
+      attachmentWarning.textContent = '';
+    }
   }
 
   function renderAttachmentList() {

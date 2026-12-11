@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { connect, version, newTarget, targets, waitFor } from './cdp.mjs';
 import { startServers } from './server.mjs';
+import { clampFilesForRecording } from '../../src/shared/evidenceSlots.js';
 
 /**
  * Extension harness (plan phase 0).
@@ -5013,6 +5014,18 @@ async function main() {
           JSON.stringify(noteState),
         );
 
+        // A clip that lands on a full list evicts exactly one file, and the
+        // warning names that one. The harness cannot produce a real clip
+        // (getDisplayMedia needs a picker and a user gesture), so the model is
+        // asserted here and the DOM wiring, `clampFilesForClip` setting
+        // `skippedFiles = clamped.dropped`, is inspection-only.
+        const clipClamp = clampFilesForRecording(10);
+        record(
+          'form: a clip landing on a full list evicts exactly one (model)',
+          clipClamp.keep === 9 && clipClamp.dropped === 1,
+          JSON.stringify(clipClamp),
+        );
+
         // Every lookup is guarded: a build with no remove button must record a
         // failure, not throw and abort the rest of the fixture.
         const ceiling = JSON.parse(await page.evaluate(`(() => {
@@ -5043,13 +5056,56 @@ async function main() {
           // No clip exists yet, so the control that removes one must not be
           // offered: a visible control that does nothing reads as a bug.
           const noClipRemoveHidden = recordRemove ? recordRemove.offsetParent === null : null;
+          const warningEl = document.querySelector('.jiratack-attachment-warning');
+          const warnStyleOf = () => (warningEl ? window.getComputedStyle(warningEl) : null);
+          const warnStyle = warnStyleOf();
+          // Before any skip the alert must exist, carry role=alert, and be
+          // hidden and empty: an always-present empty alert would be announced
+          // as a refusal that did not happen.
+          const emptyAlert = {
+            present: Boolean(warningEl),
+            role: warningEl ? warningEl.getAttribute('role') : null,
+            display: warnStyle ? warnStyle.display : null,
+            hidden: warningEl ? warningEl.offsetParent === null : null,
+            text: warningEl ? warningEl.textContent : null,
+          };
           pick(11, 'ceiling');
+          // The warning is above the standing note, both below the attachment
+          // list, and the sticky footer is below both. Scroll to the bottom so
+          // the sticky footer is measured in its natural place rather than
+          // stuck over content that has scrolled past it.
+          const formEl = document.querySelector('.jiratack-form');
+          if (formEl) formEl.scrollTop = formEl.scrollHeight;
+          const rectOf = (selector) => {
+            const node = document.querySelector(selector);
+            return node ? node.getBoundingClientRect() : null;
+          };
+          const listRect = rectOf('.jiratack-attachment-list');
+          const warnRect = warningEl ? warningEl.getBoundingClientRect() : null;
+          const noteRect = rectOf('.jiratack-evidence-list > .jiratack-form-hint');
+          const actionsRect = rectOf('.jiratack-form-actions');
+          const order = {
+            listBottom: listRect ? listRect.bottom : null,
+            warningTop: warnRect ? warnRect.top : null,
+            warningBottom: warnRect ? warnRect.bottom : null,
+            noteTop: noteRect ? noteRect.top : null,
+            noteBottom: noteRect ? noteRect.bottom : null,
+            actionsTop: actionsRect ? actionsRect.top : null,
+          };
+          const shownStyle = warnStyleOf();
           const first = {
             rows: rows().length,
             removes: document.querySelectorAll('.jiratack-attachment-remove').length,
             attachDisabled: attach.disabled,
             note: noteText(),
             noClipRemoveHidden,
+            warning: warningEl && warningEl.offsetParent !== null ? warningEl.textContent : null,
+            warningRole: warningEl ? warningEl.getAttribute('role') : null,
+            warningDisplay: shownStyle ? shownStyle.display : null,
+            warningColor: shownStyle ? shownStyle.color : null,
+            warningBackground: shownStyle ? shownStyle.backgroundColor : null,
+            emptyAlert,
+            order,
           };
           // The recording occupies a slot, so at ten files the control is
           // disabled. The guard in its click handler is the second line of
@@ -5072,18 +5128,46 @@ async function main() {
           };
           if (errorBox) errorBox.style.display = 'none';
           const removed = clickRemove(rows()[0]);
+          const afterRemoveStyle = warnStyleOf();
           const afterRemove = {
             removed,
             rows: rows().length,
             attachDisabled: attach.disabled,
             note: noteText(),
+            warningPresent: Boolean(warningEl),
+            warningHidden: warningEl ? warningEl.offsetParent === null : false,
+            warningDisplay: afterRemoveStyle ? afterRemoveStyle.display : null,
+            warningText: warningEl ? warningEl.textContent : null,
           };
           // The freed slot must be usable again by a fresh selection.
           pick(1, 'refill');
+          const refillStyle = warnStyleOf();
           const refilled = {
             rows: rows().length,
             attachDisabled: attach.disabled,
             note: noteText(),
+            warningHidden: warningEl ? warningEl.offsetParent === null : false,
+            warningDisplay: refillStyle ? refillStyle.display : null,
+            warningText: warningEl ? warningEl.textContent : null,
+          };
+          // A selection that fits clears the refusal; a later one that does not
+          // must raise it again rather than stay silent.
+          pick(1, 'overflow');
+          const overflowStyle = warnStyleOf();
+          const overflowed = {
+            rows: rows().length,
+            attachDisabled: attach.disabled,
+            warning: warningEl && warningEl.offsetParent !== null ? warningEl.textContent : null,
+            warningDisplay: overflowStyle ? overflowStyle.display : null,
+          };
+          // The singular sentence is the one a single skip produces; a larger
+          // over-selection must still name the count and use the plural.
+          pick(2, 'plural');
+          const pluralStyle = warnStyleOf();
+          const plural = {
+            rows: rows().length,
+            warning: warningEl && warningEl.offsetParent !== null ? warningEl.textContent : null,
+            warningDisplay: pluralStyle ? pluralStyle.display : null,
           };
           let guard = 0;
           while (rows().length > 0 && guard < 40) {
@@ -5091,15 +5175,50 @@ async function main() {
             guard += 1;
           }
           return JSON.stringify({
-            first, recordingIdle, recordingGuard, afterRemove, refilled, cleaned: rows().length,
+            first, recordingIdle, recordingGuard, afterRemove, refilled, overflowed, plural,
+            cleaned: rows().length,
           });
         })()`));
         record(
-          'form: an eleventh file is not added and the note says so',
+          'form: an eleventh file is not added and the alert says so',
           ceiling.first.rows === 10
-            && /1 file was not added/.test(ceiling.first.note)
-            && /including a recording/.test(ceiling.first.note),
+            && /1 file was not added/.test(ceiling.first.warning || '')
+            && /including a recording/.test(ceiling.first.note)
+            && !/not added/.test(ceiling.first.note),
           JSON.stringify(ceiling.first),
+        );
+        record(
+          'form: skipped files are a red alert, not a grey hint',
+          ceiling.first.warningRole === 'alert'
+            && ceiling.first.warningDisplay === 'block'
+            && ceiling.first.warningColor === 'rgb(191, 38, 0)'
+            && ceiling.first.warningBackground === 'rgb(255, 235, 230)',
+          JSON.stringify({
+            role: ceiling.first.warningRole,
+            display: ceiling.first.warningDisplay,
+            color: ceiling.first.warningColor,
+            background: ceiling.first.warningBackground,
+          }),
+        );
+        record(
+          'form: an empty alert is hidden so nothing is announced',
+          ceiling.first.emptyAlert.present === true
+            && ceiling.first.emptyAlert.role === 'alert'
+            && ceiling.first.emptyAlert.display === 'none'
+            && ceiling.first.emptyAlert.hidden === true
+            && ceiling.first.emptyAlert.text === '',
+          JSON.stringify(ceiling.first.emptyAlert),
+        );
+        record(
+          'form: the alert sits between the list and the note, above the actions',
+          typeof ceiling.first.order.listBottom === 'number'
+            && typeof ceiling.first.order.warningTop === 'number'
+            && typeof ceiling.first.order.noteTop === 'number'
+            && typeof ceiling.first.order.actionsTop === 'number'
+            && ceiling.first.order.listBottom <= ceiling.first.order.warningTop
+            && ceiling.first.order.warningBottom <= ceiling.first.order.noteTop
+            && ceiling.first.order.noteBottom <= ceiling.first.order.actionsTop,
+          JSON.stringify(ceiling.first.order),
         );
         record(
           'form: the attach control stops at the ceiling',
@@ -5136,15 +5255,37 @@ async function main() {
           ceiling.first.removes === 10
             && ceiling.afterRemove.removed === true
             && ceiling.afterRemove.rows === 9
-            && ceiling.afterRemove.attachDisabled === false,
+            && ceiling.afterRemove.attachDisabled === false
+            && ceiling.afterRemove.warningPresent === true
+            && ceiling.afterRemove.warningHidden === true
+            && ceiling.afterRemove.warningDisplay === 'none'
+            && ceiling.afterRemove.warningText === '',
           JSON.stringify(ceiling.afterRemove),
         );
         record(
           'form: the freed slot takes a new selection up to the ceiling',
           ceiling.refilled.rows === 10
             && ceiling.refilled.attachDisabled === true
-            && !/not added/.test(ceiling.refilled.note),
+            && !/not added/.test(ceiling.refilled.note)
+            && ceiling.refilled.warningHidden === true
+            && ceiling.refilled.warningDisplay === 'none'
+            && ceiling.refilled.warningText === '',
           JSON.stringify(ceiling.refilled),
+        );
+        record(
+          'form: a fresh overflow after a fit raises the alert again',
+          ceiling.overflowed.rows === 10
+            && ceiling.overflowed.attachDisabled === true
+            && /1 file was not added/.test(ceiling.overflowed.warning || '')
+            && ceiling.overflowed.warningDisplay === 'block',
+          JSON.stringify(ceiling.overflowed),
+        );
+        record(
+          'form: a larger over-selection reports the plural count',
+          ceiling.plural.rows === 10
+            && /2 files were not added/.test(ceiling.plural.warning || '')
+            && ceiling.plural.warningDisplay === 'block',
+          JSON.stringify(ceiling.plural),
         );
         record(
           'form: the ceiling probe leaves the form empty',
