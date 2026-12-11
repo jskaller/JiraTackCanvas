@@ -222,7 +222,7 @@ Guest records have no `canvasName` and no `userId`. `listCanvasTokens` returns t
 
 - Not bound to a canvas. The exchanged JWT has no `canvasId`; the bookmarklet uses `canvasId: "universal"` to trigger launcher mode.
 
-- `scope` is `view` when `userAccess.hasAccess === false`, otherwise `create`. A user token is **not** refused for a missing seat.
+- `scope` is `view` when `userAccess.hasAccess === false`, otherwise `create`. A user token is **not** refused for a missing seat. **The record must carry `scope`**: `exchangeToken` mints exactly `create` or `view`, and a record whose `scope` is missing or anything else mints **`view`** — never `create` (D107). The session response and JWT carry the minted value.
 
 ---
 

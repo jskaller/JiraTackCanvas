@@ -133,7 +133,12 @@ export async function exchangeToken(payload, request) {
       }
     }
 
-    const scope = userRecord.scope || 'create';
+    // Fail closed: every issuer stamps a scope, so a record without a valid one
+    // is anomalous. Minting `create` for it would hand write access to a token
+    // whose record says nothing about granting it (D107).
+    const scope = userRecord.scope === 'create' || userRecord.scope === 'view'
+      ? userRecord.scope
+      : 'view';
 
     let permittedCanvasKeys = 'all';
     if (typeof userRecord.permittedCanvasKeysJson === 'string') {
@@ -339,6 +344,11 @@ export async function exchangeToken(payload, request) {
     permittedProjects = record.permittedProjects === undefined ? [] : record.permittedProjects;
   }
 
+  // Same rule as the user branch: only the two scopes an issuer can stamp are
+  // honoured; anything else mints view (D107). The sole canvas-token writer
+  // validates at issuance, so this only matters for a hand-written record.
+  const scope = record.scope === 'create' ? 'create' : 'view';
+
   const config = await getInstallationConfig();
   const sessionJwt = await generateSessionJwt({
     iss: 'jiratack',
@@ -346,7 +356,7 @@ export async function exchangeToken(payload, request) {
     aud: record.installationId,
     canvasId: record.canvasKey,
     canvasName: record.canvasName,
-    scope: record.scope,
+    scope,
     permittedProjects,
     isAdmin: record.isAdmin === true,
     qaAvailable: config.qaPackEnabled === true,
@@ -361,7 +371,7 @@ export async function exchangeToken(payload, request) {
     expiresAt: exp * 1000,
     canvasId: record.canvasKey,
     canvasName: record.canvasName,
-    scope: record.scope,
+    scope,
     permittedProjects,
     isAdmin: record.isAdmin === true,
     displayName,

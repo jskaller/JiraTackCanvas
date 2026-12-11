@@ -1779,6 +1779,19 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/lib/kvsLock.js`, `src/lib/{canvasRegistry,qaDictionary}.js`, `src/webtrigger/actions/{qaDecisions,qaIgnore,updatePinPosition}.js`; CONTRACTS §3.5b, §3.12, §3.13, §3.18.
 
+### D107 — A token without a scope mints read-only
+
+**Status:** Resolved (2026-12-11)
+
+**Question:** `exchangeToken` read `userRecord.scope || 'create'`, so a user-token record with no `scope` — or with a value the issuer never grants — was exchanged for a **write-capable** session. Every issuer stamps the scope, so this only affects anomalous or hand-written records, but the fallback granted the highest privilege on the weakest evidence.
+
+**Resolution:** `exchangeToken` accepts exactly `create` or `view` from the record and mints `view` for anything else, including absence. The canvas-token branch applies the same clamp (`create` stays, everything else is `view`); its sole writer validates the scope at issuance, so the clamp only matters for a hand-written record. The response and the session JWT carry the minted value. This matches the extension-login path, which already fails closed to `view` (H-2). The guest branch is unchanged: it mints the literal `guest_create`.
+**Left as-is:** an absent `permittedProjectsJson` still defaults to `'*'` and an absent `permittedCanvasKeysJson` to `'all'`. Every issuer writes both, and both values are legitimate issuance results (open mode, or a personal token scoped to all canvases), so they are not evidence of privilege the way a missing scope is. The canvas branch's analogous field defaults to `[]` instead; the asymmetry is deliberate and recorded here so it is not re-filed as the scope defect.
+
+**Rejected alternatives:** refusing the exchange (a valid record would become unusable over a missing field; a `view` session is useful and recoverable — note `view` is "not create-scope", and `qaRaise` accepts it by design per §3.14); keeping `'create'` as the default (the finding); deriving it from seat state at exchange (a web trigger has no user identity to check, and the seat is not a write grant — D19).
+
+**Applies to:** CONTRACTS §2.3; `src/webtrigger/actions/exchangeToken.js`.
+
 ## How to update this file
 
 When a decision is resolved:
