@@ -1,5 +1,6 @@
 import api, { route } from '@forge/api';
 import { errorResult } from '../../lib/errors.js';
+import { DESCRIPTION_LIMITS } from '../../lib/issueDescription.js';
 import { isLicensedUser } from '../../lib/license.js';
 import { loadJiraTackIssue } from '../../lib/issueContext.js';
 import { mergeDescription, splitDescription } from '../../lib/descriptionBlocks.js';
@@ -34,6 +35,14 @@ export async function updateIssue(payload, claims) {
   }
   if (hasField(input, 'descriptionText') && typeof input.descriptionText !== 'string') {
     return errorResult('BAD_REQUEST', 'descriptionText must be a string.');
+  }
+  // The update path writes the body through the same ADF builder, so it gets
+  // the same ceiling as create (M-3, D100).
+  if (hasField(input, 'descriptionText') && input.descriptionText.length > DESCRIPTION_LIMITS.bodyChars) {
+    return errorResult(
+      'VALIDATION_ERROR',
+      `descriptionText must be ${DESCRIPTION_LIMITS.bodyChars} characters or fewer.`,
+    );
   }
 
   const context = await loadJiraTackIssue(issueKey, claims || {});

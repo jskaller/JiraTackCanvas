@@ -85,6 +85,9 @@ export function stripDeepLinkParams(input) {
   return url.toString();
 }
 
+/** Longest page URL a ticket may carry. `createIssue` refuses anything longer. */
+export const MAX_URL_CHARS = 2048;
+
 /** The URL as captured: fragment and deep-link params removed, everything else kept. */
 export function canonicalUrl(input) {
   if (!input) return '';

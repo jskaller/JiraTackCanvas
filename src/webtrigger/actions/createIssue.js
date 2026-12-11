@@ -1,10 +1,10 @@
 import api, { route } from '@forge/api';
 import { getInstallationConfig } from '../../lib/config.js';
 import { errorResult } from '../../lib/errors.js';
-import { canonicalUrl } from '../../shared/urlNormalize.js';
+import { canonicalUrl, MAX_URL_CHARS } from '../../shared/urlNormalize.js';
 import { canAccessCanvas, canAccessProject } from '../middleware/scope.js';
 import { isLicensedUser } from '../../lib/license.js';
-import { buildIssueDescription } from '../../lib/issueDescription.js';
+import { buildIssueDescription, sanitiseBodyAdf } from '../../lib/issueDescription.js';
 import { writeMetadata } from '../../lib/metadata.js';
 import { normaliseTextChange } from '../../lib/metadataModel.js';
 import { recordPinForBinding } from '../../lib/bindings.js';
@@ -232,6 +232,11 @@ export async function createIssue(payload, claims) {
   if (!/^https?:\/\//i.test(canonical)) {
     return errorResult('VALIDATION_ERROR', 'url must be an absolute http(s) URL.');
   }
+  // The URL reaches the description twice (text and href) and the issue
+  // property once; an unbounded one is the same payload problem (M-3).
+  if (canonical.length > MAX_URL_CHARS) {
+    return errorResult('VALIDATION_ERROR', `url must be ${MAX_URL_CHARS} characters or fewer.`);
+  }
   const summary = rawSummary.startsWith('[JiraTack]') ? rawSummary : `[JiraTack] ${rawSummary}`;
 
   // Identity is the key the client sends. A key with no record means the
@@ -353,9 +358,11 @@ export async function createIssue(payload, claims) {
     prefillFallback = split.fallback;
   }
 
+  // The client-supplied body, console log and capture context are bounded
+  // (DESCRIPTION_LIMITS), so no oversized payload reaches Jira (M-3).
   const description = buildIssueDescription({
     guest,
-    bodyAdf: payload.descriptionAdf,
+    bodyAdf: sanitiseBodyAdf(payload.descriptionAdf),
     pageUrl: canonical,
     consoleLog: payload.consoleLog,
     capture: payload.captureContext,

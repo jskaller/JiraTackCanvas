@@ -1667,6 +1667,25 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** CONTRACTS §2.2 (validation), SPEC §5.4; `src/webtrigger/middleware/auth.js`.
 
+### D100 — Client description inputs are capped on the server
+
+**Status:** Resolved (2026-12-11)
+
+**Question:** the browser caps the capture context and the console buffer, but the server trusted the request, so a caller could send an unbounded `descriptionAdf`, `consoleLog` or `captureContext` and have it written into a Jira description (and, for the capture, onto the entity property).
+
+**Resolution:**
+- **The server owns the ceiling.** `src/lib/issueDescription.js` exports `DESCRIPTION_LIMITS` and caps the body (20,000 characters, 500 block nodes, **2,000 inline nodes**, depth 8, with empty lists dropped), the console log (8,000 characters), and every capture value it renders (viewport integers ≤ 20,000, device-pixel ratio ≤ 10, browser/OS ≤ 80 characters and mapped to the vocabulary the splitter recognises). Inline nodes are counted separately because a paragraph of `hardBreak`s costs no characters and no block nodes.
+- **Only known shapes are rebuilt.** A client ADF body is rebuilt from `paragraph`, `bulletList`, `orderedList`, `listItem`, `text`, `hardBreak` and the `strong`/`em`/`code` marks; unknown node types and every `attrs` payload are dropped, which also removes unbounded link/mention attributes.
+- **Truncation is visible.** A clipped body or log ends with a `[JiraTack] … was truncated…` line, so a reviewer sees that something was cut rather than losing text silently.
+- **The page URL is an input too.** `createIssue` refuses a canonical URL over 2,048 characters (`MAX_URL_CHARS`, `src/shared/urlNormalize.js`) with `VALIDATION_ERROR`, because the same string is the footer link and the issue property; the description sink drops an over-long footer from a server caller rather than rendering it.
+- **The update path too.** `updateIssue` refuses `descriptionText` over 20,000 characters with `VALIDATION_ERROR` before rebuilding the description, and a seed canvas name over 215 characters is refused. `mergeDescription` rebuilds the body through `sanitiseBodyAdf`, so the create path's block, inline and depth budgets apply to an edited body as well.
+- **Where it runs.** `createIssue` sanitises `payload.descriptionAdf` before building; console and capture are bounded inside `buildIssueDescription`, the single sink for create, seed and QA tickets. Server-built bodies are not sanitised again.
+- **Server-owned blocks survive an edit.** `splitDescription` peels the D51 capture line and then locates the console block preceding it, returning `console` and `capture` separately; `mergeDescription` re-emits `console`, `capture`, `footer` in order. A clipped log, its truncation line, and the capture line are therefore kept when the body is edited — the earlier code only recognised the console block when no capture line followed it.
+
+**Rejected alternatives:** trusting the client caps (a request is not the browser); rejecting oversized payloads (a long console log is ordinary and losing the ticket is worse than clipping it); full ADF schema validation (more surface than the four block shapes the client can actually produce).
+
+**Applies to:** CONTRACTS §8.5; SPEC §14.1; `src/lib/issueDescription.js`, `src/lib/descriptionBlocks.js`, `src/lib/canvas.js`, `src/webtrigger/actions/{createIssue,updateIssue}.js`.
+
 ## How to update this file
 
 When a decision is resolved:

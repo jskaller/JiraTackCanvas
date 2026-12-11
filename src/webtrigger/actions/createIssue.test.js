@@ -369,3 +369,116 @@ test('a ticket with no screenshot sent carries no screenshot warning', async () 
   assert.equal(result.ok, true);
   assert.deepEqual(result.data.warnings, []);
 });
+
+test('a hostile description payload is bounded before it reaches Jira (M-3)', async () => {
+  // The client owns descriptionAdf/consoleLog/captureContext, so none of them
+  // may be trusted at their stated size. Without the server caps this request
+  // writes megabytes (attacker link mark included) into the ticket.
+  const href = `https://evil.example/${'e'.repeat(1024 * 1024)}`;
+  const descriptionAdf = {
+    type: 'doc',
+    version: 1,
+    content: [
+      {
+        type: 'heading',
+        attrs: { level: 1 },
+        content: [{ type: 'text', text: 'Injected heading' }],
+      },
+      {
+        type: 'paragraph',
+        attrs: { blob: 'A'.repeat(1024 * 1024) },
+        content: [
+          { type: 'text', text: 'B'.repeat(1024 * 1024), marks: [{ type: 'link', attrs: { href } }] },
+          { type: 'mention', attrs: { id: 'acc-1' } },
+        ],
+      },
+      ...Array.from({ length: 5000 }, (_, index) => ({
+        type: 'paragraph',
+        content: [{ type: 'text', text: `line ${index}` }],
+      })),
+    ],
+  };
+
+  const result = await createIssue(
+    payload({
+      descriptionAdf,
+      consoleLog: 'C'.repeat(1024 * 1024),
+      captureContext: {
+        viewport: { width: '9'.repeat(100000), height: '9'.repeat(100000) },
+        environment: { browser: 'D'.repeat(1024 * 1024), os: 'E'.repeat(1024 * 1024) },
+      },
+    }),
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, true);
+  const create = apiCalls().find((entry) => entry.method === 'POST'
+    && entry.path.startsWith('/rest/api/3/issue?'));
+  assert.ok(create && create.body, 'a create request carried a body');
+  const json = JSON.stringify(create.body.fields.description);
+
+  assert.ok(json.length < 100000, `description was ${json.length} bytes, expected under 100 KB`);
+  assert.doesNotMatch(json, /evil\.example/);
+  assert.doesNotMatch(json, /e{200}/, 'the attacker href is not echoed');
+  assert.doesNotMatch(json, /"blob"/);
+  assert.doesNotMatch(json, /"mention"/);
+  assert.doesNotMatch(json, /"heading"/);
+  assert.doesNotMatch(json, /line 4999/);
+  assert.match(json, /The description was truncated to fit the description limit/);
+  assert.match(json, /The console output was truncated/);
+  assert.deepEqual(unmatchedRequests(), []);
+});
+
+// --- M-3/Warning 2: the page URL is a bounded input too (D100) ---
+
+test('a page URL over the character cap is refused before anything is written', async () => {
+  const result = await createIssue(
+    payload({ url: `https://example.com/${'a'.repeat(2048)}` }),
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, /url must be 2048 characters or fewer\./);
+  assert.equal(result.data, undefined, 'no ticket envelope is returned');
+  // The refusal happens before the create, the property write and the index
+  // write: the same string would otherwise be the footer link and the pin URL.
+  assert.equal(
+    apiCalls().filter((entry) => entry.method === 'POST' && entry.path.startsWith('/rest/api/3/issue?')).length,
+    0,
+    'Jira was never asked to create an issue',
+  );
+  assert.deepEqual(apiCalls(), [], 'no Jira request was made at all');
+});
+
+test('a page URL of exactly the cap is accepted and linked', async () => {
+  const url = `https://example.com/${'a'.repeat(2048 - 'https://example.com/'.length)}`;
+  assert.equal(url.length, 2048);
+
+  const result = await createIssue(payload({ url }), CREATE_CLAIMS);
+
+  assert.equal(result.ok, true, JSON.stringify(result.error || {}));
+  assert.equal(result.data.key, 'TEST-9');
+  const create = apiCalls().find((entry) => entry.method === 'POST'
+    && entry.path.startsWith('/rest/api/3/issue?'));
+  assert.ok(create && create.body, 'a create request carried a body');
+  const json = JSON.stringify(create.body.fields.description);
+
+  assert.ok(json.includes(`"href":"${url}"`), 'the cap-sized URL is the footer link');
+  assert.doesNotMatch(json, /page link was truncated/);
+  assert.ok(json.length < 6144, `description was ${json.length} bytes`);
+  assert.deepEqual(unmatchedRequests(), []);
+});
+
+test('a megabyte URL is refused and the response stays small', async () => {
+  const result = await createIssue(
+    payload({ url: `https://example.com/${'b'.repeat(1024 * 1024)}` }),
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, /2048 characters or fewer/);
+  assert.ok(JSON.stringify(result).length < 1000, 'the raw URL is not echoed in the error');
+  assert.deepEqual(apiCalls(), [], 'no Jira request was made at all');
+});

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, apiCalls, jsonResponse } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { updateIssue } from './updateIssue.js';
+import { DESCRIPTION_LIMITS, buildIssueDescription } from '../../lib/issueDescription.js';
 import { CREATE_CLAIMS, jiraIssue, pinMetadata, searchPage } from '../../../scripts/test-support/fixtures.mjs';
 
 const METADATA = pinMetadata({
@@ -258,4 +259,95 @@ test('partialUpdate.appliedFields follows the action assignment order', async ()
   });
   const put = apiCalls().find((call) => call.method === 'PUT');
   assert.deepEqual(Object.keys(put.body.fields), ['priority', 'assignee', 'summary']);
+});
+
+// --- M-3/W-B: the update path has the same description ceiling as create ---
+
+const UPDATE_DESCRIPTION = buildIssueDescription({
+  bodyText: 'The button does nothing.',
+  consoleLog: 'a short log line',
+  capture: {
+    viewport: { width: 1440, height: 900, devicePixelRatio: 2 },
+    environment: { browser: 'Chrome', os: 'macOS' },
+  },
+  pageUrl: 'https://shopify.example/page',
+});
+
+// Same issue context as stubContext(), but with a JiraTack description the
+// update path can split: a description edit needs the stored description.
+function stubContextWithDescription(description) {
+  onPath('/rest/api/3/issue/TEST-1?fields=', () => jsonResponse(200, {
+    key: 'TEST-1',
+    fields: { project: { key: 'TEST' }, labels: ['jiratack'], description },
+  }), { method: 'GET' });
+  onPath('/rest/api/3/search/jql', () => jsonResponse(200, searchPage([
+    jiraIssue({ key: 'TEST-1', metadata: METADATA, statusCategory: 'new' }),
+  ])), { method: 'POST' });
+}
+
+test('a description of exactly 20,000 characters is written', async () => {
+  assert.equal(DESCRIPTION_LIMITS.bodyChars, 20000);
+  stubContextWithDescription(UPDATE_DESCRIPTION);
+  onPath('/rest/api/3/issue/TEST-1', () => jsonResponse(200, {}), { method: 'PUT' });
+
+  const text = 'a'.repeat(DESCRIPTION_LIMITS.bodyChars);
+  const result = await updateIssue(
+    { issueKey: 'TEST-1', fields: { descriptionText: text } },
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, true);
+  const put = apiCalls().find((call) => call.method === 'PUT');
+  assert.ok(put, 'the update was written');
+  const content = put.body.fields.description.content;
+
+  // header, the 20,000-character body, console header, code, capture, footer.
+  assert.deepEqual(
+    content.map((node) => node.type),
+    ['paragraph', 'paragraph', 'paragraph', 'codeBlock', 'paragraph', 'paragraph'],
+  );
+  assert.equal(content[1].content[0].text, text);
+  assert.equal(content[1].content[0].text.length, DESCRIPTION_LIMITS.bodyChars);
+  // The server-owned blocks survive an edit at the cap.
+  assert.match(JSON.stringify(content[4]), /Viewport 1440/);
+  assert.equal(content[5].content[0].text, 'Page: ');
+});
+
+test('a description over 20,000 characters is refused before any Jira call', async () => {
+  // No issue-context stub: the refusal must happen before the lookup, so a
+  // missing stub is itself evidence that nothing was read or written.
+  const result = await updateIssue(
+    {
+      issueKey: 'TEST-1',
+      fields: { descriptionText: 'a'.repeat(DESCRIPTION_LIMITS.bodyChars + 1) },
+    },
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.equal(result.error.message, 'descriptionText must be 20000 characters or fewer.');
+  assert.equal(
+    apiCalls().filter((call) => call.method === 'PUT'
+      && call.path.startsWith('/rest/api/3/issue/')).length,
+    0,
+    'no issue update was written',
+  );
+  assert.deepEqual(apiCalls(), [], 'no Jira request was made at all');
+});
+
+test('a megabyte description is refused and the response stays small', async () => {
+  const result = await updateIssue(
+    {
+      issueKey: 'TEST-1',
+      fields: { descriptionText: 'a'.repeat(1024 * 1024) },
+    },
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, /20000 characters or fewer/);
+  assert.ok(JSON.stringify(result).length < 1000, 'the raw description is not echoed');
+  assert.deepEqual(apiCalls(), []);
 });

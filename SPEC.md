@@ -1071,12 +1071,12 @@ Removes all `jiratack-*` elements and the injected style, restores console funct
      or [ JiraTack Guest: <name> ]
 <user body>
 <auxiliary field>: <value>        (bold label; D41, one line per canvas field)
-Console output:                   (bold, when a log is included)
+Console output:                   (bold, when a log is included; capped, with a truncation line)
 <codeBlock with the console text>
 Page: <link to the canonical URL>
 ```
 
-No JSON, no marker, no machine payload. The property holds all machine data (D18).
+No JSON, no marker, no machine payload. The property holds all machine data (D18). The body, console log, capture line and page URL a request supplies are **bounded server-side** (CONTRACTS §8.5, D100): a URL over 2,048 characters is refused with `VALIDATION_ERROR`; a body edit over 20,000 characters is refused the same way; a clipped body or log ends with a `[JiraTack] … was truncated…` line rather than losing text silently; and unknown ADF node types or `attrs` are dropped. The console block and capture line are server-owned and survive a description edit (CONTRACTS §8.5).
 
 ### 14.1b Canvas field pre-fills (D41)
 

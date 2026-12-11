@@ -1753,7 +1753,7 @@ Client formatting, one line per entry:
 [warn] Deprecated API usage: getElementByClass (at app.js:89)
 ```
 
-`[level] message (source)` when a source is known, `[level] message` otherwise. Level lowercase. Buffer holds the last 50 entries.
+`[level] message (source)` when a source is known, `[level] message` otherwise. Level lowercase. Buffer holds the last 50 entries. `consoleLog` is capped server-side (§8.5), and a clipped log carries a truncation line after the code block.
 
 ### 8.4 Description structure and metadata storage
 
@@ -1798,6 +1798,37 @@ Rules:
 | `UPGRADE_REQUIRED` | 403 | The QA pack is not enabled for this installation (`qaAvailable` claim false) | Hide the QA surface; never a silent failure |
 | `REGISTRY_UNAVAILABLE` | 503 | The canvas registry (`canvas:*` KVS query) could not be read | Dashboard banner / launcher error: "The canvas registry is unavailable; try again in a moment." Never an empty canvas list |
 | `INTERNAL` | 500 | Unexpected server failure | Toast "Something went wrong — try again." with a `ref <correlationId>`; `error.details.correlationId` keys the `[JiraTack]` log line (§9.1) |
+
+### 8.5 Server-side limits on description inputs (M-3, D100)
+
+Everything a request can put into a description on the **create and update**
+paths is bounded at the server, not only in the browser. Limits live in
+`src/lib/issueDescription.js` (`DESCRIPTION_LIMITS`); the caption ceiling is
+`MAX_URL_CHARS` in `src/shared/urlNormalize.js`.
+
+| Input | Limit | Behaviour past it |
+| --- | --- | --- |
+| Body ADF (client) | 20,000 characters, 500 block nodes, 2,000 inline nodes, depth 8 | Only `paragraph`, `bulletList`, `orderedList`, `listItem`, `text`, `hardBreak` and the `strong`/`em`/`code` marks are rebuilt; other nodes and all `attrs` are dropped; a list left with no children is dropped too (an empty list is not valid ADF). A clipped body ends with a `[JiraTack] The description was truncated…` line. Inline nodes need their own ceiling because a paragraph of `hardBreak`s costs no characters and no block nodes |
+| `bodyText` (server) | none | Built by `textToAdf` from server-held text; the only request-influenced case is the seed name, capped at 215 characters |
+| `descriptionText` (update) | 20,000 characters, then the same block/inline/depth budgets | `VALIDATION_ERROR` for the length; a body rebuilt from many short lines is clipped by the ADF budgets with the truncation line |
+| Footer capture line / console block | peeled as server-owned | `splitDescription` returns `console` and `capture` separately, so `mergeDescription` re-emits them after a body edit. The capture line is recognised by the exact D51 vocabulary (viewport, or a known browser `on` a known OS, or both joined with ` · `); a body paragraph that is only that text is treated as the capture line |
+| `consoleLog` | 8,000 characters | Clipped; a `[JiraTack] The console output was truncated…` line follows the code block |
+| `captureContext.viewport.width/height` | positive integer ≤ 20,000 | A non-numeric or absent value drops the viewport part of the line |
+| `captureContext.viewport.devicePixelRatio` | positive number ≤ 10 | Used only as the `@ N×` suffix |
+| `captureContext.environment.browser/os` | 80 characters, then a known value | A value outside the vocabulary `captureNode`/`splitDescription` share (`Chrome\|Firefox\|Safari\|Edge\|Unknown`, `Windows\|Android\|iOS\|macOS\|Linux\|Unknown`) becomes `Unknown`, so the rendered line is always one the splitter peels |
+| `url` (create, canonical form) | 2,048 characters | `VALIDATION_ERROR`, before anything is written; the same string is the footer link and the issue property |
+| Other `captureContext` fields | not written | The description line names only viewport and browser/OS; the rest rides in the issue property |
+
+`createIssue` passes `payload.descriptionAdf` through `sanitiseBodyAdf()`
+before building the description; seed and QA bodies are server-built and are not
+sanitised (their own builders cap their lists and finding text). The capture
+line and console block are bounded inside `buildIssueDescription`, the single
+sink every caller uses; a footer URL over the ceiling is replaced by the
+truncation line rather than rendered. When a log is clipped, the truncation line
+travels with the console block. `splitDescription` peels the D51 capture line
+and then locates the console block before it, so both are re-emitted by
+`mergeDescription` and editing the description does not drop the log or the
+capture line, whether or not the log was clipped.
 
 ### 9.1 Correlation ids for internal errors (D98)
 

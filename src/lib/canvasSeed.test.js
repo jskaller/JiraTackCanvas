@@ -302,3 +302,75 @@ test('a folder name reuses the registry spelling rather than a second case', asy
   assert.equal(result.data.folder, 'Production -Nero');
   assert.equal((await readCanvasRecord(result.data.canvasKey)).folder, 'Production -Nero');
 });
+
+// --- M-3/W-B: the canvas name is a bounded input (D100) ---
+
+const MAX_CANVAS_NAME = 215;
+
+function seedCreates() {
+  return apiCalls().filter((entry) => entry.method === 'POST'
+    && entry.path.startsWith('/rest/api/3/issue')
+    && entry.body && entry.body.fields && entry.body.fields.summary === 'Canvas created');
+}
+
+test('a canvas name of exactly 215 characters is created', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+  const canvasName = 'n'.repeat(MAX_CANVAS_NAME);
+
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName,
+    targetUrl: 'https://example.com/',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, true, JSON.stringify(result.error || {}));
+  assert.equal(result.data.canvasName.length, MAX_CANVAS_NAME);
+
+  const [create] = seedCreates();
+  assert.ok(create, 'the seed was created');
+  // The name reaches the seed description and the record: both are written
+  // whole, so the cap is what keeps either bounded.
+  assert.ok(JSON.stringify(create.body.fields.description).includes(canvasName));
+  assert.equal((await readCanvasRecord(result.data.canvasKey)).name.length, MAX_CANVAS_NAME);
+});
+
+test('a canvas name over 215 characters is refused before anything is created', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'n'.repeat(MAX_CANVAS_NAME + 1),
+    targetUrl: 'https://example.com/',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.equal(result.error.message, 'canvasName must be 215 characters or fewer.');
+  assert.deepEqual(seedCreates(), [], 'no seed ticket was created');
+  assert.deepEqual(apiCalls(), [], 'no Jira request was made at all');
+});
+
+test('a megabyte canvas name is refused and the response stays small', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'n'.repeat(1024 * 1024),
+    targetUrl: 'https://example.com/',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, /215 characters or fewer/);
+  assert.ok(JSON.stringify(result).length < 1000, 'the raw name is not echoed');
+  assert.deepEqual(apiCalls(), []);
+});

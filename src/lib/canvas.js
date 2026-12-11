@@ -11,6 +11,10 @@ import { ensureCanvasRecord, findCanvasKeyByLabel } from './canvasRegistry.js';
 import { addCanvasFolder, normaliseFolderName } from './canvasFolders.js';
 import { resolveCanvasTarget } from './targetUrl.js';
 
+// The name is written into the seed description and the record; the summary
+// ceiling is the established bound for a label (M-3).
+const MAX_CANVAS_NAME = 215;
+
 /**
  * The config project's canvas-ticket home as the default seed project.
  *
@@ -80,6 +84,11 @@ export async function createSeedTicket(options) {
 
   if (typeof canvasName !== 'string' || canvasName.trim().length === 0) {
     return errorResult('BAD_REQUEST', 'canvasName is required.');
+  }
+  // The name is written into the seed description and the record; the summary
+  // ceiling is the established bound for a label (M-3).
+  if (canvasName.trim().length > MAX_CANVAS_NAME) {
+    return errorResult('VALIDATION_ERROR', `canvasName must be ${MAX_CANVAS_NAME} characters or fewer.`);
   }
 
   const prefill = normalizePrefillFields(prefillFields);
