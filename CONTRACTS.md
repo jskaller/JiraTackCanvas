@@ -42,7 +42,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
 | --- | --- | --- |
 | `pin.canvas` | string | Required, non-empty. 1–255 chars at issuance. The label at capture time (D42). |
 | `pin.canvasId` | string | **Required.** The stable canvas key (seed ticket key or `c-xxxxxxxx`). This is the ticket's canvas identity; `pin.canvas` is a label and is never matched. |
-| `pin.url` | string | Required, non-empty. The URL **as captured** (`canonicalUrl`): absolute `http(s)`, fragment and deep-link params removed, query preserved and sorted. Identity is derived at read time (D23). |
+| `pin.url` | string | Required, non-empty, at most 2,048 characters (`MAX_URL_CHARS`, D102). The URL **as captured** (`canonicalUrl`): absolute `http(s)`, fragment and deep-link params removed, query preserved and sorted. A longer URL makes `normalizeMetadata()` return `null` — it is refused, never sliced, because a shortened URL would not match its page. Identity is derived at read time (D23). |
 | `pin.position` | string | Required, non-empty. `relX,relY` or `absX,absY` (SPEC §12.2). |
 | `pin.selector` | string \| null | `null` when no stable selector was found. Empty strings normalise to `null`. |
 | `bindingId` | string | Optional. 64-char lowercase hex HMAC of the normalised guest email (D27/D24). Guest tickets only; absent means legacy. |
@@ -58,7 +58,7 @@ Machine-readable pin data lives in the Jira issue property `com.jiratack.metadat
 | `screenshotVersion` | number | Optional positive integer. Counts superseding screenshots attached by pin moves (D33). Absent on tickets created before D33 or never moved, which reads as zero. |
 | `version` | number | `1`. Defaults to `1` when absent. |
 
-**Normalisation on write.** `normalizeMetadata()` returns `null` unless `pin.canvas`, `pin.url` and `pin.position` are all non-empty strings. `writeMetadata` rejects a `null` result with `VALIDATION_ERROR` and retries once on transport failure.
+**Normalisation on write.** `normalizeMetadata()` returns `null` unless `pin.canvas`, `pin.url` and `pin.position` are all non-empty strings, and `pin.url` is within `MAX_URL_CHARS`. `writeMetadata` rejects a `null` result with `VALIDATION_ERROR` and retries once on transport failure.
 
 **Labels.**
 
@@ -1301,7 +1301,7 @@ listAvailableTextFields(context) → { ok, data: { fields: [{ id, name }] } }
 - `getCanvasConfig` reads the record for the label and reads `canvasAux:<hash>`. `thumbnailCaptured` reports whether the record holds a card preview (`thumbnailVersion: 2` plus image data) and `thumbnailNote` carries the last failure reason recorded by `createIssue`.
 - `createIssue` accepts `canvasThumbnail` (a `data:image/*` URL, ≤ 150 000 chars) and `canvasThumbnailNote` (≤ 200 chars). The preview is written to the canvas record as `thumbnail`/`thumbnailAt`/`thumbnailVersion: 2`; when no usable image arrives and the record has none, the note is stored as `thumbnailNote` so the dashboard can show why. `canvasId` must be a key with a record; anything else answers `NOT_FOUND` (a name is not an identity, and a deleted canvas is not recreated). `pin.canvas` is always the canvas **label** from the record and `pin.canvasId` the stable key. `clearCanvasPreview` clears `thumbnail`, `thumbnailVersion` and `thumbnailNote` on the record.
 - `setCanvasConfig` validates through `normalizePrefillFields` → `BAD_REQUEST` on a bad row, and replaces the stored pre-fills; the record is `{ version: 2, prefillFields }`.
-- `renameCanvas` changes only the label: the key and the ticket data are untouched, and the old label stays on the record's `names` as history. A label already used by another live canvas → `VALIDATION_ERROR`.
+- `renameCanvas` changes only the label: the key and the ticket data are untouched, and the old label stays on the record's `names` as history. A label already used by another live canvas → `VALIDATION_ERROR`; a label over 215 characters → `VALIDATION_ERROR` (same ceiling as create, `MAX_CANVAS_NAME`, D102).
 - `listAvailableTextFields` returns the installation-level catalogue (`installationConfig.textFields`); while it is empty it unions the per-project lists from the first D41 cut, so existing configs keep working.
 
 ### 4.8e Canvas identity (`resolveCanvas`)
@@ -1785,6 +1785,7 @@ Rules:
 | Code | HTTP | Meaning | Client behaviour |
 | --- | --- | --- | --- |
 | `BAD_REQUEST` | 400 | Malformed payload | Toast: check the form and retry |
+| `PAYLOAD_TOO_LARGE` | 413 | Request body over 5 MiB, refused before parsing (D102) | The client retries with a smaller payload; a capture is never this large |
 | `TOKEN_INVALID` | 401 | Token missing, revoked, unknown, or signature invalid | Re-exchange once; then "Session expired. Reopen the bookmarklet." |
 | `TOKEN_EXPIRED` | 401 | Token or JWT past expiry | Same, with a hint to regenerate from Jira |
 | `INSUFFICIENT_SCOPE` | 403 | Scope, canvas, project, or admin claim denies the action | UI is gated; if reached, "View-only or no access to this project." |

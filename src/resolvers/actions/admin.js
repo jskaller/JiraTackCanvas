@@ -8,6 +8,7 @@ import { generateSessionJwt } from '../../lib/tokens.js';
 import { errorResponse, errorResult, internalError } from '../../lib/errors.js';
 import { resolveWebtriggerUrls } from '../../lib/webtriggerUrls.js';
 import { createSeedTicket } from '../../lib/canvas.js';
+import { MAX_CANVAS_NAME } from '../../lib/canvasNames.js';
 import { isGeneratedCanvasKey } from '../../lib/canvasIdentity.js';
 import { setSeedTicketArchived, deleteSeedTicket } from '../../lib/canvasTickets.js';
 import { emptyCanvasSummary, patchCanvasSummary } from './dashboard.js';
@@ -483,6 +484,9 @@ export async function renameCanvas(context, payload) {
   const canvasName = payload && typeof payload.canvasName === 'string' ? payload.canvasName.trim() : '';
   if (!canvasKey) return errorResult('BAD_REQUEST', 'canvasKey is required.');
   if (!canvasName) return errorResult('BAD_REQUEST', 'canvasName is required.');
+  if (canvasName.length > MAX_CANVAS_NAME) {
+    return errorResult('VALIDATION_ERROR', `canvasName must be ${MAX_CANVAS_NAME} characters or fewer.`);
+  }
 
   try {
     const existing = await readCanvasRecord(canvasKey);

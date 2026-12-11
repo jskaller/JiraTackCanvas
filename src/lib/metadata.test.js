@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { normalizeMetadata, metadataFromIssue } from './metadataModel.js';
+import { MAX_URL_CHARS } from '../shared/urlNormalize.js';
 
 const BINDING = 'b'.repeat(64);
 let passed = 0;
@@ -56,6 +57,28 @@ check('version defaults', normalizeMetadata({ pin: base.pin }).version, 1);
 // Invalid pins are still rejected
 check('missing pin', normalizeMetadata({ version: 1 }), null);
 check('empty canvas', normalizeMetadata({ pin: { ...base.pin, canvas: '' } }), null);
+
+// D102: the stored pin URL carries the same 2,048-character ceiling the
+// description and createIssue enforce. The number is pinned here (CONTRACTS
+// §1.1) as well as the exported constant, so a drift in either is visible.
+const URL_CEILING = 2048;
+check('url ceiling is 2,048 characters', MAX_URL_CHARS, URL_CEILING);
+const atCeiling = `https://example.com/${'p'.repeat(URL_CEILING - 'https://example.com/'.length)}`;
+const overCeiling = `${atCeiling}p`;
+check('at-ceiling url fixture is exactly 2,048', atCeiling.length, URL_CEILING);
+check('over-ceiling url fixture is exactly 2,049', overCeiling.length, URL_CEILING + 1);
+check(
+  'a 2,048-character url normalises whole',
+  normalizeMetadata({ pin: { ...base.pin, url: atCeiling } }).pin.url,
+  atCeiling,
+);
+// Refused, never sliced: a shortened pin URL would not match its page.
+check('a 2,049-character url is refused', normalizeMetadata({ pin: { ...base.pin, url: overCeiling } }), null);
+check(
+  'an oversize url is invisible on the read path too',
+  metadataFromIssue({ properties: { 'com.jiratack.metadata': { ...base, pin: { ...base.pin, url: overCeiling } } } }),
+  null,
+);
 
 // screenshotVersion (D33) survives write and read, and stays absent by default
 const versioned = normalizeMetadata({ ...base, screenshotVersion: 2 });

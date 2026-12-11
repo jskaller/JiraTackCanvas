@@ -462,6 +462,7 @@ A guest session renders only its `canvasAccess` pairs (`{ key, name }`) in a dro
 | Code | HTTP | Meaning |
 | --- | --- | --- |
 | `BAD_REQUEST` | 400 | Malformed request |
+| `PAYLOAD_TOO_LARGE` | 413 | Request body over 5 MiB, refused before parsing (D102) |
 | `TOKEN_INVALID` | 401 | Token missing, revoked, or unknown |
 | `TOKEN_EXPIRED` | 401 | Token past `expiresAt` |
 | `INSUFFICIENT_SCOPE` | 403 | Scope, canvas, project, or admin claim denies the call |

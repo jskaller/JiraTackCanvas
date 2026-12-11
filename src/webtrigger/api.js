@@ -29,6 +29,11 @@ import { runWithUsage, setUsageContext, logUsage } from '../lib/usage.js';
 
 const JSON_HEADERS = { 'Content-Type': ['application/json'] };
 
+// A request body is parsed in memory before any action runs. Forge's ceiling is
+// community-measured at ~5 MiB; refusing anything larger keeps a hostile body
+// from costing a parse and a peak allocation (D102).
+const MAX_BODY_BYTES = 5 * 1024 * 1024;
+
 /**
  * Phase 1 counters need the hashed identity on the usage line. Authenticate
  * here so every branch records it the same way; failures log without hashes.
@@ -75,9 +80,19 @@ export const handler = async (req, context) => runWithUsage(async () => {
     return finish(errorResponse('BAD_REQUEST', 'Only POST is supported.'));
   }
 
+  const rawBody = (req && req.body) || '{}';
+  // A platform body is always a string; refuse anything else rather than
+  // reporting a size problem it does not have.
+  if (typeof rawBody !== 'string') {
+    return finish(errorResponse('BAD_REQUEST', 'Request body must be a string.'));
+  }
+  if (Buffer.byteLength(rawBody, 'utf8') > MAX_BODY_BYTES) {
+    return finish(errorResponse('PAYLOAD_TOO_LARGE', 'Request body is too large.'));
+  }
+
   let body;
   try {
-    body = JSON.parse((req && req.body) || '{}');
+    body = JSON.parse(rawBody);
   } catch (e) {
     return finish(errorResponse('BAD_REQUEST', 'Request body must be valid JSON.'));
   }

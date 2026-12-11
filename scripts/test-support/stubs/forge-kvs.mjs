@@ -11,7 +11,7 @@ const secrets = new Map();
 
 // Call counters, so a test can prove a flow stopped scanning (the point of the
 // call-budget work) instead of trusting a comment.
-const stats = { gets: 0, sets: 0, deletes: 0, queries: {} };
+const stats = { gets: 0, sets: 0, deletes: 0, secretGets: 0, secretSets: 0, queries: {} };
 
 // Optional per-test hook, mirroring setRouteEncoder in forge-api.mjs: a test
 // can make writes to selected key prefixes fail to prove create-before-revoke
@@ -41,6 +41,8 @@ export function resetKvs() {
   stats.gets = 0;
   stats.sets = 0;
   stats.deletes = 0;
+  stats.secretGets = 0;
+  stats.secretSets = 0;
   stats.queries = {};
   failingKeyPrefixes = [];
   failingQueryPrefixes = [];
@@ -51,6 +53,8 @@ export function kvsStats() {
     gets: stats.gets,
     sets: stats.sets,
     deletes: stats.deletes,
+    secretGets: stats.secretGets,
+    secretSets: stats.secretSets,
     queries: { ...stats.queries },
   };
 }
@@ -101,9 +105,11 @@ export const kvs = {
     store.delete(key);
   },
   async getSecret(key) {
+    stats.secretGets += 1;
     return clone(secrets.get(key));
   },
   async setSecret(key, value, options) {
+    stats.secretSets += 1;
     if (options && options.keyPolicy === 'FAIL_IF_EXISTS' && secrets.has(key)) {
       throw new Error('The secret already exists.');
     }

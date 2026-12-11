@@ -1,7 +1,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs, seedKvs, readKvs, kvsKeys } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetKvs, seedKvs, readKvs, kvsKeys, kvsStats } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, jsonResponse, unmatchedRequests } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import {
   ensureCanvasRecord,
@@ -126,6 +126,60 @@ test('renameCanvas refuses a label another canvas already uses', async () => {
   assert.equal(result.error.code, 'VALIDATION_ERROR');
   assert.equal((await readCanvasRecord(second.key)).name, 'Second canvas');
   assert.equal((await readCanvasRecord(first.key)).name, 'First canvas');
+});
+
+// --- D102: a rename is capped at the same 215 characters as a create. The
+// ceiling lives in lib/canvasNames.js and createSeedTicket already enforced it;
+// a rename used to write an unbounded label into the record and the cache.
+
+const MAX_CANVAS_NAME = 215;
+
+test('renameCanvas accepts a label of exactly 215 characters', async () => {
+  const record = await seedCanvas();
+  const canvasName = 'r'.repeat(MAX_CANVAS_NAME);
+
+  const result = await renameCanvas(ADMIN_CONTEXT, { canvasKey: record.key, canvasName });
+
+  assert.equal(result.ok, true, JSON.stringify(result.error || {}));
+  assert.equal(result.data.canvasName.length, MAX_CANVAS_NAME);
+  assert.equal(await findCanvasKeyByLabel(canvasName), record.key);
+  const stored = await readCanvasRecord(record.key);
+  assert.equal(stored.name, canvasName);
+  assert.ok(stored.names.includes(canvasName), 'the label is written whole, not sliced');
+});
+
+test('renameCanvas refuses a 216-character label and writes nothing', async () => {
+  const record = await seedCanvas();
+  // Snapshot after the seed: the refusal must add no read and no write.
+  const before = kvsStats();
+  const canvasName = 'r'.repeat(MAX_CANVAS_NAME + 1);
+
+  const result = await renameCanvas(ADMIN_CONTEXT, { canvasKey: record.key, canvasName });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.equal(result.error.message, 'canvasName must be 215 characters or fewer.');
+  const after = kvsStats();
+  assert.equal(after.sets, before.sets, 'no registry write for a refused rename');
+  assert.equal(after.gets, before.gets, 'the record is not even read');
+  assert.equal((await readCanvasRecord(record.key)).name, 'Shopify + Example.com');
+  assert.equal(await findCanvasKeyByLabel(canvasName), null);
+});
+
+test('a megabyte canvas label is refused on rename and the response stays small', async () => {
+  const record = await seedCanvas();
+  const before = kvsStats();
+
+  const result = await renameCanvas(ADMIN_CONTEXT, {
+    canvasKey: record.key,
+    canvasName: 'r'.repeat(1024 * 1024),
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, /215 characters or fewer/);
+  assert.ok(JSON.stringify(result).length < 1000, 'the raw label is not echoed');
+  assert.equal(kvsStats().sets, before.sets);
 });
 
 test('assignCanvasFolder sets and clears the folder label', async () => {

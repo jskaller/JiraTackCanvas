@@ -1,11 +1,12 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs, seedKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetKvs, seedKvs, kvsStats, kvsKeys } from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, jsonResponse, apiCalls } from '../../scripts/test-support/stubs/forge-api.mjs';
 import { defaultSeedProject, createSeedTicket } from './canvas.js';
 import { readCanvasRecord } from './canvasRegistry.js';
 import { readCanvasFolders } from './canvasFolders.js';
+import { MAX_URL_CHARS } from '../shared/urlNormalize.js';
 
 beforeEach(() => {
   resetKvs();
@@ -373,4 +374,112 @@ test('a megabyte canvas name is refused and the response stays small', async () 
   assert.match(result.error.message, /215 characters or fewer/);
   assert.ok(JSON.stringify(result).length < 1000, 'the raw name is not echoed');
   assert.deepEqual(apiCalls(), []);
+});
+
+// --- D102: the pin URL ceiling is refused before anything is created ---
+//
+// writeMetadata refuses a `pin.url` over MAX_URL_CHARS, but it runs *after*
+// the seed ticket, the Done transition and the registry record exist. Left to
+// that check, an over-long target URL took the canvas name and answered
+// INTERNAL; a retry then answered NAME_TAKEN. The guard belongs at the top of
+// createSeedTicket, before any Jira or KVS write.
+
+const URL_PREFIX = 'https://app.example.com/portal?q=';
+
+function canvasUrlOfLength(length) {
+  return URL_PREFIX + 'a'.repeat(length - URL_PREFIX.length);
+}
+
+test('a canvas target URL over 2048 characters is refused before anything is created', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+  // 2,100 characters in the query: canonicalUrl keeps it whole (no noise rule
+  // touches `q`), so the URL reaching the guard is 2,133 characters.
+  const targetUrl = URL_PREFIX + 'a'.repeat(2100);
+  assert.ok(targetUrl.length > MAX_URL_CHARS);
+
+  const beforeStats = kvsStats();
+  const beforeKeys = kvsKeys();
+
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Overlong target canvas',
+    targetUrl,
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR', 'not INTERNAL from the late metadata write');
+  assert.equal(result.error.message, `targetUrl must be ${MAX_URL_CHARS} characters or fewer.`);
+  assert.match(result.error.message, /2048 characters or fewer/);
+  assert.ok(JSON.stringify(result).length < 500, 'the over-long URL is not echoed back');
+
+  // No ticket and therefore no name claim: a refused attempt must leave nothing
+  // behind for a retry to trip over.
+  assert.deepEqual(seedCreates(), [], 'no seed ticket was created');
+  const postCreates = apiCalls().filter(
+    (entry) => entry.method === 'POST' && entry.path.startsWith('/rest/api/3/issue'),
+  );
+  assert.deepEqual(postCreates, [], 'no Jira issue POST was made');
+  assert.deepEqual(
+    apiCalls().filter((entry) => entry.method === 'PUT' && entry.path.includes('/properties/')),
+    [],
+    'no metadata property PUT was made',
+  );
+
+  // No registry record and no index write: the KVS store is exactly as seeded.
+  const afterStats = kvsStats();
+  assert.equal(afterStats.sets, beforeStats.sets, 'no KVS write happened');
+  assert.equal(afterStats.deletes, beforeStats.deletes, 'no KVS delete happened');
+  assert.deepEqual(kvsKeys(), beforeKeys, 'the registry and index are untouched');
+  assert.equal(await readCanvasRecord('TEST-5'), null, 'no record exists at the key the seed would have taken');
+});
+
+test('a canvas target URL of exactly 2048 characters is created and stored whole', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+  const targetUrl = canvasUrlOfLength(MAX_URL_CHARS);
+  assert.equal(targetUrl.length, MAX_URL_CHARS, 'the fixture is the ceiling, not over it');
+
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Ceiling target canvas',
+    targetUrl,
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, true, JSON.stringify(result.error || {}));
+  assert.equal(result.data.targetUrl, targetUrl);
+  assert.equal(result.data.targetUrl.length, MAX_URL_CHARS);
+
+  const write = apiCalls().find(
+    (entry) => entry.method === 'PUT' && entry.path.includes('/properties/'),
+  );
+  assert.ok(write, 'the seed metadata should be written');
+  assert.equal(write.body.pin.url, targetUrl, 'the property carries the URL whole, not truncated');
+  assert.equal(write.body.pin.url.length, MAX_URL_CHARS);
+
+  const record = await readCanvasRecord(result.data.canvasKey);
+  assert.equal(record.targetUrl, targetUrl, 'the registry record carries the URL whole');
+  assert.equal(record.targetUrl.length, MAX_URL_CHARS);
+});
+
+test('the URL ceiling is off by one: 2049 characters is refused', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+  const targetUrl = canvasUrlOfLength(MAX_URL_CHARS + 1);
+
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'One over the ceiling',
+    targetUrl,
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.deepEqual(seedCreates(), [], 'the guard uses >, not >=');
 });

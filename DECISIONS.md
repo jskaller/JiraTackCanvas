@@ -1704,6 +1704,21 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** CONTRACTS §3.3 step 1/9; SPEC §10.5; `src/shared/{attachmentLimits,evidenceSlots}.js`, `src/bookmarklet/form.js`, `src/webtrigger/actions/createIssue.js`.
 
+### D102 — Edge inputs are bounded: body size, canvas names, stored URLs
+
+**Status:** Resolved (2026-12-11)
+
+**Question:** three inputs reached a parser, the registry or a Jira property without a ceiling: the web-trigger request body was parsed before any check, `renameCanvas` accepted a label of any length (create already capped at 215), and `pin.url` had no bound outside the description sink.
+
+**Resolution:**
+- **5 MiB bodies.** `src/webtrigger/api.js` refuses a body over `MAX_BODY_BYTES` with `PAYLOAD_TOO_LARGE` (413) before `JSON.parse`; Forge's own ceiling is community-measured at ~5 MiB, and no legitimate request approaches it (screenshot chunks are ~200 KiB, creates carry ids).
+- **One canvas-name ceiling.** `MAX_CANVAS_NAME = 215` lives in `src/lib/canvasNames.js`; create (`src/lib/canvas.js`) and rename (`renameCanvas` in the admin resolvers) both refuse a longer label with `VALIDATION_ERROR`. The number matches the summary ceiling.
+- **Stored URLs are not sliced.** `normalizeMetadata()` rejects a `pin.url` over `MAX_URL_CHARS` (2,048) by returning `null`, which `writeMetadata` already turns into `VALIDATION_ERROR`/`metadata-not-stored`. Truncating instead would produce a pin that can never match its page.
+
+**Rejected alternatives:** raising Forge's ceiling (it is not ours); slicing a long URL (silently wrong identity); limiting only create (rename is the other writer); a per-project name limit (no product basis).
+
+**Applies to:** CONTRACTS §1.1, §4.8c, Part 9; SPEC §7.1; `src/webtrigger/api.js`, `src/lib/canvasNames.js`, `src/lib/canvas.js`, `src/lib/metadataModel.js`, `src/resolvers/actions/admin.js`.
+
 ## How to update this file
 
 When a decision is resolved:

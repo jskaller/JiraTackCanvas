@@ -8,6 +8,9 @@
  * Kept free of Forge imports so it can be unit-tested and used from both the
  * web triggers and the dashboard resolvers.
  */
+/** Longest canvas label accepted on create or rename (the summary ceiling). */
+export const MAX_CANVAS_NAME = 215;
+
 export function normaliseCanvasName(name) {
   return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }

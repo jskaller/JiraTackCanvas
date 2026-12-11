@@ -5017,8 +5017,10 @@ async function main() {
         // A clip that lands on a full list evicts exactly one file, and the
         // warning names that one. The harness cannot produce a real clip
         // (getDisplayMedia needs a picker and a user gesture), so the model is
-        // asserted here and the DOM wiring, `clampFilesForClip` setting
-        // `skippedFiles = clamped.dropped`, is inspection-only.
+        // asserted here and the DOM wiring in `clampFilesForClip` — setting
+        // `skippedReason = 'recording'` and `skippedFiles = clamped.dropped`,
+        // which selects the "removed to make room for the recording" sentence
+        // (D102) — is inspection-only.
         const clipClamp = clampFilesForRecording(10);
         record(
           'form: a clip landing on a full list evicts exactly one (model)',
@@ -5311,6 +5313,19 @@ async function main() {
             && /2 files were not added/.test(ceiling.plural.warning || '')
             && ceiling.plural.warningDisplay === 'block',
           JSON.stringify(ceiling.plural),
+        );
+        // D102 splits the refusal sentence by reason: files dropped by a
+        // selection say "not added — up to 10 can be attached", files evicted
+        // by a clip say "removed to make room for the recording". Only the
+        // selection sentence is reachable here (a clip needs a real
+        // getDisplayMedia capture and a user gesture, see the note above), so
+        // this pins the exact selection wording and the recording sentence
+        // stays inspection-only in src/bookmarklet/form.js (skippedReason).
+        record(
+          'form: the not-added alert names the count, reason and ceiling exactly',
+          ceiling.first.warning === '1 file was not added — up to 10 can be attached.'
+            && ceiling.plural.warning === '2 files were not added — up to 10 can be attached.',
+          JSON.stringify({ first: ceiling.first.warning, plural: ceiling.plural.warning }),
         );
         record(
           'form: the ceiling probe leaves the form empty',

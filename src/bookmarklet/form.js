@@ -524,6 +524,9 @@ export function renderTicketForm(container, options) {
   let selectedFiles = Array.isArray(options.initialFiles) ? options.initialFiles.slice() : [];
   // Files the reviewer selected past the ceiling, named back to them.
   let skippedFiles = 0;
+  // Why files were dropped: a selection that did not fit, or a recording that
+  // needed the slot. The sentence differs because the files were not equal.
+  let skippedReason = 'selection';
   // Jira's per-file ceiling in bytes, once it answers.
   let attachmentLimit = 0;
 
@@ -546,9 +549,10 @@ export function renderTicketForm(container, options) {
       // Reveal before the mutation: a live region that is display:none when its
       // text changes is not reliably announced (same rule as showError).
       attachmentWarning.style.display = 'block';
-      attachmentWarning.textContent =
-        `${skippedFiles} file${skippedFiles === 1 ? ' was' : 's were'} not added — `
-        + `up to ${MAX_ATTACHMENTS_PER_TICKET} can be attached, including a recording.`;
+      const noun = skippedFiles === 1 ? 'file was' : 'files were';
+      attachmentWarning.textContent = skippedReason === 'recording'
+        ? `${skippedFiles} ${noun} removed to make room for the recording.`
+        : `${skippedFiles} ${noun} not added — up to ${MAX_ATTACHMENTS_PER_TICKET} can be attached.`;
       // The list grew before this line, so the refusal sits below the fold.
       revealInForm(attachmentWarning);
       if (typeof window.requestAnimationFrame === 'function') {
@@ -594,6 +598,7 @@ export function renderTicketForm(container, options) {
       hasRecording: hasRecording(),
       incoming: incoming.length,
     });
+    skippedReason = 'selection';
     skippedFiles = plan.skipped;
     selectedFiles = selectedFiles.concat(incoming.slice(0, plan.taken));
     renderAttachmentList();
@@ -654,6 +659,7 @@ export function renderTicketForm(container, options) {
   function clampFilesForClip() {
     const clamped = clampFilesForRecording(selectedFiles.length);
     if (clamped.dropped === 0) return;
+    skippedReason = 'recording';
     skippedFiles = clamped.dropped;
     selectedFiles = selectedFiles.slice(0, clamped.keep);
     renderAttachmentList();

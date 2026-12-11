@@ -2,6 +2,8 @@ import { route } from '@forge/api';
 import { getInstallationConfig } from './config.js';
 import { ensureMasterTicket, markIssueDone, pickTaskIssueType } from './canvasTickets.js';
 import { errorResult } from './errors.js';
+import { MAX_CANVAS_NAME } from './canvasNames.js';
+import { MAX_URL_CHARS } from '../shared/urlNormalize.js';
 import { canonicalUrl } from '../shared/urlNormalize.js';
 import { buildIssueDescription } from './issueDescription.js';
 import { writeMetadata } from './metadata.js';
@@ -10,10 +12,6 @@ import { normalizePrefillFields, prefillConfigKey } from './fieldPrefill.js';
 import { ensureCanvasRecord, findCanvasKeyByLabel } from './canvasRegistry.js';
 import { addCanvasFolder, normaliseFolderName } from './canvasFolders.js';
 import { resolveCanvasTarget } from './targetUrl.js';
-
-// The name is written into the seed description and the record; the summary
-// ceiling is the established bound for a label (M-3).
-const MAX_CANVAS_NAME = 215;
 
 /**
  * The config project's canvas-ticket home as the default seed project.
@@ -127,6 +125,11 @@ export async function createSeedTicket(options) {
     return errorResult('VALIDATION_ERROR', target.message);
   }
   const url = target.url;
+  // The property refuses a longer URL when the metadata is written, which would
+  // be after the seed ticket and the registry record exist. Refuse first.
+  if (url.length > MAX_URL_CHARS) {
+    return errorResult('VALIDATION_ERROR', `targetUrl must be ${MAX_URL_CHARS} characters or fewer.`);
+  }
 
   const fields = {
     summary: 'Canvas created',
