@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { kvsGet, kvsSet, kvsQueryAll, kvsDelete } from './kvs.js';
 import { normaliseCanvasName } from './canvasNames.js';
+import { withLock } from './kvsLock.js';
 
 /**
  * Canvas registry (D42).
@@ -255,6 +256,32 @@ export async function findCanvasKeyByLabel(name) {
   return match ? match.key : null;
 }
 
+/**
+ * Read-modify-write one canvas record under a per-record lock (D106).
+ *
+ * Every setter below used to read the record and write it back; two writers
+ * touching different fields of the same canvas lost one of the changes. `mutate`
+ * returns the next record, or `null` to make no change (so a no-op does not
+ * bump the preview/registry stamps).
+ */
+export async function updateCanvasRecordResult(key, mutate) {
+  if (!key) return { status: 'missing', record: null };
+  const outcome = await withLock(`canvasRecord:${key}`, async () => {
+    const record = await readCanvasRecord(key);
+    if (!record) return { status: 'missing', record: null };
+    const next = await mutate(record);
+    if (!next) return { status: 'unchanged', record };
+    return { status: 'written', record: await writeCanvasRecord(next) };
+  });
+  if (!outcome.locked) return { status: 'busy', record: null };
+  return outcome.value;
+}
+
+export async function updateCanvasRecord(key, mutate) {
+  const result = await updateCanvasRecordResult(key, mutate);
+  return result.status === 'written' ? result.record : null;
+}
+
 /** Rename the label. Historical names stay indexed. */
 export async function renameCanvasRecord(key, newName) {
   const record = await readCanvasRecord(key);
@@ -263,25 +290,39 @@ export async function renameCanvasRecord(key, newName) {
   const trimmed = String(newName || '').trim();
   if (!trimmed) return { ok: false, reason: 'BAD_NAME' };
 
-  try {
-    const records = await loadCanvasRecords();
-    const clash = [...records.values()].find((candidate) => (
-      candidate.key !== key
-      && String(candidate.name || '').trim().toLowerCase() === trimmed.toLowerCase()
-    ));
-    if (clash) return { ok: false, reason: 'NAME_TAKEN', owner: clash.key };
-  } catch (e) {
-    // Proceed; a duplicate label is recoverable, a failed rename is not.
-  }
-
-  const next = await writeCanvasRecord({ ...record, name: trimmed });
-  return { ok: true, record: next };
+  // The clash scan is against *other* records, so a per-record lock is not
+  // enough: two canvases renaming to one label would each pass. The label is
+  // the contended resource, so it is locked first, then the record.
+  // A canvas name is free text (`Shopify + Example.com`), and `+` is not a
+  // legal KVS key character, so the label lock is keyed by its hash.
+  const labelKey = crypto.createHash('sha1').update(normaliseCanvasName(trimmed)).digest('hex');
+  // The label lock is held across a full registry scan, so its lease is longer
+  // than the default: a scan at the caps is up to 40 KVS pages (D106).
+  const outcome = await withLock(`canvasName:${labelKey}`, async () => withLock(`canvasRecord:${key}`, async () => {
+    const fresh = await readCanvasRecord(key);
+    if (!fresh) return { failed: { ok: false, reason: 'NOT_FOUND' } };
+    try {
+      const records = await loadCanvasRecords();
+      // Compare with the same normalisation the lock key uses, so labels that
+      // differ only in case or internal whitespace are the same label.
+      const wanted = normaliseCanvasName(trimmed);
+      const clash = [...records.values()].find((candidate) => (
+        candidate.key !== key && normaliseCanvasName(candidate.name) === wanted
+      ));
+      if (clash) return { failed: { ok: false, reason: 'NAME_TAKEN', owner: clash.key } };
+    } catch (e) {
+      // Proceed; a duplicate label is recoverable, a failed rename is not.
+    }
+    return { written: await writeCanvasRecord({ ...fresh, name: trimmed }) };
+  }, { ttlSeconds: 30 }));
+  if (!outcome.locked || !outcome.value) return { ok: false, reason: 'BUSY' };
+  if (!outcome.value.locked || !outcome.value.value) return { ok: false, reason: 'BUSY' };
+  if (outcome.value.value.failed) return outcome.value.value.failed;
+  return { ok: true, record: outcome.value.value.written };
 }
 
 export async function setCanvasFolder(key, folder) {
-  const record = await readCanvasRecord(key);
-  if (!record) return null;
-  return writeCanvasRecord({ ...record, folder: folder || null });
+  return updateCanvasRecord(key, (record) => ({ ...record, folder: folder || null }));
 }
 
 /**
@@ -289,9 +330,7 @@ export async function setCanvasFolder(key, folder) {
  * inline guide and no fallback, so a detached canvas has none.
  */
 export async function setCanvasStyleGuideId(key, styleGuideId) {
-  const record = await readCanvasRecord(key);
-  if (!record) return null;
-  return writeCanvasRecord({ ...record, styleGuideId: styleGuideId || null });
+  return updateCanvasRecord(key, (record) => ({ ...record, styleGuideId: styleGuideId || null }));
 }
 
 /**
@@ -301,9 +340,12 @@ export async function setCanvasStyleGuideId(key, styleGuideId) {
  * next to the style guide.
  */
 export async function setCanvasIgnoreList(key, terms) {
-  const record = await readCanvasRecord(key);
-  if (!record) return null;
-  const cleaned = (Array.isArray(terms) ? terms : [])
+  return updateCanvasRecord(key, (record) => ({ ...record, qaIgnore: cleanIgnoreTerms(terms) }));
+}
+
+/** The shared cleaning rule for the ignore list. */
+export function cleanIgnoreTerms(terms) {
+  return (Array.isArray(terms) ? terms : [])
     .map((entry) => {
       if (typeof entry === 'string') return { term: entry, by: null, at: null };
       if (entry && typeof entry.term === 'string') {
@@ -319,21 +361,20 @@ export async function setCanvasIgnoreList(key, terms) {
     .map((entry) => ({ ...entry, term: entry.term.trim().slice(0, 80) }))
     .filter((entry) => entry.term.length > 0)
     .slice(0, 300);
-  return writeCanvasRecord({ ...record, qaIgnore: cleaned });
 }
 
 /** The canvas card preview lives on the record, so clearing cannot miss a key. */export async function setCanvasThumbnail(key, dataUrl) {
-  const record = await readCanvasRecord(key);
-  if (!record) return null;
-  const next = {
-    ...record,
-    thumbnail: dataUrl,
-    thumbnailAt: Date.now(),
-    thumbnailVersion: 2,
-  };
-  delete next.thumbnailNote;
-  const written = await writeCanvasRecord(next);
-  await bumpPreviewStamp();
+  const written = await updateCanvasRecord(key, (record) => {
+    const next = {
+      ...record,
+      thumbnail: dataUrl,
+      thumbnailAt: Date.now(),
+      thumbnailVersion: 2,
+    };
+    delete next.thumbnailNote;
+    return next;
+  });
+  if (written) await bumpPreviewStamp();
   return written;
 }
 
@@ -345,31 +386,34 @@ export async function setCanvasIgnoreList(key, terms) {
 
 /** Why a canvas has no preview, so the dashboard can say rather than guess. */
 export async function setCanvasThumbnailNote(key, note) {
-  const record = await readCanvasRecord(key);
-  if (!record) return null;
-  const next = { ...record };
-  if (note) next.thumbnailNote = String(note).slice(0, 200);
-  else delete next.thumbnailNote;
-  return writeCanvasRecord(next);
+  return updateCanvasRecord(key, (record) => {
+    const next = { ...record };
+    if (note) next.thumbnailNote = String(note).slice(0, 200);
+    else delete next.thumbnailNote;
+    return next;
+  });
+}
+
+export async function clearCanvasThumbnailResult(key) {
+  const result = await updateCanvasRecordResult(key, (record) => {
+    const next = { ...record };
+    delete next.thumbnail;
+    delete next.thumbnailAt;
+    delete next.thumbnailVersion;
+    delete next.thumbnailNote;
+    return next;
+  });
+  if (result.status === 'written') await bumpPreviewStamp();
+  return result;
 }
 
 export async function clearCanvasThumbnail(key) {
-  const record = await readCanvasRecord(key);
-  if (!record) return null;
-  const next = { ...record };
-  delete next.thumbnail;
-  delete next.thumbnailAt;
-  delete next.thumbnailVersion;
-  delete next.thumbnailNote;
-  const written = await writeCanvasRecord(next);
-  await bumpPreviewStamp();
-  return written;
+  const result = await clearCanvasThumbnailResult(key);
+  return result.status === 'written' ? result.record : null;
 }
 
 export async function setCanvasArchived(key, archived) {
-  const record = await readCanvasRecord(key);
-  if (!record) return null;
-  return writeCanvasRecord({ ...record, archived: archived === true });
+  return updateCanvasRecord(key, (record) => ({ ...record, archived: archived === true }));
 }
 
 export async function deleteCanvasRecord(key) {

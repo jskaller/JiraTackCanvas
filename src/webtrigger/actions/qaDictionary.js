@@ -98,11 +98,13 @@ export async function qaDictionary(payload, claims) {
       definition: request.definition,
       source: 'manual',
     });
+    if (!words) return errorResult('RATE_LIMITED', 'Another dictionary change is in progress. Try again.');
     return { ok: true, data: { words, added: request.word } };
   }
 
   if (request.op === 'remove') {
     const words = await removeDictionaryWord(request.word);
+    if (!words) return errorResult('RATE_LIMITED', 'Another dictionary change is in progress. Try again.');
     return { ok: true, data: { words, removed: request.word } };
   }
 
@@ -111,6 +113,7 @@ export async function qaDictionary(payload, claims) {
       by: claims.sub,
       dryRun: request.dryRun,
     });
+    if (!report) return errorResult('RATE_LIMITED', 'Another dictionary change is in progress. Try again.');
     if (report.error) return errorResult('BAD_REQUEST', report.error);
     return {
       ok: true,

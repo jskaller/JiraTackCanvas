@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { errorResult } from '../../lib/errors.js';
+import { withLock } from '../../lib/kvsLock.js';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { kvsGet, kvsSet } from '../../lib/kvs.js';
 import { canAccessCanvas } from '../middleware/scope.js';
@@ -172,37 +173,52 @@ export async function qaSaveDecisions(payload, claims) {
   const request = validate(payload, claims);
   if (request.error) return request.error;
 
-  const existing = await readRecord(request.key);
-  if (!existing) return errorResult('INTERNAL', 'The review decisions could not be read.');
+  // The payload is the reviewer's whole map for this page and tool, so the
+  // write replaces the document (a union would resurrect a cleared decision).
+  // The lock serialises the read/write so the record is never left half-written
+  // and an unchanged entry keeps its `at` (D106).
+  const outcome = await withLock(`qaDecisions:${request.key}`, async () => {
+    const existing = await readRecord(request.key);
+    if (!existing) return { error: errorResult('INTERNAL', 'The review decisions could not be read.') };
 
-  const now = new Date().toISOString();
-  const record = {
-    version: RECORD_VERSION,
-    updatedAt: now,
-    decisions: mergeDecisions(payload.decisions, existing.decisions, request.accountId, now),
-    suppressedRules: mergeSuppressed(
-      payload.suppressedRules,
-      existing.suppressedRules,
-      request.accountId,
-      now,
-    ),
-  };
+    const now = new Date().toISOString();
+    const record = {
+      version: RECORD_VERSION,
+      updatedAt: now,
+      decisions: mergeDecisions(payload.decisions, existing.decisions, request.accountId, now),
+      suppressedRules: mergeSuppressed(
+        payload.suppressedRules,
+        existing.suppressedRules,
+        request.accountId,
+        now,
+      ),
+    };
 
-  const bytes = Buffer.byteLength(JSON.stringify(record), 'utf8');
-  if (bytes > MAX_VALUE_BYTES) {
-    return errorResult(
-      'CAPACITY_EXCEEDED',
-      'Too many review decisions for one page. Raise the kept findings and stet fewer.',
-      { bytes, limit: MAX_VALUE_BYTES },
-    );
+    const bytes = Buffer.byteLength(JSON.stringify(record), 'utf8');
+    if (bytes > MAX_VALUE_BYTES) {
+      return {
+        error: errorResult(
+          'CAPACITY_EXCEEDED',
+          'Too many review decisions for one page. Raise the kept findings and stet fewer.',
+          { bytes, limit: MAX_VALUE_BYTES },
+        ),
+      };
+    }
+
+    try {
+      await kvsSet(request.key, record);
+    } catch (e) {
+      console.error('[JiraTack] qa decisions write failed:', e && e.message ? e.message : e);
+      return { error: errorResult('INTERNAL', 'The review decisions could not be saved.') };
+    }
+    return { record, now };
+  });
+
+  if (!outcome.locked) {
+    return errorResult('RATE_LIMITED', 'Another save is in progress for this page. Try again.');
   }
-
-  try {
-    await kvsSet(request.key, record);
-  } catch (e) {
-    console.error('[JiraTack] qa decisions write failed:', e && e.message ? e.message : e);
-    return errorResult('INTERNAL', 'The review decisions could not be saved.');
-  }
+  if (outcome.value.error) return outcome.value.error;
+  const { record, now } = outcome.value;
 
   return {
     ok: true,

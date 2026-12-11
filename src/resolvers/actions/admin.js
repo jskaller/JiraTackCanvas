@@ -14,7 +14,7 @@ import { setSeedTicketArchived, deleteSeedTicket } from '../../lib/canvasTickets
 import { emptyCanvasSummary, patchCanvasSummary } from './dashboard.js';
 import { prefillConfigKey, normalizePrefillFields, readCanvasPrefill } from '../../lib/fieldPrefill.js';
 import {
-  clearCanvasThumbnail,
+  clearCanvasThumbnailResult,
   invalidateRegistrySnapshot,
   deleteCanvasRecord,
   loadCanvasRecords,
@@ -23,6 +23,7 @@ import {
   setCanvasArchived,
   setCanvasFolder,
   setCanvasStyleGuideId,
+  updateCanvasRecordResult,
 } from '../../lib/canvasRegistry.js';
 import {
   addCanvasFolder,
@@ -497,6 +498,9 @@ export async function renameCanvas(context, payload) {
       if (renamed.reason === 'NAME_TAKEN') {
         return errorResult('VALIDATION_ERROR', 'Another canvas already uses that name.');
       }
+      if (renamed.reason === 'BUSY') {
+        return errorResult('RATE_LIMITED', 'Another rename is in progress. Try again.');
+      }
       return errorResult('BAD_REQUEST', 'That name cannot be used.');
     }
 
@@ -719,7 +723,13 @@ export async function clearCanvasPreview(context, payload) {
   if (!resolved) return errorResult('NOT_FOUND', 'That canvas is not known yet.');
   const canvasKey = resolved.key;
   try {
-    await clearCanvasThumbnail(canvasKey);
+    const cleared = await clearCanvasThumbnailResult(canvasKey);
+    if (cleared.status === 'busy') {
+      return errorResult('RATE_LIMITED', 'Another change to this canvas is in progress. Try again.');
+    }
+    if (cleared.status === 'missing') {
+      return errorResult('NOT_FOUND', 'That canvas is not known.');
+    }
     return { ok: true, data: { canvasKey } };
   } catch (e) {
     return internalError(e, 'clearCanvasPreview');
@@ -1441,10 +1451,17 @@ export async function archiveCanvas(context, payload) {
   if (!record) return errorResult('NOT_FOUND', 'That canvas is not known.');
   const canvasName = record.name;
 
+  let archived;
   try {
-    await setCanvasArchived(canvasKey, true);
+    archived = await updateCanvasRecordResult(canvasKey, (current) => ({ ...current, archived: true }));
   } catch (e) {
     return internalError(e, 'archiveCanvas');
+  }
+  if (archived.status === 'busy') {
+    return errorResult('RATE_LIMITED', 'Another change to this canvas is in progress. Try again.');
+  }
+  if (archived.status !== 'written') {
+    return errorResult('NOT_FOUND', 'That canvas is not known.');
   }
 
   // The seed ticket carries a marker so the archive is visible in Jira too.

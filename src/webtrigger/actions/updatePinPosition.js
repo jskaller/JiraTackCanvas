@@ -1,7 +1,8 @@
 import api, { route } from '@forge/api';
 import { errorResult } from '../../lib/errors.js';
 import { loadJiraTackIssue } from '../../lib/issueContext.js';
-import { writeMetadata } from '../../lib/metadata.js';
+import { readMetadataBySearch, writeMetadata } from '../../lib/metadata.js';
+import { withLock } from '../../lib/kvsLock.js';
 import {
   buildPinMoveComment,
   movedBeyondThreshold,
@@ -128,18 +129,35 @@ export async function updatePinPosition(payload, claims) {
     }
   }
 
-  const metadataResult = await writeMetadata(issueKey, {
-    ...context.metadata,
-    pin: {
-      ...context.metadata.pin,
-      position: pinPosition,
-      selector,
-    },
-    capture: captureContext || context.metadata.capture,
-    screenshotVersion: screenshotAttached
-      ? nextScreenshotVersion(context.metadata.screenshotVersion)
-      : context.metadata.screenshotVersion,
-  });
+  // Two moves of the same pin used to read the same property and write it back,
+  // losing one. The read-modify-write runs under a per-issue lock and re-reads
+  // the property inside it, so the second move patches the first one's result
+  // (D106). The Jira property API has no conditional write, so a lock is the
+  // only option.
+  const locked = await withLock(`pinMeta:${issueKey}`, async () => {
+    const fresh = await readMetadataBySearch(issueKey);
+    // A failed re-read is not "no metadata": writing the pre-lock snapshot
+    // would restore exactly the lost update this lock exists to prevent.
+    if (!fresh || fresh.lookupFailed || !fresh.metadata) {
+      return errorResult('INTERNAL', 'This pin could not be re-read. Try again.');
+    }
+    const base = fresh.metadata;
+    return writeMetadata(issueKey, {
+      ...base,
+      pin: {
+        ...base.pin,
+        position: pinPosition,
+        selector,
+      },
+      capture: captureContext || base.capture,
+      screenshotVersion: screenshotAttached
+        ? nextScreenshotVersion(base.screenshotVersion)
+        : base.screenshotVersion,
+    });
+  }, { ttlSeconds: 30 });
+  const metadataResult = locked.locked && locked.value
+    ? locked.value
+    : errorResult('RATE_LIMITED', 'Another change to this pin is in progress. Try again.');
   if (!metadataResult.ok) {
     // The attachment (if any) stays: deleting superseded files is never allowed.
     return metadataResult;

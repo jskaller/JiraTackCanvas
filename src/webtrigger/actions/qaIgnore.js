@@ -1,7 +1,7 @@
 import { errorResult } from '../../lib/errors.js';
 import { canAccessCanvas } from '../middleware/scope.js';
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
-import { setCanvasIgnoreList } from '../../lib/canvasRegistry.js';
+import { cleanIgnoreTerms, updateCanvasRecordResult } from '../../lib/canvasRegistry.js';
 
 /**
  * QA ignore list (Q17).
@@ -66,31 +66,51 @@ export async function qaSetIgnore(payload, claims) {
   const canvas = await resolveCanvas(canvasIdsFromPayload({ canvasId: request.canvasId }));
   if (!canvas) return errorResult('NOT_FOUND', 'That canvas does not exist.');
 
-  const existing = readTerms(canvas);
-  const key = term.toLowerCase();
-  const without = existing.filter((entry) => entry.term.toLowerCase() !== key);
+  // The list is read and written inside the record's lock: two reviewers adding
+  // a term at once used to read the same list and lose one (D106).
+  let decision = null;
+  const outcome = await updateCanvasRecordResult(canvas.key, (record) => {
+    const existing = readTerms(record);
+    const key = term.toLowerCase();
+    const without = existing.filter((entry) => entry.term.toLowerCase() !== key);
 
-  if (action === 'remove') {
-    if (without.length === existing.length) {
-      return { ok: true, data: { terms: existing, changed: false } };
+    if (action === 'remove') {
+      if (without.length === existing.length) {
+        decision = { changed: false, terms: existing };
+        return null;
+      }
+      decision = { changed: true, terms: without };
+      return { ...record, qaIgnore: cleanIgnoreTerms(without) };
     }
-    const saved = await setCanvasIgnoreList(canvas.key, without);
-    if (!saved) return errorResult('INTERNAL', 'The canvas could not be updated.');
-    return { ok: true, data: { terms: readTerms(saved), changed: true } };
-  }
 
-  // Already present: keep the original entry (and its casing/provenance).
-  if (without.length !== existing.length) {
-    return { ok: true, data: { terms: existing, changed: false } };
-  }
+    // Already present: keep the original entry (and its casing/provenance).
+    if (without.length !== existing.length) {
+      decision = { changed: false, terms: existing };
+      return null;
+    }
 
-  if (without.length >= MAX_TERMS) {
+    if (without.length >= MAX_TERMS) {
+      decision = { changed: false, full: true };
+      return null;
+    }
+
+    const next = without.concat([{ term, by: request.accountId, at: new Date().toISOString() }]);
+    decision = { changed: true, terms: next };
+    return { ...record, qaIgnore: cleanIgnoreTerms(next) };
+  });
+
+  if (outcome.status === 'busy') {
+    return errorResult('RATE_LIMITED', 'Another change to this canvas is in progress. Try again.');
+  }
+  if (decision && decision.full) {
     return errorResult('CAPACITY_EXCEEDED', 'The ignore list for this canvas is full.');
   }
+  if (decision && !decision.changed) {
+    return { ok: true, data: { terms: decision.terms, changed: false } };
+  }
+  if (outcome.status !== 'written' || !outcome.record) {
+    return errorResult('INTERNAL', 'The canvas could not be updated.');
+  }
 
-  const next = without.concat([{ term, by: request.accountId, at: new Date().toISOString() }]);
-  const saved = await setCanvasIgnoreList(canvas.key, next);
-  if (!saved) return errorResult('INTERNAL', 'The canvas could not be updated.');
-
-  return { ok: true, data: { terms: readTerms(saved), changed: true } };
+  return { ok: true, data: { terms: readTerms(outcome.record), changed: true } };
 }

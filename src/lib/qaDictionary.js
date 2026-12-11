@@ -1,4 +1,5 @@
 import { kvsGet, kvsSet } from './kvs.js';
+import { withLock } from './kvsLock.js';
 
 /**
  * "Custom Terms": words this site treats as correct, whoever is reviewing.
@@ -101,6 +102,16 @@ async function writeDictionary(entries) {
 export async function addDictionaryWord(word, { by = null, definition = '', source = 'manual' } = {}) {
   const normalised = normaliseWord(word);
   if (!normalised) return readDictionary();
+  // Read-modify-write: two reviewers adding at once used to lose one word.
+  const outcome = await withLock(`qaDictionary:${KEY}`, () => addDictionaryWordLocked(normalised, {
+    by, definition, source,
+  }));
+  // `null` says another write holds the dictionary; the action answers
+  // RATE_LIMITED rather than claiming a word it did not store.
+  return outcome.locked ? outcome.value : null;
+}
+
+async function addDictionaryWordLocked(normalised, { by, definition, source }) {
   const entries = await readDictionary();
   const existing = entries.find((entry) => entry.word === normalised);
   if (existing) {
@@ -125,6 +136,11 @@ export async function addDictionaryWord(word, { by = null, definition = '', sour
 
 export async function removeDictionaryWord(word) {
   const normalised = normaliseWord(word);
+  const outcome = await withLock(`qaDictionary:${KEY}`, () => removeDictionaryWordLocked(normalised));
+  return outcome.locked ? outcome.value : null;
+}
+
+async function removeDictionaryWordLocked(normalised) {
   const entries = await readDictionary();
   const next = entries.filter((entry) => entry.word !== normalised);
   if (next.length === entries.length) return entries;
@@ -186,6 +202,15 @@ export function parseCsvRows(text) {
  * would hide that from the person who uploaded it.
  */
 export async function importDictionaryCsv(text, { by = null, dryRun = false } = {}) {
+  // A dry run never writes, so it does not need the lock.
+  if (dryRun) return importDictionaryCsvLocked(text, { by, dryRun });
+  const outcome = await withLock(`qaDictionary:${KEY}`, () => importDictionaryCsvLocked(text, {
+    by, dryRun,
+  }));
+  return outcome.locked ? outcome.value : null;
+}
+
+async function importDictionaryCsvLocked(text, { by = null, dryRun = false } = {}) {
   const rows = parseCsvRows(text);
   const empty = { added: 0, duplicates: 0, rejected: [], entries: await readDictionary() };
   if (rows.length === 0) return empty;

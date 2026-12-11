@@ -532,6 +532,8 @@ Behaviour:
 
 ### 3.5b `updatePinPosition` (D33)
 
+The metadata read-modify-write is serialised per issue (D106): a concurrent move re-reads the property inside the lock and patches its own fields onto the fresh copy. A lock that cannot be taken inside its bound → `RATE_LIMITED` (no `retryAfterSec`; the wait is a few seconds). If the property cannot be re-read, the move fails with `INTERNAL` rather than writing the pre-lock snapshot.
+
 ```text
 Request: {
   action: "updatePinPosition",
@@ -568,7 +570,7 @@ Behaviour:
    - A missing or invalid zone falls back to UTC, and the text says `UTC`.
    - Guest sessions: `sub` is the sponsor, not the mover. The comment uses the invited guest name from `metadata.guest` and UTC, because the guest's zone is not knowable.
    - Comment failure never fails the move: warning `comment-failed`.
-5. Metadata write failure is the only failure of the move (`INTERNAL`/`VALIDATION_ERROR` from `writeMetadata`, or `RATE_LIMITED` with `details: { retryAfterSec? }` on a 429); the client reverts the pin.
+5. A metadata write failure is the move's failure (`INTERNAL`/`VALIDATION_ERROR` from `writeMetadata`, or `RATE_LIMITED` with `details: { retryAfterSec? }` on a 429); the client reverts the pin. Two other outcomes exist since D106: the per-issue lock could not be taken (`RATE_LIMITED`, no `retryAfterSec`) or the property could not be re-read (`INTERNAL`), and both also revert.
 
 6. The client calls this action **only after explicit confirmation**. Cancel, `Esc` or closing the overlay reverts locally and never reaches the trigger, so an unconfirmed move has no wire representation. There is no timeout.
 
@@ -675,6 +677,8 @@ not an error, so the caller can fall back to the page's own `:root` tokens. Miss
 
 ### 3.12 `qaGetDecisions` / `qaSaveDecisions` (Q7)
 
+The save is a full **snapshot** of the reviewer's decisions for that page and tool, written under a per-document lock (D106): a lock that cannot be taken → `RATE_LIMITED`, and the record is never left half-written. Two tabs are last-save-wins by design — a server-side union would resurrect a decision the reviewer cleared, because a cleared key is absent from the snapshot.
+
 ```text
 Request (get):  { action: "qaGetDecisions",  payload: { canvasId, pageUrl, tool } }
 Request (save): { action: "qaSaveDecisions", payload: { canvasId, pageUrl, tool,
@@ -702,6 +706,8 @@ suppressedRules: { [ruleId]:     { reason, by, at } }
 - `tool` must match `^[a-z0-9][a-z0-9-]{0,31}$`; a missing canvas, page or tool → `BAD_REQUEST`.
 
 ### 3.13 `qaGetIgnore` / `qaSetIgnore` (Q17)
+
+Add and remove compute from the canvas record **inside its lock** (D106), so two reviewers adding different terms both survive; a term already present writes nothing; a lock that cannot be taken → `RATE_LIMITED`.
 
 ```text
 Request (get): { action: "qaGetIgnore", payload: { canvasId } }
@@ -937,6 +943,8 @@ Shape:             { id, name, nativeName, bundled: true, version, licence }
   with a message instead of being checked as English (D79).
 
 ### 3.18 `qaDictionary` (D52) — Custom Terms
+
+Add, remove and import are read-modify-writes of one installation document, serialised under a lock (D106), so two adds both survive; a dry-run import does not lock and writes nothing; a lock that cannot be taken → `RATE_LIMITED`.
 
 ```text
 Request:  { action: "qaDictionary", payload: {
@@ -1307,7 +1315,7 @@ listAvailableTextFields(context) → { ok, data: { fields: [{ id, name }] } }
 - `getCanvasConfig` reads the record for the label and reads `canvasAux:<hash>`. `thumbnailCaptured` reports whether the record holds a card preview (`thumbnailVersion: 2` plus image data) and `thumbnailNote` carries the last failure reason recorded by `createIssue`.
 - `createIssue` accepts `canvasThumbnail` (a `data:image/*` URL, ≤ 150 000 chars) and `canvasThumbnailNote` (≤ 200 chars). The preview is written to the canvas record as `thumbnail`/`thumbnailAt`/`thumbnailVersion: 2`; when no usable image arrives and the record has none, the note is stored as `thumbnailNote` so the dashboard can show why. `canvasId` must be a key with a record; anything else answers `NOT_FOUND` (a name is not an identity, and a deleted canvas is not recreated). `pin.canvas` is always the canvas **label** from the record and `pin.canvasId` the stable key. `clearCanvasPreview` clears `thumbnail`, `thumbnailVersion` and `thumbnailNote` on the record.
 - `setCanvasConfig` validates through `normalizePrefillFields` → `BAD_REQUEST` on a bad row, and replaces the stored pre-fills; the record is `{ version: 2, prefillFields }`.
-- `renameCanvas` changes only the label: the key and the ticket data are untouched, and the old label stays on the record's `names` as history. A label already used by another live canvas → `VALIDATION_ERROR`; a label over 215 characters → `VALIDATION_ERROR` (same ceiling as create, `MAX_CANVAS_NAME`, D102).
+- `renameCanvas` changes only the label: the key and the ticket data are untouched, and the old label stays on the record's `names` as history. A label already used by another live canvas → `VALIDATION_ERROR`; a label over 215 characters → `VALIDATION_ERROR` (same ceiling as create, `MAX_CANVAS_NAME`, D102). Two renames racing for one label are serialised under a label lock (D106); a lock that cannot be taken → `RATE_LIMITED`. Labels compare under the same normalisation as canvas identity (case and internal whitespace collapsed), so two spellings of one label clash.
 - `listAvailableTextFields` returns the installation-level catalogue (`installationConfig.textFields`); while it is empty it unions the per-project lists from the first D41 cut, so existing configs keep working.
 
 ### 4.8e Canvas identity (`resolveCanvas`)

@@ -1761,6 +1761,24 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** CONTRACTS §3.14; `src/webtrigger/actions/qaRaise.js`, `src/lib/kvsLock.js`.
 
+### D106 — Read-modify-write stores are serialised per key
+
+**Status:** Resolved (2026-12-11)
+
+**Question:** five stores were read, changed in memory and written back with no guard: a reviewer's QA decisions, the installation dictionary, a canvas's ignore list, canvas records, and a pin's metadata property. Two writers arriving together read the same value and one change disappeared — the same class D19 recorded for `installationConfig`, now on the paths people actually use every round.
+
+**Resolution:**
+- **One primitive.** `src/lib/kvsLock.js` (introduced for D105) holds a `FAIL_IF_EXISTS` token with a TTL and a bounded wait. Every site below takes a lock keyed by the thing being changed, re-reads inside it, applies its change to the fresh value and writes.
+- **The keys.** `qaDecisions:<storage key>`, `qaDictionary:qaDictionary:words`, `canvasRecord:<canvas key>` (all record setters), `canvasName:<sha1 of the normalised label>` for a rename (the label is the contended resource: two *different* canvases renaming to one label need the label locked, not just their own record; the key is hashed because a canvas name is free text and `+` is not a legal KVS key), and `pinMeta:<issue key>`.
+- **Decisions are a snapshot, not a merge.** The client sends the reviewer's whole map for that page and tool, so the server replaces it. A union would resurrect a decision the reviewer cleared, because a cleared key is simply absent from the snapshot. The lock makes the write atomic (no interleaved or partial record) and keeps an unchanged entry's `at`, but two tabs are last-save-wins by design. The other four stores compose because each re-reads inside the lock and applies its change to the fresh value; the ignore list is still a whole-list replacement, just computed from that fresh read.
+- **The pin property is why a lock, not a CAS.** Jira's issue-property API has no conditional write, so the move re-reads the property under the lock and patches its own fields onto the fresh copy.
+- **What a caller sees.** Every QA write answers `RATE_LIMITED` ("Another save/change is in progress…") when the lock cannot be taken inside its bound: decisions, the ignore list, the dictionary (add, remove and import) and the pin move. The canvas record helpers return `busy`/`missing`/`unchanged`/`written` to their callers; `updateCanvasRecord` keeps the old `record | null` shape for the setters that only need the result. A no-op (adding a term already present, a mutate returning `null`) writes nothing and does not bump the registry/preview stamps.
+- **Bounds.** The lease is per site, not one number: 10 s for the KVS-only operations, 30 s for the two that make network calls while holding it (`pinMeta:` spans a Jira search plus a property write and its retry; `canvasName:` spans a full paged registry scan). The wait is 3 s everywhere. A lease that does expire mid-hold would let a second writer in, so the TTL has to cover the *hold*, not "a write" — the two long holds are sized for that. A crashed holder releases through the TTL.
+
+**Rejected alternatives:** optimistic re-read without a lock (narrows the window); `kvs.transact()` (no such API in the installed SDK; the CAS it would need is not exposed); an in-process mutex (web triggers are separate invocations); Jira property versions (not offered for issue properties).
+
+**Applies to:** `src/lib/kvsLock.js`, `src/lib/{canvasRegistry,qaDictionary}.js`, `src/webtrigger/actions/{qaDecisions,qaIgnore,updatePinPosition}.js`; CONTRACTS §3.5b, §3.12, §3.13, §3.18.
+
 ## How to update this file
 
 When a decision is resolved:
