@@ -407,6 +407,7 @@ the original on `fix/review-remediation`.
 | M-9 | Epic description was last-write-wins under concurrency | Rewritten under a per-epic KVS lock, re-read inside it; same-target items serialised (D105) | `563d3d8` / `d98679e` | 5.294.0 |
 | M-10 | Five stores read-modify-wrote without CAS (decisions, dictionary, ignore list, canvas records, pin metadata) | Per-key locks; re-read inside; lock miss is `RATE_LIMITED`, never silent success; pin move fails closed on a failed re-read (D106) | `ff5b6ba` / `284ee26` | 5.295.0 |
 | M-11 | Related tickets and the canvas-token project gate joined on `pin.canvas` (the label) | Both match `pin.canvasId`; a rename no longer empties related tickets or skips the `NO_CANVAS_ACCESS` gate, which had issued tokens with the viewer's whole browse list | `99815dc` / `f7b49f0` | 5.296.0 |
+| M-12 | `exchangeToken` fell back to `create` for a record with no scope (and copied any truthy foreign scope verbatim) | Exactly `create`/`view` honoured; anything else mints `view`, on the user and canvas branches, in body and JWT (D107) | `070b212` / `7adb9df` | 5.297.0 |
 
 ### Follow-ups from the reviews (D102)
 
@@ -426,7 +427,7 @@ mandatory-audience check (M-2) and the form behaviours found by live testing
 (M-4a–c) — the deployed behaviour was confirmed with `forge logs` and a live
 capture, not inferred from a green suite.
 
-**Not yet remediated:** the remaining Medium findings (M-12 onward) and the Low
+**Not yet remediated:** the remaining Medium findings (M-13 onward) and the Low
 findings from the same review are still open and are tracked in the review
 output rather than in this table; add them here as they land. The Stage 1/§9
 items listed as open earlier in this document remain open.
