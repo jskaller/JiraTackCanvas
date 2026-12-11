@@ -403,6 +403,8 @@ the original on `fix/review-remediation`.
 | M-5 | `beginScreenshotUpload` was unthrottled | Per-identity burst quota (60 per 60 s) with `RATE_LIMITED`; key carries no installation ARI, which KVS rejects (D103) | `51b88ca` / `72eb20e` | 5.293.0 |
 | M-6 | Chunk assembly read one chunk per round trip | One `Promise.all` over the manifest's chunks, order preserved (D103) | `51b88ca` / `72eb20e` | 5.293.0 |
 | M-7 | Display-name cache grew without bound | 500-entry LRU cache in `src/lib/displayNameCache.js` (D104) | `b663338` / `6e7c9f1` | 5.293.0 |
+| M-8 | `qaRaise` ran work items serially, over the invocation budget | Pool of twelve with a per-item worst-case reservation and a 120-call ceiling; order from payload, dense task records (D105) | `563d3d8` / `d98679e` | 5.294.0 |
+| M-9 | Epic description was last-write-wins under concurrency | Rewritten under a per-epic KVS lock, re-read inside it; same-target items serialised (D105) | `563d3d8` / `d98679e` | 5.294.0 |
 
 ### Follow-ups from the reviews (D102)
 
@@ -422,7 +424,7 @@ mandatory-audience check (M-2) and the form behaviours found by live testing
 (M-4a–c) — the deployed behaviour was confirmed with `forge logs` and a live
 capture, not inferred from a green suite.
 
-**Not yet remediated:** the remaining Medium findings (M-8 onward) and the Low
+**Not yet remediated:** the remaining Medium findings (M-10 onward) and the Low
 findings from the same review are still open and are tracked in the review
 output rather than in this table; add them here as they land. The Stage 1/§9
 items listed as open earlier in this document remain open.
