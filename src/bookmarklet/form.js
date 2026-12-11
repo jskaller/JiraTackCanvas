@@ -17,6 +17,8 @@ import {
   getAttachmentLimits,
 } from './api.js';
 import { createTextPreview } from './textPreview.js';
+import { MAX_ATTACHMENTS_PER_TICKET } from '../shared/attachmentLimits.js';
+import { remainingSlots, takeNewFiles, clampFilesForRecording } from '../shared/evidenceSlots.js';
 import { openTextPopover } from './capturePopover.js';
 import { supportsTabRecording, recordCurrentTab } from './recording.js';
 import { thumbnailFromDataUrl } from './screenshot.js';
@@ -513,23 +515,72 @@ export function renderTicketForm(container, options) {
   // The input's FileList cannot be rebuilt, so the form owns the list. A save
   // that fails hands these back to a reopened form unchanged.
   let selectedFiles = Array.isArray(options.initialFiles) ? options.initialFiles.slice() : [];
+  // Files the reviewer selected past the ceiling, named back to them.
+  let skippedFiles = 0;
+  // Jira's per-file ceiling in bytes, once it answers.
+  let attachmentLimit = 0;
+
+  function hasRecording() {
+    return Boolean(videoBlob || videoDataUrl);
+  }
+
+  function remainingEvidenceSlots() {
+    return remainingSlots(selectedFiles.length, hasRecording());
+  }
+
+  function renderAttachmentNote() {
+    const parts = [`Up to ${MAX_ATTACHMENTS_PER_TICKET} files per ticket, including a recording.`];
+    if (attachmentLimit > 0) {
+      parts.push(`Up to ${Math.round(attachmentLimit / (1024 * 1024))} MB per file, as set by Jira.`);
+    }
+    if (skippedFiles > 0) {
+      parts.push(
+        `${skippedFiles} file${skippedFiles === 1 ? ' was' : 's were'} not added — `
+        + `${MAX_ATTACHMENTS_PER_TICKET} is the limit.`,
+      );
+    }
+    attachmentNote.textContent = parts.join(' ');
+  }
 
   function renderAttachmentList() {
     attachmentList.textContent = '';
-    selectedFiles.forEach((file) => {
+    selectedFiles.forEach((file, index) => {
       const item = el('div', 'jiratack-attachment-item');
       const name = el('span', 'jiratack-attachment-name', file.name);
       name.title = file.name;
       item.appendChild(name);
       item.appendChild(el('span', 'jiratack-attachment-size', formatFileSize(file.size)));
+      const remove = el('button', 'jiratack-attachment-remove', 'Remove');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', `Remove ${file.name}`);
+      remove.addEventListener('click', () => {
+        // A capture in flight will occupy a slot when it lands; freeing files
+        // now would let the list exceed the ceiling.
+        if (recording) return;
+        selectedFiles.splice(index, 1);
+        skippedFiles = 0;
+        renderAttachmentList();
+        renderAttachmentNote();
+        updateEvidenceButtons();
+      });
+      item.appendChild(remove);
       attachmentList.appendChild(item);
     });
   }
 
   attachmentInput.addEventListener('change', () => {
-    selectedFiles = selectedFiles.concat(Array.from(attachmentInput.files || []));
+    const incoming = Array.from(attachmentInput.files || []);
     attachmentInput.value = '';
+    const plan = takeNewFiles({
+      fileCount: selectedFiles.length,
+      hasRecording: hasRecording(),
+      incoming: incoming.length,
+    });
+    skippedFiles = plan.skipped;
+    selectedFiles = selectedFiles.concat(incoming.slice(0, plan.taken));
     renderAttachmentList();
+    renderAttachmentNote();
+    updateEvidenceButtons();
   });
   renderAttachmentList();
 
@@ -552,7 +603,26 @@ export function renderTicketForm(container, options) {
       // Metadata is advisory.
     }
   });
-  evidenceList.appendChild(videoStatus);
+  const videoRemove = el('button', 'jiratack-recording-remove', 'Remove recording');
+  videoRemove.type = 'button';
+  videoRemove.setAttribute('aria-label', 'Remove the screen recording');
+  videoRemove.style.display = 'none';
+  const videoRow = el('div', 'jiratack-recording-row');
+  videoRow.appendChild(videoStatus);
+  videoRow.appendChild(videoRemove);
+  videoRemove.addEventListener('click', () => {
+    if (recording) return;
+    videoDataUrl = null;
+    videoBlob = null;
+    skippedFiles = 0;
+    videoPreview.removeAttribute('src');
+    videoPreview.style.display = 'none';
+    videoStatus.textContent = '';
+    videoRemove.style.display = 'none';
+    renderAttachmentNote();
+    updateEvidenceButtons();
+  });
+  evidenceList.appendChild(videoRow);
   evidenceList.appendChild(videoPreview);
 
   // A recording is held as a base64 string, which is ~1.37x the video and two
@@ -562,12 +632,24 @@ export function renderTicketForm(container, options) {
   // bitrate to chase that crash.
   const MAX_RECORDING_CHARS = 40000000;
 
+  // A clip that arrives fills a slot, so any surplus file is dropped and named.
+  function clampFilesForClip() {
+    const clamped = clampFilesForRecording(selectedFiles.length);
+    if (clamped.dropped === 0) return;
+    skippedFiles = clamped.dropped;
+    selectedFiles = selectedFiles.slice(0, clamped.keep);
+    renderAttachmentList();
+  }
+
   function setRecordedDataUrl(dataUrl) {
     if (dataUrl.length > MAX_RECORDING_CHARS) {
       videoDataUrl = null;
       videoBlob = null;
       videoPreview.removeAttribute('src');
       videoPreview.style.display = 'none';
+      videoRemove.style.display = 'none';
+      videoStatus.textContent = '';
+      updateEvidenceButtons();
       showError('That recording is too large to attach. Record a shorter clip.');
       return;
     }
@@ -585,8 +667,12 @@ export function renderTicketForm(container, options) {
       videoPreview.removeAttribute('src');
     }
     videoPreview.style.display = 'block';
+    videoRemove.style.display = 'inline-block';
+    clampFilesForClip();
     const bytes = Math.round((dataUrl.length * 3) / 4);
     videoStatus.textContent = `Recorded ${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    renderAttachmentNote();
+    updateEvidenceButtons();
     // The size is the number that matters for upload time; log it so a
     // recorder setting change is verifiable instead of assumed (D72).
     jlog(`[JiraTack] recording: captured ${(bytes / 1024 / 1024).toFixed(1)} MB`);
@@ -598,6 +684,9 @@ export function renderTicketForm(container, options) {
       videoDataUrl = null;
       videoPreview.removeAttribute('src');
       videoPreview.style.display = 'none';
+      videoRemove.style.display = 'none';
+      videoStatus.textContent = '';
+      updateEvidenceButtons();
       showError('That recording is too large to attach. Record a shorter clip.');
       return;
     }
@@ -606,25 +695,43 @@ export function renderTicketForm(container, options) {
     // A Blob URL never materialises the video as a string at all.
     videoPreview.src = URL.createObjectURL(blob);
     videoPreview.style.display = 'block';
+    videoRemove.style.display = 'inline-block';
+    clampFilesForClip();
     videoStatus.textContent = `Recorded ${(blob.size / 1024 / 1024).toFixed(1)} MB`;
+    renderAttachmentNote();
+    updateEvidenceButtons();
   }
 
-  if (options.initialVideoDataUrl) {
-    setRecordedDataUrl(options.initialVideoDataUrl);
-  } else if (options.initialVideoBlob) {
-    setRecordedBlob(options.initialVideoBlob);
+  // At the ceiling the two capture controls say so by being disabled; the note
+  // carries the reason. The recording button is left alone mid-recording.
+  function updateEvidenceButtons() {
+    const full = remainingEvidenceSlots() === 0;
+    attachButton.disabled = full;
+    attachButton.title = full
+      ? `At most ${MAX_ATTACHMENTS_PER_TICKET} files, including a recording. Remove one to add another.`
+      : '';
+    if (!recording && !hasRecording()) {
+      videoButton.disabled = full;
+      videoButton.title = full
+        ? `At most ${MAX_ATTACHMENTS_PER_TICKET} files, including a recording. Remove one to record.`
+        : '';
+    }
+    renderAttachmentNote();
   }
 
   function setRecordButtonIdle() {
     videoButton.disabled = false;
     videoButton.textContent = 'Record screen';
     videoButton.classList.remove('jiratack-recording');
+    updateEvidenceButtons();
   }
 
   function setRecordButtonRecording() {
     videoButton.disabled = false;
     videoButton.textContent = 'Stop recording';
     videoButton.classList.add('jiratack-recording');
+    // The clip is being replaced; removing it mid-capture is not offered.
+    videoRemove.style.display = 'none';
   }
 
   function startTabRecording() {
@@ -749,6 +856,15 @@ export function renderTicketForm(container, options) {
       videoStatus.textContent = 'Finishing recording…';
       return;
     }
+    // Re-recording replaces the existing clip and does not need a second slot;
+    // starting the first one at the ceiling does.
+    if (!hasRecording() && remainingEvidenceSlots() === 0) {
+      showError(
+        `At most ${MAX_ATTACHMENTS_PER_TICKET} files can be attached to one ticket, `
+        + 'and a recording counts as one. Remove a file first.',
+      );
+      return;
+    }
     if (supportsTabRecording(config)) startTabRecording();
     else {      // Say which recorder ran: the two paths fail differently (D69).
       jlog(`[JiraTack] recording: picker path (mode=${config.recordMode || 'default'}, channel=${config.channel || 'bookmarklet'})`);
@@ -773,18 +889,18 @@ export function renderTicketForm(container, options) {
 
   form.appendChild(additional);
 
-  let attachmentLimit = 0;
   getAttachmentLimits(config, session).then((limits) => {
     if (!limits || !limits.uploadLimit) return;
     attachmentLimit = limits.uploadLimit;
-    const mb = Math.round(limits.uploadLimit / (1024 * 1024));
-    attachmentNote.textContent = `Up to ${mb} MB per file, as set by Jira.`;
+    renderAttachmentNote();
   }).catch(() => {
     // Limits are advisory; the server still enforces Jira's rule.
   });
 
   const errorBox = el('div', 'jiratack-form-error');
   errorBox.style.display = 'none';
+  errorBox.setAttribute('role', 'alert');
+  errorBox.setAttribute('tabindex', '-1');
   form.appendChild(errorBox);
 
   const actions = el('div', 'jiratack-form-actions');
@@ -800,9 +916,40 @@ export function renderTicketForm(container, options) {
 
   container.appendChild(form);
 
+  // The form scrolls (72vh); an error appended near the bottom is otherwise
+  // invisible, which made every validation failure look like nothing happened.
+  function revealError() {
+    if (errorBox.style.display === 'none') return;
+    try {
+      const box = errorBox.getBoundingClientRect();
+      const view = form.getBoundingClientRect();
+      // The form has sticky bars at both ends; the error must clear the
+      // footer, not merely the scrollport, or it lands underneath the buttons.
+      const footer = actions.getBoundingClientRect().height || 0;
+      const header = topBar.getBoundingClientRect().height || 0;
+      const visibleBottom = view.bottom - footer;
+      const visibleTop = view.top + header;
+      if (box.bottom > visibleBottom) {
+        form.scrollTop = form.scrollHeight;
+      } else if (box.top < visibleTop) {
+        form.scrollTop -= visibleTop - box.top + 8;
+      }
+    } catch (e) {
+      // Measuring can fail before layout; the message is still shown.
+    }
+  }
+
   function showError(message) {
-    errorBox.textContent = message;
+    // A live region that is display:none when its text changes is not reliably
+    // announced, so reveal the box first.
     errorBox.style.display = 'block';
+    errorBox.textContent = message;
+    revealError();
+    // A reopened form is measured before its first layout, so retry once the
+    // frame has been laid out.
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(revealError);
+    }
   }
 
   function showSummaryError(message) {
@@ -1366,6 +1513,15 @@ export function renderTicketForm(container, options) {
     }
   });
 
+  // Restore only now: a restored clip can call showError, which needs the error
+  // box and the action row to exist (they are declared above this point).
+  if (options.initialVideoDataUrl) {
+    setRecordedDataUrl(options.initialVideoDataUrl);
+  } else if (options.initialVideoBlob) {
+    setRecordedBlob(options.initialVideoBlob);
+  }
+
+  updateEvidenceButtons();
   if (options.initialError) showError(options.initialError);
 
   // Assignee is the key field, so it gets focus first. If no project is

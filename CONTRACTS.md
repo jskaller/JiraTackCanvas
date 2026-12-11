@@ -400,7 +400,7 @@ Success:  { key, id, configVersion, warning?, deduplicated?: true }
 Server behaviour:
 
 1. Require non-empty `canvasId`, `url`, `pinPosition`, `summary`, `issueTypeId`, `projectKey` → else `BAD_REQUEST`.
-   `attachmentUploadIds` must be an array of **at most 10** ids, or absent/`null`; a non-array, or more than 10 entries, → `VALIDATION_ERROR` before any read or write, because each id costs a chunked KVS read and a Jira attachment (D101). The single `screenshotUploadId` is validated by the upload reader.
+   `attachmentUploadIds` must be an array of **at most 10** ids, or absent/`null`; a non-array, or more than 10 entries, → `VALIDATION_ERROR` (`At most 10 files can be attached to one ticket (a recording counts as one).`) before any read or write, because each id costs a chunked KVS read and a Jira attachment (D101). The ceiling lives in `src/shared/attachmentLimits.js` and the form enforces the same number, so a reviewer cannot select an eleventh upload. The single `screenshotUploadId` is validated by the upload reader.
 
 2. **Guest branch** (`scope === "guest_create"`):
    - Resolve identity from the signed `pairingId` claim → pairing → invitation. A missing/revoked pairing, or an invitation that is `inactive`/`revoked`, → `INSUFFICIENT_SCOPE`. Identity is never read from the payload (D29).

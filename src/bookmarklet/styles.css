@@ -886,6 +886,25 @@ body.jiratack-pin-drag-armed * {
   cursor: pointer;
 }
 
+.jiratack-attachment-remove,
+.jiratack-recording-remove {
+  padding: 2px 8px;
+  border: 1px solid #dfe1e6;
+  border-radius: 3px;
+  background: #ffffff;
+  color: #de350b;
+  font-size: 11px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.jiratack-recording-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .jiratack-form-error {
   padding: 8px;
   border-radius: 3px;

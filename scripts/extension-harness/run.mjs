@@ -4991,6 +4991,167 @@ async function main() {
           `${layout.summaryPlaceholder} / ${layout.descriptionPlaceholder}`,
         );
 
+        // M-4a: the ceiling is applied before upload, and evidence can be
+        // taken back. The recording shares the ten slots (D101); this covers
+        // the file half, which is the one the reviewer hits.
+        //
+        // The MB line comes from the fixture's `attachmentLimits` answer, so
+        // wait for it: the order of the two sentences is then a fact, not a
+        // race with the prefetch.
+        const noteLimits = await waitFor(() => page.evaluate(`(() => {
+          const note = document.querySelector('.jiratack-evidence-list > .jiratack-form-hint');
+          const text = note ? note.textContent : '';
+          return /MB per file, as set by Jira/.test(text) ? JSON.stringify({ text }) : null;
+        })()`), { timeout: 8000 });
+        const noteState = noteLimits ? JSON.parse(noteLimits) : null;
+        record(
+          'form: the note names the ceiling before Jira per-file MB',
+          Boolean(noteState)
+            && noteState.text.indexOf('including a recording') >= 0
+            && noteState.text.indexOf('MB per file, as set by Jira')
+              > noteState.text.indexOf('including a recording'),
+          JSON.stringify(noteState),
+        );
+
+        // Every lookup is guarded: a build with no remove button must record a
+        // failure, not throw and abort the rest of the fixture.
+        const ceiling = JSON.parse(await page.evaluate(`(() => {
+          const input = document.querySelector('.jiratack-attachment-input');
+          const rows = () => Array.from(document.querySelectorAll('.jiratack-attachment-item'));
+          const noteBox = document.querySelector('.jiratack-evidence-list > .jiratack-form-hint');
+          const noteText = () => (noteBox ? noteBox.textContent : '');
+          const attach = document.querySelector('.jiratack-attach-button');
+          const recordButton = document.querySelector('.jiratack-record-button');
+          const recordStatus = document.querySelector('.jiratack-recording-row .jiratack-form-hint');
+          const recordRemove = document.querySelector('.jiratack-recording-remove');
+          const preview = document.querySelector('.jiratack-video-preview');
+          const errorBox = document.querySelector('.jiratack-form-error');
+          const clickRemove = (row) => {
+            const button = row && row.querySelector('.jiratack-attachment-remove');
+            if (!button) return false;
+            button.click();
+            return true;
+          };
+          const pick = (count, prefix) => {
+            const dt = new DataTransfer();
+            for (let i = 0; i < count; i += 1) {
+              dt.items.add(new File(['x'], prefix + '-' + i + '.txt', { type: 'text/plain' }));
+            }
+            input.files = dt.files;
+            input.dispatchEvent(new Event('change'));
+          };
+          // No clip exists yet, so the control that removes one must not be
+          // offered: a visible control that does nothing reads as a bug.
+          const noClipRemoveHidden = recordRemove ? recordRemove.offsetParent === null : null;
+          pick(11, 'ceiling');
+          const first = {
+            rows: rows().length,
+            removes: document.querySelectorAll('.jiratack-attachment-remove').length,
+            attachDisabled: attach.disabled,
+            note: noteText(),
+            noClipRemoveHidden,
+          };
+          // The recording occupies a slot, so at ten files the control is
+          // disabled. The guard in its click handler is the second line of
+          // defence (reachable if that disabled state is ever stale), so
+          // enable it and click: it must refuse, never start a capture.
+          const recordingIdle = {
+            disabled: recordButton.disabled,
+            label: recordButton.textContent,
+            status: recordStatus ? recordStatus.textContent : null,
+            removeHidden: recordRemove ? recordRemove.offsetParent === null : null,
+            previewHidden: preview ? preview.style.display === 'none' : null,
+          };
+          recordButton.disabled = false;
+          recordButton.click();
+          const recordingGuard = {
+            error: errorBox && errorBox.style.display !== 'none' ? errorBox.textContent : null,
+            label: recordButton.textContent,
+            status: recordStatus ? recordStatus.textContent : null,
+            previewHidden: preview ? preview.style.display === 'none' : null,
+          };
+          if (errorBox) errorBox.style.display = 'none';
+          const removed = clickRemove(rows()[0]);
+          const afterRemove = {
+            removed,
+            rows: rows().length,
+            attachDisabled: attach.disabled,
+            note: noteText(),
+          };
+          // The freed slot must be usable again by a fresh selection.
+          pick(1, 'refill');
+          const refilled = {
+            rows: rows().length,
+            attachDisabled: attach.disabled,
+            note: noteText(),
+          };
+          let guard = 0;
+          while (rows().length > 0 && guard < 40) {
+            if (!clickRemove(rows()[0])) break;
+            guard += 1;
+          }
+          return JSON.stringify({
+            first, recordingIdle, recordingGuard, afterRemove, refilled, cleaned: rows().length,
+          });
+        })()`));
+        record(
+          'form: an eleventh file is not added and the note says so',
+          ceiling.first.rows === 10
+            && /1 file was not added/.test(ceiling.first.note)
+            && /including a recording/.test(ceiling.first.note),
+          JSON.stringify(ceiling.first),
+        );
+        record(
+          'form: the attach control stops at the ceiling',
+          ceiling.first.attachDisabled === true,
+          String(ceiling.first.attachDisabled),
+        );
+        // W1: removal must only be offered for evidence that exists. The clip
+        // half of the same rule is asserted below at the ceiling.
+        record(
+          'form: Remove recording is hidden while no clip exists',
+          ceiling.first.noClipRemoveHidden === true,
+          String(ceiling.first.noClipRemoveHidden),
+        );
+        record(
+          'form: at the ceiling the record control is disabled with no clip',
+          ceiling.recordingIdle.disabled === true
+            && ceiling.recordingIdle.label === 'Record screen'
+            && ceiling.recordingIdle.status === ''
+            && ceiling.recordingIdle.removeHidden === true
+            && ceiling.recordingIdle.previewHidden === true,
+          JSON.stringify(ceiling.recordingIdle),
+        );
+        record(
+          'form: recording at the ceiling is refused, not started',
+          /At most 10 files can be attached/.test(ceiling.recordingGuard.error || '')
+            && /Remove a file first/.test(ceiling.recordingGuard.error || '')
+            && ceiling.recordingGuard.label === 'Record screen'
+            && ceiling.recordingGuard.status === ''
+            && ceiling.recordingGuard.previewHidden === true,
+          JSON.stringify(ceiling.recordingGuard),
+        );
+        record(
+          'form: every selected file can be removed, freeing the slot',
+          ceiling.first.removes === 10
+            && ceiling.afterRemove.removed === true
+            && ceiling.afterRemove.rows === 9
+            && ceiling.afterRemove.attachDisabled === false,
+          JSON.stringify(ceiling.afterRemove),
+        );
+        record(
+          'form: the freed slot takes a new selection up to the ceiling',
+          ceiling.refilled.rows === 10
+            && ceiling.refilled.attachDisabled === true
+            && !/not added/.test(ceiling.refilled.note),
+          JSON.stringify(ceiling.refilled),
+        );
+        record(
+          'form: the ceiling probe leaves the form empty',
+          ceiling.cleaned === 0,
+          String(ceiling.cleaned),
+        );
+
         const typeReady = await waitFor(() => page.evaluate(`(() => {
           const select = document.getElementById('jiratack-issue-type');
           return select && !select.disabled && select.value ? true : null;
@@ -5018,6 +5179,10 @@ async function main() {
         // the response, not after it.
         servers.state.createDelayMs = 900;
         servers.state.lastCreate = null;
+        // Counted from here, because earlier fixtures have already uploaded
+        // screenshots through the same action.
+        const uploadBeginsAtSubmit = servers.state.calls
+          .filter((call) => call === 'beginScreenshotUpload').length;
 
         await page.send('Input.dispatchKeyEvent', {
           type: 'keyDown',
@@ -5091,6 +5256,16 @@ async function main() {
           'form: Cmd/Ctrl+Enter creates the ticket',
           Boolean(created) && created.summary === 'MVP bug',
           created ? String(created.summary) : 'no call',
+        );
+        // The ceiling probe must hand the next create an empty form: a leftover
+        // file is read and uploaded through the same begin/chunk actions as the
+        // screenshot, so left in place it would add one upload begin per file.
+        const probeUploadBegins = servers.state.calls
+          .filter((call) => call === 'beginScreenshotUpload').length - uploadBeginsAtSubmit;
+        record(
+          'form: the ceiling probe leaves nothing to upload with the create',
+          Boolean(created) && probeUploadBegins === 1,
+          `${probeUploadBegins} upload begin(s) for the screenshot alone`,
         );
 
         const sidebarHides = await page.evaluate(`(() => {
@@ -5733,10 +5908,32 @@ async function main() {
           if (!form) return null;
           const summary = document.getElementById('jiratack-summary');
           const error = document.querySelector('.jiratack-form-error');
+          let errorVisible = false;
+          if (error && error.offsetParent !== null) {
+            const er = error.getBoundingClientRect();
+            const fr = form.getBoundingClientRect();
+            // The sticky action bar covers the bottom of the scrollport, so
+            // "inside the form" is not "readable": measure against the bar.
+            const bar = document.querySelector('.jiratack-form-actions');
+            const br = bar ? bar.getBoundingClientRect() : null;
+            const readableBottom = br ? Math.min(fr.bottom, br.top) : fr.bottom;
+            // The other sticky bar occludes the top the same way.
+            const head = document.querySelector('.jiratack-form-top');
+            const hr = head ? head.getBoundingClientRect() : null;
+            const readableTop = hr ? Math.max(fr.top, hr.bottom) : fr.top;
+            const hit = document.elementFromPoint(
+              Math.round(er.left + er.width / 2),
+              Math.round(er.top + er.height / 2),
+            );
+            errorVisible = er.top >= readableTop - 1
+              && er.bottom <= readableBottom + 1
+              && Boolean(hit && (hit === error || error.contains(hit)));
+          }
           return summary && summary.value ? JSON.stringify({
             summary: summary.value,
             error: (error && error.textContent) || null,
             pending: !!document.querySelector('.jiratack-ticket-pending'),
+            errorVisible,
           }) : null;
         })()`), { timeout: 15000 });
         const reopenedState = reopened ? JSON.parse(reopened) : null;
@@ -5747,6 +5944,11 @@ async function main() {
             && /Simulated Jira outage/.test(reopenedState.error || '')
             && reopenedState.pending === false,
           JSON.stringify(reopenedState),
+        );
+        record(
+          'save: the reopened error is scrolled into view',
+          Boolean(reopenedState) && reopenedState.errorVisible === true,
+          JSON.stringify({ visible: reopenedState && reopenedState.errorVisible }),
         );
 
         servers.state.createDelayMs = 0;

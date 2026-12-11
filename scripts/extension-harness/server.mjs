@@ -351,6 +351,13 @@ function apiServer(state) {
         return;
       }
 
+      // Jira's per-file ceiling, as the real action reads it (plan 6.2). Served
+      // so the form's MB line is exercised instead of skipped as "advisory".
+      if (action === 'attachmentLimits') {
+        send({ ok: true, data: { enabled: true, uploadLimit: 10 * 1024 * 1024 } });
+        return;
+      }
+
       if (action === 'listCanvasesForUser') {
         send({
           ok: true,

@@ -25,10 +25,8 @@ import { rateLimitedResult } from '../../lib/rateLimit.js';
 import { recordWriteSpend } from '../../lib/spendLedger.js';
 import { readScreenshotUpload, deleteScreenshotUpload } from './screenshotUpload.js';
 import { attachScreenshot } from './attachments.js';
+import { MAX_ATTACHMENTS_PER_TICKET } from '../../shared/attachmentLimits.js';
 
-// Every id costs a chunked KVS read and a Jira attachment, all concurrent, so
-// the list is capped before any work starts (M-4, D101).
-const MAX_ATTACHMENT_UPLOADS = 10;
 
 /**
  * Field IDs on the Create screen for this project + issue type, or null when
@@ -188,10 +186,10 @@ export async function createIssue(payload, claims) {
     return errorResult('VALIDATION_ERROR', 'attachmentUploadIds must be an array.');
   }
   const attachmentUploadIds = Array.isArray(rawAttachmentIds) ? rawAttachmentIds : [];
-  if (attachmentUploadIds.length > MAX_ATTACHMENT_UPLOADS) {
+  if (attachmentUploadIds.length > MAX_ATTACHMENTS_PER_TICKET) {
     return errorResult(
       'VALIDATION_ERROR',
-      `At most ${MAX_ATTACHMENT_UPLOADS} files can be attached to one ticket.`,
+      `At most ${MAX_ATTACHMENTS_PER_TICKET} files can be attached to one ticket (a recording counts as one).`,
     );
   }
 
