@@ -20,10 +20,53 @@ export function setRouteEncoder(fn) {
   routeEncoder = fn;
 }
 
+// Optional latency probe, mirroring beginGetConcurrencyProbe in the KVS stub.
+// An in-memory response settles before the next call is even made, so a serial
+// caller and a concurrent one are indistinguishable from the outside. When
+// enabled, every response is held for the number of milliseconds the test's
+// function returns: the caller's requests then overlap, and the order in which
+// they *settle* can differ from the order they were issued. In-flight and peak
+// counts are kept so a test can prove overlap instead of assuming it, and the
+// settle order is recorded so "slow item answered last/first" is observable.
+// Off by default and cleared by resetApi, so no existing test sees a different
+// API.
+let responseDelay = null;
+let inFlight = 0;
+let peakInFlight = 0;
+let settled = [];
+
+export function beginRequestProbe(delayFor) {
+  responseDelay = typeof delayFor === 'function' ? delayFor : () => 0;
+  inFlight = 0;
+  peakInFlight = 0;
+  settled = [];
+}
+
+export function endRequestProbe() {
+  responseDelay = null;
+}
+
+export function peakRequestsInFlight() {
+  return peakInFlight;
+}
+
+/** Requests in the order their responses settled, probe mode only. */
+export function settledRequests() {
+  return settled.map((request) => ({
+    method: request.method,
+    path: request.path,
+    body: request.body,
+  }));
+}
+
 export function resetApi() {
   calls.length = 0;
   handlers.length = 0;
   routeEncoder = null;
+  responseDelay = null;
+  inFlight = 0;
+  peakInFlight = 0;
+  settled = [];
 }
 
 export function apiCalls() {
@@ -112,14 +155,30 @@ async function requestJira(as, router, options = {}) {
   const record = { as, method, path, options, body, matched: false };
   calls.push(record);
 
-  for (const handler of handlers) {
-    if (handler.match(record)) {
-      record.matched = true;
-      return handler.respond(record);
+  const respond = async () => {
+    for (const handler of handlers) {
+      if (handler.match(record)) {
+        record.matched = true;
+        return handler.respond(record);
+      }
     }
-  }
+    return jsonResponse(404, { errorMessages: [`No stub for ${method} ${path}`] });
+  };
 
-  return jsonResponse(404, { errorMessages: [`No stub for ${method} ${path}`] });
+  if (responseDelay === null) return respond();
+
+  inFlight += 1;
+  if (inFlight > peakInFlight) peakInFlight = inFlight;
+  try {
+    const wait = Number(responseDelay(record));
+    if (Number.isFinite(wait) && wait > 0) {
+      await new Promise((resolve) => { setTimeout(resolve, wait); });
+    }
+    return await respond();
+  } finally {
+    inFlight -= 1;
+    settled.push({ method, path, body });
+  }
 }
 
 function requester(as) {

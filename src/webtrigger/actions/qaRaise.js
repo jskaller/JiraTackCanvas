@@ -5,6 +5,7 @@ import { canAccessCanvas } from '../middleware/scope.js';
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { writeMetadata } from '../../lib/metadata.js';
+import { withLock } from '../../lib/kvsLock.js';
 import {
   qaEmptyBody,
   qaEpicBody,
@@ -35,6 +36,15 @@ import {
  */
 
 const MAX_WORK = 30;
+// Bounded concurrency per raise (D105). Twelve clears the 45 s bridge budget
+// with several times the headroom at realistic latencies, without spending the
+// site's rate budget in one burst. The call ceiling covers MAX_WORK items at
+// three Jira calls each plus the fixed per-raise calls. Exported so the limit
+// can be tuned — and lowered by tests — without touching the loop.
+export const QA_RAISE_LIMITS = {
+  concurrency: 12,
+  callBudget: 120,
+};
 const MAX_FINDINGS = 100;
 const MAX_FIELD = 2000;
 const TOOL_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -442,39 +452,108 @@ export async function qaRaise(payload, claims) {
   }
   const workType = types.task || types.subtask;
 
-  // --- one task per work item -------------------------------------------------
-  const tasks = [];
+  // --- one task per work item, bounded concurrency ---------------------------
+  // The panel's order is the contract: results come back in input order and a
+  // new ticket's pin offset comes from its position among the creates, not from
+  // whichever pipeline happens to finish first (D105).
+  const tasks = new Array(request.work.length);
   const failed = [];
-  let index = 0;
+  let calls = 0;
+  let budgetHit = false;
+
+  // Cost is reserved for the whole item before any await, in one tick: a
+  // per-call check let every in-flight worker pass against a stale count and
+  // overshoot the ceiling by the pool width. An item either fits entirely or
+  // does not start, so a half-updated ticket cannot be left behind either.
+  const reserve = (cost) => {
+    if (calls + cost > QA_RAISE_LIMITS.callBudget) {
+      budgetHit = true;
+      return false;
+    }
+    calls += cost;
+    return true;
+  };
+
+  const startedAt = Date.now();
 
   // Resolve the epic link once per raise; the create metadata is per issue type.
   const epicLink = parentless || !types.task
     ? null
     : await epicLinkField(projectKey, types.task.id);
 
-  for (const item of request.work) {
-    const bodyHash = workHash(item);
-    const existing = item.updateKey
-      ? await readTicket(canvasKey, request.pageUrl, item.updateKey)
-      : null;
+  // Reading the per-item ticket record is a KVS read, cheap enough to do up
+  // front: it decides which items are skips and which get a pin offset.
+  const existing = await Promise.all(request.work.map((item) => (
+    item.updateKey ? readTicket(canvasKey, request.pageUrl, item.updateKey) : Promise.resolve(null)
+  )));
 
-    if (existing && existing.bodyHash === bodyHash) {
-      tasks.push({
+  const hashOf = request.work.map((item) => workHash(item));
+  const skipped = request.work.map((item, i) => {
+    if (existing[i] && existing[i].bodyHash === hashOf[i]) return 'unchanged';
+    if (item.raised === 0 && !existing[i]) return 'nothing-to-file';
+    return null;
+  });
+
+  let createIndex = 0;
+  const createOffset = request.work.map((item, i) => (
+    skipped[i] || existing[i] ? null : (createIndex += 1)
+  ));
+
+  const skippedTask = (item) => ({
+    tool: item.tool,
+    label: item.label,
+    key: null,
+    url: '',
+    created: false,
+    updated: false,
+    emptied: false,
+    skipped: true,
+  });
+
+  // Every item gets a task record, success or not: a hole serialises to `null`
+  // and the panel dereferences `task.key` (D105).
+  const failedRecord = (item, i, failure) => {
+    failed.push(failure);
+    tasks[i] = skippedTask(item);
+  };
+
+  const budgetRecord = (item, i) => {
+    failedRecord(item, i, {
+      tool: item.tool,
+      label: item.label,
+      status: null,
+      detail: 'the raise reached its call ceiling',
+      budget: true,
+    });
+  };
+
+  // Two work items can name the same updateKey (two comparisons labelled the
+  // same). Their read→comment→replace cycles must not interleave, or one body
+  // is replaced without ever being archived. One lane per target key.
+  const lanes = new Map();
+  function inLane(key, fn) {
+    const previous = lanes.get(key) || Promise.resolve();
+    const run = previous.then(fn, fn);
+    lanes.set(key, run.then(() => {}, () => {}));
+    return run;
+  }
+
+  async function raiseItem(item, i) {
+    if (skipped[i] === 'unchanged') {
+      tasks[i] = {
         tool: item.tool,
         label: item.label,
-        key: existing.key,
+        key: existing[i].key,
         url: '',
         created: false,
         updated: false,
         emptied: item.raised === 0,
         skipped: true,
-      });
-      continue;
+      };
+      return;
     }
-
-    // Nothing kept for a work item that has never had a ticket: nothing to file.
-    if (item.raised === 0 && !existing) {
-      tasks.push({
+    if (skipped[i] === 'nothing-to-file') {
+      tasks[i] = {
         tool: item.tool,
         label: item.label,
         key: null,
@@ -483,8 +562,8 @@ export async function qaRaise(payload, claims) {
         updated: false,
         emptied: true,
         skipped: true,
-      });
-      continue;
+      };
+      return;
     }
 
     const description = item.raised === 0
@@ -506,39 +585,45 @@ export async function qaRaise(payload, claims) {
         accepted: item.accepted,
       });
 
-    if (existing) {
-      const previous = await readDescription(existing.key);
-      if (previous) await addComment(existing.key, supersededAdf(previous));
+    if (existing[i]) {
+      // read description + archive comment + replace
+      if (!reserve(3)) { budgetRecord(item, i); return; }
+      const previous = await readDescription(existing[i].key);
+      if (previous) {
+        await addComment(existing[i].key, supersededAdf(previous));
+      }
 
-      const updated = await updateQaIssue(existing.key, {
+      const updated = await updateQaIssue(existing[i].key, {
         summary: qaTaskSummary({ pageUrl: request.pageUrl, toolName: item.toolName, label: item.label }),
         description,
       });
       if (!updated.ok) {
-        failed.push({ tool: item.tool, label: item.label, status: updated.status, detail: updated.detail });
-        continue;
+        failedRecord(item, i, {
+          tool: item.tool, label: item.label, status: updated.status, detail: updated.detail,
+        });
+        return;
       }
+
       await writeTicket(canvasKey, request.pageUrl, {
-        key: existing.key,
+        key: existing[i].key,
         tool: item.tool,
         label: item.label,
-        bodyHash,
+        bodyHash: hashOf[i],
         roundId: container.roundId,
       });
-      tasks.push({
+      tasks[i] = {
         tool: item.tool,
         label: item.label,
-        key: existing.key,
+        key: existing[i].key,
         url: '',
         created: false,
         updated: true,
         emptied: item.raised === 0,
         skipped: false,
-      });
-      continue;
+      };
+      return;
     }
 
-    index += 1;
     const fields = {
       summary: qaTaskSummary({ pageUrl: request.pageUrl, toolName: item.toolName, label: item.label }),
       description,
@@ -555,24 +640,30 @@ export async function qaRaise(payload, claims) {
     // The assignee is inherited from the container, never chosen per ticket.
     if (container.assigneeId) fields.assignee = { accountId: container.assigneeId };
 
+    // A create's worst case is four: the issue, a second POST without the
+    // reporter when Jira refuses that user, and the property write with its one
+    // retry. Reserve it, so the ceiling cannot be overshot by a retry.
+    if (!reserve(4)) { budgetRecord(item, i); return; }
     const created = await createQaIssue(fields);
     if (!created.ok) {
-      failed.push({ tool: item.tool, label: item.label, status: created.status, detail: created.detail });
-      continue;
+      failedRecord(item, i, {
+        tool: item.tool, label: item.label, status: created.status, detail: created.detail,
+      });
+      return;
     }
 
     await writeTicket(canvasKey, request.pageUrl, {
       key: created.key,
       tool: item.tool,
       label: item.label,
-      bodyHash,
+      bodyHash: hashOf[i],
       roundId: container.roundId,
     });
     await writeMetadata(created.key, metadataFor({
       canvasName,
       canvasKey,
       pageUrl: request.pageUrl,
-      position: offsetPosition(request.pinPosition, index),
+      position: offsetPosition(request.pinPosition, createOffset[i] || 0),
       qa: {
         role: 'work',
         tool: item.tool,
@@ -585,7 +676,7 @@ export async function qaRaise(payload, claims) {
       },
     }));
 
-    tasks.push({
+    tasks[i] = {
       tool: item.tool,
       label: item.label,
       key: created.key,
@@ -594,20 +685,64 @@ export async function qaRaise(payload, claims) {
       updated: false,
       emptied: false,
       skipped: false,
-    });
+    };
   }
 
+  // A simple pool: `QA_RAISE_LIMITS.concurrency` workers pull the next index, so a slow
+  // item cannot starve the queue and the panel's order is rebuilt afterwards.
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(QA_RAISE_LIMITS.concurrency, request.work.length) }, async () => {
+    for (;;) {
+      const i = cursor;
+      cursor += 1;
+      if (i >= request.work.length) return;
+      const target = existing[i] && existing[i].key;
+      await (target ? inLane(target, () => raiseItem(request.work[i], i)) : raiseItem(request.work[i], i));
+    }
+  });
+  await Promise.all(workers);
+
+  // Belt and braces: an unexpected path must not leave the response sparse.
+  for (let i = 0; i < tasks.length; i += 1) {
+    if (!tasks[i]) tasks[i] = skippedTask(request.work[i]);
+  }
+
+  console.log('[JiraTack] qaRaise:', {
+    items: request.work.length,
+    calls,
+    budget: QA_RAISE_LIMITS.callBudget,
+    budgetHit,
+    concurrency: QA_RAISE_LIMITS.concurrency,
+    failed: failed.length,
+    ms: Date.now() - startedAt,
+  });
+
   // --- rewrite the epic index (there is none in project mode) -----------------
+  // The description is a projection of the KVS work-item rows. Concurrent
+  // raises rewrite it under a lock and re-read inside it, so the last writer
+  // always writes the complete list rather than its own partial view (D105).
   if (epic) {
-    const all = await listCanvasTickets(canvasKey);
-    const epicBody = qaEpicBody({
-      canvasName,
-      pageUrl: request.pageUrl,
-      cycleAt: request.cycleAt,
-      reviewerName: request.reviewerName,
-      groups: groupByPage(all),
-    });
-    await updateQaIssue(epic.key, { description: epicBody });
+    let outcome = null;
+    try {
+      outcome = await withLock(`qaEpicIndex:${epic.key}`, async () => {
+        const all = await listCanvasTickets(canvasKey);
+        const epicBody = qaEpicBody({
+          canvasName,
+          pageUrl: request.pageUrl,
+          cycleAt: request.cycleAt,
+          reviewerName: request.reviewerName,
+          groups: groupByPage(all),
+        });
+        return updateQaIssue(epic.key, { description: epicBody });
+      });
+    } catch (e) {
+      outcome = null;
+    }
+    if (!outcome || !outcome.locked || !outcome.value || outcome.value.ok === false) {
+      // The tickets exist and the rows are stored; the index is display only
+      // and is rebuilt on the next raise.
+      console.error('[JiraTack] epic index rewrite deferred:', epic.key);
+    }
   }
 
   return {
@@ -624,6 +759,7 @@ export async function qaRaise(payload, claims) {
       failed,
       degraded: parentless,
       cycleId,
+      ...(budgetHit ? { warning: 'raise-capped' } : {}),
     },
   };
 }

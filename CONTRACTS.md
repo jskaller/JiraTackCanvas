@@ -734,10 +734,11 @@ Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
 Success:  { ok: true, data: {
               epic: { key, url, created } | null,
               container: { mode, epicKey, projectKey, roundId },
-              tasks: [{ workRef, tool, label, key, url, created, updated, emptied, skipped }],
-              failed: [{ tool, label, status, detail }],
+              tasks: [{ tool, label, key, url, created, updated, emptied, skipped }],
+              failed: [{ tool, label, status, detail, budget? }],
               degraded: boolean,
-              cycleId } }
+              cycleId,
+              warning?: "raise-capped" } }
 ```
 
 - The container is chosen **before** any raise (§3.16) and is never created here. No container →
@@ -768,7 +769,10 @@ Success:  { ok: true, data: {
   licensed user holding a canvas token is not anonymous — while a `view` token is refused. A
   **missing** `permittedProjects` claim fails closed. The snapshot is a fast path, not the
   authority: a Jira space created after the browser connected is not in it.
-- Findings are capped at 100 per work item; more than 30 work items in one raise is rejected.
+- Findings are capped at 100 per work item; more than 30 work items in one raise is rejected. Up to **12 work items are processed concurrently**; results and pin offsets are returned in payload order, not completion order, and a new ticket's offset comes from its position among the creates.
+- **Calls are capped at 120 per raise** (D105). An item reserves its whole worst-case cost in one tick before it starts work: a create is **four** (issue, a possible reporter-less retry, property write, the property retry), an update is three (description read, archive comment, replace). That makes the ceiling impossible to overshoot from in-flight items or retries and prevents an item being left half-applied. Items the pool cannot reserve are refused — each appears in `failed` with `{ budget: true }` and gets a `skipped: true, key: null` `tasks` entry, so the response is never sparse — and the raise still answers `ok: true` with `warning: "raise-capped"`. The ceiling counts work-item calls only; the ~7 fixed per-raise calls (canvas, container, issue types, epic link, epic existence, epic rewrite) sit outside it. A call that fails is not refunded, so a failure can only under-spend. At the shipped limits the maximum demand is 30 × 3 = 90, so the ceiling is headroom that binds only if `MAX_WORK` or the per-item cost grows. Each raise logs items, calls, whether the ceiling was hit, concurrency, failures and elapsed ms.
+- **Two work items naming the same `updateKey` are processed one at a time** (per-target lane), so each read→comment→replace cycle archives the previous body; they never interleave on one issue. Every item — success, failure or refused — has a `tasks` entry, and a failed item also appears in `failed`.
+- **The epic description is a projection of the KVS work-item rows.** The final rewrite runs under a per-epic lock and re-reads the rows inside it, so concurrent raises compose: the last writer writes the complete list, not its own view. A rewrite that cannot take the lock is logged and deferred to the next raise — the tickets and rows already exist.
 - **`copy-diff` findings** carry
   `evidence: { actual, expected, segments, section, comparison, lowConfidence }`. `actual` and
   `expected` are whole sentences with whitespace normalised; either may be empty. `segments` is

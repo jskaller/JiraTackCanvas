@@ -1744,6 +1744,23 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/lib/displayNameCache.js`, `src/webtrigger/actions/exchangeToken.js`.
 
+### D105 — QA raises are concurrent but bounded, and the epic index is serialised
+
+**Status:** Resolved (2026-12-11)
+
+**Question:** `qaRaise` filed work items one at a time, so a full page could spend more than the client's 45-second bridge budget in Jira round trips; and the epic description was rewritten last-write-wins, which concurrent raises (or a raise racing a click) could leave missing entries.
+
+**Resolution:**
+- **Twelve work items in flight, 120 calls per raise.** A fixed worker pool pulls work items; each item's own calls stay ordered (create → property, or read → comment → replace). Results and pin offsets are assigned from payload order, and a new ticket's offset comes from its position among the creates, so concurrency cannot reshuffle pins or rows. The ceiling counts Jira calls (KVS reads are free; the ~7 fixed per-raise calls sit outside it). An item reserves its worst-case cost in one synchronous tick before any await — four for a create (issue, reporter-less retry, property, property retry), three for an update — because a per-call check let every in-flight worker pass against a stale count. That makes the ceiling impossible to overshoot and prevents a half-applied item. Items that cannot reserve are refused and reported as `failed` plus a skipped task record, so the response is never sparse; the raise still returns `ok: true` with `warning: "raise-capped"`. At the shipped limits the maximum demand is 90, so the ceiling is headroom rather than an active control. A failed call is not refunded, so the error is always conservative.
+
+Two items naming one `updateKey` run in one lane: their read→comment→replace cycles are serialised per target ticket, so each archives the body it actually superseded.
+- **The epic description is a projection, not a counter.** Work-item rows in KVS are the index; the final description rewrite takes a short-lived per-epic lock (`src/lib/kvsLock.js`, a `FAIL_IF_EXISTS` key with a TTL) and re-reads the rows inside it. Each raise's rewrite is its last action, so the last holder writes the complete list. A missed lock is logged and corrected by the next raise; it never fails the raise.
+- **Numbers are measured, not guessed.** The commit logs items, calls, ceiling, concurrency, failures and elapsed ms per raise so the values can be tuned from the dev environment instead of re-guessing.
+
+**Rejected alternatives:** unbounded `Promise.all` (a burst spends the site's shared rate budget and can 429 the same reviewer's dashboard); serial with a smaller per-item cost (still times out at 30 items under latency); an in-process mutex (web triggers run in separate invocations); a Jira description compare-and-set (the REST API offers none); re-reading before writing without a lock (narrows the window but leaves the race).
+
+**Applies to:** CONTRACTS §3.14; `src/webtrigger/actions/qaRaise.js`, `src/lib/kvsLock.js`.
+
 ## How to update this file
 
 When a decision is resolved:
