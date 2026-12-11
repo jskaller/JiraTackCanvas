@@ -515,7 +515,7 @@ Success:  { configVersion }
 Authorization, all scopes including guests:
 
 1. The issue must carry the `jiratack` label → else `INSUFFICIENT_SCOPE`.
-2. `permittedProjects` must include the issue's project, and `canAccessCanvas` must allow `com.jiratack.metadata.pin.canvas` → else `INSUFFICIENT_SCOPE`.
+2. `permittedProjects` must include the issue's project, and `canAccessCanvas` must allow `com.jiratack.metadata.pin.canvasId` → else `INSUFFICIENT_SCOPE`.
 3. A guest `assigneeAccountId` must hold a JiraTack license → else `VALIDATION_ERROR`.
 4. `descriptionText`, when present, must be a string → else `BAD_REQUEST`.
 
@@ -1057,11 +1057,11 @@ Payload: { canvasKey: string, scope: "create" | "view" }
 
 2. **Seat check:** `scope === "create"` and `userAccess.hasAccess === false` → `LICENSE_INACTIVE`. `view` is not seat-checked.
 
-3. **`computePermittedProjects(mode, record.name)`:**
+3. **`computePermittedProjects(mode, record.key)`:**
    - `mode === "open"` → `"*"`.
    - Else `GET /rest/api/3/project/search?action=browse&maxResults=100` as the user; `projects.length >= 100` → `"*"`, else the key array.
-   - With a canvas name and a non-`*` list: search `labels = "jiratack"` (100 max), collect the project keys of that canvas's tickets, intersect. Non-empty canvas and empty intersection → `NO_CANVAS_ACCESS`. An empty canvas issues the token; the viewer sees an empty overlay.
-   - With no canvas name (personal and guest tokens) the intersection step is skipped.
+   - With a canvas key and a non-`*` list: search `labels = "jiratack"` (100 max), collect the project keys of the tickets whose `pin.canvasId` equals that key, intersect. Non-empty set and empty intersection → `NO_CANVAS_ACCESS`. An empty canvas issues the token; the viewer sees an empty overlay. **Identity is the key (D42/D93): a renamed canvas must not look empty, which would skip the intersection and hand the token every project the viewer can browse.**
+   - With no canvas key (personal and guest tokens) the intersection step is skipped.
 
 4. **Mint:** 64-hex token, record per §2.1 including `isAdmin`, TTL 30 days, plus a signed JWT so the caller can skip an exchange round-trip. Returns `apiUrl` and `sdkUrl` resolved independently (D10) and `sdkVersion` (D13). `canvasId` and `canvasKey` are both the canvas key; `canvasName` is the record's label.
 
@@ -1129,7 +1129,7 @@ EpicCanvasSummary: { canvasName, epicTicketCount, totalTicketCount, urlCount }
 ```
 
 - Two queries merged by issue key: company-managed `"Epic Link" = <epicKey>`, team-managed `parent = <epicKey>`.
-- Group by `metadata.pin.canvas`; `urlCount` is the distinct normalised URL count.
+- Group by `metadata.pin.canvasId`; `urlCount` is the distinct normalised URL count.
 - `epicTicketCount` counts tickets in this epic; `totalTicketCount` comes from a separate `labels = "jiratack"` scan run as the viewer (cap 2,000), so it reflects what that user can see.
 - If the totals scan fails, `totalTicketCount` falls back to `epicTicketCount` and a warning is returned. If it hits the cap, a warning says totals may be incomplete.
 - One failing epic query produces a warning; both failing → `INTERNAL`.
@@ -1148,7 +1148,7 @@ Payload: { issueKey: string }
 - A failed lookup returns `INTERNAL`, never `isJiraTack: false`, so "could not verify" is not reported as "not JiraTack".
 - `pin` is the full `{ canvas, url, position, selector }`; `guest` is `{ name, email }` or `null`; `textChange` is `{ original, suggested }` or `null`.
 - `screenshot` is `{ filename, mimeType, dataUrl }` or `null`. It is fetched with `asUser()` from `/rest/api/3/attachment/content/{id}` and returned as a base64 `data:` URL, because UI Kit cannot authenticate a raw Jira attachment URL. The chosen file is the superseding screenshot with the highest filename timestamp (`jiratack-<key>-<epoch-ms>.<ext>`); if none exists, the newest image attachment by creation time (pre-D33 tickets have one `jiratack-<key>.<ext>`). Old attachments are never deleted, so list order is not relied on.
-- `relatedTickets` scans `labels = "jiratack"` (cap 2,000, result cap 20) matching `pin.canvas` and `pin.url` exactly, excluding self, via `asUser()`.
+- `relatedTickets` scans `labels = "jiratack"` (cap 2,000, result cap 20) matching `pin.canvasId` and `pin.url` exactly, excluding self, via `asUser()`. Identity is the key (D42/D93): the label is never matched, so a rename cannot break the list, and a ticket without `pin.canvasId` has no related tickets rather than falling into a name bucket.
 - `deepLink` is the page URL with `jiratack_ticket=<key>` appended.
 - Jira 404 or 403 on the issue → `NOT_FOUND`.
 
@@ -1678,7 +1678,7 @@ fields:     summary, status, priority, assignee, reporter, issuetype, created,
 maxResults: 100 (paginated, cap 2,000)
 ```
 
-Canvas and URL matching happen in memory against the property (`metadata.pin.canvas`, `metadata.pin.url`). `project` is fetched so `permittedProjects` filtering and per-project status rules are possible before anything reaches the client.
+Canvas and URL matching happen in memory against the property (`metadata.pin.canvasId`, `metadata.pin.url`). `project` is fetched so `permittedProjects` filtering and per-project status rules are possible before anything reaches the client.
 
 ### 7.2 Status rule (D38)
 
@@ -1720,7 +1720,7 @@ fields:     summary, status, issuetype
 maxResults: 100 (paginated, cap 2,000; result cap 20)
 ```
 
-Matching on `pin.canvas` + `pin.url` happens in memory, excluding the current issue.
+Matching on `pin.canvasId` + `pin.url` happens in memory, excluding the current issue (identity is the key; a label is never matched).
 
 ### 7.6 Recovery candidates — retired (D18)
 
@@ -1907,7 +1907,7 @@ modules:
       entityType: issue
       propertyKey: com.jiratack.metadata
       values:
-        - path: pin.canvas
+        - path: pin.canvasId
           type: string
           searchAlias: jiratackCanvas
   jira:issuePanel:

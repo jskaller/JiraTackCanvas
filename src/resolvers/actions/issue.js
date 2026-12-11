@@ -79,8 +79,10 @@ async function loadScreenshot(attachments, issueKey) {
   }
 }
 
-async function loadRelatedTickets(issueKey, canvasName, url) {
-  if (!url) return [];
+async function loadRelatedTickets(issueKey, canvasId, url) {
+  // Canvas identity is the key (D42/D93). A label is a display value and is
+  // never matched: a rename used to break every related-ticket list.
+  if (!url || !canvasId) return [];
   const results = [];
   let nextPageToken = null;
   let scanned = 0;
@@ -109,7 +111,7 @@ async function loadRelatedTickets(issueKey, canvasName, url) {
         if (issue.key === issueKey) continue;
         const metadata = metadataFromIssue(issue);
         if (!metadata) continue;
-        if (metadata.pin.canvas !== canvasName) continue;
+        if (metadata.pin.canvasId !== canvasId) continue;
         // Stored URLs keep their query now, so compare page identity rather than
         // raw strings — otherwise page 1 and page 2 of the same URL stop relating.
         if (!url || normalizeUrl(metadata.pin.url) !== normalizeUrl(url)) continue;
@@ -170,6 +172,7 @@ export async function issuePanelData(context, payload) {
 
   const issueFields = (issue && issue.fields) || {};
   const canvasName = metadata.pin.canvas;
+  const canvasId = metadata.pin.canvasId;
   const url = metadata.pin.url;
 
   return {
@@ -182,7 +185,7 @@ export async function issuePanelData(context, payload) {
       pin: metadata.pin,
       textChange: metadata.textChange || null,
       screenshot: await loadScreenshot(issueFields.attachment, issueKey),
-      relatedTickets: await loadRelatedTickets(issueKey, canvasName, url),
+      relatedTickets: await loadRelatedTickets(issueKey, canvasId, url),
       deepLink: appendTicketParam(url, issueKey),
       jiraBaseUrl: await fetchJiraBaseUrl(),
     },

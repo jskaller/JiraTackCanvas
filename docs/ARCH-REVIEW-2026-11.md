@@ -115,7 +115,9 @@ answers to "resolved differently in different places".
 `resolveCanvas` key-only, refusing an unknown key in `createIssue` instead of lazily creating
 a record, and moving tokens, claims, the launcher, guest picker and client caches to keys in
 one deploy. The launcher snapshot stamp is a unique string rather than a bare millisecond, so
-two writes in one millisecond cannot leave a stale list.
+two writes in one millisecond cannot leave a stale list. **5.296.0:** the issue panel's related
+tickets now match `pin.canvasId`; they were the last read still joining on the label, so this
+table is true of every path again.
 
 ---
 

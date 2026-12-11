@@ -791,7 +791,7 @@ async function lookupUser(accountId) {
   }
 }
 
-async function computePermittedProjects(mode, canvasName) {
+async function computePermittedProjects(mode, canvasKey) {
   if (mode === 'open') {
     return { ok: true, permittedProjects: '*' };
   }
@@ -802,7 +802,7 @@ async function computePermittedProjects(mode, canvasName) {
   const projects = Array.isArray(values) ? values : [];
   const permittedProjects = projects.length >= 100 ? '*' : projects.map((p) => p.key);
 
-  if (permittedProjects === '*' || !canvasName) {
+  if (permittedProjects === '*' || !canvasKey) {
     return { ok: true, permittedProjects };
   }
 
@@ -822,7 +822,10 @@ async function computePermittedProjects(mode, canvasName) {
     issues
       .filter((issue) => {
         const metadata = metadataFromIssue(issue);
-        return metadata && metadata.pin.canvas === canvasName;
+        // Identity is the canvas key (D42/D93). Matching the label here made a
+        // renamed canvas look ticket-less, which skipped the intersection check
+        // below and handed the token every project the viewer can browse.
+        return metadata && metadata.pin.canvasId === canvasKey;
       })
       .map((issue) => issue.fields && issue.fields.project && issue.fields.project.key)
       .filter(Boolean),
@@ -864,7 +867,7 @@ export async function generateCanvasToken(context, payload) {
 
   let permitted;
   try {
-    permitted = await computePermittedProjects(config.viewPermissionMode, canvasName);
+    permitted = await computePermittedProjects(config.viewPermissionMode, canvasKey);
   } catch (e) {
     return internalError(e, 'generateCanvasToken');
   }

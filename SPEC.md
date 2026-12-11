@@ -212,7 +212,7 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 
 2. For `create`: `context.userAccess.hasAccess === false` → `LICENSE_INACTIVE`, no token.
 
-3. `permittedProjects` is computed from the viewer's browse-accessible projects, intersected with the projects present in the canvas; empty intersection → `NO_CANVAS_ACCESS`.
+3. `permittedProjects` is the viewer's browse-accessible projects (or `*` in open mode, or with 100+ projects). If the canvas has tickets, their projects (matched by `pin.canvasId`) must intersect that list, or the mint is refused with `NO_CANVAS_ACCESS`; an empty canvas issues the token. A ticket without `pin.canvasId` contributes nothing to the intersection.
 
 4. The record stores `isAdmin` (D21), `permittedProjectsJson`, `scope`, `userId`, `installationId`, `issuedAt`, `expiresAt`.
 

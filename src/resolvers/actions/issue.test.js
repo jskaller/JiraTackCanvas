@@ -29,6 +29,7 @@ const ISSUE_PATH = `/rest/api/3/issue/${ISSUE_KEY}?fields=summary,status,issuety
 const GUEST = { name: 'Guest PII Name', email: 'guest.pii@example.com' };
 const PIN = {
   canvas: 'Checkout',
+  canvasId: 'c-abcdef12',
   url: 'https://shop.example/cart',
   position: '120,340',
   selector: null,
