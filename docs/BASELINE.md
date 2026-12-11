@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.286.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-10T00:00Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.287.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-11T13:21Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
 | SDK hash (deployed) | `bc1e64a46ff0` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `bc1e64a46ff0` | `src/lib/version.js` |
-| Extension manifest version | **5.284.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Extension manifest version | **5.287.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
 | Bookmarklet bundle (tree) | 587,942 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
@@ -28,7 +28,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-10.** Development runs the current tree as app **5.286.0**, SDK `bc1e64a46ff0`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-11.** Development runs the current tree as app **5.287.0**, SDK `bc1e64a46ff0`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -207,6 +207,7 @@
 | Get started documents how to switch Jira sites: open the same JiraTack page on the new site and click Connect this browser; the new connection replaces the old one, with no reinstall. Extension options repeat the instruction and relabel the paste box as the fallback. Extension manifests move to 5.284.0. | working tree (uncommitted) | **Deployed** 2026-12-08 as 5.284.0 |
 | Code-review Criticals and Highs C-1…H-8: installer token validation and script-JSON escaping, viewer-scoped issue panel, extension probe gate with pinned project host, single-encoded user search query, seat-gated extension login with stamped scope, fail-closed QA project authorisation, create-before-revoke invitation regeneration with a non-fatal warning, a distinct REGISTRY_UNAVAILABLE state, field updates before transitions with partialUpdate details, project-scoped helper reads, and launcher claims required instead of '*'/'all' defaults. Extension manifests move to 5.285.0. | working tree (uncommitted) | **Deployed** 2026-12-09 as 5.285.0 |
 | M-1: unexpected failures no longer return e.message. A shared internalError/internalErrorResponse helper logs the raw error with a 16-hex correlation id and returns generic copy plus details.correlationId across every resolver catch, the web-trigger dispatch and server action/lib catches. Extension manifests move to 5.286.0. | working tree (uncommitted) | **Deployed** 2026-12-10 as 5.286.0 |
+| M-2: web-trigger authentication now requires a non-empty session aud equal to the installation audience; absent, unknown or mismatched audiences are TOKEN_INVALID with a server-side diagnostic. Extension manifests move to 5.287.0. The ledger checker now validates the extension manifest row against both manifests and the app version, closing the drift that let it lag two deploys. | working tree (uncommitted) | **Deployed** 2026-12-11 as 5.287.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 

@@ -49,7 +49,24 @@ const ROWS = {
     build: (value) => `| SDK hash (deployed) | \`${value}\` | served \`ETag\`, \`src/lib/version.js\` |`,
     read: /^\| SDK hash \(deployed\) \| `([^`]+)`/m,
   },
+  // The extension row moved on its own for two deploys (5.285.0, 5.286.0)
+  // because nothing compared it with the manifests. It is a ledger row like
+  // the rest: recorded from --version and checked against the real files.
+  extension: {
+    label: 'Extension manifest version',
+    pattern: /^\| Extension manifest version \| .*$/m,
+    build: (value) => `| Extension manifest version | **${value}** | \`src/extension/manifest.chrome.json\`, \`manifest.firefox.json\` |`,
+    read: /^\| Extension manifest version \| \*\*([^*]+)\*\* /m,
+  },
 };
+
+function readManifestVersions() {
+  const read = (name) => {
+    const file = path.join(root, 'src', 'extension', name);
+    return JSON.parse(fs.readFileSync(file, 'utf8')).version;
+  };
+  return { chrome: read('manifest.chrome.json'), firefox: read('manifest.firefox.json') };
+}
 
 const PARAGRAPH = /\*\*Deployed (\d{4}-\d{2}-\d{2})\.\*\* Development runs the current tree as app \*\*([^*]+)\*\*, SDK `([^`]+)`/;
 
@@ -100,6 +117,18 @@ function check(text, sdk) {
   if (parsed.version && parsed.paragraphVersion && parsed.version !== parsed.paragraphVersion) {
     problems.push(`Version row (${parsed.version}) disagrees with the paragraph (${parsed.paragraphVersion}).`);
   }
+  // The extension ships from the same tree as the app, so their versions must
+  // agree with each other and with the Chrome/Firefox manifests.
+  const manifests = readManifestVersions();
+  if (manifests.chrome !== manifests.firefox) {
+    problems.push(`Extension manifests disagree: chrome ${manifests.chrome}, firefox ${manifests.firefox}.`);
+  }
+  if (parsed.extension && parsed.extension !== manifests.chrome) {
+    problems.push(`Extension manifest row is ${parsed.extension} but the manifests say ${manifests.chrome}.`);
+  }
+  if (parsed.extension && parsed.version && parsed.extension !== parsed.version) {
+    problems.push(`Extension manifest row (${parsed.extension}) disagrees with the app version row (${parsed.version}).`);
+  }
   if (parsed.date && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(parsed.date)) {
     problems.push(`Deployment date "${parsed.date}" is not YYYY-MM-DDTHH:MMZ.`);
   }
@@ -113,7 +142,7 @@ function check(text, sdk) {
 
 function record(text, { version, date, sdk }) {
   let next = text;
-  const values = { version, date, sdk };
+  const values = { version, date, sdk, extension: version };
 
   for (const [name, row] of Object.entries(ROWS)) {
     const value = values[name];
