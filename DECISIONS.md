@@ -1686,6 +1686,21 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** CONTRACTS §8.5; SPEC §14.1; `src/lib/issueDescription.js`, `src/lib/descriptionBlocks.js`, `src/lib/canvas.js`, `src/webtrigger/actions/{createIssue,updateIssue}.js`.
 
+### D101 — The pending-attachment list is capped
+
+**Status:** Resolved (2026-12-11)
+
+**Question:** `createIssue` accepted `attachmentUploadIds` of any length and attached every entry concurrently (D67). Each id drives a chunked KVS read, a multipart Jira upload and a delete, so an unbounded list is a write-amplification path that a single request can aim at Jira and the store.
+
+**Resolution:**
+- **Ten per create.** `attachmentUploadIds` must be an array of at most 10 ids, checked before the dedupe claim and before any KVS or Jira call; more, or a non-array, is `VALIDATION_ERROR`. The screenshot keeps its own single `screenshotUploadId`, whose shape is already enforced by `readScreenshotUpload`.
+- **The cap is the request's, not the ticket's.** Jira still accepts attachment uploads from anywhere; this bounds what one JiraTack create can trigger. Per-file isolation and the existing `attachment-failed` warning are unchanged.
+- **No client change.** The form sends the reviewer's attached files *and* the recording in one `attachmentUploadIds` array (`src/bookmarklet/form.js:1209`), so the effective ceiling is nine files plus a recording, or ten files with no recording. An over-cap capture is refused after its uploads complete; the message names the limit, the reopened draft keeps the summary, files and recording, and the orphaned uploads expire in 15 minutes. A client-side count check is deferred with the rest of the client change.
+
+**Rejected alternatives:** no cap (the current path); a cap on total bytes only (the cost here is per-request fan-out, not the bytes, and each file is already size-capped by `beginScreenshotUpload`); serial attachment (rejected in D67 because it timed out on the bridge budget).
+
+**Applies to:** CONTRACTS §3.3 step 1/9; SPEC §10.5; `src/webtrigger/actions/createIssue.js`.
+
 ## How to update this file
 
 When a decision is resolved:

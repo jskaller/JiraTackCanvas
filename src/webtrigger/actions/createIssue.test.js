@@ -1,7 +1,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { kvsStats, resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import {
   apiCalls,
   resetApi,
@@ -481,4 +481,205 @@ test('a megabyte URL is refused and the response stays small', async () => {
   assert.match(result.error.message, /2048 characters or fewer/);
   assert.ok(JSON.stringify(result).length < 1000, 'the raw URL is not echoed in the error');
   assert.deepEqual(apiCalls(), [], 'no Jira request was made at all');
+});
+
+// --- M-4: attachmentUploadIds is a bounded input too (D101) ---
+
+/** Valid-looking upload ids: 32 hex chars, the shape the read side accepts. */
+function uploadIdAt(index) {
+  return index.toString(16).padStart(32, '0');
+}
+
+function uploadIds(count) {
+  return Array.from({ length: count }, (_, index) => uploadIdAt(index));
+}
+
+/** A real KVS-backed upload, so the attach path has something to assemble. */
+async function seedUpload(data = 'iVBORw0K') {
+  const { beginScreenshotUpload, uploadScreenshotChunk } = await import('./screenshotUpload.js');
+  const begun = await beginScreenshotUpload(
+    { mimeType: 'image/png', size: data.length },
+    CREATE_CLAIMS,
+  );
+  assert.equal(begun.ok, true);
+  const chunked = await uploadScreenshotChunk(
+    { uploadId: begun.data.uploadId, index: 0, data },
+    CREATE_CLAIMS,
+  );
+  assert.equal(chunked.ok, true);
+  return begun.data.uploadId;
+}
+
+function countAttachmentPosts() {
+  return apiCalls().filter((entry) => entry.method === 'POST'
+    && entry.path.startsWith('/rest/api/3/issue/TEST-9/attachments')).length;
+}
+
+test('11 attachment upload ids are refused before anything is read or written (M-4)', async () => {
+  // `beforeEach` seeds the canvas, so the counters are snapshotted rather than
+  // compared with zero. A no-Jira assertion alone cannot see a KVS read: the
+  // cap could drift below `getInstallationConfig()` and stay green (W2).
+  const before = kvsStats();
+  const result = await createIssue(payload({ attachmentUploadIds: uploadIds(11) }), CREATE_CLAIMS);
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, /At most 10 files/);
+  assert.equal(result.data, undefined, 'no ticket envelope is returned');
+  // The cap runs before the dedupe claim, the metadata write and every chunked
+  // upload read, so an unbounded list reaches no Jira call at all. On the
+  // pre-fix code this request fanned out into eleven chunked reads and would
+  // have created the ticket.
+  assert.deepEqual(apiCalls(), [], 'no Jira request was made at all');
+  const after = kvsStats();
+  assert.deepEqual(after, before, 'the cap must run before any KVS read or write');
+});
+
+test('an over-cap refusal reserves nothing, so the retry still creates (M-4)', async () => {
+  // The cap runs before the dedupe claim (D81). If it ran after, the refusal
+  // would leave a claim behind and this retry would answer "already being
+  // created" instead of creating the ticket.
+  const refused = await createIssue(payload({ attachmentUploadIds: uploadIds(11) }), CREATE_CLAIMS);
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error.code, 'VALIDATION_ERROR');
+
+  const created = await createIssue(payload(), CREATE_CLAIMS);
+
+  assert.equal(created.ok, true, JSON.stringify(created.error || {}));
+  assert.equal(created.data.deduplicated, undefined, 'no dedupe claim was left behind');
+  assert.equal(
+    apiCalls().filter((entry) => entry.method === 'POST' && entry.path.startsWith('/rest/api/3/issue?')).length,
+    1,
+  );
+});
+
+test('1,000 attachment upload ids are refused and the response stays small (M-4)', async () => {
+  const before = kvsStats();
+  const result = await createIssue(payload({ attachmentUploadIds: uploadIds(1000) }), CREATE_CLAIMS);
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, /At most 10 files/);
+  assert.ok(JSON.stringify(result).length < 1000, 'the id list is not echoed in the error');
+  assert.deepEqual(apiCalls(), [], 'no Jira request was made at all');
+  const after = kvsStats();
+  assert.deepEqual(after, before, 'the cap must run before any KVS read or write');
+});
+
+test('exactly 10 attachment upload ids are accepted and all ten attach (M-4 boundary)', async () => {
+  const uploads = [];
+  for (let index = 0; index < 10; index += 1) uploads.push(await seedUpload());
+  let posts = 0;
+  onPath('/rest/api/3/issue/TEST-9/attachments', () => {
+    posts += 1;
+    return jsonResponse(200, [{ id: String(70000 + posts) }]);
+  }, { method: 'POST' });
+
+  const result = await createIssue(payload({ attachmentUploadIds: uploads }), CREATE_CLAIMS);
+
+  assert.equal(result.ok, true, JSON.stringify(result.error || {}));
+  assert.equal(posts, 10, 'all ten files attach');
+  assert.ok(!result.data.warnings.includes('attachment-failed'));
+});
+
+test('an absent, null or empty attachment list means zero attachments (M-4)', async () => {
+  for (const extra of [{}, { attachmentUploadIds: null }, { attachmentUploadIds: [] }]) {
+    resetKvs();
+    resetApi();
+    ({ record: { key: CANVAS_KEY } } = await ensureCanvasRecord({
+      name: 'Shopify + Example.com',
+    }));
+    onPath('/rest/api/3/issue?', () => jsonResponse(201, {
+      id: '10001',
+      key: 'TEST-9',
+      self: 'https://stub.atlassian.net/rest/api/3/issue/10001',
+    }), { method: 'POST' });
+    onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+
+    const result = await createIssue(payload(extra), CREATE_CLAIMS);
+
+    assert.equal(result.ok, true, `${JSON.stringify(extra)} was accepted`);
+    assert.equal(countAttachmentPosts(), 0, `${JSON.stringify(extra)} attached nothing`);
+  }
+});
+
+test('a non-array attachmentUploadIds is refused before any read or write (M-4)', async () => {
+  for (const value of ['abc', {}, 5, true]) {
+    resetApi();
+    onPath('/rest/api/3/issue?', () => jsonResponse(201, {
+      id: '10001',
+      key: 'TEST-9',
+      self: 'https://stub.atlassian.net/rest/api/3/issue/10001',
+    }), { method: 'POST' });
+    onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+
+    const before = kvsStats();
+    const result = await createIssue(payload({ attachmentUploadIds: value }), CREATE_CLAIMS);
+
+    assert.equal(result.ok, false, `${JSON.stringify(value)} was refused`);
+    assert.equal(result.error.code, 'VALIDATION_ERROR');
+    assert.match(result.error.message, /attachmentUploadIds must be an array\./);
+    assert.deepEqual(apiCalls(), [], `${JSON.stringify(value)} made no Jira request`);
+    const after = kvsStats();
+    assert.deepEqual(after, before, `${JSON.stringify(value)} touched no KVS key`);
+  }
+});
+
+test('a missing required field outranks the attachment cap (M-4 precedence)', async () => {
+  // Required-field checks (BAD_REQUEST) come before the attachment cap
+  // (VALIDATION_ERROR), so a payload with both faults answers BAD_REQUEST.
+  const before = kvsStats();
+  const result = await createIssue(
+    payload({ projectKey: undefined, attachmentUploadIds: uploadIds(11) }),
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'BAD_REQUEST');
+  assert.match(result.error.message, /projectKey is required\./);
+  assert.deepEqual(apiCalls(), []);
+  const after = kvsStats();
+  assert.deepEqual(after, before, 'a refusal at either check touches no KVS key');
+});
+
+test('the screenshot id is not counted against the ten-file cap (M-4)', async () => {
+  const uploads = [];
+  for (let index = 0; index < 10; index += 1) uploads.push(await seedUpload());
+  const shotId = await seedUpload();
+  let posts = 0;
+  onPath('/rest/api/3/issue/TEST-9/attachments', () => {
+    posts += 1;
+    return jsonResponse(200, [{ id: String(70000 + posts) }]);
+  }, { method: 'POST' });
+
+  const result = await createIssue(
+    payload({ screenshotUploadId: shotId, attachmentUploadIds: uploads }),
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, true, JSON.stringify(result.error || {}));
+  assert.equal(posts, 11, 'the screenshot and ten files all attach');
+  assert.ok(!result.data.warnings.includes('screenshot-not-attached'));
+});
+
+test('the cap counts list entries, not valid ids (M-4)', async () => {
+  const result = await createIssue(
+    payload({ attachmentUploadIds: Array.from({ length: 11 }, () => null) }),
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, /At most 10 files/);
+  assert.deepEqual(apiCalls(), []);
+});
+
+test('non-string entries below the cap are skipped, not attached (M-4)', async () => {
+  const result = await createIssue(
+    payload({ attachmentUploadIds: [null, 5, {}, '', 'iVBORw0K', null, 7, false, 'x', 0] }),
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, true, JSON.stringify(result.error || {}));
+  assert.equal(countAttachmentPosts(), 0, 'no unusable entry reaches Jira');
 });

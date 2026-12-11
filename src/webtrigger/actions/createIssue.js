@@ -26,6 +26,10 @@ import { recordWriteSpend } from '../../lib/spendLedger.js';
 import { readScreenshotUpload, deleteScreenshotUpload } from './screenshotUpload.js';
 import { attachScreenshot } from './attachments.js';
 
+// Every id costs a chunked KVS read and a Jira attachment, all concurrent, so
+// the list is capped before any work starts (M-4, D101).
+const MAX_ATTACHMENT_UPLOADS = 10;
+
 /**
  * Field IDs on the Create screen for this project + issue type, or null when
  * Jira will not say. D41 uses this to decide whether a mapped auxiliary value
@@ -177,6 +181,18 @@ export async function createIssue(payload, claims) {
       );
     }
     textChange = normaliseTextChange(rawTextChange);
+  }
+
+  const rawAttachmentIds = payload && payload.attachmentUploadIds;
+  if (rawAttachmentIds !== undefined && rawAttachmentIds !== null && !Array.isArray(rawAttachmentIds)) {
+    return errorResult('VALIDATION_ERROR', 'attachmentUploadIds must be an array.');
+  }
+  const attachmentUploadIds = Array.isArray(rawAttachmentIds) ? rawAttachmentIds : [];
+  if (attachmentUploadIds.length > MAX_ATTACHMENT_UPLOADS) {
+    return errorResult(
+      'VALIDATION_ERROR',
+      `At most ${MAX_ATTACHMENT_UPLOADS} files can be attached to one ticket.`,
+    );
   }
 
   const isGuest = Boolean(claims && claims.scope === 'guest_create');
@@ -500,10 +516,6 @@ export async function createIssue(payload, claims) {
   const screenshotUploadId = payload && payload.screenshotUploadId;
   const hasScreenshot = typeof screenshotUploadId === 'string' && screenshotUploadId.length > 0;
   if (hasScreenshot) screenshotExpected = true;
-
-  const attachmentUploadIds = Array.isArray(payload && payload.attachmentUploadIds)
-    ? payload.attachmentUploadIds
-    : [];
 
   // Attachments are independent, so they attach together (D67): a serial loop
   // made the response — and the client's bridge budget — the sum of every
