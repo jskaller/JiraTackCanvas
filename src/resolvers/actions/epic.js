@@ -3,6 +3,7 @@ import { errorResult } from '../../lib/errors.js';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
 import { readCanvasRecord } from '../../lib/canvasRegistry.js';
+import { kvsGet, kvsSet } from '../../lib/kvs.js';
 
 function escapeJql(value) {
   return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -40,6 +41,45 @@ async function searchIssues(jql, fields, maxResults) {
 }
 
 const TOTAL_SCAN_CAP = 2000;
+
+// The totals scan is up to 20 Jira requests. The panel resolves on every render
+// of an epic, so the result is cached per viewer for the same window the
+// dashboard summary uses (D95, CONTRACTS 4.2) rather than paid for each time. It
+// is per viewer because the scan runs as that user, and its permissions are part
+// of the answer.
+const TOTALS_CACHE_TTL_MINUTES = 10;
+const TOTALS_CACHE_TTL_MS = TOTALS_CACHE_TTL_MINUTES * 60 * 1000;
+const TOTALS_CACHE_PREFIX = 'epicCanvasTotals:';
+
+function totalsCacheKey(context) {
+  const accountId = context && (context.accountId || context.userId);
+  return accountId ? `${TOTALS_CACHE_PREFIX}${accountId}` : null;
+}
+
+/**
+ * Returns a cached totals result, or null when there is nothing usable. The age
+ * is checked as well as the TTL: Forge removes expired keys asynchronously, so a
+ * stale record can still be read after its nominal expiry (D108).
+ *
+ * A record that cannot be read whole is rejected rather than partially used.
+ * Dropping an unusable entry would show the epic count as the canvas total for
+ * the rest of the window with no warning, which is exactly the silent-wrong-
+ * number this panel must not produce; rescanning is the cheaper mistake.
+ */
+function readCachedTotals(cached) {
+  if (!cached || !Number.isFinite(cached.at)) return null;
+  if (Date.now() - cached.at >= TOTALS_CACHE_TTL_MS) return null;
+
+  const stored = cached.totals;
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return null;
+
+  const totals = new Map();
+  for (const [canvasKey, count] of Object.entries(stored)) {
+    if (!Number.isFinite(count) || count < 0) return null;
+    totals.set(canvasKey, count);
+  }
+  return { ok: true, totals, truncated: cached.truncated === true };
+}
 
 /**
  * Counts tickets per canvas across the whole installation, so the panel can
@@ -88,6 +128,39 @@ async function countCanvasTotals() {
   } catch (e) {
     return { ok: false, totals, truncated: false };
   }
+}
+
+/**
+ * Cached totals for this viewer. A failed scan is not cached, so a transient Jira
+ * error cannot pin "totals unavailable" for the cache window; a failed cache
+ * read or write is not an error at all, because the cache only exists to avoid
+ * repeating a scan this request is willing to run.
+ */
+async function loadCanvasTotals(context) {
+  const cacheKey = totalsCacheKey(context);
+
+  if (cacheKey) {
+    try {
+      const cached = readCachedTotals(await kvsGet(cacheKey));
+      if (cached) return cached;
+    } catch (e) {
+      // Fall through to the live scan.
+    }
+  }
+
+  const result = await countCanvasTotals();
+  if (cacheKey && result.ok) {
+    try {
+      await kvsSet(cacheKey, {
+        at: Date.now(),
+        totals: Object.fromEntries(result.totals),
+        truncated: result.truncated,
+      }, { ttl: { value: TOTALS_CACHE_TTL_MINUTES, unit: 'MINUTES' } });
+    } catch (e) {
+      // The scan succeeded; a cache write failure must not fail the panel.
+    }
+  }
+  return result;
 }
 
 export async function epicPanelData(context, payload) {
@@ -142,7 +215,7 @@ export async function epicPanelData(context, payload) {
     }
   }
 
-  const totalsResult = await countCanvasTotals();
+  const totalsResult = await loadCanvasTotals(context);
   if (!totalsResult.ok) {
     warnings.push('Canvas totals are unavailable right now; showing epic counts only.');
   } else if (totalsResult.truncated) {
@@ -157,8 +230,11 @@ export async function epicPanelData(context, payload) {
       // deleted; the tickets are still real, so show the key rather than hide it.
       canvasName: record ? record.name : entry.canvasKey,
       epicTicketCount: entry.epicTicketCount,
+      // The canvas certainly holds at least this epic's tickets, so a cached
+      // total can be stale but must not read below the live count: without the
+      // floor, tickets filed inside the cache window render "6 of 5".
       totalTicketCount: totalsResult.ok && totalsResult.totals.has(entry.canvasKey)
-        ? totalsResult.totals.get(entry.canvasKey)
+        ? Math.max(totalsResult.totals.get(entry.canvasKey), entry.epicTicketCount)
         : entry.epicTicketCount,
       urlCount: entry.urls.size,
     };

@@ -663,7 +663,7 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
 
 - Canvases referenced by the epic, grouped by `pin.canvasId` and labelled with the record's current name, with the epic ticket count, the canvas total ticket count, and the URL count per canvas.
 
-  The total is counted in a separate `labels = "jiratack"` scan as the viewing user, so it reflects what that user can see. If that scan fails, the panel falls back to the epic count and reports a warning; if it hits the 2,000-issue cap, the panel reports that totals may be incomplete.
+  The total is counted in a separate `labels = "jiratack"` scan as the viewing user, so it reflects what that user can see. That scan is cached per viewer for ten minutes, the same window as the dashboard summary: reopening or re-rendering the panel does not repeat it, so a ticket created in the last ten minutes shows in the epic count straight away but in the canvas total only once the cache expires. The total is never shown below the epic count, so a stale cache cannot render "6 of 5 tickets". If the scan fails, the panel falls back to the epic count and reports a warning; if it hits the 2,000-issue cap, the panel reports that totals may be incomplete.
 
 - Merges a company-managed query (`"Epic Link" = <key>`) and a team-managed query (`parent = <key>`), deduplicating by key.
 

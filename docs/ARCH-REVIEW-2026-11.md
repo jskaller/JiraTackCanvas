@@ -134,6 +134,8 @@ queries; name index 5,000 × 50/page = 100 KVS queries. All sequential (`await` 
 | `getPins`, index hit | ~3 | 20 | none | init + **every 15 s** |
 | `getPins`, index miss | **~43** | 20 | none | init + **every 15 s** |
 | `createIssue` | ~4 | 2–7 | — | per ticket |
+| Epic panel, cold | ~canvases + 1 (+1 write) | up to 23 | 10 min per account | panel render |
+| Epic panel, warm | ~canvases + 1 | 3 | 10 min | panel render |
 | Issue panel | ~3 | 1–2 | — | per render |
 
 Findings:
@@ -155,6 +157,13 @@ Findings:
 
 None of this matters on a 12-canvas install (one page, one query each); it matters at the
 scale the 2,000-ticket cap exists for. Items 2 and 4 are cheap and measurable.
+
+**5.299.0 (D109):** the epic panel's canvas totals were the one flow here with no cache at
+all — up to 20 search requests on every render, for a number the panel displays beside the
+epic count. They are now cached per viewer for 10 minutes, which leaves the two epic
+searches and an uncached `serverInfo` as the per-render cost (the warm row above). That
+`serverInfo` is the next cheap win here: the dashboard already caches it for a day
+(`jiraBaseUrlCache`, D95).
 
 ---
 

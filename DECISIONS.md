@@ -1806,6 +1806,20 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** CONTRACTS §3.1b, §4.7b; `src/resolvers/actions/admin.js` `createExtensionLogin`.
 
+### D109 — The epic panel caches its canvas totals per viewer
+
+**Status:** Resolved (2026-12-11)
+
+**Question:** `epicPanelData` ran a `labels = "jiratack"` scan of the whole installation (up to 2,000 issues in 20 Jira requests) on **every render** of an epic panel, purely to fill in "N of TOTAL" per canvas. The panel is rendered by Jira on each open and re-resolve, so the same answer was computed repeatedly for the same viewer.
+
+**Resolution:** The totals are cached per viewer in `epicCanvasTotals:<accountId>` for **10 minutes**, the same window the dashboard summary already uses (D95, CONTRACTS §4.2), rather than inventing a second staleness budget. Per viewer because the scan runs as that user and Jira applies their project permissions to the result. The envelope stores `at`, the counts and `truncated`; `at` is checked on read because Forge's KVS expiry is asynchronous (D108), so a key past its TTL may still be returned. A failed scan is not cached, so a transient Jira error cannot pin "totals unavailable" for ten minutes, and a cache read or write failure silently falls back to the live scan. A record that cannot be read whole is rejected entire — a malformed `totals` map is rescanned, not merged with what parsed — because dropping an unusable entry would render the epic count as the canvas total with no warning, which is worse than the scan it saves. The epic's own two searches (100 results each) are not cached: they are two requests and describe the ticket being viewed.
+
+**Known consequence:** a ticket created inside the window appears in the epic list immediately but in `totalTicketCount` only when the cache expires. Because the panel prints "N of TOTAL", `totalTicketCount` is floored at the live `epicTicketCount`: a stale total may lag, but it must never read below the epic it describes (the first cut could render "6 of 5"). The alternative — invalidating the cache on every ticket create — would mean a KVS write on the hot create path for a number that is decoration on a panel; the panel also shows `epicTicketCount`, which is always current.
+
+**Rejected alternatives:** no cache (the finding); caching by canvas rather than by viewer (the same canvas yields different totals for different users, because permissions are part of the answer); a longer window or a cached total of `*` (the value is a count of tickets the viewer can see, and a longer window makes the lag visible without buying anything).
+
+**Applies to:** CONTRACTS §4.3; SPEC §8.2; `src/resolvers/actions/epic.js`.
+
 ## How to update this file
 
 When a decision is resolved:
