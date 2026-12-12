@@ -1262,6 +1262,10 @@ export async function createExtensionLogin(context) {
   const expiresAt = issuedAt + LOGIN_CODE_TTL_SECONDS * 1000;
 
   try {
+    // The KVS TTL is the code's lifetime, not a storage hint: a record that
+    // outlives its `expiresAt` keeps a dead code addressable for eight extra
+    // minutes and reports a different failure (TOKEN_EXPIRED instead of
+    // TOKEN_INVALID). One constant, one lifetime (M-13).
     await kvsSet(`extensionLoginCodes:${code}`, {
       accountId: String(accountId),
       installationId: String(resolveInstallationId(context)),
@@ -1270,7 +1274,7 @@ export async function createExtensionLogin(context) {
       scope,
       issuedAt,
       expiresAt,
-    }, { ttl: { value: 10, unit: 'MINUTES' } });
+    }, { ttl: { value: LOGIN_CODE_TTL_SECONDS, unit: 'SECONDS' } });
   } catch (e) {
     return internalError(e, 'createExtensionLogin');
   }

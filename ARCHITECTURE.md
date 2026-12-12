@@ -225,7 +225,7 @@ Admin status is resolved at issuance and frozen in the token. A demotion takes e
 | `canvasTokens:<token>` | Canvas records (`canvasKey`, `canvasName` label, `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt`) and guest invite records (`issuer`, `permittedCanvasKeys`, `canvasAccess`, `mintedAfterCutover`) | 30 d / 90 d |
 | `userTokens:<token>` | `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt` | 90 d |
 | `guestCodeHashes:<sha256>` | `inviteToken`, `installationId`, `expiresAt` — the hash of a typed guest code (D46) | 90 d |
-| `extensionLoginCodes:<code>` | One-time extension sign-in code: `accountId`, `installationId`, `isAdmin`, `permittedProjectsJson`, `expiresAt` (D46) | 10 min |
+| `extensionLoginCodes:<code>` | One-time extension sign-in code: `accountId`, `installationId`, `isAdmin`, `permittedProjectsJson`, `expiresAt` (D46) | 2 min (120 s, D108) |
 | `meterActive:<user\|guest>:<id>` | `{ kind, id, lastSeenAt }` — usage meter, one row per active identity; `id` is the account for a user and the reviewer binding for a guest (D47, D48) | 1 h |
 | `jiratack_licensed_users:<accountId>` | `true` — written whenever a seat holder uses a resolver | none |
 | `sessionSigningSecret` | 32-byte hex, HS256 key | none |
@@ -234,6 +234,7 @@ Admin status is resolved at issuance and frozen in the token. A demotion takes e
 Notes:
 
 - KVS values are capped at 240 KiB; a web-trigger body is community-measured at ~5 MiB and undocumented. That combination is why screenshots are chunked (D20).
+- **A TTL is a requested residency, not a guarantee.** Forge removes expired data asynchronously (deletion may lag by up to 48 hours, and a read may still return an expired value), so every short-lived credential carries its own expiry field (`expiresAt`, or `linkExpiresAt` on guest invites) and is checked on read rather than relying on the key disappearing (D108). Rows that are not credentials — the screenshot upload chunks — rely on the TTL alone; access to them is owner- and random-id-gated.
 
 - `sessionSigningSecret` is stored as a plain value, not with `kvs.setSecret`. Migration is tracked in the security review.
 

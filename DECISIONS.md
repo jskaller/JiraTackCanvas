@@ -1792,6 +1792,20 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** CONTRACTS §2.3; `src/webtrigger/actions/exchangeToken.js`.
 
+### D108 — A login code's store TTL is its lifetime
+
+**Status:** Resolved (2026-12-11)
+
+**Question:** `createExtensionLogin` gave the `extensionLoginCodes:<code>` record a **10-minute** KVS TTL while the code itself expired after **120 seconds** (`LOGIN_CODE_TTL_SECONDS`, also written into `expiresAt`). The exchange checks `expiresAt`, so the code was dead after two minutes — but the record survived eight minutes past its own expiry, holding the account, seat and project claims of a code anyone could still address.
+
+**Resolution:** The KVS TTL is derived from the same `LOGIN_CODE_TTL_SECONDS` constant (`{ value: LOGIN_CODE_TTL_SECONDS, unit: 'SECONDS' }`), so the requested residency matches the code's 120-second lifetime. A constant cannot drift from a literal two hundred lines away, which is how the two lifetimes diverged in the first place.
+
+**What this did not close.** Forge KVS expiry is asynchronous: expired data is not removed immediately, deletion may take up to 48 hours, and reads may still return an expired value in that window (KVS API reference). The TTL therefore reduces how long a dead record is addressable; it never makes it unreachable. The `expiresAt` check at exchange is the control that refuses a dead code, and it is why an expired-but-still-present record answers `TOKEN_EXPIRED` while a collected one answers `TOKEN_INVALID`. Treating the record as absent is only achievable by requesting `EXPIRE_TIME` metadata and ignoring values past it — not done here, because it would remove the `TOKEN_EXPIRED` answer the extension shows the user.
+
+**Rejected alternatives:** keeping a longer TTL "so the exchange can explain why the code failed" (it makes a dead credential addressable, and the exchange already gives the same next step — sign in again); a TTL shorter than the code (the code would expire before its stated `expiresAt`, which is a lie in the response).
+
+**Applies to:** CONTRACTS §3.1b, §4.7b; `src/resolvers/actions/admin.js` `createExtensionLogin`.
+
 ## How to update this file
 
 When a decision is resolved:

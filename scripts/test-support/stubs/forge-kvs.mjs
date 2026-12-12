@@ -9,6 +9,13 @@
 const store = new Map();
 const secrets = new Map();
 
+// Write options per key. The store has no expiry of its own, but the *requested*
+// lifetime is part of the contract: a record whose storage TTL outlives its own
+// `expiresAt` keeps a dead credential addressable (M-13). Recording the options
+// lets a test assert what the caller actually asked the platform for, per key,
+// instead of inferring a global policy.
+const optionsByKey = new Map();
+
 // Call counters, so a test can prove a flow stopped scanning (the point of the
 // call-budget work) instead of trusting a comment.
 const stats = {
@@ -87,6 +94,7 @@ function assertKey(key) {
 export function resetKvs() {
   store.clear();
   secrets.clear();
+  optionsByKey.clear();
   stats.gets = 0;
   stats.sets = 0;
   stats.deletes = 0;
@@ -115,11 +123,25 @@ export function kvsStats() {
 export function seedKvs(entries) {
   for (const [key, value] of Object.entries(entries || {})) {
     store.set(key, clone(value));
+    // A seeded record was not written through `set`, so it carries no recorded
+    // options; leaving a stale entry would let one test observe another's TTL.
+    optionsByKey.delete(key);
   }
 }
 
 export function readKvs(key) {
   return clone(store.get(key));
+}
+
+/**
+ * The `ttl` the caller passed to `kvs.set` for this key, or null when the write
+ * asked for none. Tests use this to prove a record's storage lifetime, which is
+ * otherwise invisible in an in-memory store that never expires anything.
+ */
+export function readKvsTtl(key) {
+  const options = optionsByKey.get(String(key));
+  if (!options || options.ttl === undefined) return null;
+  return clone(options.ttl);
 }
 
 export function kvsKeys() {
@@ -164,11 +186,13 @@ export const kvs = {
       throw new Error('The key already exists.');
     }
     store.set(key, clone(value));
+    optionsByKey.set(String(key), options === undefined ? null : clone(options));
   },
   async delete(key) {
     assertKey(key);
     stats.deletes += 1;
     store.delete(key);
+    optionsByKey.delete(String(key));
   },
   async getSecret(key) {
     stats.secretGets += 1;

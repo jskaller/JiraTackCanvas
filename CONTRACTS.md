@@ -287,7 +287,7 @@ Success:  { token, accountId, isAdmin, permittedProjects, permittedCanvasKeys,
 ```
 
 - `code` is 32 random bytes as 64 lowercase hex characters. Anything else → `TOKEN_INVALID` without a store read.
-- The record is `extensionLoginCodes:<code>` → `{ accountId, installationId, isAdmin, permittedProjectsJson, scope, issuedAt, expiresAt }`, written by `createExtensionLogin` (§4.7b) with a 10-minute KVS TTL and a 120-second `expiresAt`. `scope` is the intended token scope, stamped at issuance.
+- The record is `extensionLoginCodes:<code>` → `{ accountId, installationId, isAdmin, permittedProjectsJson, scope, issuedAt, expiresAt }`, written by `createExtensionLogin` (§4.7b). Its requested storage lifetime is the same 120-second constant that sets `expiresAt` (D108). That is a residency request, not a guarantee: Forge KVS expiry is asynchronous, so an expired value can still be read until the platform sweeps it. **`expiresAt`, not the TTL, is what refuses a dead code** — the TTL only shortens how long a dead record stays addressable. `scope` is the intended token scope, stamped at issuance.
 - **Single use:** the record is deleted before the token is minted. A second exchange → `TOKEN_INVALID`; an expired record → `TOKEN_EXPIRED`.
 - The returned `token` is an ordinary personal token: `userTokens:<token>` with the `scope` stamped on the code record (fail closed to `view` when absent), `permittedCanvasKeysJson: "\"all\""`, `issuedVia: "extension_login"`, TTL 90 days. Nothing downstream distinguishes it from a token minted by `generateUserToken`, so the SDK exchange path is unchanged.
 - `isAdmin` and the permitted projects are copied from the code record, which the resolver filled from the real Jira context — never from the client.
@@ -1260,7 +1260,7 @@ createExtensionLogin(context) → { ok, data: { code, apiUrl, sdkUrl, sdkVersion
 4. `scope` = `create`, the only scope this issuer may grant.
 5. `isAdmin` via `isJiraAdmin(context)` — resolved at issuance (D21), never read from the client.
 6. `permittedProjects` via `computePermittedProjects(mode, null)`.
-7. Writes `extensionLoginCodes:<code>` (see §3.1b) including `scope`, with a 10-minute KVS TTL and a 120-second `expiresAt`.
+7. Writes `extensionLoginCodes:<code>` (see §3.1b) including `scope`, with a KVS TTL equal to the 120-second lifetime and a matching `expiresAt` (one constant, D108).
 8. Returns the code plus `apiUrl`/`sdkUrl`, so the extension never needs a pasted link to learn its endpoints.
 
 A seat is required: an unlicensed user cannot obtain a login code that would exchange for a 90-day create token.
