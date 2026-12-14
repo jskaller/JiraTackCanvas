@@ -103,7 +103,7 @@ export function createPairingService(store) {
     try {
       await store.set(
         pairingIndexKey(ref, pairingId),
-        { pairingId, installId: installId || '', firstSeenAt: now },
+        { pairingId, installId, firstSeenAt: now },
       );
     } catch (e) {
       console.error('[JiraTack] Pairing index write failed:', e && e.message ? e.message : e);

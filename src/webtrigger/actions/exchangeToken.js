@@ -182,9 +182,10 @@ export async function exchangeToken(payload, request) {
     });
   }
 
-  // Invite branch. A bare invite is the legacy form (installId ""); a composite
-  // is `inviteToken.installId`. Malformed composites fall through so a stray dot
-  // cannot mask a valid canvas token.
+  // Invite branch. A guest invite is only usable as a composite
+  // (`inviteToken.installId`); a bare token that resolves to one is refused
+  // below (D113). Malformed composites fall through so a stray dot cannot mask a
+  // valid canvas token.
   const parsed = parseCompositeToken(token);
   if (!parsed.malformedComposite && parsed.inviteToken) {
     let invite = await kvsGet(`canvasTokens:${parsed.inviteToken}`);

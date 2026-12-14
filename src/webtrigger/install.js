@@ -21,10 +21,12 @@ import { linkExpiresAt, invitationState } from '../lib/inviteModel.js';
  * redirect to a served resource.
  *
  * Honest framing (D24): the pairing cap is farmable (clear localStorage → new
- * pairing), a shared bookmarklet is one pairing, installId is fragile in
- * Safari/incognito/IT-managed browsers, and the no-JS fallback shares the null
- * pairing. Pairing creation is unauthenticated; A-18 rate limiting is the
- * mitigation and is out of scope for this slice.
+ * pairing), a shared bookmarklet is one pairing, and installId is fragile in
+ * Safari/incognito/IT-managed browsers. Phase 1 needs script to mint the device
+ * id and phase 2 refuses an empty one, so a no-JS or storage-blocked visitor
+ * cannot install rather than sharing a null pairing (D113). Pairing creation is
+ * unauthenticated; A-18 rate limiting is the mitigation and is out of scope for
+ * this slice.
  */
 
 const APP_ID = '47873476-1bf1-4291-9178-a65ef01abd46';

@@ -2064,14 +2064,14 @@ Reference contracts for the pairing model (D24) and the guest installer (S4). Wr
 ### 12.1 Composite token wire format
 
 ```text
-canvasToken := inviteToken                       // legacy; installId absent
-             | inviteToken "." installId         // composite
+canvasToken := inviteToken                       // bare: personal and canvas tokens only
+             | inviteToken "." installId         // composite: the only guest-invite form
 
 installId   := /^[a-f0-9]{32}$/                  // 32 lowercase hex
 inviteToken := opaque, existing 64-hex format
 ```
 
-- Empty installId emits a **bare** invite token, never `inviteToken.`.
+- `buildCompositeToken` never emits a trailing dot; an absent installId yields the bare token. That bare form is valid for personal and canvas tokens, but a bare token resolving to a `guest_create` record is refused (§3.1, D113).
 - A trailing dot, a UUID-shaped suffix, or any non-matching suffix is a **malformed composite**.
 - No second installId format is accepted anywhere: generation, parsing, installer validation and tests all use the one regex in `src/lib/credentialsModel.js` (`INSTALL_ID_RE`). The installer's inline client script mirrors the pattern from that constant.
 
