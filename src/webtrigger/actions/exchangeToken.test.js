@@ -2,7 +2,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 
-import { readKvs, resetKvs, seedKvs, kvsKeys } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { readKvs, resetKvs, seedKvs, kvsKeys, kvsStats } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { apiCalls, resetApi, onPath, jsonResponse, unmatchedRequests } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { exchangeToken } from './exchangeToken.js';
 import { getSigningSecret } from '../../lib/tokens.js';
@@ -376,4 +376,98 @@ test('a canvas-token record with only the legacy direct permittedProjects field 
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.deepEqual(result.data.permittedProjects, []);
   assert.deepEqual((await claimsOf(result.data.sessionJwt)).permittedProjects, []);
+});
+
+function guestRecord(overrides = {}) {
+  return {
+    scope: 'guest_create',
+    guestName: 'Guest Reviewer',
+    guestEmail: 'guest@example.com',
+    issuer: 'acc-issuer',
+    issuedByName: 'Sponsor',
+    issuerEmail: 'sponsor@example.com',
+    installationId: 'inst-1',
+    permittedProjectsJson: '*',
+    permittedCanvasKeys: ['KAN-7'],
+    canvasAccess: [{ key: 'KAN-7', name: 'Guarded canvas' }],
+    issuedAt: NOW,
+    linkExpiresAt: NOW + 24 * 60 * 60 * 1000,
+    revoked: false,
+    ...overrides,
+  };
+}
+
+// D113: a bare guest invite has no installId and must never mint a session or
+// a pairing under an empty device id.
+test('a bare guest invite is refused with TOKEN_INVALID and mints no session (D113)', async () => {
+  seedKvs({ [`canvasTokens:${TOKEN}`]: guestRecord() });
+
+  const result = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'TOKEN_INVALID');
+  assert.match(result.error.message, /installer link/i);
+  assert.equal(result.data, undefined, 'no session is minted');
+  assert.deepEqual(kvsKeys().filter((key) => key.startsWith('pairings:')), [], 'no pairing is created');
+  assert.deepEqual(kvsKeys().filter((key) => key.startsWith('pairingIndex:')), [], 'no pairing index row is created');
+  assert.deepEqual(kvsKeys().filter((key) => key.startsWith('meterActive:')), [], 'no heartbeat is written');
+});
+
+// The guest refusal is scoped to the invite branch's guest record: a personal
+// canvas token is still usable bare.
+test('a bare personal canvas token still exchanges; the refusal is guest-scoped (D113)', async () => {
+  seedKvs({ [`canvasTokens:${TOKEN}`]: canvasRecord() });
+
+  const result = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.data.scope, 'create');
+  assert.equal(result.data.canvasId, 'KAN-90');
+  assert.equal(typeof result.data.sessionJwt, 'string');
+});
+
+// D113: stripping `.installId` from a real composite link reaches the same bare
+// path and must be refused; it must not add a second, empty-installId pairing.
+test('a guest stripping the suffix from a real composite invite is refused (D113)', async () => {
+  seedKvs({ [`canvasTokens:${TOKEN}`]: guestRecord() });
+
+  const valid = await exchangeToken({ canvasToken: GUEST_TOKEN }, { headers: { 'user-agent': 'test-agent' } });
+  assert.equal(valid.ok, true, JSON.stringify(valid));
+  const before = kvsKeys().filter((key) => key.startsWith('pairings:'));
+  assert.equal(before.length, 1, 'the composite created one pairing');
+
+  const stripped = GUEST_TOKEN.split('.')[0];
+  assert.equal(stripped, TOKEN);
+  const result = await exchangeToken({ canvasToken: stripped }, { headers: {} });
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'TOKEN_INVALID');
+  assert.match(result.error.message, /installer link/i);
+  assert.equal(result.data, undefined, 'no second session is minted');
+  const after = kvsKeys().filter((key) => key.startsWith('pairings:'));
+  assert.equal(after.length, 1, 'no second pairing is created for the stripped link');
+  const pairings = after.map((key) => readKvs(key));
+  assert.ok(pairings.every((row) => row.installId === GUEST_INSTALL), 'no pairing under an empty installId');
+});
+
+// D113 / CONTRACTS §12.4: a malformed composite is "not a composite" and must
+// fall through to the canvas-token branch, not be treated as a guest invite.
+test('a malformed composite (token.nothex) keeps the canvas-branch fall-through behaviour (D113)', async () => {
+  // A non-hex suffix is still caught by the existing token-shape guard before
+  // any KVS read: the guest-branch message must not replace it.
+  const nonHex = await exchangeToken({ canvasToken: `${TOKEN}.nothex` }, { headers: {} });
+  assert.equal(nonHex.ok, false, JSON.stringify(nonHex));
+  assert.equal(nonHex.error.code, 'TOKEN_INVALID');
+  assert.equal(nonHex.error.message, 'Token is not valid.');
+  assert.equal(kvsStats().gets, 0, 'the shape guard still runs before any KVS lookup');
+
+  // A hex-shaped wrong-length suffix passes the shape guard, is marked
+  // malformedComposite by parseCompositeToken, skips the invite branch, and
+  // resolves through the canvasTokens:<raw> lookup.
+  const malformed = `${TOKEN}.${'b'.repeat(8)}`;
+  seedKvs({ [`canvasTokens:${malformed}`]: canvasRecord() });
+  const result = await exchangeToken({ canvasToken: malformed }, { headers: {} });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.data.scope, 'create');
+  assert.equal(result.data.canvasId, 'KAN-90');
 });

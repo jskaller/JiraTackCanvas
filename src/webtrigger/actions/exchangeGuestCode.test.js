@@ -128,3 +128,45 @@ test('education: an unlisted invite shape is refused rather than half-issued', a
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'TOKEN_INVALID');
 });
+
+// D113: exchangeGuestCode must never mint a bare invite token. Missing or
+// malformed installIds are refused before any pairing or token is created.
+test('a missing or malformed installId is refused with BAD_REQUEST and mints nothing (D113)', async () => {
+  seedCode();
+
+  const payloads = [
+    { code: CODE },
+    { code: CODE, installId: '' },
+    { code: CODE, installId: 'abc' },
+    { code: CODE, installId: 'f'.repeat(31) },
+    { code: CODE, installId: 'g'.repeat(32) },
+  ];
+
+  for (const payload of payloads) {
+    const result = await exchangeGuestCode(payload, { headers: {} });
+
+    assert.equal(result.ok, false, `${JSON.stringify(payload)} should be refused: ${JSON.stringify(result)}`);
+    assert.equal(result.error.code, 'BAD_REQUEST', JSON.stringify(payload));
+    assert.equal(result.data, undefined, 'no token is minted');
+    assert.deepEqual(
+      kvsKeys().filter((key) => key.startsWith('pairings:') || key.startsWith('pairingIndex:')),
+      [],
+      `no pairing is written for ${JSON.stringify(payload)}`,
+    );
+  }
+});
+
+test('a valid installId still yields a composite token with its suffix (D113 control)', async () => {
+  seedCode();
+
+  const result = await exchangeGuestCode({ code: CODE, installId: INSTALL_ID }, { headers: {} });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.ok(result.data.token.includes('.'), 'the token is composite');
+  assert.equal(result.data.token.split('.').length, 2);
+  assert.equal(result.data.token, `${TOKEN}.${INSTALL_ID}`);
+  assert.equal(result.data.token.split('.')[1], INSTALL_ID);
+  const pairings = kvsKeys().filter((key) => key.startsWith('pairings:')).map((key) => readKvs(key));
+  assert.equal(pairings.length, 1);
+  assert.equal(pairings[0].installId, INSTALL_ID);
+});
