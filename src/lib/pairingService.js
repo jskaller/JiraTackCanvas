@@ -46,13 +46,19 @@ export function createPairingService(store) {
    */
   async function recordPairing({
     inviteToken,
-    installId = '',
+    installId,
     inviteRecord,
     userAgent = null,
     now = Date.now(),
   }) {
     if (typeof inviteToken !== 'string' || inviteToken.length === 0) {
       return { ok: false, code: 'BAD_REQUEST', message: 'Invite token is required.' };
+    }
+    // A guest invite is always paired to a real device (D113). Making this
+    // structural means no caller can reintroduce the shared `installId: ''`
+    // pairing by omission.
+    if (typeof installId !== 'string' || !/^[a-f0-9]{32}$/.test(installId)) {
+      return { ok: false, code: 'BAD_REQUEST', message: 'A device id is required.' };
     }
 
     const pairingId = pairingIdFor(inviteToken, installId);

@@ -112,13 +112,16 @@ const run = async () => {
     check('existing not new', existing.isNew, false);
   }
 
-  // Legacy empty installId occupies its own pairing
+  // A null pairing cannot be created (D113): the device id is structural.
   {
     const store = createStore();
     const svc = createPairingService(store);
     const legacy = await svc.recordPairing({ inviteToken: invite, installId: '', inviteRecord, now });
-    check('legacy allowed', legacy.ok, true);
-    check('legacy recorded', (await svc.countPairingsForInvite(ref)), 1);
+    check('empty installId refused', legacy.ok, false);
+    check('empty installId code', legacy.code, 'BAD_REQUEST');
+    check('no pairing written', (await svc.countPairingsForInvite(ref)), 0);
+    const short = await svc.recordPairing({ inviteToken: invite, installId: 'abc', inviteRecord, now });
+    check('malformed installId refused', short.code, 'BAD_REQUEST');
   }
 
   // Pairings do not expire: lifetime ends on deactivation/revocation
