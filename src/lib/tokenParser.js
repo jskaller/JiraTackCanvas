@@ -2,8 +2,9 @@ import { INSTALL_ID_RE } from './credentialsModel.js';
 
 /**
  * Composite token parsing: the bookmarklet's existing `canvasToken` field
- * carries `inviteToken.installId`, so no SDK change is needed and legacy bare
- * invites keep working through the same field.
+ * carries `inviteToken.installId`, so no SDK change is needed. A bare token is
+ * still parsed because personal and canvas tokens are bare; a bare token that
+ * resolves to a guest invite is refused by the caller (D113).
  *
  * A composite whose suffix is not 32 lowercase hex is reported as malformed so
  * the caller can fall through to the canvas-token branch rather than failing

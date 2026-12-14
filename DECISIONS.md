@@ -1873,7 +1873,7 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** CONTRACTS §5.1b bridge message shapes; `src/bookmarklet/transport.js`, `src/bookmarklet/index.js` (`overlay-state`), `src/extension/bridge.js`.
 
-### D113 — Legacy branches: three deleted, one recorded as an open question
+### D113 — Legacy branches: four deleted
 
 **Status:** Resolved (2026-12-14)
 

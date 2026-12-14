@@ -582,7 +582,7 @@ Jira 400/422 is mapped to `VALIDATION_ERROR` with Jira's `errorMessages` and `er
 
 - `uploadId` is 32 hex characters; the manifest and chunks are KVS values with a 15-minute TTL, bound to the JWT `sub`.
 
-- `size` must be a positive integer no larger than `MAX_CHUNKS` × chunk size. The form's per-file ceiling is the smaller of Jira's `uploadLimit` and this transport ceiling (11,059,200 bytes), so a file larger than the chunked path can carry is refused before it is uploaded, not after.
+- `size` must be a positive integer no larger than `MAX_CHUNKS` × chunk size (14,745,600 base64 characters). The form's per-file ceiling is `min(Jira's uploadLimit, MAX_UPLOAD_BYTES)`, where `MAX_UPLOAD_BYTES` is 10,485,760 (10 MiB) and sits inside the derived transport cap of 11,059,200 bytes — so a file larger than the path can carry is refused before it is uploaded, not after, and the 10 MB it advertises is exact.
 
 - **Upload starts are throttled**: 60 starts per identity per fixed 60-second window; beyond that the start is `RATE_LIMITED` with `retryAfterSec` and the reviewer waits. Validation runs first, so a malformed request does not spend the quota.
 

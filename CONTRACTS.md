@@ -253,7 +253,7 @@ Guest:    … + { issuer, guestId, permittedCanvasKeys, canvasAccess, pairingId,
 
 `payload.canvasToken` carries one of: a personal token, a composite guest token (`inviteToken.installId`), or a canvas token. Lookup order: `userTokens:<raw>`, then the invite branch (parse composite → invite lookup → pairing), then `canvasTokens:<raw>`. A bare token that resolves to a guest invite is refused (`TOKEN_INVALID`, "Open this invitation from the installer link…"), because pairing it would use an empty `installId` — one pairing shared by every device and revocable only as a set (D113).
 
-- **Composite token** — `inviteToken.installId`, where installId is 32 lowercase hex. Guest invites are only usable in this form; a malformed or absent suffix is refused by the invite branch (canvas tokens are unaffected). No SDK change: the field name and shape are unchanged.
+- **Composite token** — `inviteToken.installId`, where installId is 32 lowercase hex. A **bare** token resolving to a guest invite is refused by the invite branch; a **malformed** suffix (`malformedComposite`) skips the invite branch and falls through to `canvasTokens:<raw>` per §12.2, so it can still resolve a canvas token. No SDK change: the field name and shape are unchanged.
 - **Pairing** — resolved or created per `(inviteToken, installId)` with a CAS insert; capped at 10 per invite, counted from `pairingIndex:<inviteTokenRef>:*` (includes revoked rows). Exceeding it returns `PAIRING_LIMIT`.
 - The session JWT carries `pairingId` and loses `credentialId`/`bindingId`; `bindingId` is per ticket, derived at creation.
 - A guest invite presented as a plain canvas token in the non-invite branch is refused: invites must pair.
@@ -299,7 +299,7 @@ Errors: `TOKEN_INVALID`, `TOKEN_EXPIRED`, `INTERNAL`.
 Flow 2/4 (D46): the sponsor's short typed code becomes the guest credential.
 
 ```text
-Request:  { action: "exchangeGuestCode", payload: { code: string, installId?: string } }
+Request:  { action: "exchangeGuestCode", payload: { code: string, installId: string } }
 Auth:     none — the code is the credential
 Success:  { token, installId, scope: "guest_create", guestName, guestEmail,
             issuer, issuerName, issuerEmail, permittedCanvasKeys, canvasAccess, expiresAt,
@@ -462,14 +462,14 @@ beginScreenshotUpload  → { uploadId, chunkSize }
   payload: { mimeType, size, filename? }              // any type/subtype; size = base64 length
 uploadScreenshotChunk  → { received: index }
   payload: { uploadId, index, data: string }          // data ≤ chunkSize base64 chars
-attachmentLimits       → { enabled, uploadLimit }     // Jira's ceiling clamped to the transport ceiling, in bytes
+attachmentLimits       → { enabled, uploadLimit }     // Jira's ceiling clamped to the 10 MiB product ceiling, in bytes
 ```
 
 - Despite the historical name, this pipeline carries **any** file: screenshots and ticket attachments share it. `mimeType` must match `type/subtype`; there is no client-side allowlist — Jira decides what it accepts.
 
 - `filename` is sanitised by `src/shared/filename.js` (no CR/LF, no quotes, no path separators, ≤120 chars) because it is interpolated into a multipart `Content-Disposition` header.
 
-- `CHUNK_SIZE` = 200 KiB of base64 characters (`200 * 1024`); `MAX_CHUNKS` = 72; so `size` must be an integer with `0 < size ≤ 14,745,600` (≈10 MB binary). These live in `src/shared/attachmentLimits.js` (`UPLOAD_CHUNK_SIZE`, `UPLOAD_MAX_CHUNKS`, `MAX_UPLOAD_BYTES` = 11,059,200 bytes). `attachmentLimits` returns **the smaller of Jira's configured `uploadLimit` and `MAX_UPLOAD_BYTES`** (0 when Jira reports none), so the client refuses a file the chunked path could not carry before uploading it rather than after (L-5).
+- `CHUNK_SIZE` = 200 KiB of base64 characters (`200 * 1024`); `MAX_CHUNKS` = 72; so `size` (base64 chars) must be `0 < size ≤ 14,745,600`. All of these live in `src/shared/attachmentLimits.js`: `UPLOAD_CHUNK_SIZE`, `UPLOAD_MAX_CHUNKS`, the derived **transport** cap `TRANSPORT_MAX_UPLOAD_BYTES = 11,059,200` bytes (what the chunked path can physically carry), and the **product** cap `MAX_UPLOAD_BYTES = 10,485,760` (10 MiB — a whole MB so the form's copy is exact). `attachmentLimits` returns **`min(Jira's uploadLimit, MAX_UPLOAD_BYTES)`** (0 when Jira reports none), so the client refuses a file before uploading one the chunked path could not carry (L-5).
 
 - `uploadId` is 32 hex chars, bound to `claims.sub`.
 
@@ -649,7 +649,7 @@ Success:  { canvasName, canvasKey, key, id, projectKey, folder }   // key = seed
 - Issue type is `payload.issueTypeId`, else the project config default, else the first non-subtask type; none → `BAD_REQUEST`.
 - A canvas **registry record** is created from the seed ticket key (`canvas:<key>`). The seed ticket key is the canvas key (D42); the display label is a separate field.
 - `folder` is trimmed and capped at 60 characters; blank means unfiled. The name is stored on `canvas:<key>.folder` and registered in `canvasFolders` (best-effort) so a newly typed folder appears in the dashboard rail immediately. The response echoes the stored `folder` (or `null`).
-- **Field pre-fills (D41)** are validated with `normalizePrefillFields` (≤ 10 rows; value ≤ 2,000 chars; `fieldId` must not be a managed field) → else `BAD_REQUEST`. They are stored in KVS under `canvasAux:<sha256(canvasKey).slice(0,32)>` as `{ version: 2, projectKey, prefillFields }`; an empty list deletes the key, so a recreated canvas never inherits stale values. Storage failure → `INTERNAL`.
+- **Field pre-fills (D41)** are validated with `normalizePrefillFields` (≤ 10 rows; value ≤ 2,000 chars; `fieldId` must not be a managed field) → else `BAD_REQUEST`. They are stored in KVS under `canvasAux:<sha256(canvasKey).slice(0,32)>` as `{ version: 2, prefillFields }`; an empty list deletes the key, so a recreated canvas never inherits stale values. Storage failure → `INTERNAL`.
 - Seed ticket created but metadata write failed → `INTERNAL` (the canvas would be invisible, so it is reported as a failure).
 - Seed ticket created but the canvas **record** write failed → `INTERNAL` ("Canvas seed ticket was created but its record could not be stored.", L-3). A failed write is never reported as a created canvas.
 
@@ -2098,7 +2098,7 @@ buildCompositeToken(inviteToken, installId) → installId ? `${inviteToken}.${in
 ```js
 store := { get(key), set(key, value, options), remove(key), query(prefix) → values[] }
 
-recordPairing({ inviteToken, installId = '', inviteRecord, userAgent = null, now = Date.now() })
+recordPairing({ inviteToken, installId, inviteRecord, userAgent = null, now = Date.now() })   // installId required
   | { ok: true,  pairingId, isNew: true }                       // CAS success, cap passed
   | { ok: true,  pairingId, isNew: false }                      // existing pairing (CAS conflict)
   | { ok: false, code: 'BAD_REQUEST' | 'PAIRING_LIMIT' | 'INTERNAL', message }
@@ -2109,10 +2109,11 @@ countPairingsForInvite(inviteTokenRef) → number    // from the index, includes
 ```
 
 - **CAS:** `set(pairings:<pairingId>, record, { keyPolicy: 'FAIL_IF_EXISTS', ttl })`. Success is a new pairing; a conflict means the pairing already exists and `lastSeenAt` is touched.
+- **Index, or nothing:** after a successful CAS the index row is written. If that write fails, the pairing is removed (`store.remove`) and the call returns `INTERNAL`, so a device can never exist without a row that lists and caps it (L-6). The CAS loser path never writes or removes the index.
 - **Cap:** read from `pairingIndex:<inviteTokenRef>:*`, never from a stored counter. Revoked rows count (monotonic, D24). The count-then-insert window is accepted; the cap may overrun by concurrent pairings at the boundary.
 - **TTL:** pairing and index rows carry `remaining(invite.expiresAt)` seconds, floor 60.
 - **Record:** `{ pairingId, inviteTokenRef, installId, userAgent, state: 'active', firstSeenAt, lastSeenAt, expiresAt }`. `state: 'revoked'` exists but no setter ships in this slice.
-- `pairingId = SHA-256(inviteToken ‖ installId)`; legacy is `installId: ''`.
+- `pairingId = SHA-256(inviteToken ‖ installId)`; `installId` must be 32 lowercase hex (`BAD_REQUEST` otherwise), so a null pairing cannot be created (D113).
 
 ### 12.4 Installer phases and states
 
