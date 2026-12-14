@@ -1490,6 +1490,27 @@ The body is the bundle with `__JIRATACK_SDK_VERSION__` already replaced (D13). C
                checked, unknown, names } → page: spelling-result
 ```
 
+**Addressing and request ids (D112).** The bridge's own traffic is addressed in both directions
+to this document's own origin (`window.location.origin`), not `*`: `api-request`/`api-result`,
+`dict-request`/`dict-result`, and the page's `overlay-state` — the one page-world post that
+carries a credential, because `config` includes the enrolment `token`. Their listeners in
+`transport.js` and `bridge.js` ignore a message whose `event.source` is not this window or whose
+`event.origin` is not this document's origin, so a message queued against the old document
+cannot be read after a navigation and an `api-request` — which carries the `Authorization`
+header — does not land in another origin. Where the origin is opaque (`file:`, a sandboxed
+frame) `*` is the only usable target, the receiver is still this same window, and `event.source`
+is the remaining guard. Request ids are **96 random bits** from `crypto.getRandomValues`
+(`api-<hex>`, `dict-<hex>`), not a timestamp plus a counter, so one caller cannot answer
+another's request by guessing. This is defence in depth, not a boundary: the SDK shares the
+page's world, so a hostile page can read the id off the request it also receives.
+
+Other page-world posts keep `*`: resize, `record-start`/`record-stop`/`record-trace`,
+`capture-tab`, `panel-state-request`, `link-check-request`, `asset-probe-request`,
+`axe-request`, `spelling-request`, `dictionary-download-request`, `projects-request`,
+`carry-overlay` and `open-options`. They
+carry page content or ids, not credentials, and their own result listeners check
+`event.source`; a sweep is a follow-up in D112, not a claim of coverage here.
+
 **Probe authorisation (C-3).** `overlay-state` (open), `link-check-request`, `asset-probe-request` and `projects-request` carry `probeToken` from `window.__jiratackProbeToken`, which the worker writes only into the bridge's ISOLATED world when it starts an overlay. The worker refuses these runtime messages unless the token matches the per-tab session value **and** the overlay is open; a page script cannot mint or read it. Link and asset probes use `credentials: 'omit'`. `jiratack-projects` ignores any page-supplied base URL and calls only the stored config's `jiraBaseUrl`.
 
 **Spelling transport (D51).** A language is registered once, before any text is checked: the page

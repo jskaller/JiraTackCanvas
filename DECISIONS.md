@@ -1853,6 +1853,24 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** CONTRACTS §5.3; SPEC §5.3 step 2; `src/bookmarklet/auth.js`.
 
+### D112 — Same-window bridge messages are origin-addressed, with random ids
+
+**Status:** Resolved (2026-12-14)
+
+**Question:** The bridge between the page world and the isolated world posted with `targetOrigin: '*'` in both directions (`transport.js`, `bridge.js`), and request ids were a timestamp plus a process counter (`api-<base36 time>-<n>`). Two problems: a message queued against the old document can be delivered after a navigation, and `api-request` carries the `Authorization` header; and a guessable id lets another script answer a request it did not make.
+
+**Resolution:** Every post in those two files is addressed to `window.location.origin`. Both listeners require `event.source === window` **and** `event.origin === window.location.origin`, so a message from another window or another origin is ignored. Where the origin is opaque (`file:`, a sandboxed frame) the target falls back to `*` — there is no origin to name, and the receiver is still this same window. Request ids are 96 random bits from `crypto.getRandomValues`, with the counter as the fallback where the CSPRNG is absent.
+
+**What this does not do:** it does not make the bridge hostile-page-proof. The SDK runs in the page's world by requirement, so page scripts receive the `api-request` message and can read its `requestId`; randomising ids removes guessing and cross-request confusion, not observation. The confidentiality of the JWT against the page is unchanged (the page already holds it in `sessionStorage`, D11/D22).
+
+**Scope:** the finding names `transport.js` and `bridge.js`, which carry credentials and results, and those are converted in full. The one page-world post that also carries a credential — `overlay-state`, whose `config` includes the enrolment `token` — is converted in the same way (`postToSelf`, D112). The remaining same-window posts (`resize`, `record-start`/`record-stop`/`record-trace`, `capture-tab`, `panel-state-request`, `link-check-request`, `asset-probe-request`, `axe-request`, `spelling-request`, `dictionary-download-request`, `projects-request`, `carry-overlay`, `open-options`) keep `*`; they carry page content or ids rather than credentials, and their result listeners check `event.source`. Convert them when a security pass touches those modules — as a follow-up, not a claim of coverage.
+
+**Opaque origins:** on a `file:` or sandboxed document the target falls back to `*`, so the post-navigation guarantee is `event.source` alone there. The extension reaches those documents only with the user's file-access toggle and the bookmarklet does not run on them, so this is a documented edge rather than a hole in the normal path.
+
+**Rejected alternatives:** keeping `*` and relying on `event.source` alone (source is `window` for both the page's own scripts and the SDK, and says nothing about the document that will receive a queued message); an allow-list of origins (the bookmarklet runs on arbitrary sites by design); a per-session shared secret between the two worlds (the page can read any value the SDK can read, so it would be theatre).
+
+**Applies to:** CONTRACTS §5.1b bridge message shapes; `src/bookmarklet/transport.js`, `src/bookmarklet/index.js` (`overlay-state`), `src/extension/bridge.js`.
+
 ## How to update this file
 
 When a decision is resolved:

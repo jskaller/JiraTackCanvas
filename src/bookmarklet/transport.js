@@ -12,6 +12,54 @@ const pending = new Map();
 let sequence = 0;
 let listening = false;
 
+/**
+ * Same-window messages are addressed to this document's origin rather than `*`.
+ * A message queued against the old document can be delivered after a navigation,
+ * and an `api-request` carries the Authorization header. An opaque origin
+ * (`file:`, a sandboxed frame) cannot be named as a target, and the receiver is
+ * still this window, so `*` is the only option there (D112).
+ */
+function targetOrigin() {
+  try {
+    const origin = window.location && window.location.origin;
+    return origin && origin !== 'null' ? origin : '*';
+  } catch (e) {
+    return '*';
+  }
+}
+
+/** A message from another window or another origin is not ours. */
+function isSelfMessage(event) {
+  if (event.source !== window) return false;
+  try {
+    return event.origin === window.location.origin;
+  } catch (e) {
+    return false;
+  }
+}
+
+export function postToSelf(message) {
+  window.postMessage(message, targetOrigin());
+}
+
+/**
+ * 96 random bits from the platform CSPRNG. The id names one in-flight request, so
+ * a guessable id (a timestamp and a counter) lets another script answer it. This
+ * is defence in depth, not a boundary: the bookmarklet shares the page's world,
+ * so a hostile page can read the id off the request it also receives (D112).
+ */
+function requestIdFor(prefix) {
+  try {
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    let hex = '';
+    for (let i = 0; i < bytes.length; i += 1) hex += bytes[i].toString(16).padStart(2, '0');
+    return `${prefix}-${hex}`;
+  } catch (e) {
+    sequence += 1;
+    return `${prefix}-${Date.now().toString(36)}-${sequence.toString(36)}`;
+  }
+}
+
 function makeResponse(data) {
   return {
     ok: data.ok === true,
@@ -28,7 +76,7 @@ function ensureListener() {
   if (listening || typeof window === 'undefined') return;
   listening = true;
   window.addEventListener('message', (event) => {
-    if (event.source !== window) return;
+    if (!isSelfMessage(event)) return;
     const data = event.data;
     if (!data || data.source !== 'jiratack' || data.type !== 'api-result') return;
     const entry = pending.get(data.requestId);
@@ -69,8 +117,7 @@ function bridgePost(apiUrl, payload, headers, action) {
   const actionName = (payload && payload.action) || action || 'request';
   const timeoutMs = bridgeTimeoutFor(actionName);
   return new Promise((resolve, reject) => {
-    sequence += 1;
-    const requestId = `api-${Date.now().toString(36)}-${sequence.toString(36)}`;
+    const requestId = requestIdFor('api');
     const timer = window.setTimeout(() => {
       pending.delete(requestId);
       // Name the action and the budget: "could not reach" alone gave no clue
@@ -83,14 +130,14 @@ function bridgePost(apiUrl, payload, headers, action) {
       reject(error);
     }, timeoutMs);
     pending.set(requestId, { resolve, reject, timer });
-    window.postMessage({
+    postToSelf({
       source: 'jiratack',
       type: 'api-request',
       requestId,
       apiUrl,
       payload,
       headers: headers || {},
-    }, '*');
+    });
   });
 }
 
@@ -101,7 +148,7 @@ function ensureDictListener() {
   if (dictListening || typeof window === 'undefined') return;
   dictListening = true;
   window.addEventListener('message', (event) => {
-    if (event.source !== window) return;
+    if (!isSelfMessage(event)) return;
     const data = event.data;
     if (!data || data.source !== 'jiratack' || data.type !== 'dict-result') return;
     const entry = dictPending.get(data.requestId);
@@ -127,8 +174,7 @@ function ensureDictListener() {
 function bridgeDictRequest(apiUrl, dict, headers, timeoutMs) {
   ensureDictListener();
   return new Promise((resolve, reject) => {
-    sequence += 1;
-    const requestId = `dict-${Date.now().toString(36)}-${sequence.toString(36)}`;
+    const requestId = requestIdFor('dict');
     const timer = window.setTimeout(() => {
       dictPending.delete(requestId);
       const error = new Error(`JiraTack could not reach ${apiUrl} through the extension bridge.`);
@@ -136,7 +182,7 @@ function bridgeDictRequest(apiUrl, dict, headers, timeoutMs) {
       reject(error);
     }, typeof timeoutMs === 'number' ? timeoutMs : 20000);
     dictPending.set(requestId, { resolve, reject, timer });
-    window.postMessage({
+    postToSelf({
       source: 'jiratack',
       type: 'dict-request',
       requestId,
@@ -146,7 +192,7 @@ function bridgeDictRequest(apiUrl, dict, headers, timeoutMs) {
       version: dict.version,
       payload: { action: dict.action, payload: dict.actionPayload },
       headers: headers || {},
-    }, '*');
+    });
   });
 }
 

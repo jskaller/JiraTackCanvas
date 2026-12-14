@@ -1,4 +1,5 @@
 import { exchangeSession, clearSession } from './auth.js';
+import { postToSelf } from './transport.js';
 import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, getQaDictionaries, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { showCaptureInterstitial } from './captureInterstitial.js';
@@ -2706,7 +2707,11 @@ function notifyOverlayState(open) {
           : null))
       : null;
     const selectedCanvasName = selectedCanvas && current ? (current.canvasName || null) : null;
-    window.postMessage({
+    // This is the one page-world post that carries a credential: `config`
+    // includes the enrolment token. Address it to this document's origin so a
+    // message queued against this document cannot be delivered to another one
+    // after a navigation (D112).
+    postToSelf({
       source: 'jiratack',
       type: 'overlay-state',
       open: Boolean(open),
@@ -2715,7 +2720,7 @@ function notifyOverlayState(open) {
       config: open ? window.__jiratackConfig || null : null,
       selectedCanvas,
       selectedCanvasName,
-    }, '*');
+    });
   } catch (e) {
     // No bridge (the bookmarklet path); nothing to remember.
   }

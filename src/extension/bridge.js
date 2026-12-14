@@ -6,8 +6,36 @@
  * a request is posted across and relayed here. Payloads are validated on both
  * sides; recording is limited to start/stop and a known request id.
  */
+/**
+ * Same-window messages are addressed to this document's origin, not `*`: a
+ * message queued against the old document can be delivered after a navigation.
+ * An opaque origin (file:, a sandboxed frame) cannot be named as a target and the
+ * receiver is still this window, so `*` is the only option there (D112).
+ */
+function bridgeTargetOrigin() {
+  try {
+    var origin = window.location && window.location.origin;
+    return origin && origin !== 'null' ? origin : '*';
+  } catch (e) {
+    return '*';
+  }
+}
+
+function postToPage(message) {
+  window.postMessage(message, bridgeTargetOrigin());
+}
+
+function isSelfMessage(event) {
+  if (event.source !== window) return false;
+  try {
+    return event.origin === window.location.origin;
+  } catch (e) {
+    return false;
+  }
+}
+
 window.addEventListener('message', function (event) {
-  if (event.source !== window) return;
+  if (!isSelfMessage(event)) return;
   var data = event.data;
   if (!data || data.source !== 'jiratack') return;
 
@@ -136,20 +164,20 @@ window.addEventListener('message', function (event) {
         probeToken: window.__jiratackProbeToken || '',
       }, function (response) {
         void chrome.runtime.lastError;
-        window.postMessage({
+        postToPage({
           source: 'jiratack',
           type: 'projects-result',
           requestId: data.requestId,
           result: response || { ok: false, reason: 'The extension did not answer.' },
-        }, '*');
+        });
       });
     } catch (e) {
-      window.postMessage({
+      postToPage({
         source: 'jiratack',
         type: 'projects-result',
         requestId: data.requestId,
         result: { ok: false, reason: 'The extension was reloaded.' },
-      }, '*');
+      });
     }
     return;
   }
@@ -172,20 +200,20 @@ window.addEventListener('message', function (event) {
         pageCap: Number(data.pageCap) || 20,
       }, function (response) {
         void chrome.runtime.lastError;
-        window.postMessage({
+        postToPage({
           source: 'jiratack',
           type: 'link-check-result',
           requestId: data.requestId,
           result: response || { ok: false, error: 'The extension did not answer.' },
-        }, '*');
+        });
       });
     } catch (e) {
-      window.postMessage({
+      postToPage({
         source: 'jiratack',
         type: 'link-check-result',
         requestId: data.requestId,
         result: { ok: false, error: 'The extension was reloaded.' },
-      }, '*');
+      });
     }
     return;
   }
@@ -197,20 +225,20 @@ window.addEventListener('message', function (event) {
     try {
       chrome.runtime.sendMessage({ type: 'jiratack-axe-run' }, function (response) {
         void chrome.runtime.lastError;
-        window.postMessage({
+        postToPage({
           source: 'jiratack',
           type: 'axe-result',
           requestId: data.requestId,
           result: response || { ok: false, error: 'The extension did not answer.' },
-        }, '*');
+        });
       });
     } catch (e) {
-      window.postMessage({
+      postToPage({
         source: 'jiratack',
         type: 'axe-result',
         requestId: data.requestId,
         result: { ok: false, error: 'The extension was reloaded.' },
-      }, '*');
+      });
     }
     return;
   }
@@ -230,20 +258,20 @@ window.addEventListener('message', function (event) {
         language: typeof data.language === 'string' ? data.language.slice(0, 40) : 'en',
       }, function (response) {
         void chrome.runtime.lastError;
-        window.postMessage({
+        postToPage({
           source: 'jiratack',
           type: 'spelling-result',
           requestId: data.requestId,
           result: response || { ok: false, error: 'The extension did not answer.' },
-        }, '*');
+        });
       });
     } catch (e) {
-      window.postMessage({
+      postToPage({
         source: 'jiratack',
         type: 'spelling-result',
         requestId: data.requestId,
         result: { ok: false, error: 'The extension was reloaded.' },
-      }, '*');
+      });
     }
     return;
   }
@@ -265,20 +293,20 @@ window.addEventListener('message', function (event) {
         dicSha256: typeof data.dicSha256 === 'string' ? data.dicSha256.slice(0, 64) : '',
       }, function (response) {
         void chrome.runtime.lastError;
-        window.postMessage({
+        postToPage({
           source: 'jiratack',
           type: 'dictionary-download-result',
           requestId: data.requestId,
           result: response || { ok: false, error: 'The extension did not answer.' },
-        }, '*');
+        });
       });
     } catch (e) {
-      window.postMessage({
+      postToPage({
         source: 'jiratack',
         type: 'dictionary-download-result',
         requestId: data.requestId,
         result: { ok: false, error: 'The extension was reloaded.' },
-      }, '*');
+      });
     }
     return;
   }
@@ -295,20 +323,20 @@ window.addEventListener('message', function (event) {
         urls: data.urls,
       }, function (response) {
         void chrome.runtime.lastError;
-        window.postMessage({
+        postToPage({
           source: 'jiratack',
           type: 'asset-probe-result',
           requestId: data.requestId,
           result: response || { ok: false, error: 'The extension did not answer.' },
-        }, '*');
+        });
       });
     } catch (e) {
-      window.postMessage({
+      postToPage({
         source: 'jiratack',
         type: 'asset-probe-result',
         requestId: data.requestId,
         result: { ok: false, error: 'The extension was reloaded.' },
-      }, '*');
+      });
     }
     return;
   }
@@ -364,20 +392,20 @@ window.addEventListener('message', function (event) {
         value: operation === 'set' ? data.value || null : null,
       }, function (response) {
         void chrome.runtime.lastError;
-        window.postMessage({
+        postToPage({
           source: 'jiratack',
           type: 'panel-state-result',
           requestId: data.requestId,
           value: response && response.ok ? response.value : null,
-        }, '*');
+        });
       });
     } catch (e) {
-      window.postMessage({
+      postToPage({
         source: 'jiratack',
         type: 'panel-state-result',
         requestId: data.requestId,
         value: null,
-      }, '*');
+      });
     }
     return;
   }
@@ -404,7 +432,7 @@ window.addEventListener('message', function (event) {
 chrome.runtime.onMessage.addListener(function (message) {
   if (!message || typeof message.type !== 'string') return;
   if (message.type === 'jiratack-api-result') {
-    window.postMessage({
+    postToPage({
       source: 'jiratack',
       type: 'api-result',
       requestId: message.requestId,
@@ -414,11 +442,11 @@ chrome.runtime.onMessage.addListener(function (message) {
       text: message.text,
       contentType: message.contentType,
       error: message.error,
-    }, '*');
+    });
     return;
   }
   if (message.type === 'jiratack-dict-result') {
-    window.postMessage({
+    postToPage({
       source: 'jiratack',
       type: 'dict-result',
       requestId: message.requestId,
@@ -426,22 +454,22 @@ chrome.runtime.onMessage.addListener(function (message) {
       data: message.data,
       cached: message.cached === true,
       error: message.error,
-    }, '*');
+    });
     return;
   }
   if (message.type === 'jiratack-resize-result') {
-    window.postMessage({
+    postToPage({
       source: 'jiratack',
       type: 'resize-result',
       ok: message.ok === true,
       width: message.width,
       message: message.message,
-    }, '*');
+    });
     return;
   }
   if (message.type.indexOf('jiratack-record-') !== 0
     && message.type !== 'jiratack-capture-tab-result') return;
-  window.postMessage({
+  postToPage({
     source: 'jiratack',
     type: message.type,
     requestId: message.requestId,
@@ -451,7 +479,7 @@ chrome.runtime.onMessage.addListener(function (message) {
     data: message.data,
     trace: message.trace,
     message: message.message,
-  }, '*');
+  });
 });
 
 // The worker probes this before injecting the SDK. An overlay without a bridge
