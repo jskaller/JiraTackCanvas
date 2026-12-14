@@ -4998,18 +4998,20 @@ async function main() {
         //
         // The MB line comes from the fixture's `attachmentLimits` answer, so
         // wait for it: the order of the two sentences is then a fact, not a
-        // race with the prefetch.
+        // race with the prefetch. L-5: the ceiling is the smaller of Jira's
+        // limit and the transport ceiling, so the copy no longer credits Jira
+        // for the per-file number.
         const noteLimits = await waitFor(() => page.evaluate(`(() => {
           const note = document.querySelector('.jiratack-evidence-list > .jiratack-form-hint');
           const text = note ? note.textContent : '';
-          return /MB per file, as set by Jira/.test(text) ? JSON.stringify({ text }) : null;
+          return /Up to \\d+ MB per file\./.test(text) ? JSON.stringify({ text }) : null;
         })()`), { timeout: 8000 });
         const noteState = noteLimits ? JSON.parse(noteLimits) : null;
         record(
-          'form: the note names the ceiling before Jira per-file MB',
+          'form: the note names the per-file ceiling after the recording note',
           Boolean(noteState)
             && noteState.text.indexOf('including a recording') >= 0
-            && noteState.text.indexOf('MB per file, as set by Jira')
+            && noteState.text.indexOf('MB per file')
               > noteState.text.indexOf('including a recording'),
           JSON.stringify(noteState),
         );

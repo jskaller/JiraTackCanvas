@@ -396,13 +396,10 @@ export async function createIssue(payload, claims) {
   Object.keys(prefillValues).forEach((fieldId) => {
     fields[fieldId] = prefillValues[fieldId];
   });
-  if (!isGuest) {
-    fields.reporter = { accountId: claims.sub };
-  } else {
-    // P-03: the delegator is credited as reporter. If Jira refuses (issuer
-    // deactivated or not assignable), the create is retried without it below.
-    fields.reporter = { accountId: claims.sub };
-  }
+  // P-03: the delegator is credited as reporter, guest or not. If Jira refuses
+  // (issuer deactivated or not assignable), the create is retried without it
+  // below.
+  fields.reporter = { accountId: claims.sub };
   if (payload.priorityId) {
     fields.priority = { id: payload.priorityId };
   }

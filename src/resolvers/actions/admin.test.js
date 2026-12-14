@@ -19,6 +19,7 @@ import {
   deleteCanvas,
   generateUserToken,
   getCanvasConfig,
+  listAvailableTextFields,
   renameCanvas,
   setCanvasQaLanguage,
   setQaInstalledLanguages,
@@ -516,4 +517,22 @@ test('rename and archive patch the cached summary instead of dropping it', async
   assert.equal(archived.ok, true);
   cached = readKvs(cacheKey);
   assert.equal(cached.canvases[0].archived, true);
+});
+
+// L-1 / D113: the per-project `projects[key].textFields` union from the first
+// D41 cut is no longer read. Only `installationConfig.textFields` is the
+// catalogue, so a config carrying only the legacy per-project shape answers [].
+test('listAvailableTextFields ignores per-project textFields (L-1)', async () => {
+  seedKvs({
+    installationConfig: {
+      projects: {
+        TEST: { textFields: [{ id: 'customfield_1', name: 'Figma link' }] },
+      },
+    },
+  });
+
+  const result = await listAvailableTextFields(ADMIN_CONTEXT);
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.fields, []);
 });

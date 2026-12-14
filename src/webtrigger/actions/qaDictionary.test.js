@@ -92,3 +92,23 @@ test('adding nothing is a bad request, not an empty word', async () => {
   const result = await qaDictionary({ op: 'add', word: '   ' }, reviewer());
   assert.equal(result.error.code, 'BAD_REQUEST');
 });
+
+// D114 (L-8): installation-level QA reads are not canvas-scoped by design. The
+// Custom Terms list is installation-wide, so a get without a canvasId succeeds
+// for any permitted seat holder. A read that names a canvas is access-checked;
+// a claim that cannot reach that canvas is refused. This is intentional (D114),
+// not an oversight.
+test('D114 characterisation: a dictionary read without a canvas succeeds; an inaccessible canvas is refused (L-8)', async () => {
+  const withoutCanvas = await qaDictionary({ op: 'get' }, reviewer());
+
+  assert.equal(withoutCanvas.ok, true, JSON.stringify(withoutCanvas));
+  assert.equal(withoutCanvas.data.enabled, true);
+  assert.deepEqual(withoutCanvas.data.words, []);
+
+  const refused = await qaDictionary(
+    { op: 'get', canvasId: 'KAN-9' },
+    reviewer({ scope: 'guest_create', permittedCanvasKeys: ['KAN-1'] }),
+  );
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error.code, 'INSUFFICIENT_SCOPE');
+});

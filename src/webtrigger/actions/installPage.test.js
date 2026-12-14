@@ -1,9 +1,10 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs, seedKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetKvs, seedKvs, setKvsGetFailure } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { handler } from '../install.js';
+import { captureConsoleError } from '../../../scripts/test-support/internalErrorHelpers.mjs';
 
 const TOKEN = 'a'.repeat(64);
 const INSTALL_ID = 'b'.repeat(32);
@@ -122,4 +123,51 @@ test('a config apiUrl escapes all five script hazards inside the inline-script J
   for (const [, content] of scriptBlocks) {
     assert.ok(!content.includes(LSEP) && !content.includes(PSEP), 'no raw U+2028/U+2029 inside a <script> element');
   }
+});
+
+// L-1 / D113: `mintedAfterCutover` was deleted from every invitation record and
+// the expired page always says 90 days. A record with no flag (as every record
+// now is) must still show the complete sentence; HEAD rendered "Invites expire."
+// when the flag was absent.
+test('an expired invite with no mintedAfterCutover says after 90 days (L-1)', async () => {
+  const invite = {
+    revoked: false,
+    state: 'active',
+    linkExpiresAt: Date.now() - 1000,
+  };
+  assert.equal('mintedAfterCutover' in invite, false, 'fixture really has no flag');
+  seedKvs({ [`canvasTokens:${TOKEN}`]: invite });
+
+  const res = await handler({ queryParameters: { token: TOKEN, installId: INSTALL_ID } });
+
+  assert.equal(res.statusCode, 200);
+  assert.match(res.body, /Invites expire after 90 days\./);
+});
+
+// L-7: a KVS read failure used to reject out of the handler and become a bare
+// platform 500. The handler now catches it, logs, and renders an actionable page.
+test('a KVS read failure renders a handled 500 page instead of rejecting (L-7)', async () => {
+  seedKvs({
+    [`canvasTokens:${TOKEN}`]: {
+      revoked: false,
+      state: 'active',
+      linkExpiresAt: Date.now() + 60000,
+    },
+  });
+  setKvsGetFailure(['canvasTokens:']);
+
+  const cap = captureConsoleError();
+  let res;
+  try {
+    await assert.doesNotReject(async () => {
+      res = await handler({ queryParameters: { token: TOKEN, installId: INSTALL_ID } });
+    });
+  } finally {
+    cap.restore();
+  }
+
+  assert.equal(res.statusCode, 500);
+  assert.match(res.body, /could not load this link/i);
+  assert.ok(cap.calls.some((args) => String(args[0]).startsWith('[JiraTack] Installer page failed:')),
+    'the raw failure is logged server-side');
 });

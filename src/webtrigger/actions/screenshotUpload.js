@@ -9,8 +9,8 @@ import { consumeUploadStart } from '../../lib/uploadQuota.js';
  * base64 chunks (each comfortably under the 240 KiB KVS value limit and the
  * web-trigger body limit), then createIssue receives only `screenshotUploadId`.
  */
-export const CHUNK_SIZE = 200 * 1024; // base64 chars per chunk (~150 KiB raw)
-export const MAX_CHUNKS = 72;         // ≈14 MiB base64 ≈ 10 MiB binary; Jira's own limit decides
+import { UPLOAD_CHUNK_SIZE as CHUNK_SIZE, UPLOAD_MAX_CHUNKS as MAX_CHUNKS } from '../../shared/attachmentLimits.js';
+
 const TTL_SECONDS = 15 * 60;
 
 function manifestKey(id) {
@@ -118,6 +118,10 @@ export async function readScreenshotUpload(uploadId, claims) {
     Array.from({ length: manifest.chunks }, (_, i) => kvsGet(chunkKey(uploadId, i))),
   );
   if (parts.some((part) => typeof part !== 'string' || part.length === 0)) {
+    // The upload will never be readable; drop the chunks now instead of leaving
+    // them to the TTL (L-4). The manifest is always present here, so the count
+    // is known.
+    await deleteScreenshotUpload(uploadId, manifest.chunks);
     return { ok: false, error: errorResult('VALIDATION_ERROR', 'Screenshot upload is incomplete.') };
   }
 

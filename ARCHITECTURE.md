@@ -222,7 +222,7 @@ Admin status is resolved at issuance and frozen in the token. A demotion takes e
 | Key | Contents | TTL |
 | --- | --- | --- |
 | `installationConfig` | `viewPermissionMode`, `projects`, `deletedCanvasKeys`, `qaInstalledLanguages` (codes only), `configVersion`, `updatedAt`, `schemaVersion` — archive state lives on the canvas record | none |
-| `canvasTokens:<token>` | Canvas records (`canvasKey`, `canvasName` label, `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt`) and guest invite records (`issuer`, `permittedCanvasKeys`, `canvasAccess`, `mintedAfterCutover`) | 30 d / 90 d |
+| `canvasTokens:<token>` | Canvas records (`canvasKey`, `canvasName` label, `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt`) and guest invite records (`issuer`, `permittedCanvasKeys`, `canvasAccess`) | 30 d / 90 d |
 | `userTokens:<token>` | `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt` | 90 d |
 | `guestCodeHashes:<sha256>` | `inviteToken`, `installationId`, `expiresAt` — the hash of a typed guest code (D46) | 90 d |
 | `extensionLoginCodes:<code>` | One-time extension sign-in code: `accountId`, `installationId`, `isAdmin`, `permittedProjectsJson`, `expiresAt` (D46) | 2 min (120 s, D108) |

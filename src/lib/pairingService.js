@@ -14,7 +14,7 @@ import {
  * behaviour is testable under node --test. Production wiring lives in
  * credentials.js.
  *
- * store shape: { get(key), set(key, value, options), query(prefix) → values[] }
+ * store shape: { get(key), set(key, value, options), remove(key), query(prefix) → values[] }
  */
 export function createPairingService(store) {
   async function getPairing(pairingId) {
@@ -91,10 +91,23 @@ export function createPairingService(store) {
       return { ok: true, pairingId, isNew: false };
     }
 
-    await store.set(
-      pairingIndexKey(ref, pairingId),
-      { pairingId, installId: installId || '', firstSeenAt: now },
-    );
+    // The index is what lists and caps this invite's pairings, so a pairing
+    // without one is a device nobody can see or revoke (L-6). If the index
+    // write fails, take the pairing back out rather than leave it unindexed.
+    try {
+      await store.set(
+        pairingIndexKey(ref, pairingId),
+        { pairingId, installId: installId || '', firstSeenAt: now },
+      );
+    } catch (e) {
+      console.error('[JiraTack] Pairing index write failed:', e && e.message ? e.message : e);
+      try {
+        await store.remove(pairingKey(pairingId));
+      } catch (e2) {
+        console.error('[JiraTack] Pairing rollback failed:', e2 && e2.message ? e2.message : e2);
+      }
+      return { ok: false, code: 'INTERNAL', message: 'Could not record this device.' };
+    }
 
     return { ok: true, pairingId, isNew: true };
   }

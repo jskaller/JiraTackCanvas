@@ -743,22 +743,9 @@ export async function listAvailableTextFields(context) {
 
   try {
     const config = await getInstallationConfig();
-    let fields = Array.isArray(config.textFields) ? config.textFields : [];
-
-    // Migration: the first cut stored the catalogue per project. Use the union
-    // until the admin saves the global list.
-    if (fields.length === 0) {
-      const seen = new Map();
-      Object.values(config.projects || {}).forEach((project) => {
-        if (!project || !Array.isArray(project.textFields)) return;
-        project.textFields.forEach((field) => {
-          if (field && field.id && field.name && !seen.has(field.id)) {
-            seen.set(field.id, { id: field.id, name: field.name });
-          }
-        });
-      });
-      fields = Array.from(seen.values());
-    }
+    // The catalogue is installation-level (D41). The first cut kept one per
+    // project; nothing writes that shape any more, so it is not read.
+    const fields = Array.isArray(config.textFields) ? config.textFields : [];
 
     return { ok: true, data: { fields } };
   } catch (e) {

@@ -148,3 +148,12 @@ test('a failed revoke after a successful create is reported as a non-fatal warni
   assert.equal(newRecord.revoked, false);
   assert.equal(newRecord.state, 'active');
 });
+
+// L-1 / D113: every invite is minted after the cutover, so the display flag is
+// gone from the record (it only chose between two expiry sentences).
+test('a new invite record carries no mintedAfterCutover field (L-1)', async () => {
+  const invite = await createInvite(BASE);
+
+  assert.equal('mintedAfterCutover' in invite.record, false);
+  assert.equal('mintedAfterCutover' in readKvs(`canvasTokens:${invite.token}`), false);
+});

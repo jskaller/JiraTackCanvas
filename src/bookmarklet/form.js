@@ -541,7 +541,7 @@ export function renderTicketForm(container, options) {
   function renderAttachmentNote() {
     const parts = [`Up to ${MAX_ATTACHMENTS_PER_TICKET} files per ticket, including a recording.`];
     if (attachmentLimit > 0) {
-      parts.push(`Up to ${Math.round(attachmentLimit / (1024 * 1024))} MB per file, as set by Jira.`);
+      parts.push(`Up to ${Math.round(attachmentLimit / (1024 * 1024))} MB per file.`);
     }
     attachmentNote.textContent = parts.join(' ');
 
@@ -1489,12 +1489,12 @@ export function renderTicketForm(container, options) {
     if (attachmentLimit) {
       const mb = Math.round(attachmentLimit / (1024 * 1024));
       for (const file of files) {
-        if (file.size > attachmentLimit) return `${file.name} is larger than Jira allows (${mb} MB).`;
+        if (file.size > attachmentLimit) return `${file.name} is larger than allowed (${mb} MB).`;
       }
       const bytes = recordingDataUrl
         ? Math.round((recordingDataUrl.length * 3) / 4)
         : (recordingBlob ? recordingBlob.size : 0);
-      if (bytes > attachmentLimit) return `The recording is larger than Jira allows (${mb} MB).`;
+      if (bytes > attachmentLimit) return `The recording is larger than allowed (${mb} MB).`;
     }
     return null;
   }

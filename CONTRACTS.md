@@ -251,9 +251,9 @@ Guest:    … + { issuer, guestId, permittedCanvasKeys, canvasAccess, pairingId,
                 guestName, guestEmail, issuerName, issuerEmail }
 ```
 
-`payload.canvasToken` carries one of: a personal token, a guest invite (bare, legacy), a composite guest token (`inviteToken.installId`), or a canvas token. Lookup order: `userTokens:<raw>`, then the invite branch (parse composite → invite lookup → pairing), then `canvasTokens:<raw>`.
+`payload.canvasToken` carries one of: a personal token, a composite guest token (`inviteToken.installId`), or a canvas token. Lookup order: `userTokens:<raw>`, then the invite branch (parse composite → invite lookup → pairing), then `canvasTokens:<raw>`. A bare token that resolves to a guest invite is refused (`TOKEN_INVALID`, "Open this invitation from the installer link…"), because pairing it would use an empty `installId` — one pairing shared by every device and revocable only as a set (D113).
 
-- **Composite token** — `inviteToken.installId`, where installId is 32 lowercase hex. Empty installId emits the bare invite (no trailing dot). A composite with a malformed suffix falls through to the canvas-token branch. No SDK change: the field name and shape are unchanged.
+- **Composite token** — `inviteToken.installId`, where installId is 32 lowercase hex. Guest invites are only usable in this form; a malformed or absent suffix is refused by the invite branch (canvas tokens are unaffected). No SDK change: the field name and shape are unchanged.
 - **Pairing** — resolved or created per `(inviteToken, installId)` with a CAS insert; capped at 10 per invite, counted from `pairingIndex:<inviteTokenRef>:*` (includes revoked rows). Exceeding it returns `PAIRING_LIMIT`.
 - The session JWT carries `pairingId` and loses `credentialId`/`bindingId`; `bindingId` is per ticket, derived at creation.
 - A guest invite presented as a plain canvas token in the non-invite branch is refused: invites must pair.
@@ -308,12 +308,12 @@ Success:  { token, installId, scope: "guest_create", guestName, guestEmail,
 ```
 
 - `code` is normalised first (`JT-4F9K-2XQ7`, `jt4f9k2xq7` and `4F9K2XQ7` are the same code), then hashed. Malformed or unknown → `TOKEN_INVALID`.
-- `installId` is 32 lowercase hex or omitted (legacy/bare invite). The device is paired exactly as in §3.1, so the 10-device cap and revocation semantics are shared.
+- `installId` is required and 32 lowercase hex; a missing or malformed value → `BAD_REQUEST`. A bare invite cannot be minted, because a downstream consumer (the installer page, the SDK exchange) refuses it (D113). The device is paired exactly as in §3.1, so the 10-device cap and revocation semantics are shared.
 - **`token` is the composite invite token** (`inviteToken.installId`). Everything downstream — session claims, pairing, revocation, the SDK exchange — is unchanged; the short code is only the way in.
 - The invitation is re-read on every exchange, so revoke and pause take effect immediately even while the index row survives.
 - Failed lookups increment one bounded per-installation hourly counter; above 1,000 the exchange refuses for the rest of the hour.
 
-Errors: `TOKEN_INVALID`, `TOKEN_EXPIRED`, `PAIRING_LIMIT`, `INTERNAL`.
+Errors: `BAD_REQUEST`, `TOKEN_INVALID`, `TOKEN_EXPIRED`, `PAIRING_LIMIT`, `INTERNAL`.
 
 `permittedProjects` is returned for display only. The client must not treat it as an access check; the server filters results before returning them.
 
@@ -462,14 +462,14 @@ beginScreenshotUpload  → { uploadId, chunkSize }
   payload: { mimeType, size, filename? }              // any type/subtype; size = base64 length
 uploadScreenshotChunk  → { received: index }
   payload: { uploadId, index, data: string }          // data ≤ chunkSize base64 chars
-attachmentLimits       → { enabled, uploadLimit }     // Jira's own ceiling, in bytes
+attachmentLimits       → { enabled, uploadLimit }     // Jira's ceiling clamped to the transport ceiling, in bytes
 ```
 
 - Despite the historical name, this pipeline carries **any** file: screenshots and ticket attachments share it. `mimeType` must match `type/subtype`; there is no client-side allowlist — Jira decides what it accepts.
 
 - `filename` is sanitised by `src/shared/filename.js` (no CR/LF, no quotes, no path separators, ≤120 chars) because it is interpolated into a multipart `Content-Disposition` header.
 
-- `CHUNK_SIZE` = 200 KiB of base64 characters (`200 * 1024`); `MAX_CHUNKS` = 72; so `size` must be an integer with `0 < size ≤ 14,745,600` (≈10 MB binary). This is a transport ceiling, not a product limit: `attachmentLimits` reports Jira's configured `uploadLimit`, and the client refuses oversized files before uploading.
+- `CHUNK_SIZE` = 200 KiB of base64 characters (`200 * 1024`); `MAX_CHUNKS` = 72; so `size` must be an integer with `0 < size ≤ 14,745,600` (≈10 MB binary). These live in `src/shared/attachmentLimits.js` (`UPLOAD_CHUNK_SIZE`, `UPLOAD_MAX_CHUNKS`, `MAX_UPLOAD_BYTES` = 11,059,200 bytes). `attachmentLimits` returns **the smaller of Jira's configured `uploadLimit` and `MAX_UPLOAD_BYTES`** (0 when Jira reports none), so the client refuses a file the chunked path could not carry before uploading it rather than after (L-5).
 
 - `uploadId` is 32 hex chars, bound to `claims.sub`.
 
@@ -478,7 +478,7 @@ attachmentLimits       → { enabled, uploadLimit }     // Jira's own ceiling, i
 - Another session's upload reports `NOT_FOUND`, not `FORBIDDEN`; existence is not disclosed.
 
 - **Upload starts are throttled** (D103): a fixed 60-second window allows 60 `beginScreenshotUpload` calls per identity (`claims.guestId || claims.sub`). Exceeding it → `RATE_LIMITED` with `details: { retryAfterSec }` (1–60) and the copy `Too many uploads. Wait about N seconds, then try again.` Forge storage is already scoped to the installation, so the installation is not part of the key (its ARI contains `/`, which KVS rejects); the identity is scrubbed to the KVS key class for the same reason. The counter is best-effort: a KVS read failure fails open, and the read-modify-write can lose a count under two simultaneous starts. Validation runs first, so a malformed request does not spend quota.
-- **Chunks assemble concurrently** (D103): `readScreenshotUpload` reads all `manifest.chunks` (≤72) in one `Promise.all`, preserving index order; a missing or empty chunk is still `VALIDATION_ERROR` "incomplete".
+- **Chunks assemble concurrently** (D103): `readScreenshotUpload` reads all `manifest.chunks` (≤72) in one `Promise.all`, preserving index order; a missing or empty chunk is `VALIDATION_ERROR` "incomplete", and the unreadable upload's manifest and chunks are deleted at once rather than left to the TTL (L-4).
 - Errors: `BAD_REQUEST` (invalid id/index), `VALIDATION_ERROR` (chunk empty or oversized), `NOT_FOUND` (missing, expired, or wrong owner), `RATE_LIMITED` (quota window exhausted).
 
 - No request carries the whole image, so the ~5 MiB web-trigger body limit is never approached; the KVS 240 KiB per-value limit is why chunks are capped as they are.
@@ -651,6 +651,7 @@ Success:  { canvasName, canvasKey, key, id, projectKey, folder }   // key = seed
 - `folder` is trimmed and capped at 60 characters; blank means unfiled. The name is stored on `canvas:<key>.folder` and registered in `canvasFolders` (best-effort) so a newly typed folder appears in the dashboard rail immediately. The response echoes the stored `folder` (or `null`).
 - **Field pre-fills (D41)** are validated with `normalizePrefillFields` (≤ 10 rows; value ≤ 2,000 chars; `fieldId` must not be a managed field) → else `BAD_REQUEST`. They are stored in KVS under `canvasAux:<sha256(canvasKey).slice(0,32)>` as `{ version: 2, projectKey, prefillFields }`; an empty list deletes the key, so a recreated canvas never inherits stale values. Storage failure → `INTERNAL`.
 - Seed ticket created but metadata write failed → `INTERNAL` (the canvas would be invisible, so it is reported as a failure).
+- Seed ticket created but the canvas **record** write failed → `INTERNAL` ("Canvas seed ticket was created but its record could not be stored.", L-3). A failed write is never reported as a created canvas.
 
 ### 3.10 `getPriorities`
 
@@ -981,6 +982,7 @@ Success:  { ok: true, data: {
   (D89). The dashboard enforces the same split server-side (`requireAdmin`), and hides the controls
   from non-admins.
 - Guests never reach it; a missing `canvasId` on `setEnabled` → `BAD_REQUEST`.
+- The list is installation-level, so `get`/`add`/`remove`/`import` need no canvas. A request that names one is checked by `canAccessCanvas`, which confines **guests** to their permitted keys; a seat holder passes every canvas (the rule is guest confinement, not per-canvas authorisation — D114). Guests are refused earlier with `INSUFFICIENT_SCOPE` ("Guests do not have QA tools."), and `remove`/`import` are additionally admin-only (above).
 
 ### 3.19 `qaWordPacks` (D52) — sector packs
 
@@ -996,7 +998,7 @@ Success:  { ok: true, data: {
           { ok: true, data: { packs: [string] } }
 ```
 
-- **Pack data is installation-wide, enabled per canvas.** `op: "list"` reports the catalogue with
+- **Pack data is installation-wide, enabled per canvas; a read without `canvasId` is not access-checked (D114).** `op: "list"` reports the catalogue with
   `enabled` for the given canvas; `op: "set"` replaces that canvas's enabled ids; ids that no
   longer exist are dropped rather than stored, so a retired pack cannot keep suppressing words.
 - `op: "words"` returns one pack's list and version. Words are **data**, not code: the extension
@@ -1289,7 +1291,7 @@ listTextFields(context) → { ok, data: { fields: [{ id, name, custom }] } }
 - `GET /rest/api/3/field` as the user; keep only `schema.type === "string"` with no `schema.items` (single-line text, multi-line text, URL fields).
 - Managed fields the app writes itself (`summary`, `description`, `labels`, `issuetype`, `project`, `reporter`, `assignee`, `priority`, `parent`, `status`, …) are excluded so a pre-fill can never clobber the ticket.
 - Sorted by name. An empty list is valid (nothing to pre-fill); a Jira failure → `INTERNAL`.
-- This is the **catalogue**; a project stores the subset it allows in `projects[key].textFields`, and canvases pre-fill only from that subset.
+- This is the **installation-level catalogue** (`installationConfig.textFields`); there is no per-project subset, and canvases pre-fill only from this list (D41, L-1).
 - Whether a field is on a project's Create screen is **not** checked here; that is per ticket at creation time (§3.3 step 6b).
 
 ### 4.8d `assignCanvasFolder` — admin only (D43)
@@ -1317,7 +1319,7 @@ listAvailableTextFields(context) → { ok, data: { fields: [{ id, name }] } }
 - `createIssue` accepts `canvasThumbnail` (a `data:image/*` URL, ≤ 150 000 chars) and `canvasThumbnailNote` (≤ 200 chars). The preview is written to the canvas record as `thumbnail`/`thumbnailAt`/`thumbnailVersion: 2`; when no usable image arrives and the record has none, the note is stored as `thumbnailNote` so the dashboard can show why. `canvasId` must be a key with a record; anything else answers `NOT_FOUND` (a name is not an identity, and a deleted canvas is not recreated). `pin.canvas` is always the canvas **label** from the record and `pin.canvasId` the stable key. `clearCanvasPreview` clears `thumbnail`, `thumbnailVersion` and `thumbnailNote` on the record.
 - `setCanvasConfig` validates through `normalizePrefillFields` → `BAD_REQUEST` on a bad row, and replaces the stored pre-fills; the record is `{ version: 2, prefillFields }`.
 - `renameCanvas` changes only the label: the key and the ticket data are untouched, and the old label stays on the record's `names` as history. A label already used by another live canvas → `VALIDATION_ERROR`; a label over 215 characters → `VALIDATION_ERROR` (same ceiling as create, `MAX_CANVAS_NAME`, D102). Two renames racing for one label are serialised under a label lock (D106); a lock that cannot be taken → `RATE_LIMITED`. Labels compare under the same normalisation as canvas identity (case and internal whitespace collapsed), so two spellings of one label clash.
-- `listAvailableTextFields` returns the installation-level catalogue (`installationConfig.textFields`); while it is empty it unions the per-project lists from the first D41 cut, so existing configs keep working.
+- `listAvailableTextFields` returns the installation-level catalogue (`installationConfig.textFields`); the per-project lists from the first D41 cut are no longer read.
 
 ### 4.8e Canvas identity (`resolveCanvas`)
 
@@ -1397,8 +1399,8 @@ Payload (project): { projectKey, settings? }
 - All four require Jira admin.
 - `setInstallationConfig` merges `payload.projects` shallowly; the rest of the payload is assigned onto a draft, then `configVersion` and `updatedAt` are recomputed inside `mutateInstallationConfig`.
 - `setInstallationConfig` accepts `canvasTicketProject: "<KEY>"`: the key is uppercased and shape-checked, verified with Jira create metadata, then used to create or verify the `jiratack-canvas-index` master and its centered `jiratack-pin.png` media node before anything is written. The master transitions toward Done only after that branding lands (best-effort either way). Master/branding failures return their Jira error code, message and details; empty string clears the setting with no Jira write.
-- `getProjectConfig` returns `PROJECT_DEFAULTS` merged with the stored entry, so an unknown project reads as `{ enabled: true, filteredStatusIds: null, textFields: [], … }`.
-- The text-field **catalogue** is installation-level: `setInstallationConfig` accepts `textFields: [{ id, name }]` (drops malformed/duplicate entries, caps names at 120 chars). The per-project `textFields` from the first D41 cut is only read for migration.
+- `getProjectConfig` returns `PROJECT_DEFAULTS` merged with the stored entry, so an unknown project reads as `{ enabled: true, filteredStatusIds: null, … }`.
+- The text-field **catalogue** is installation-level: `setInstallationConfig` accepts `textFields: [{ id, name }]` (drops malformed/duplicate entries, caps names at 120 chars).
 - `getProjectStatuses(context, { projectKey })` is registered beside them for the project settings page.
 
 ---
@@ -1847,7 +1849,7 @@ Rules:
 | `LICENSE_INACTIVE` | 403 | Installation or seat not licensed | Persistent red banner in the sidebar |
 | `NO_CANVAS_ACCESS` | 403 | No browse access to any project in the canvas | Shown when minting a token or guest link |
 | `CANVAS_NOT_EMPTY` | 409 | Delete refused; open tickets remain | Inline admin error with the open count |
-| `PAIRING_LIMIT` | 409 | Invite link has reached 5 pairings; delegator must regenerate | Installer page asks for a new link |
+| `PAIRING_LIMIT` | 409 | Invite link has reached its 10-pairing cap; delegator must regenerate | Installer page asks for a new link |
 | `CAPACITY_EXCEEDED` | 409 | Reviewer-slot cap reached. Registered this pass, not yet enforced | Reserved for the capacity sprint |
 | `NOT_FOUND` | 404 | Ticket, project, canvas, or upload not found | Toast "Not found." |
 | `PROJECT_DISABLED` | 422 | JiraTack disabled for the target project | Inline error on the project selector |
@@ -2094,7 +2096,7 @@ buildCompositeToken(inviteToken, installId) → installId ? `${inviteToken}.${in
 `createPairingService(store)` is in `src/lib/pairingService.js` (pure, injectable). `src/lib/credentials.js` is the production adapter: it supplies the KVS-backed `store` and exports the `pairingService` singleton.
 
 ```js
-store := { get(key), set(key, value, options), query(prefix) → values[] }
+store := { get(key), set(key, value, options), remove(key), query(prefix) → values[] }
 
 recordPairing({ inviteToken, installId = '', inviteRecord, userAgent = null, now = Date.now() })
   | { ok: true,  pairingId, isNew: true }                       // CAS success, cap passed
@@ -2118,21 +2120,21 @@ countPairingsForInvite(inviteTokenRef) → number    // from the index, includes
 
 | Phase | Condition | Behaviour |
 | --- | --- | --- |
-| 1 | `installId` absent | Validate `token` first; missing/malformed → not-found (no redirect). Otherwise render a shell with a Loading… line, a `<noscript>` fallback (bare-token bookmarklet + link to `?token=…&installId=`), and an inline script that reads/creates `localStorage['jiratack:installId:<appId>']` and redirects. Guard with a 5-second timestamp so a stripped-param loop falls back to the legacy empty id instead of spinning; any storage/crypto exception does the same. |
-| 2 | `installId` present | Validate the value: `/^[a-f0-9]{32}$/` or empty. **Any other value is treated as empty**, never not-found. |
+| 1 | `installId` absent | Validate `token` first; missing/malformed → not-found (no redirect). Otherwise render a shell with a Loading… line, a `<noscript>` note (the page must run once to register this browser), and an inline script that reads/creates `localStorage['jiratack:installId:<appId>']` and redirects with it. A 5-second loop guard redirects with an empty id; phase 2 rejects that as not-found rather than pairing a null device. |
+| 2 | `installId` present | Validate the value: `/^[a-f0-9]{32}$/`. **Anything else, including empty, is not-found.** |
 
 States: `valid`, `pairing-limit`, `expired`, `revoked`, `not-found`.
 
 - `valid` — invite exists, not expired, not revoked, and (`count < 10` **or** this pairing already exists). Renders the two-option page; the capacity line reads from the index.
 - `pairing-limit` — `count >= 10` and this pairing is absent.
-- `expired` — the "(72h limit)" reason renders only when `mintedAfterCutover === true`.
+- `expired` — "Invites expire after 90 days." (the link TTL; every invite carries it).
 - `revoked` — invite tombstoned.
-- `not-found` — **reserved for a bad or missing token**. A bad installId never produces it.
+- `not-found` — a bad or missing token, **or a bad installId** (phase 2 validates it, and an empty value is not a device).
 
 Other rules:
 
-- Bookmarklet href = `buildCompositeToken(inviteToken, installId)`; empty installId ⇒ bare token.
+- Bookmarklet href and the extension's `__jiratackConfig.token` = `buildCompositeToken(inviteToken, installId)`; phase 2 never runs without a device id, so the result is always composite.
 - **CSP:** the installer must not send a policy that blocks inline script. Phase 1 depends on it. The handler carries a comment saying so; a future CSP change must move the redirect to a served resource.
-- Errors never 500 the page: unknown failures render `not-found` and log.
+- An unexpected failure renders the handled 500 page (`failed()`: "JiraTack could not load this link", retry copy) and logs `[JiraTack] Installer page failed:`; the handler never rejects, so the platform cannot answer with a bare 500 (L-7).
 
 ---

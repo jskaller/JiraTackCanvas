@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { createPairingService } from './pairingService.js';
-import { MAX_PAIRINGS, pairingIndexKey, parentRefOf } from './credentialsModel.js';
+import {
+  MAX_PAIRINGS,
+  pairingIdFor,
+  pairingIndexKey,
+  pairingKey,
+  parentRefOf,
+} from './credentialsModel.js';
 
 let passed = 0;
 let failed = 0;
@@ -34,6 +40,9 @@ function createStore() {
         throw err;
       }
       map.set(key, JSON.stringify(value));
+    },
+    async remove(key) {
+      map.delete(key);
     },
     async query(prefix) {
       return [...map.entries()]
@@ -121,6 +130,49 @@ const run = async () => {
     check('no ttl on pairing writes', write.options && write.options.ttl, undefined);
     const row = store.map.get(write.key);
     check('no expiry on the record', JSON.parse(row).expiresAt, undefined);
+  }
+
+  // L-6: a failed pairing-index write must not leave an unlisted pairing behind.
+  {
+    const base = createStore();
+    const originalSet = base.set.bind(base);
+    const store = {
+      ...base,
+      async set(key, value, options) {
+        if (String(key).startsWith('pairingIndex:')) {
+          throw new Error('Injected index write failure.');
+        }
+        return originalSet(key, value, options);
+      },
+    };
+    const svc = createPairingService(store);
+    const installId = 'e'.repeat(32);
+    let outcome;
+    try {
+      outcome = await svc.recordPairing({ inviteToken: invite, installId, inviteRecord, now });
+    } catch (e) {
+      outcome = { threw: e && e.message ? e.message : String(e) };
+    }
+    const pairingId = pairingIdFor(invite, installId);
+    check('index failure resolves (does not throw)', Boolean(outcome && outcome.threw === undefined), true);
+    check('index failure is not ok', Boolean(outcome && outcome.ok === false), true);
+    check('index failure code', outcome && outcome.code, 'INTERNAL');
+    check('pairing key rolled back', await store.get(pairingKey(pairingId)), undefined);
+    check('pairing key absent from store', store.map.has(pairingKey(pairingId)), false);
+    check('index key not stored', store.map.has(pairingIndexKey(ref, pairingId)), false);
+    check('no pairing counted for invite', await svc.countPairingsForInvite(ref), 0);
+  }
+
+  // L-6 success path: both the pairing and its index row are written.
+  {
+    const store = createStore();
+    const svc = createPairingService(store);
+    const installId = '9'.repeat(32);
+    const ok = await svc.recordPairing({ inviteToken: invite, installId, inviteRecord, now });
+    const pairingId = pairingIdFor(invite, installId);
+    check('successful pairing is ok', ok.ok, true);
+    check('successful pairing key stored', store.map.has(pairingKey(pairingId)), true);
+    check('successful index key stored', store.map.has(pairingIndexKey(ref, pairingId)), true);
   }
 
   console.log(`\n${passed}/${passed + failed} passed, ${failed} failed`);

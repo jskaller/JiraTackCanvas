@@ -55,9 +55,14 @@ async function ensurePairing({ inviteToken, installId, invite, userAgent, now })
 export async function exchangeGuestCode(payload, request) {
   const code = payload && typeof payload.code === 'string' ? payload.code : '';
   const rawInstallId = payload && payload.installId;
-  const installId = typeof rawInstallId === 'string' && INSTALL_ID_RE.test(rawInstallId)
-    ? rawInstallId
-    : '';
+  // Every consumer of a guest invite requires a device id (the installer page
+  // 404s without one), so a code exchanged without it cannot produce a usable
+  // credential. Refuse here rather than mint a bare token that dies on the next
+  // hop (D113).
+  if (typeof rawInstallId !== 'string' || !INSTALL_ID_RE.test(rawInstallId)) {
+    return errorResult('BAD_REQUEST', 'This link is missing this browser\'s device id. Open it again from the invitation.');
+  }
+  const installId = rawInstallId;
 
   const now = Date.now();
 

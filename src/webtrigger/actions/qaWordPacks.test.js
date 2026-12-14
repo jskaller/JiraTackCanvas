@@ -63,3 +63,23 @@ test('the pack gate and the guest exclusion apply', async () => {
   const guest = await qaWordPacks({ op: 'list' }, reviewer({ scope: 'guest_create' }));
   assert.equal(guest.error.code, 'INSUFFICIENT_SCOPE');
 });
+
+// D114 (L-8): installation-level QA reads are not canvas-scoped by design. The
+// pack catalogue is installation-wide, so list without a canvasId succeeds for
+// any permitted seat holder. A read that names a canvas is access-checked; a
+// claim that cannot reach that canvas is refused. This is intentional (D114),
+// not an oversight.
+test('D114 characterisation: a pack list without a canvas succeeds; an inaccessible canvas is refused (L-8)', async () => {
+  const withoutCanvas = await qaWordPacks({ op: 'list' }, reviewer());
+
+  assert.equal(withoutCanvas.ok, true, JSON.stringify(withoutCanvas));
+  assert.ok(Array.isArray(withoutCanvas.data.packs));
+  assert.ok(withoutCanvas.data.packs.length > 0);
+
+  const refused = await qaWordPacks(
+    { op: 'list', canvasId: 'KAN-9' },
+    reviewer({ scope: 'guest_create', permittedCanvasKeys: ['KAN-1'] }),
+  );
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error.code, 'INSUFFICIENT_SCOPE');
+});

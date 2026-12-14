@@ -5,8 +5,9 @@ import crypto from 'node:crypto';
  *
  * A canvas can pre-fill Jira text fields on every ticket it creates — for
  * example "every URL on this canvas references a Figma link". The allowed
- * fields come from the project's configuration (`projects[key].textFields`),
- * so admins decide what is available and canvas creators only choose values.
+ * fields come from the installation-level catalogue
+ * (`installationConfig.textFields`, D41), so admins decide what is available
+ * and canvas creators only choose values.
  *
  * A pre-fill is written directly only when the field is on the Create screen
  * for the ticket's project + issue type. Otherwise it is appended to the

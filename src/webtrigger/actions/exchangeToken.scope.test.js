@@ -276,16 +276,17 @@ for (const scope of ['universal', '', null]) {
   });
 }
 
-// `guest_create` is not a canvas session at all: a bare record is handled (and
-// refused) by the invite branch, and a malformed composite falls through to the
-// canvas branch's own guard. Neither may be clamped into a minted session.
+// `guest_create` is not a canvas session at all: a bare record is refused by the
+// invite branch (a guest invite is only usable as a composite, D113), and a
+// malformed composite falls through to the canvas branch's own guard. Neither
+// may be clamped into a minted session.
 test('a guest_create canvas record is refused, never minted as view', async () => {
   seedKvs({ [`canvasTokens:${CANVAS_TOKEN}`]: canvasRecord({ scope: 'guest_create' }) });
   const bare = await exchangeToken({ canvasToken: CANVAS_TOKEN }, { headers: {} });
   assert.equal(bare.ok, false, JSON.stringify(bare));
   assert.equal(bare.error.code, 'TOKEN_INVALID');
   assert.equal(bare.data, undefined);
-  assert.match(bare.error.message, /out of date/i);
+  assert.match(bare.error.message, /installer link/i);
 
   resetKvs();
   // A malformed composite skips the invite branch, so the record reaches the

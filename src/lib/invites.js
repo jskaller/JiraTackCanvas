@@ -72,7 +72,6 @@ export async function createInvite({
     issuedAt: now,
     linkExpiresAt: now + LINK_TTL_MS,
     revoked: false,
-    mintedAfterCutover: true,
     // Flow 2/4 (D46): the typed credential. Only its hash is stored in the
     // index; this field exists so revocation can delete that row.
     codeHash: hashGuestCode(code),

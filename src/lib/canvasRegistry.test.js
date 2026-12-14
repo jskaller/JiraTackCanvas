@@ -1,8 +1,13 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs, seedKvs, setKvsQueryFailure } from '../../scripts/test-support/stubs/forge-kvs.mjs';
-import { loadCanvasRecords } from './canvasRegistry.js';
+import {
+  resetKvs,
+  seedKvs,
+  setKvsFailure,
+  setKvsQueryFailure,
+} from '../../scripts/test-support/stubs/forge-kvs.mjs';
+import { ensureCanvasRecord, loadCanvasRecords } from './canvasRegistry.js';
 
 beforeEach(() => {
   resetKvs();
@@ -39,4 +44,16 @@ test('a healthy record query returns every canvas: record with normalised names'
   assert.equal(records.get('KAN-118').name, 'Seeded canvas');
   assert.deepEqual(records.get('KAN-118').names, ['Seeded canvas']);
   assert.deepEqual(records.get('c-00000001').names, ['Another', 'Older']);
+});
+
+// L-3: a failed record write is not a created canvas. HEAD swallowed the write
+// error and resolved with the unwritten record, so the caller reported success
+// for a canvas that did not exist.
+test('a failed canvas record write rejects instead of resolving (L-3)', async () => {
+  setKvsFailure(['canvas:']);
+
+  await assert.rejects(
+    () => ensureCanvasRecord({ name: 'Will fail', seedKey: 'TEST-77' }),
+    /Injected KVS write failure\./,
+  );
 });

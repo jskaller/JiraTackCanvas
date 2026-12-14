@@ -217,6 +217,8 @@ Slot semantics: consumed at first pin (`PR-09`); stays consumed for the month ev
 
 New invite records carry `mintedAfterCutover: true`; grandfathered records carry `false` (or are absent). The installer renders the "(72h limit)" parenthetical only when the flag is true, so a legacy 365-day invite never shows a misleading expiry reason.
 
+**Amended 2026-12-14 (D113):** the field and this branch were deleted. Every invitation is minted after the cutover with a 90-day link expiry, so the installer always says "Invites expire after 90 days.".
+
 **Existing tokens are not rewritten.** The old guest namespace is frozen read-only (S3): records already issued keep their original `expiresAt` and expire on their original schedule; nothing is silently shortened mid-review, and no new 365-day token is minted after cutover. The policy boundary is therefore visible: tokens minted before the cutover keep their TTL, tokens minted after get 72 h.
 
 **Justification:** the token appears in the installer URL (browser history, platform access logs, link-preview fetchers) and in the bookmarklet; both are forwardable. 72 hours bounds the forwarding window without breaking the demo or a single review session.
@@ -1870,6 +1872,35 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 **Rejected alternatives:** keeping `*` and relying on `event.source` alone (source is `window` for both the page's own scripts and the SDK, and says nothing about the document that will receive a queued message); an allow-list of origins (the bookmarklet runs on arbitrary sites by design); a per-session shared secret between the two worlds (the page can read any value the SDK can read, so it would be theatre).
 
 **Applies to:** CONTRACTS §5.1b bridge message shapes; `src/bookmarklet/transport.js`, `src/bookmarklet/index.js` (`overlay-state`), `src/extension/bridge.js`.
+
+### D113 — Legacy branches: three deleted, one recorded as an open question
+
+**Status:** Resolved (2026-12-14)
+
+**Question:** The L-1 review finding named four legacy branches: a bare guest invite token, the `mintedAfterCutover` display flag, the per-project `textFields` migration union, and the direct `permittedProjects` shape on a canvas-token record.
+
+**Resolution — deleted:**
+- `mintedAfterCutover`: every invitation is minted after the cutover (`invites.js`) and every link has a 90-day expiry, so the flag only chose between two sentences; the field and the conditional message are gone.
+- The per-project `textFields` union in `listAvailableTextFields`: nothing writes `projects[key].textFields` any more; the catalogue is `installationConfig.textFields` only.
+- The direct `permittedProjects` fallback in `exchangeToken`: every canvas-token writer stores `permittedProjectsJson`; a record without it now has no permitted projects.
+
+**Deleted — the bare guest invite:** `parseCompositeToken` still parses a bare token (canvas tokens need it), but the invite branch now refuses one when the record is a guest invite: `TOKEN_INVALID`, "Open this invitation from the installer link that was sent to you." `exchangeGuestCode` requires a 32-hex `installId` (`BAD_REQUEST` otherwise) instead of falling back to `''`. The path was not dead code: a guest could strip `.installId` from a real link, and the public `exchangeGuestCode` returned a bare token when the request omitted the device id — both produced a pairing under `installId: ''`, shared by every device and revocable only as a set. Direct API use, not just the UI, reached it. Personal and canvas tokens are untouched: they never enter the `guest_create` branch.
+
+**Rejected alternatives:** keeping all four "for data" (there is none outside dev, and AGENTS.md says not to carry it); recording the bare invite as an open question and leaving the null pairing reachable (that pairs every such device into one unrevocable identity, for the sake of no user).
+
+**Applies to:** CONTRACTS §3.x/§4.7b, SPEC §7/§14.1b; `src/webtrigger/actions/exchangeToken.js`, `src/resolvers/actions/admin.js`, `src/webtrigger/install.js`, `src/lib/invites.js`.
+
+### D114 — Installation-level QA reads are not canvas-scoped
+
+**Status:** Resolved (2026-12-14)
+
+**Question:** `qaDictionary` and `qaWordPacks` check `canAccessCanvas` only when the request names a `canvasId`; a `get`/`list` without one returns the installation-wide Custom Terms list or pack catalogue to any seat holder whose token carries `qaAvailable` (L-8).
+
+**Resolution:** Intentional, and now documented rather than implicit. The Custom Terms list and the sector packs are **installation-wide facts** about the client's language, not about a canvas: every spelling scan on every canvas reads them, and a per-canvas copy would re-teach every round. `canAccessCanvas` is **guest confinement**, not per-canvas authorisation: it returns true for every non-guest claim and confines a `guest_create` session to its `permittedCanvasKeys`. It is therefore not a gate anyone can use to withhold installation-level configuration from a seat holder. A request that names a canvas is still checked (`setEnabled`/`set` require one), guests are refused earlier with `INSUFFICIENT_SCOPE` ("Guests do not have QA tools."), and an installation without the pack answers `UPGRADE_REQUIRED`.
+
+**Rejected alternatives:** requiring a canvas on every read (the extension fetches the words before it knows which canvas a page will resolve to); scoping the default list per canvas (duplicates the data and makes a staler copy the default).
+
+**Applies to:** CONTRACTS §3.18, §3.19; `src/webtrigger/actions/qaDictionary.js`, `src/webtrigger/actions/qaWordPacks.js`.
 
 ## How to update this file
 

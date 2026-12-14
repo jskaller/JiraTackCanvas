@@ -1,5 +1,6 @@
 import api, { route } from '@forge/api';
 import { errorResult } from '../../lib/errors.js';
+import { MAX_UPLOAD_BYTES } from '../../shared/attachmentLimits.js';
 
 /**
  * "Let Jira decide" (plan 6.2): the client must not guess a size limit. Jira
@@ -12,11 +13,15 @@ export async function attachmentLimits() {
       return errorResult('INTERNAL', `Could not read attachment limits (HTTP ${res.status}).`);
     }
     const data = await res.json();
+    // The client enforces what this returns; Jira's limit can be larger than
+    // both our product limit and the chunked path, so the smallest of the three
+    // is the truth.
+    const jiraLimit = Number(data && data.uploadLimit) || 0;
     return {
       ok: true,
       data: {
         enabled: data && data.enabled === true,
-        uploadLimit: Number(data && data.uploadLimit) || 0,
+        uploadLimit: jiraLimit > 0 ? Math.min(jiraLimit, MAX_UPLOAD_BYTES) : 0,
       },
     };
   } catch (e) {

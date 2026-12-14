@@ -15,9 +15,8 @@ import { resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { handler } from '../api.js';
 import { generateSessionJwt } from '../../lib/tokens.js';
 import { UPLOAD_QUOTA, consumeUploadStart } from '../../lib/uploadQuota.js';
+import { UPLOAD_CHUNK_SIZE as CHUNK_SIZE, UPLOAD_MAX_CHUNKS as MAX_CHUNKS } from '../../../src/shared/attachmentLimits.js';
 import {
-  CHUNK_SIZE,
-  MAX_CHUNKS,
   beginScreenshotUpload,
   deleteScreenshotUpload,
   readScreenshotUpload,
@@ -339,9 +338,14 @@ test('an empty or non-string chunk is incomplete, not concatenated away', async 
   assert.equal(emptyMiddle.ok, false);
   assert.equal(emptyMiddle.error.error.code, 'VALIDATION_ERROR');
   assert.match(emptyMiddle.error.error.message, /incomplete/i);
+  // L-4: the unreadable upload is dropped at once, not left to the TTL.
+  assert.equal(readKvs(`screenshot:${uploadId}`), undefined, 'the failed read cleans up');
 
-  seedKvs({ [`screenshot:${uploadId}:001`]: 42 });
-  const wrongType = await readScreenshotUpload(uploadId, ME);
+  const second = await startUpload({ size: CHUNK_SIZE * 2 + 10 });
+  await uploadScreenshotChunk({ uploadId: second.uploadId, index: 0, data: chunkData(0) }, ME);
+  await uploadScreenshotChunk({ uploadId: second.uploadId, index: 2, data: chunkData(2) }, ME);
+  seedKvs({ [`screenshot:${second.uploadId}:001`]: 42 });
+  const wrongType = await readScreenshotUpload(second.uploadId, ME);
   assert.equal(wrongType.ok, false);
   assert.equal(wrongType.error.error.code, 'VALIDATION_ERROR');
   assert.match(wrongType.error.error.message, /incomplete/i);
@@ -425,4 +429,30 @@ test('a full-size upload assembles all MAX_CHUNKS through the batched read', asy
   assert.equal(read.chunkCount, MAX_CHUNKS);
   const expected = Array.from({ length: MAX_CHUNKS }, (_, i) => `c${i}-`).join('');
   assert.equal(read.dataUrl, `data:image/png;base64,${expected}`);
+});
+
+// L-4: an incomplete upload used to leave its manifest and chunks until the
+// 15-minute TTL. Every key for the upload must be gone immediately.
+test('an incomplete read drops the manifest and every chunk key at once (L-4)', async () => {
+  const { uploadId } = await startUpload({ size: CHUNK_SIZE * 2 + 10 });
+  await uploadScreenshotChunk({ uploadId, index: 0, data: chunkData(0) }, ME);
+  await uploadScreenshotChunk({ uploadId, index: 2, data: chunkData(2) }, ME);
+  // Index 1 was never uploaded; the stored chunks are 0 and 2.
+  assert.ok(kvsKeys().some((key) => key.startsWith(`screenshot:${uploadId}`)));
+
+  const read = await readScreenshotUpload(uploadId, ME);
+
+  assert.equal(read.ok, false);
+  assert.match(read.error.error.message, /incomplete/i);
+  assert.deepEqual(
+    kvsKeys().filter((key) => key.startsWith(`screenshot:${uploadId}`)),
+    [],
+    'the remaining chunks are deleted too',
+  );
+  assert.deepEqual(
+    kvsKeys().filter((key) => key.startsWith('screenshot:')),
+    [],
+    'no orphaned screenshot keys remain',
+  );
+  assert.equal(readKvs(`screenshot:${uploadId}`), undefined, 'the manifest is deleted');
 });

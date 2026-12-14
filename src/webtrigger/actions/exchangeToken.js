@@ -189,6 +189,16 @@ export async function exchangeToken(payload, request) {
   if (!parsed.malformedComposite && parsed.inviteToken) {
     let invite = await kvsGet(`canvasTokens:${parsed.inviteToken}`);
     if (invite && invite.scope === 'guest_create') {
+      // A guest invite is only usable as a composite (`inviteToken.installId`).
+      // A bare one would pair under installId '' — a pairing shared by every
+      // device that used the link and revocable only as a set — and it is
+      // reachable by stripping the suffix from a real link (D113).
+      if (!parsed.composite) {
+        return errorResult(
+          'TOKEN_INVALID',
+          'Open this invitation from the installer link that was sent to you.',
+        );
+      }
       if (invite.revoked) {
         return errorResult('TOKEN_INVALID', 'This invitation has been revoked.');
       }
@@ -333,15 +343,15 @@ export async function exchangeToken(payload, request) {
     return errorResult('TOKEN_INVALID', 'This invite must be used from its installer link.');
   }
 
-  let permittedProjects;
+  // Every writer stores JSON; a record without it has no permitted projects,
+  // which is the safe reading (an empty list matches nothing).
+  let permittedProjects = [];
   if (typeof record.permittedProjectsJson === 'string') {
     try {
       permittedProjects = JSON.parse(record.permittedProjectsJson);
     } catch (e) {
       permittedProjects = [];
     }
-  } else {
-    permittedProjects = record.permittedProjects === undefined ? [] : record.permittedProjects;
   }
 
   // Same rule as the user branch: only the two scopes an issuer can stamp are

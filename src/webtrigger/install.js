@@ -133,6 +133,19 @@ function unavailable() {
   };
 }
 
+/** A handled failure for a link the page could not render; never a bare 500. */
+function failed() {
+  return {
+    statusCode: 500,
+    headers: HTML_HEADERS,
+    body: statePage(
+      'JiraTack could not load this link',
+      'JiraTack could not load this link',
+      'Try again in a moment. If it keeps happening, ask the person who sent you the link for a new one.',
+    ),
+  };
+}
+
 function bookmarkletFor(token, urls) {
   return buildBookmarklet({
     token,
@@ -380,7 +393,7 @@ function codePage(code, urls, mode) {
   return { statusCode: 200, headers: HTML_HEADERS, body: page('Get JiraTack', body) };
 }
 
-export const handler = async (req) => {
+async function renderInstallPage(req) {
   const query = (req && req.queryParameters) || {};
   const rawToken = query.token;
   const token = Array.isArray(rawToken) ? rawToken[0] : rawToken;
@@ -445,14 +458,13 @@ export const handler = async (req) => {
 
   const expiry = linkExpiresAt(invite);
   if (expiry && expiry < now) {
-    const window = invite.mintedAfterCutover ? ' after 90 days' : '';
     return {
       statusCode: 200,
       headers: HTML_HEADERS,
       body: statePage(
         'Invite expired',
         'This invite has expired',
-        `Invites expire${window}. Ask the person who sent you this link for a new one.`,
+        'Invites expire after 90 days. Ask the person who sent you this link for a new one.',
       ),
     };
   }
@@ -480,4 +492,16 @@ export const handler = async (req) => {
     chromeStoreUrl: config.chromeStoreUrl || '',
     firefoxXpiUrl: config.firefoxXpiUrl || '',
   });
+}
+
+export const handler = async (req) => {
+  try {
+    return await renderInstallPage(req);
+  } catch (e) {
+    // A KVS or Jira read can fail mid-page; a rejected promise becomes a bare
+    // platform 500 with no explanation, so answer with a page someone can act
+    // on (L-7).
+    console.error('[JiraTack] Installer page failed:', e && e.message ? e.message : e);
+    return failed();
+  }
 };

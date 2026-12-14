@@ -1,7 +1,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs, seedKvs, kvsStats, kvsKeys } from '../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetKvs, seedKvs, setKvsFailure, kvsStats, kvsKeys } from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, jsonResponse, apiCalls } from '../../scripts/test-support/stubs/forge-api.mjs';
 import { defaultSeedProject, createSeedTicket } from './canvas.js';
 import { readCanvasRecord } from './canvasRegistry.js';
@@ -482,4 +482,29 @@ test('the URL ceiling is off by one: 2049 characters is refused', async () => {
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'VALIDATION_ERROR');
   assert.deepEqual(seedCreates(), [], 'the guard uses >, not >=');
+});
+
+// L-3: when the canvas record cannot be stored, the seed ticket exists but the
+// canvas does not. The create must report INTERNAL and must not go on to write
+// seed metadata pointing at a canvas key that has no record.
+test('a failed canvas record write returns INTERNAL and writes no seed metadata (L-3)', async () => {
+  await seedInstallConfig({ canvasTicketProject: 'TEST' });
+  stubJira();
+  setKvsFailure(['canvas:']);
+
+  const result = await createSeedTicket({
+    requester: await appRequester(),
+    reporterAccountId: 'acc-1',
+    canvasName: 'Unstorable canvas',
+    targetUrl: 'https://example.com/',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'INTERNAL');
+  assert.equal(result.error.message, 'Canvas seed ticket was created but its record could not be stored.');
+  const propertyWrites = apiCalls().filter(
+    (entry) => entry.method === 'PUT' && entry.path.includes('/properties/'),
+  );
+  assert.deepEqual(propertyWrites, [], 'seed metadata must not be written after the record write fails');
 });

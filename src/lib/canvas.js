@@ -197,13 +197,19 @@ export async function createSeedTicket(options) {
 
   // The canvas key is the seed ticket's key (D42): stable, unique, and already
   // visible in Jira. The display name can then change without orphaning pins.
-  const registry = await ensureCanvasRecord({
-    name: canvasName.trim(),
-    seedKey: created.key,
-    createdBy: reporterAccountId || null,
-    folder: folderName,
-    targetUrl: url || null,
-  });
+  let registry;
+  try {
+    registry = await ensureCanvasRecord({
+      name: canvasName.trim(),
+      seedKey: created.key,
+      createdBy: reporterAccountId || null,
+      folder: folderName,
+      targetUrl: url || null,
+    });
+  } catch (e) {
+    console.error('[JiraTack] Canvas record write failed:', e && e.message ? e.message : e);
+    return errorResult('INTERNAL', 'Canvas seed ticket was created but its record could not be stored.');
+  }
   const canvasKey = registry && registry.record ? registry.record.key : created.key;
 
   // The seed's metadata is written *after* the key exists, so it carries

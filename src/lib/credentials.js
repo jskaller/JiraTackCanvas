@@ -6,6 +6,7 @@ export { createPairingService };
 const kvsAdapter = {
   get: (key) => kvs.get(key),
   set: (key, value, options) => kvs.set(key, value, options),
+  remove: (key) => kvs.delete(key),
   async query(prefix) {
     const results = [];
     let cursor = null;

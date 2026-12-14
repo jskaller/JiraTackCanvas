@@ -9,6 +9,9 @@ import { getSigningSecret } from '../../lib/tokens.js';
 import { displayNameCacheSize } from '../../lib/displayNameCache.js';
 
 const TOKEN = 'a'.repeat(64);
+const GUEST_INSTALL = 'b'.repeat(32);
+// A guest invite is only usable as a composite (D113).
+const GUEST_TOKEN = `${TOKEN}.${GUEST_INSTALL}`;
 const NOW = Date.now();
 
 function canvasRecord(overrides = {}) {
@@ -156,7 +159,7 @@ test('a guest invitation mints a confined guest session', async () => {
     },
   });
 
-  const result = await exchangeToken({ canvasToken: TOKEN }, { headers: { 'user-agent': 'test-agent' } });
+  const result = await exchangeToken({ canvasToken: GUEST_TOKEN }, { headers: { 'user-agent': 'test-agent' } });
 
   assert.equal(result.ok, true);
   assert.equal(result.data.scope, 'guest_create');
@@ -173,7 +176,7 @@ test('a guest invitation mints a confined guest session', async () => {
 test('an invitation without a named reviewer is refused with a clear message', async () => {
   seedKvs({ [`canvasTokens:${TOKEN}`]: canvasRecord({ scope: 'guest_create' }) });
 
-  const result = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+  const result = await exchangeToken({ canvasToken: GUEST_TOKEN }, { headers: {} });
 
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'TOKEN_INVALID');
@@ -233,7 +236,7 @@ test('a guest heartbeat is keyed by the guest, not the sponsor', async () => {
     },
   });
 
-  const result = await exchangeToken({ canvasToken: TOKEN }, { headers: { 'user-agent': 'test-agent' } });
+  const result = await exchangeToken({ canvasToken: GUEST_TOKEN }, { headers: { 'user-agent': 'test-agent' } });
   assert.equal(result.ok, true);
   assert.ok(result.data.guestId);
 
@@ -264,7 +267,7 @@ test('a guest session never carries QA availability, even when the site has the 
     },
   });
 
-  const result = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+  const result = await exchangeToken({ canvasToken: GUEST_TOKEN }, { headers: {} });
 
   assert.equal(result.ok, true);
   assert.equal(result.data.qaAvailable, false);
@@ -342,4 +345,35 @@ test('an exchange with no account id caches nothing and asks Jira nothing', asyn
   // anonymous name never occupies a slot.
   assert.equal(displayNameCacheSize(), sizeBefore);
   assert.equal(userCalls(), 0);
+});
+
+// L-1 / D113: every canvas-token writer stores `permittedProjectsJson`; the
+// legacy direct `permittedProjects` fallback is gone. A record without the
+// JSON field has no permitted projects (which matches nothing on the server).
+test('a canvas-token record without permittedProjectsJson exchanges with no permitted projects (L-1)', async () => {
+  const record = canvasRecord();
+  delete record.permittedProjectsJson;
+  assert.equal('permittedProjectsJson' in record, false, 'fixture really has no JSON field');
+  seedKvs({ [`canvasTokens:${TOKEN}`]: record });
+
+  const result = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.permittedProjects, []);
+  assert.deepEqual((await claimsOf(result.data.sessionJwt)).permittedProjects, []);
+});
+
+// Fix-detector for the deleted fallback: HEAD would read `record.permittedProjects`
+// directly and mint the legacy list; the fixed code ignores it and mints [].
+test('a canvas-token record with only the legacy direct permittedProjects field exchanges with none (L-1)', async () => {
+  const record = canvasRecord({ permittedProjects: ['LEGACY'] });
+  delete record.permittedProjectsJson;
+  assert.equal('permittedProjectsJson' in record, false, 'fixture really has no JSON field');
+  seedKvs({ [`canvasTokens:${TOKEN}`]: record });
+
+  const result = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.permittedProjects, []);
+  assert.deepEqual((await claimsOf(result.data.sessionJwt)).permittedProjects, []);
 });

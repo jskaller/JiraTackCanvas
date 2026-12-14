@@ -384,12 +384,11 @@ export async function ensureCanvasRecord({ name, seedKey, createdBy, folder, tar
     createdBy: createdBy || null,
     archived: false,
   };
-  try {
-    const written = await writeCanvasRecord(record);
-    return { record: written, created: true };
-  } catch (e) {
-    return { record, created: true };
-  }
+  // A failed write is not a created canvas. Swallowing it made the caller
+  // report success for a record that does not exist, and every later read
+  // (dashboard list, pins, the seed ticket's canvasId) then pointed at nothing.
+  const written = await writeCanvasRecord(record);
+  return { record: written, created: true };
 }
 
 /** The key of the live canvas carrying this label, or null. */

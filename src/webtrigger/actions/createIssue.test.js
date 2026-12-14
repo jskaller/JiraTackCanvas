@@ -1,7 +1,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { kvsStats, resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { kvsStats, resetKvs, seedKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import {
   apiCalls,
   resetApi,
@@ -683,3 +683,85 @@ test('non-string entries below the cap are skipped, not attached (M-4)', async (
   assert.equal(result.ok, true, JSON.stringify(result.error || {}));
   assert.equal(countAttachmentPosts(), 0, 'no unusable entry reaches Jira');
 });
+
+// --- L-2: guest create credits the issuer as reporter (P-03) ---
+// Collapsing the identical guest/non-guest branches must not change either
+// half of the contract: `fields.reporter` carries the delegator, and a 400/422
+// refusal of that reporter is retried without it.
+
+function seedGuestCreate({ canvasKey, pairingId = 'pairing-l2' } = {}) {
+  const inviteToken = 'e'.repeat(64);
+  seedKvs({
+    [`pairings:${pairingId}`]: {
+      pairingId,
+      inviteToken,
+      state: 'active',
+    },
+    [`canvasTokens:${inviteToken}`]: {
+      scope: 'guest_create',
+      guestName: 'Guest Reviewer',
+      guestEmail: 'guest@example.com',
+      revoked: false,
+      state: 'active',
+    },
+    'jiratack_licensed_users:acc-assignee': true,
+  });
+  return {
+    sub: 'acc-issuer',
+    scope: 'guest_create',
+    permittedProjects: '*',
+    permittedCanvasKeys: [canvasKey],
+    pairingId,
+    isAdmin: false,
+  };
+}
+
+test('a guest create still sets reporter.accountId to the issuer (L-2)', async () => {
+  const claims = seedGuestCreate({ canvasKey: CANVAS_KEY });
+  let createFields = null;
+  resetApi();
+  onPath('/rest/api/3/issue?', (request) => {
+    createFields = request.body.fields;
+    return jsonResponse(201, {
+      id: '10001',
+      key: 'TEST-9',
+      self: 'https://stub.atlassian.net/rest/api/3/issue/10001',
+    });
+  }, { method: 'POST' });
+  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+
+  const result = await createIssue(payload({ assigneeAccountId: 'acc-assignee' }), claims);
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(createFields.reporter, { accountId: 'acc-issuer' });
+  assert.ok(!result.data.warnings.includes('reporter-not-set'));
+});
+
+for (const status of [400, 422]) {
+  test(`a guest create still retries without the reporter on ${status} (L-2)`, async () => {
+    const claims = seedGuestCreate({ canvasKey: CANVAS_KEY });
+    const reporters = [];
+    resetApi();
+    onPath('/rest/api/3/issue?', (request) => {
+      const fields = request.body.fields;
+      reporters.push(fields.reporter || null);
+      if (fields.reporter) {
+        return jsonResponse(status, { errorMessages: ['reporter cannot be set'] });
+      }
+      return jsonResponse(201, {
+        id: '10001',
+        key: 'TEST-9',
+        self: 'https://stub.atlassian.net/rest/api/3/issue/10001',
+      });
+    }, { method: 'POST' });
+    onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+
+    const result = await createIssue(payload({ assigneeAccountId: 'acc-assignee' }), claims);
+
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(reporters.length, 2, 'the reporter-less retry ran');
+    assert.deepEqual(reporters[0], { accountId: 'acc-issuer' });
+    assert.equal(reporters[1], null);
+    assert.ok(result.data.warnings.includes('reporter-not-set'));
+  });
+}

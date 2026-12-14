@@ -234,7 +234,7 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 
 2. `permittedCanvasKeys` must be 1–50 distinct keys, each resolving to a canvas record (`NOT_FOUND` otherwise). The record also stores `canvasAccess: [{ key, name }]`; the names are labels for the picker.
 
-3. Record is `scope: 'guest_create'`, `issuer`, `isAdmin: false`, `permittedCanvasKeys`, `canvasAccess`, `permittedProjectsJson`, `mintedAfterCutover: true`, 90-day link expiry (D43).
+3. Record is `scope: 'guest_create'`, `issuer`, `isAdmin: false`, `permittedCanvasKeys`, `canvasAccess`, `permittedProjectsJson`, 90-day link expiry (D43).
 
 4. Returns `{ token, code, installerUrl, scope, permittedCanvasKeys, canvasAccess, permittedProjects, expiresAt }`. `code` is a short typed credential (`JT-4F9K-2XQ7`) and only its SHA-256 is stored (D46); `installerUrl` is the install web trigger with `?code=…`. The full invite token is never shown to the guest.
 
@@ -582,7 +582,7 @@ Jira 400/422 is mapped to `VALIDATION_ERROR` with Jira's `errorMessages` and `er
 
 - `uploadId` is 32 hex characters; the manifest and chunks are KVS values with a 15-minute TTL, bound to the JWT `sub`.
 
-- `size` must be a positive integer no larger than `MAX_CHUNKS` × chunk size.
+- `size` must be a positive integer no larger than `MAX_CHUNKS` × chunk size. The form's per-file ceiling is the smaller of Jira's `uploadLimit` and this transport ceiling (11,059,200 bytes), so a file larger than the chunked path can carry is refused before it is uploaded, not after.
 
 - **Upload starts are throttled**: 60 starts per identity per fixed 60-second window; beyond that the start is `RATE_LIMITED` with `retryAfterSec` and the reviewer waits. Validation runs first, so a malformed request does not spend the quota.
 
@@ -1088,7 +1088,7 @@ No JSON, no marker, no machine payload. The property holds all machine data (D18
 
 A canvas can pre-fill Jira text fields on every ticket it creates — the classic case is "every URL on this canvas references a Figma link".
 
-- **Where fields come from:** the project settings' **Available text fields** (`projects[key].textFields`), chosen by an admin from text/URL fields. Canvas creators can only pick from that list; they cannot invent a field.
+- **Where fields come from:** the admin page's **Available text fields** (`installationConfig.textFields`), chosen by an admin from text/URL fields. Canvas creators can only pick from that list; they cannot invent a field.
 - **Where values are set:** the create-canvas modal (project + **Additional fields** accordion), and afterwards from the dashboard row action **Fields**, which opens the same editor. Rows are `field` + `value`; removing a row stops that pre-fill.
 - **What happens on create:** for each pre-fill, the server checks the Create screen for that ticket's project + issue type (`GET /rest/api/3/issue/createmeta`). On-screen → `fields[fieldId] = value`. Anything else (off-screen, no screen information, a managed field) → `Field: value` in the description, with a bare URL rendered as a link. A pinned ticket is never blocked or failed by a pre-fill.
 
