@@ -411,6 +411,8 @@ the original on `fix/review-remediation`.
 | M-13 | The login code record was written with a 10-minute KVS TTL while the code expired at 120 s, so a dead code stayed addressable (with account, seat and project claims) for eight minutes, and the refusal differed by window | TTL derived from the same 120-second constant; `expiresAt` stays the gate, and the docs now record that KVS expiry is asynchronous rather than claiming the record cannot outlive the code (D108) | `645c8e2` / `d3f16ce` | 5.298.0 |
 | M-14 | `epicPanelData` ran a 2,000-issue totals scan (up to 20 Jira requests) on every render of an epic panel | Cached per viewer for 10 min, freshness re-checked on read, malformed records and failed scans never used/served, `totalTicketCount` floored at the live epic count (D109) | `51d4a84` / `423e3cc` | 5.299.0 |
 | M-15 | The dashboard preview cache was invalidated by a stamp any write bumped, so the first view after a capture rebuilt it by scanning every canvas record inline | The map is patched on write (record-conditional, under a lock); a capture with no map writes a rebuild marker the cold build retries; failed patches delete or mark the map rather than serve a stale entry (D110) | `8441d17` / `70c3bc6` | 5.300.0 |
+| M-16 | The cached session was keyed by a 32-bit djb2 hash of the canvas token, so a collision reused a session minted for another token | `tokenKey` is SHA-256 (FNV-1a-128 where SubtleCrypto cannot run), computed on every exchange; schema 8 re-exchanges old caches (D111) | `189d63d` / `9060b23` | 5.301.0 |
+| M-17 | Bridge/API posts used `targetOrigin: '*'` in both directions, with timestamp+counter request ids | Bridge traffic (api, dict, and `overlay-state` with the enrolment token) is origin-addressed with source+origin checks; 96-bit random ids; remaining `'*'` posts are page content/ids, listed as a D112 follow-up | `0a42c77` / `8a4e4c9` | 5.301.0 |
 
 ### Follow-ups from the reviews (D102)
 
@@ -430,7 +432,7 @@ mandatory-audience check (M-2) and the form behaviours found by live testing
 (M-4a–c) — the deployed behaviour was confirmed with `forge logs` and a live
 capture, not inferred from a green suite.
 
-**Not yet remediated:** the remaining Medium findings (M-16 onward) and the Low
+**Not yet remediated:** the remaining Medium findings (M-18 onward) and the Low
 findings from the same review are still open and are tracked in the review
 output rather than in this table; add them here as they land. The Stage 1/§9
 items listed as open earlier in this document remain open.
