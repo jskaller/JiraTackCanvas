@@ -296,8 +296,7 @@ userTokens:<token>  → { userId, installationId, scope, isAdmin, permittedProje
 jiratack_licensed_users:<accountId> → true
 sessionSigningSecret → string
 canvas:<key> → { key, name, names, folder, archived, styleGuideId?, thumbnail?, thumbnailAt?, thumbnailVersion?, thumbnailNote? }
-canvasPreviewStamp → string                // unique per preview write/clear
-canvasPreviewCache → { stamp, previews: { <key>: dataUrl } }   // ≤ 120k chars, else absent
+canvasPreviewCache → { at, previews: { <key>: dataUrl } }   // ≤ 120k chars; 60 min; patched on write
 canvasRegistryStamp → string               // unique per record write/delete
 canvasRegistryCache → { stamp, records }   // launcher snapshot, no preview data
 ```

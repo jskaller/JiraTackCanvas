@@ -15,7 +15,6 @@ import {
 } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import {
   ensureCanvasRecord,
-  readPreviewStamp,
   setCanvasThumbnail,
 } from '../../lib/canvasRegistry.js';
 import { normaliseCanvasName } from '../../lib/canvasNames.js';
@@ -99,7 +98,7 @@ test('archiveCanvas with the record lock held refuses, archives nothing and mark
 test('clearCanvasPreview with the record lock held refuses and keeps the thumbnail', async () => {
   const record = await seedCanvas();
   await setCanvasThumbnail(record.key, THUMBNAIL);
-  const stampBefore = await readPreviewStamp();
+  const previewsBefore = readKvs('canvasPreviewCache');
 
   seedKvs({ [`canvasRecord:${record.key}`]: FOREIGN });
 
@@ -114,10 +113,10 @@ test('clearCanvasPreview with the record lock held refuses and keeps the thumbna
   assert.equal(stored.thumbnailVersion, 2);
   assert.ok(stored.thumbnailAt, 'the capture time survived');
 
-  assert.equal(
-    await readPreviewStamp(),
-    stampBefore,
-    'the preview stamp did not move, so no preview cache was invalidated',
+  assert.deepEqual(
+    readKvs('canvasPreviewCache'),
+    previewsBefore,
+    'the preview cache was not patched, because the record was not written',
   );
   assert.equal(readKvs(`canvasRecord:${record.key}`), FOREIGN, 'the holder still owns the lock');
 });

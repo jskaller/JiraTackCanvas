@@ -7,10 +7,10 @@ import { trackLicensedUser } from '../../lib/license.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
 import { isSeedTicketKey, projectOfSeedKey, readMasterTicketKey } from '../../lib/canvasTickets.js';
 import {
+  clearPreviewMarker,
+  ensurePreviewCache,
   loadCanvasRecords,
   loadPreviewCache,
-  readPreviewStamp,
-  savePreviewCache,
 } from '../../lib/canvasRegistry.js';
 import { kvsGet, kvsSet } from '../../lib/kvs.js';
 import { countActive } from '../../lib/metering.js';
@@ -183,6 +183,34 @@ function mapUser(user) {
   };
 }
 
+/**
+ * Rebuild the preview map from the records, then store it. The marker is cleared
+ * *before* the read, so the map this writes covers every capture that preceded
+ * it; a capture that lands during the read writes a fresh marker and the write
+ * is refused, costing one retry rather than a missing preview (D110).
+ */
+async function rebuildPreviews() {
+  let previews = {};
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await clearPreviewMarker();
+    let records;
+    try {
+      records = await loadCanvasRecords();
+    } catch (e) {
+      return { unavailable: true };
+    }
+    previews = {};
+    for (const [recordKey, record] of records) {
+      if (record.thumbnailVersion === 2 && record.thumbnail) previews[recordKey] = record.thumbnail;
+    }
+    const saved = await ensurePreviewCache(previews);
+    if (!saved.rebuild) return { previews: saved.previews };
+  }
+  // Two captures during two builds: serve what was just read. The marker is
+  // still in place, so the next view rebuilds again.
+  return { previews };
+}
+
 async function computeAggregate(context) {
   const startedAt = Date.now();
   const config = await getInstallationConfig();
@@ -207,7 +235,7 @@ async function computeAggregate(context) {
   const isAdmin = await computeIsAdmin(context);
 
   // The preview map rides alongside the summary but not inside it: data URLs
-  // would blow the cache document (see canvasRegistry.savePreviewCache).
+  // would blow the cache document (see canvasRegistry.ensurePreviewCache).
   const previews = {};
   for (const [recordKey, record] of records) {
     if (record.thumbnailVersion === 2 && record.thumbnail) previews[recordKey] = record.thumbnail;
@@ -587,8 +615,11 @@ export async function dashboardAggregate(context, payload) {
       }
     }
     // Written after computing, so a preview adopted during the aggregate is
-    // included and the stamp it is filed under is current.
-    await savePreviewCache(previews, await readPreviewStamp());
+    // included. A cache that appeared while this request was computing is
+    // fresher and wins; a capture that outran the records read above asks for a
+    // rebuild, which costs one scan here rather than a stale preview.
+    const saved = await ensurePreviewCache(previews);
+    previews = saved.rebuild ? (await rebuildPreviews()).previews : saved.previews;
   } else {
     console.log('[JiraTack] dashboard cache', {
       hit: true,
@@ -602,26 +633,20 @@ export async function dashboardAggregate(context, payload) {
   const search = payload && typeof payload.search === 'string' ? payload.search.trim().toLowerCase() : '';
 
   // Previews live on the canvas records. Reading every record on every page
-  // view cost ~40 queries at the record cap, so they are cached under a stamp
-  // that any write bumps; a changed stamp rebuilds once, in the background of
-  // this request. Too many previews to cache falls back to reading records.
+  // view cost ~40 queries at the record cap, so they are cached as one map and
+  // a thumbnail write patches its own entry (D110). The records are read only
+  // when no map exists at all — the first view, or an install too large to
+  // store — never because something was written (M-15).
   if (!previews) {
-    const stamp = await readPreviewStamp();
     const cachedPreviews = await loadPreviewCache();
-    if (cachedPreviews && cachedPreviews.stamp === stamp) {
+    if (cachedPreviews && !cachedPreviews.rebuild) {
       previews = cachedPreviews.previews;
     } else {
-      let records;
-      try {
-        records = await loadCanvasRecords();
-      } catch (e) {
+      const rebuilt = await rebuildPreviews();
+      if (rebuilt.unavailable) {
         return errorResult('REGISTRY_UNAVAILABLE', 'The canvas registry is unavailable; try again in a moment.');
       }
-      previews = {};
-      for (const [recordKey, record] of records) {
-        if (record.thumbnailVersion === 2 && record.thumbnail) previews[recordKey] = record.thumbnail;
-      }
-      await savePreviewCache(previews, stamp);
+      previews = rebuilt.previews;
     }
   }
 

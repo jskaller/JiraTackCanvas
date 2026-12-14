@@ -1361,11 +1361,28 @@ a record, so a deleted canvas cannot be resurrected by writing to it.
 not share a current label: rename and creation both refuse with `NAME_TAKEN` /
 `VALIDATION_ERROR`.
 
-Card previews are cached separately from the dashboard summary
-(`canvasPreviewCache` + `canvasPreviewStamp`, ≤ 120k characters; absent when too large),
-because data URLs would exceed the KVS document limit. A write or clear bumps the stamp and
-the next dashboard read rebuilds the map once. Both stamps are `Date.now()-<random>` strings:
-a bare millisecond timestamp repeated within one millisecond and the cache looked current.
+Card previews are cached separately from the dashboard summary as one map,
+`canvasPreviewCache` → `{ at, previews: { <key>: dataUrl } }` (≤ 120k characters; absent when too
+large), because data URLs would exceed the KVS document limit. The map is **patched on write**,
+not invalidated: `setCanvasThumbnail`, `clearCanvasThumbnail` and a record delete update that
+canvas's entry under the `canvasPreviewCacheLock` key, so a new or cleared preview appears
+without the dashboard reading any records (D110). Every write carries `at` and a **60-minute**
+TTL, and `at` is checked on read because KVS expiry is asynchronous (D108). A patch writes only
+a value the **record still holds** (re-read inside the lock), because the record lock is released
+before the patch: two captures of one canvas therefore converge on the record rather than on
+arrival order. A record that cannot be read is not mistaken for a cleared one — the patch marks
+the map for rebuild instead. A patch that cannot take the lock, throws, or would exceed the document
+**deletes the map under the lock** — falling back to the marker, then to a delete, when even
+that is refused — so the next read rebuilds from the records rather than serving a stale
+preview. A capture that finds **no map**
+writes `{ rebuild: true }` (60-minute TTL) instead: `loadPreviewCache` reports it as a rebuild,
+`ensurePreviewCache` refuses to overwrite it, and the dashboard's `rebuildPreviews()` clears the
+marker, reads the records and retries once, so the capture cannot be stranded while other writes
+keep the map fresh. The records are read only when no
+map exists — the first view, a failed patch, the hour bound, or an install whose previews exceed
+the document (`createIssue` accepts a preview up to 150k, so only small ones fit and a
+full-size capture is never cached; that scan is the pre-existing capacity fallback) — and the read fails closed with `REGISTRY_UNAVAILABLE`. The stamp this used
+(`canvasPreviewStamp`) is gone; only the `canvasRegistryStamp` snapshot for the launcher remains.
 
 ### 4.9 Configuration resolvers
 

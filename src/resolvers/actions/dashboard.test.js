@@ -1,7 +1,14 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { kvsStats, readKvs, resetKvs, seedKvs, setKvsQueryFailure } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import {
+  kvs,
+  kvsStats,
+  readKvs,
+  resetKvs,
+  seedKvs,
+  setKvsQueryFailure,
+} from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, jsonResponse, apiCalls } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { addCanvasFolder } from '../../lib/canvasFolders.js';
 import { ensureCanvasRecord, readCanvasRecord, setCanvasThumbnail } from '../../lib/canvasRegistry.js';
@@ -580,9 +587,10 @@ test('a failed registry read on the preview rebuild path fails closed too', asyn
   assert.ok(readKvs(`canvasSummary:${ADMIN_CONTEXT.accountId}`), 'a warm summary exists');
   assert.ok(readKvs('canvasPreviewCache'), 'a preview cache exists');
 
-  // A preview write bumps the stamp, so this view rebuilds the preview map by
-  // reading the records instead of using the cached map.
+  // A preview write patches the cached map instead of invalidating it, so the
+  // only way to reach the rebuilding path is for no map to exist at all.
   await setCanvasThumbnail(record.key, THUMBNAIL);
+  await kvs.delete('canvasPreviewCache');
   const searchesBefore = apiCalls().filter((call) => call.path.includes('/search/jql')).length;
   setKvsQueryFailure(['canvas:']);
 

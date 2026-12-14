@@ -1820,6 +1820,27 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** CONTRACTS §4.3; SPEC §8.2; `src/resolvers/actions/epic.js`.
 
+### D110 — A preview write patches its cache entry, not a global stamp
+
+**Status:** Resolved (2026-12-14)
+
+**Question:** Card previews live on the canvas records, and reading every record to collect them cost up to ~40 KVS queries at the record cap. They were therefore cached as one map under `canvasPreviewStamp`, which **any** thumbnail write bumped. The next dashboard read then rebuilt the map by scanning every record inline (M-15) — so the cache removed the scan for quiet views and paid it in full for any view after any write, which is exactly when someone is looking (they just captured a page).
+
+**Resolution:** The map is patched instead of invalidated. `setCanvasThumbnail`, `clearCanvasThumbnail` and `deleteCanvasRecord` update that canvas's entry in `canvasPreviewCache` under the `canvasPreviewCacheLock` key (a read-modify-write, per D106), and the dashboard reads the map and never scans because a preview changed. The stamp and its two KVS operations per view are gone. The whole map is written only when none exists — the first view, or an install whose previews exceed the 120k document: those still read the records, because there is nothing to read instead, and that path keeps the `REGISTRY_UNAVAILABLE` failure. A patch that finds no map writes the `{ rebuild: true }` marker rather than a partial map that would claim completeness.
+
+**Rejected alternatives:** keeping the stamp and rebuilding in the background (a Forge resolver has no safe deferred work; a fire-and-forget write can be lost when the invocation ends); reading previews only for the visible page (bounded by page size, but it pays a read per canvas on every view rather than one document read); per-canvas preview keys (no shared document, but the dashboard then needs one read per canvas on every view); leaving the stamp and merely documenting the scan (the finding).
+
+**Recovery, because a dropped patch must not strand a wrong preview.** Three mechanisms, in the order they fire:
+1. A patch that cannot take the preview lock, throws, or would exceed the document **deletes the map under the lock** instead of leaving the stale entry; the next read rescans once. If that lock cannot be taken or the delete is refused, it writes the rebuild marker, and if the store refuses writes too it falls back to a plain delete. The one shape this cannot order is a holder stalled inside the critical section for longer than both waits (3 s + 2 s, against a 10 s lease): its write can land after the marker, and without compare-and-set on the document nothing later can prove which write was newer. That needs an invocation paused for five seconds while holding the lock — a capture, a patch or a cold dashboard build.
+2. The map carries `at`, is written with a 60-minute TTL (the dashboard summary's hour, D95), and `at` is checked on read rather than trusting KVS expiry (D108), so a map that is never patched again is rebuilt within the hour.
+3. A capture that finds **no map** writes a `{ rebuild: true }` marker instead of a partial map that would claim completeness. `rebuildPreviews()` clears the marker **before** reading the records, writes the map, and retries once if a marker reappeared. The clear is deliberately outside the lock: a capture writes its record before its marker, so a marker that is cleared always has its record in the read that follows. The marker *check* and the map write are inside `canvasPreviewCacheLock`, so a capture either lands before the clear (and is in the records read next) or after the write (and patches the map); the middle case leaves a marker that forces the retry. That is what makes a capture during a cold build recover on the next view rather than being stranded while other captures keep refreshing `at`.
+
+**The patch follows the record.** The record lock is released before the preview patch, so two captures of the same canvas can reach the map in the opposite order to the records. The patch therefore re-reads the record inside the preview lock and writes only a value the record still holds: the older patch finds the record already moved on and does nothing, so both orders converge on the record's value. That costs one KVS read per capture and nothing per view. A capture that finds the record deleted clears the entry as before, and a record that **cannot be read** is not treated as "no preview" — it asks for a rebuild, because an unreadable record and a cleared one look the same to a plain read.
+
+**Capacity, stated rather than implied:** the document is capped at 120k characters and `createIssue` accepts a preview of up to 150k, so a single full-size capture cannot be cached at all and the map holds only a handful of ordinary ones. An install whose previews do not fit has no map to patch and reads the records, which is the pre-existing `REGISTRY_UNAVAILABLE` path — the cache was capacity-limited before this change too, and raising the cap is a separate decision (the KVS document limit is 240 KiB).
+
+**Applies to:** CONTRACTS §4.8; SPEC §5 storage; `src/lib/canvasRegistry.js`, `src/resolvers/actions/dashboard.js`.
+
 ## How to update this file
 
 When a decision is resolved:

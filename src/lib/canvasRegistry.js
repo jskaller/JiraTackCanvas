@@ -22,11 +22,21 @@ const RECORD_VERSION = 1;
 
 // Card previews are data URLs (~40–90 KB each), so they cannot ride in the
 // dashboard summary cache without risking the KVS document limit. They live in
-// their own installation-level document, keyed by a stamp that changes whenever
-// a preview is written or cleared.
-const PREVIEW_STAMP_KEY = 'canvasPreviewStamp';
+// their own installation-level document, patched per canvas when a preview is
+// written or cleared, so a dashboard read never has to rebuild it (D110).
 const PREVIEW_CACHE_KEY = 'canvasPreviewCache';
+// The preview map is one document shared by every canvas, so it is written
+// under a lock: a thumbnail write patches one entry while a cold dashboard
+// builds the whole map, and neither may clobber the other (D110).
+const PREVIEW_CACHE_LOCK = 'canvasPreviewCacheLock';
 const PREVIEW_CACHE_MAX_CHARS = 120000;
+// The map carries its own `at` and is served for the dashboard summary's hour
+// (D95), checked on read rather than trusted to the KVS TTL (D108). The hour is
+// the last-resort recovery: a capture that finds nothing to patch writes the
+// rebuild marker below, and a patch that cannot be applied deletes the map, so
+// this bound only has to cover a failure of both.
+const PREVIEW_CACHE_TTL_MINUTES = 60;
+const PREVIEW_CACHE_TTL_MS = PREVIEW_CACHE_TTL_MINUTES * 60 * 1000;
 
 // The launcher rebuilds the registry on every open (up to 140 KVS queries at the
 // caps). Records are small once the preview payload is stripped, so the launch
@@ -113,54 +123,193 @@ export async function saveRegistrySnapshot(records) {
   }
 }
 
-/** Changes whenever any canvas preview is written or cleared. */
-export async function readPreviewStamp() {
-  try {
-    const value = await kvsGet(PREVIEW_STAMP_KEY);
-    return typeof value === 'string' ? value : '';
-  } catch (e) {
-    return '';
-  }
-}
-
-async function bumpPreviewStamp() {
-  const next = newStamp();
-  try {
-    await kvsSet(PREVIEW_STAMP_KEY, next);
-  } catch (e) {
-    // The stamp is an optimisation: a stale cache only delays a new preview.
-  }
-  return next;
-}
-
-/** The cached `{ key: dataUrl }` map, or null when absent. */
+/**
+ * The cached map, a rebuild marker, or null when there is nothing to serve.
+ *
+ * `{ rebuild: true }` is the tombstone a capture writes when it finds no map to
+ * patch: it says "a preview is newer than any map", so the next read rebuilds
+ * from the records instead of serving a map that is missing an entry. Without
+ * it a capture landing during a cold build would be invisible until the hour
+ * bound, and indefinitely on an install that keeps patching the map.
+ */
 export async function loadPreviewCache() {
   try {
     const value = await kvsGet(PREVIEW_CACHE_KEY);
-    if (!value || typeof value !== 'object' || !value.previews) return null;
-    return value;
+    if (!value || typeof value !== 'object') return null;
+    if (value.rebuild === true) return { rebuild: true };
+    if (!value.previews) return null;
+    // Same rule as the dashboard summary and the epic totals: the age is the
+    // truth, because expired KVS values can still be read (D108).
+    if (!Number.isFinite(value.at) || Date.now() - value.at >= PREVIEW_CACHE_TTL_MS) return null;
+    return { previews: value.previews };
   } catch (e) {
     return null;
   }
 }
 
 /**
- * Cache the preview map, but only while it comfortably fits a KVS document.
- * A larger install falls back to reading the records, which is slower but never
- * wrong — the alternative is a cache write that fails on every request.
+ * Mark the map as older than a preview. Written when a capture has no map to
+ * patch; every later read rebuilds once, so the capture cannot be stranded.
  */
-export async function savePreviewCache(previews, stamp) {
-  const payload = { stamp, previews };
+async function markPreviewCacheStale() {
   try {
-    if (JSON.stringify(payload).length > PREVIEW_CACHE_MAX_CHARS) {
-      await kvsDelete(PREVIEW_CACHE_KEY);
-      return false;
-    }
-    await kvsSet(PREVIEW_CACHE_KEY, payload);
+    await kvsSet(PREVIEW_CACHE_KEY, { rebuild: true }, { ttl: { value: PREVIEW_CACHE_TTL_MINUTES, unit: 'MINUTES' } });
     return true;
   } catch (e) {
     return false;
   }
+}
+
+/**
+ * Drop the rebuild marker before reading the records, so the build that follows
+ * covers every capture that preceded it. A capture that lands afterwards writes
+ * a fresh marker, and `ensurePreviewCache` then refuses to overwrite it.
+ */
+export async function clearPreviewMarker() {
+  try {
+    const value = await kvsGet(PREVIEW_CACHE_KEY);
+    if (value && value.rebuild === true) await kvsDelete(PREVIEW_CACHE_KEY);
+  } catch (e) {
+    // The marker or the hour bound still forces a rebuild.
+  }
+}
+
+/**
+ * Write the whole preview map when there is no cache, and return the map a
+ * dashboard should render.
+ *
+ * A thumbnail write patches its own entry instead of invalidating the document
+ * (see `setPreviewEntry`), so a cache that appeared while this request was
+ * computing is fresher than what was computed here and wins. The records are
+ * read only when there is no map, or when a marker says a capture outran the
+ * read that built this one — in which case the caller retries with fresh ones.
+ */
+export async function ensurePreviewCache(previews) {
+  const computed = previews && typeof previews === 'object' ? previews : {};
+  const outcome = await withLock(PREVIEW_CACHE_LOCK, async () => {
+    const existing = await loadPreviewCache();
+    if (existing && existing.rebuild) {
+      // A capture outran the records this build read. Leave the marker in place
+      // and tell the caller: it clears the marker, reads the records again and
+      // calls back, and the two steps are serialised by this lock, so a map can
+      // never be written over a capture that is not in it.
+      return { previews: computed, rebuild: true };
+    }
+    if (existing) return { previews: existing.previews, rebuild: false };
+    const payload = { at: Date.now(), previews: computed };
+    try {
+      if (JSON.stringify(payload).length > PREVIEW_CACHE_MAX_CHARS) {
+        await kvsDelete(PREVIEW_CACHE_KEY);
+        return { previews: computed, rebuild: false };
+      }
+      await kvsSet(PREVIEW_CACHE_KEY, payload, { ttl: { value: PREVIEW_CACHE_TTL_MINUTES, unit: 'MINUTES' } });
+      return { previews: computed, rebuild: false };
+    } catch (e) {
+      return { previews: computed, rebuild: false };
+    }
+  });
+  // A lock miss is not a failure: the caller already has a correct map.
+  if (!outcome.locked) return { previews: computed, rebuild: false };
+  return outcome.value || { previews: computed, rebuild: false };
+}
+
+/**
+ * `readCanvasRecord` answers null for both "no such record" and "could not read
+ * it". The preview patch needs the difference: an unreadable record must ask for
+ * a rebuild, not look like a canvas whose preview was cleared.
+ */
+async function readCanvasRecordForPatch(key) {
+  try {
+    const record = await kvsGet(canvasRecordKey(key));
+    if (!record || typeof record !== 'object' || !record.key) return { record: null };
+    return { record };
+  } catch (e) {
+    return { failed: true };
+  }
+}
+
+/**
+ * Patch one entry so a write or clear is visible without rebuilding the map.
+ *
+ * A patch that cannot be applied — no map, an unreadable record, a failed write
+ * or a lock that will not come — asks for a rebuild instead of leaving a stale
+ * entry behind: the marker when it can be written, otherwise the map is deleted
+ * under the lock, and a plain delete is the fallback for a store that refuses
+ * writes. Trading one scan for a silently wrong preview is the same choice the
+ * lock-miss paths make elsewhere (D106, D110).
+ */
+async function setPreviewEntry(key, thumbnail) {
+  if (!key) return false;
+  const outcome = await withLock(PREVIEW_CACHE_LOCK, async () => {
+    const existing = await loadPreviewCache();
+    // No map, an aged one, or a marker already saying "a preview is newer":
+    // record that a rebuild is due, so this capture is not lost.
+    if (!existing || existing.rebuild) {
+      return markPreviewCacheStale();
+    }
+
+    // The record is the source of truth, and this patch runs after the record
+    // lock was released — so a newer capture of the same canvas may already own
+    // the record. Writing our (older) value would leave the card showing it
+    // until the next write, which on a busy install can be never. Only write a
+    // value the record still holds; the two orders then converge on the record.
+    const read = await readCanvasRecordForPatch(key);
+    if (read.failed) return markPreviewCacheStale();
+    const record = read.record;
+    const current = record && record.thumbnailVersion === 2 ? record.thumbnail : undefined;
+    if (current !== (thumbnail || undefined)) return true;
+
+    const map = { ...existing.previews };
+    if (thumbnail) map[key] = thumbnail;
+    else delete map[key];
+    const payload = { at: Date.now(), previews: map };
+    try {
+      if (JSON.stringify(payload).length > PREVIEW_CACHE_MAX_CHARS) {
+        await kvsDelete(PREVIEW_CACHE_KEY);
+        // Not a failure, but worth naming: the cause of a dashboard that scans
+        // on every view is otherwise invisible.
+        console.log('[JiraTack] preview cache skipped (capacity):', key);
+        return 'capacity';
+      }
+      await kvsSet(PREVIEW_CACHE_KEY, payload, { ttl: { value: PREVIEW_CACHE_TTL_MINUTES, unit: 'MINUTES' } });
+      return true;
+    } catch (e) {
+      console.error('[JiraTack] preview cache patch failed:', key, e && e.message ? e.message : e);
+      return false;
+    }
+  });
+
+  // `capacity` is not a failure: the map cannot hold this preview, so it was
+  // dropped and every view will read the records — the documented trade, not a
+  // fault worth logging.
+  if (outcome.locked && (outcome.value === true || outcome.value === 'capacity')) return true;
+
+  // The patch could not be applied. Drop the map *under the lock*, so a writer
+  // that was stalled inside the critical section cannot restore it without our
+  // entry; if even that cannot be taken, leave the marker, which asks for a
+  // rebuild rather than claiming completeness.
+  const recovery = await withLock(PREVIEW_CACHE_LOCK, async () => {
+    try {
+      await kvsDelete(PREVIEW_CACHE_KEY);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }, { timeoutMs: 2000 });
+  if (!recovery.locked || recovery.value !== true) {
+    // Ask for a rebuild; if the store will not take that write either, drop the
+    // map, which is the one recovery a store that refuses writes can still do.
+    const marked = await markPreviewCacheStale();
+    if (!marked) {
+      try {
+        await kvsDelete(PREVIEW_CACHE_KEY);
+      } catch (e) {
+        // Nothing is writable: the hour bound is the only recovery left.
+      }
+    }
+  }
+  console.error('[JiraTack] preview cache could not be patched:', key, outcome.locked ? 'write failed' : 'lock busy');
+  return false;
 }
 
 export { normaliseCanvasName };
@@ -262,7 +411,7 @@ export async function findCanvasKeyByLabel(name) {
  * Every setter below used to read the record and write it back; two writers
  * touching different fields of the same canvas lost one of the changes. `mutate`
  * returns the next record, or `null` to make no change (so a no-op does not
- * bump the preview/registry stamps).
+ * touch the preview cache or the registry stamp).
  */
 export async function updateCanvasRecordResult(key, mutate) {
   if (!key) return { status: 'missing', record: null };
@@ -363,7 +512,8 @@ export function cleanIgnoreTerms(terms) {
     .slice(0, 300);
 }
 
-/** The canvas card preview lives on the record, so clearing cannot miss a key. */export async function setCanvasThumbnail(key, dataUrl) {
+/** The canvas card preview lives on the record, so clearing cannot miss a key. */
+export async function setCanvasThumbnail(key, dataUrl) {
   const written = await updateCanvasRecord(key, (record) => {
     const next = {
       ...record,
@@ -374,15 +524,9 @@ export function cleanIgnoreTerms(terms) {
     delete next.thumbnailNote;
     return next;
   });
-  if (written) await bumpPreviewStamp();
+  if (written) await setPreviewEntry(key, dataUrl);
   return written;
 }
-
-/**
- * Pre-5.72 builds kept the card preview in its own KVS key. The record is the
- * only home now, so adopt whatever is still there and delete the old key: one
- * generation, nothing lost, and no read of the old key ever again.
- */
 
 /** Why a canvas has no preview, so the dashboard can say rather than guess. */
 export async function setCanvasThumbnailNote(key, note) {
@@ -403,7 +547,7 @@ export async function clearCanvasThumbnailResult(key) {
     delete next.thumbnailNote;
     return next;
   });
-  if (result.status === 'written') await bumpPreviewStamp();
+  if (result.status === 'written') await setPreviewEntry(key, null);
   return result;
 }
 
@@ -423,7 +567,7 @@ export async function deleteCanvasRecord(key) {
     // Name index entries are left in place: deleting them could make a
     // recreated canvas adopt old tickets silently.
     await bumpRegistryStamp();
-    await bumpPreviewStamp();
+    await setPreviewEntry(key, null);
   } catch (e) {
     // ignore
   }

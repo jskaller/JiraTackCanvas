@@ -129,7 +129,7 @@ queries; name index 5,000 × 50/page = 100 KVS queries. All sequential (`await` 
 | Flow | KVS reads | Jira requests | Cache | Runs |
 |---|---:|---:|---|---|
 | Dashboard, cold | ~144 + 2 × canvases without preview | 22 | 1 h per account | page open |
-| Dashboard, warm | **~42** | 0 | 1 h | page open |
+| Dashboard, warm | **~4** (config + meter + summary + preview map) | 0 | 1 h | page open |
 | Launcher open | **~141** | 20 | **none** | every overlay open |
 | `getPins`, index hit | ~3 | 20 | none | init + **every 15 s** |
 | `getPins`, index miss | **~43** | 20 | none | init + **every 15 s** |
@@ -140,9 +140,10 @@ queries; name index 5,000 × 50/page = 100 KVS queries. All sequential (`await` 
 
 Findings:
 
-1. **The warm dashboard still scans every record.** `computeAggregate` is cached, but
-   `dashboardAggregate` calls `loadCanvasRecords()` again on every request just to attach
-   previews (line 291). ~42 queries per page view where 2 would do.
+1. ~~**The warm dashboard still scans every record.**~~ **Closed by D110 (5.300.0):** the
+   preview map is patched on write, so a warm dashboard read is a handful of KVS reads. The
+   earlier fix cached the map under a stamp that any write bumped, which moved the scan from
+   every view to every view *after a write* — the drift M-15 found.
 2. **The launcher has no cache at all.** ~141 queries + up to 20 searches on every overlay
    open. The record list and name index change rarely and both already have invalidation
    hooks for writes.
@@ -157,6 +158,10 @@ Findings:
 
 None of this matters on a 12-canvas install (one page, one query each); it matters at the
 scale the 2,000-ticket cap exists for. Items 2 and 4 are cheap and measurable.
+
+**5.300.0 (D110):** the preview map is patched on write rather than rebuilt on a stamp, so a
+warm dashboard read no longer scans the records after a capture (the row above). The scan that
+remains runs only when no map exists.
 
 **5.299.0 (D109):** the epic panel's canvas totals were the one flow here with no cache at
 all — up to 20 search requests on every render, for a number the panel displays beside the
