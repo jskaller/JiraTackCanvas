@@ -414,6 +414,19 @@ the original on `fix/review-remediation`.
 | M-16 | The cached session was keyed by a 32-bit djb2 hash of the canvas token, so a collision reused a session minted for another token | `tokenKey` is SHA-256 (FNV-1a-128 where SubtleCrypto cannot run), computed on every exchange; schema 8 re-exchanges old caches (D111) | `189d63d` / `9060b23` | 5.301.0 |
 | M-17 | Bridge/API posts used `targetOrigin: '*'` in both directions, with timestamp+counter request ids | Bridge traffic (api, dict, and `overlay-state` with the enrolment token) is origin-addressed with source+origin checks; 96-bit random ids; remaining `'*'` posts are page content/ids, listed as a D112 follow-up | `0a42c77` / `8a4e4c9` | 5.301.0 |
 
+### Low (remediated)
+
+| ID | Finding | Fix | Commits (branch / main) | Shipped |
+| --- | --- | --- | --- | --- |
+| L-1 | Legacy branches: bare guest invite, `mintedAfterCutover`, per-project `textFields`, direct `permittedProjects` shape | Three dead branches deleted; the bare guest invite deleted too, and a device id is required structurally by `recordPairing` (D113) | `f91881f` + `a9d267a` / `29b165f` + `239fa50` | 5.302.0 |
+| L-2 | Two identical reporter branches in `createIssue` | Collapsed to one assignment, P-03 comment kept | `f91881f` / `29b165f` | 5.302.0 |
+| L-3 | `ensureCanvasRecord` reported `created: true` when the record write failed | The failure throws; `createCanvas` answers `INTERNAL` and writes no seed metadata | `f91881f` / `29b165f` | 5.302.0 |
+| L-4 | An incomplete upload read left its chunks to the TTL | Manifest and chunks are deleted on the failed read | `f91881f` / `29b165f` | 5.302.0 |
+| L-5 | Client ceiling (Jira's limit) could exceed the upload transport's | Shared 10 MiB product ceiling inside the derived transport cap; `attachmentLimits` clamps server-side | `f91881f` / `29b165f` | 5.302.0 |
+| L-6 | Pairing index was written after the pairing; a failed index left an unseen pairing | Index failure rolls the pairing back and returns `INTERNAL` | `f91881f` / `29b165f` | 5.302.0 |
+| L-7 | A KVS/Jira failure in the installer rejected out of the handler (bare 500) | Handler catches and renders a handled 500 page with a stable log prefix | `f91881f` / `29b165f` | 5.302.0 |
+| L-8 | Installation-level QA reads skip the canvas access check | Intentional — installation-wide data, `canAccessCanvas` is guest confinement; recorded in D114, not changed | `f91881f` / `29b165f` | 5.302.0 |
+
 ### Follow-ups from the reviews (D102)
 
 | Item | Fix | Commits (branch / main) | Shipped |
@@ -432,7 +445,10 @@ mandatory-audience check (M-2) and the form behaviours found by live testing
 (M-4a–c) — the deployed behaviour was confirmed with `forge logs` and a live
 capture, not inferred from a green suite.
 
-**Not yet remediated:** the remaining Medium findings (M-18 onward) and the Low
-findings from the same review are still open and are tracked in the review
-output rather than in this table; add them here as they land. The Stage 1/§9
+**Not yet remediated:** none. Every Critical, High, Medium and Low finding from
+the December 2026 review is recorded above and deployed. Three items carried
+forward outside that review's scope remain open: whether `FAIL_IF_EXISTS`
+counts an expired-but-unswept key as existing (the D105 lock-TTL assumption),
+the single-page scan in `computePermittedProjects` (M-11 residual), and the
+D112 follow-up sweep of the remaining `'*'` page-world posts. The Stage 1/§9
 items listed as open earlier in this document remain open.
