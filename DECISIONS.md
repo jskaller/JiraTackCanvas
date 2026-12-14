@@ -1841,6 +1841,18 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** CONTRACTS §4.8; SPEC §5 storage; `src/lib/canvasRegistry.js`, `src/resolvers/actions/dashboard.js`.
 
+### D111 — The cached session is keyed by a SHA-256 digest of the token
+
+**Status:** Resolved (2026-12-14)
+
+**Question:** `createSessionManager` caches the session in `sessionStorage` per canvas and stored a 32-bit djb2 hash of the canvas token (`tokenKey`) to notice that the configured token had changed. The cache is keyed by canvas, so the entry for a canvas persists when a new invitation or re-issued link points at the same canvas; only the fingerprint distinguishes them. A 32-bit non-cryptographic hash collides — accidentally at around 2¹⁶ sessions in one browser, and cheaply by construction — and a collision reuses a session minted for a different token, which for a guest invitation means the previous identity and sponsor.
+
+**Resolution:** `tokenKey` is `sha256-<hex>` over the token via `crypto.subtle.digest`, computed on every exchange (the cache-hit path included). Where SubtleCrypto is unavailable — the SDK also runs on plain-`http` pages, where `crypto.subtle` is undefined — it is `fnv128-<hex>`, a 128-bit FNV-1a. The prefix makes the algorithm part of the comparison, so moving between contexts re-exchanges instead of comparing unlike digests. `SESSION_SCHEMA` moved 7 → 8, so every cache written under the old fingerprint is re-exchanged once.
+
+**Rejected alternatives:** storing the token itself (it is a bearer credential; the store already holds the JWT and should not hold a second one); a 64-bit hash (still not a digest, still cheap to collide); refusing to run without SubtleCrypto (loses the intranet/plain-http case the fallback exists for); a random per-exchange key (it cannot detect that the token changed, which is the whole purpose).
+
+**Applies to:** CONTRACTS §5.3; SPEC §5.3 step 2; `src/bookmarklet/auth.js`.
+
 ## How to update this file
 
 When a decision is resolved:

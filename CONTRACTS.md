@@ -1582,11 +1582,13 @@ The filter/match row is not rendered in compose mode, Pin mode is not installed,
 
 | Key | Value |
 | --- | --- |
-| `jiratack_jwt_<canvasId>` | `{ jwt, expiresAt, scope, permittedProjects, … }` |
+| `jiratack_jwt_<canvasId>` | `{ schema, tokenKey, jwt, expiresAt, scope, permittedProjects, … }` |
 | `jiratack_layout_mode` | `"push"` \| `"fit"` |
 | `jiratack_nav_state` | `{ canvasName, filter, selectedKey }` |
 
 Nothing else. Never `localStorage`. `createSessionManager(storage)` accepts an injected storage adapter with `getItem`/`setItem`/`removeItem`/`keys` so a content-script extension can supply its own.
+
+The cached session is only reused when its `schema` matches the current one and its `tokenKey` matches the configured token: `tokenKey` is a **SHA-256** digest of the canvas token (`sha256-<hex>`), or FNV-1a over 128 bits (`fnv128-<hex>`) where `crypto.subtle` is unavailable — an insecure context. The digest is computed on every exchange, including the cache-hit path. A different token, a collision-free change of algorithm or a bump of `schema` re-exchanges rather than reusing a session (D111).
 
 ### 5.4 Close contract
 

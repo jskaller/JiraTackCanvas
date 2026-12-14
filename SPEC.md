@@ -242,7 +242,7 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 
 1. The bookmarklet carries `{ token, apiUrl, sdkUrl, canvasId, canvasName, sdkVersion }`.
 
-2. The SDK checks `sessionStorage` for a JWT for this canvas; if valid, it is used.
+2. The SDK checks `sessionStorage` for a JWT for this canvas; it is used only when it is unexpired, matches the current session schema, and its `tokenKey` matches the digest of the configured token — SHA-256, or 128-bit FNV-1a where `crypto.subtle` cannot run (an insecure context) — so a different token, e.g. a new guest invitation, never reuses the previous session.
 
 3. Otherwise `POST /api { action: 'exchangeToken', payload: { canvasToken } }`.
 

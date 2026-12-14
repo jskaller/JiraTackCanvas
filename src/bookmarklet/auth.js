@@ -2,7 +2,7 @@ import { postJson } from './transport.js';
 const SESSION_KEY_PREFIX = 'jiratack_jwt_';
 // Bump whenever the session shape changes. Cached sessions from an older shape
 // are re-exchanged instead of being reused with missing fields.
-const SESSION_SCHEMA = 7;
+const SESSION_SCHEMA = 8;
 
 /**
  * Sync storage adapter used by the bookmarklet. A Chrome extension can pass
@@ -52,6 +52,23 @@ export function createBrowserSessionStorage(target) {
 }
 
 /**
+ * FNV-1a over 128 bits, for pages served from an insecure context where
+ * `crypto.subtle` is undefined. Not a cryptographic hash — an attacker who can
+ * read the cache already holds the session — but 128 bits instead of 32 removes
+ * the accidental and cheap-crafted collisions the old fingerprint had.
+ */
+function fnv1a128(text) {
+  const prime = 0x0000000001000000000000000000013bn;
+  const mask = (1n << 128n) - 1n;
+  let hash = 0x6c62272e07bb014262b821756295c58dn;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= BigInt(text.charCodeAt(i));
+    hash = (hash * prime) & mask;
+  }
+  return hash.toString(16).padStart(32, '0');
+}
+
+/**
  * DOM-free session manager: exchange, cache, refresh, clear.
  * `storage` defaults to sessionStorage but is injectable for the extension.
  */
@@ -68,13 +85,23 @@ export function createSessionManager(storage) {
    * invitation reuses the previous invitation's session — which is how a fresh
    * link ended up with empty identity fields.
    */
-  function tokenFingerprint(token) {
+  async function tokenFingerprint(token) {
     const text = String(token || '');
-    let hash = 5381;
-    for (let i = 0; i < text.length; i += 1) {
-      hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
+    // A 32-bit djb2 hash collides, and a collision here means a session cached
+    // for one token is reused for another. Digest the token instead.
+    try {
+      const subtle = typeof crypto !== 'undefined' ? crypto.subtle : null;
+      if (subtle && typeof subtle.digest === 'function') {
+        const digest = await subtle.digest('SHA-256', new TextEncoder().encode(text));
+        const hex = Array.from(new Uint8Array(digest))
+          .map((byte) => byte.toString(16).padStart(2, '0'))
+          .join('');
+        return `sha256-${hex}`;
+      }
+    } catch (e) {
+      // Subtle crypto is unavailable in an insecure context; fall through.
     }
-    return hash.toString(16);
+    return `fnv128-${fnv1a128(text)}`;
   }
 
   function read(canvasId) {
@@ -107,6 +134,7 @@ export function createSessionManager(storage) {
 
   async function exchange(config, options = {}) {
     const canvasId = config.canvasId;
+    const tokenKey = await tokenFingerprint(config.token);
     const cached = read(canvasId);
     // D51: a session minted before the QA pack was enabled carries
     // `qaAvailable: false` for up to its 8-hour life, which would hide the tools
@@ -118,7 +146,7 @@ export function createSessionManager(storage) {
         cached
         && cached.expiresAt > Date.now()
         && cached.schema === SESSION_SCHEMA
-        && cached.tokenKey === tokenFingerprint(config.token)
+        && cached.tokenKey === tokenKey
         // A guest session without identity or sponsor is unusable; re-exchange
         // rather than rendering empty fields.
         && (cached.scope !== 'guest_create'
@@ -163,7 +191,7 @@ export function createSessionManager(storage) {
     const data = body.data;
     const session = {
       schema: SESSION_SCHEMA,
-      tokenKey: tokenFingerprint(config.token),
+      tokenKey,
       jwt: data.sessionJwt,
       expiresAt: data.expiresAt,
       scope: data.scope,
