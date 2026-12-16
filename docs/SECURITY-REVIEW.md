@@ -446,9 +446,28 @@ mandatory-audience check (M-2) and the form behaviours found by live testing
 capture, not inferred from a green suite.
 
 **Not yet remediated:** none. Every Critical, High, Medium and Low finding from
-the December 2026 review is recorded above and deployed. Three items carried
-forward outside that review's scope remain open: whether `FAIL_IF_EXISTS`
-counts an expired-but-unswept key as existing (the D105 lock-TTL assumption),
-the single-page scan in `computePermittedProjects` (M-11 residual), and the
-D112 follow-up sweep of the remaining `'*'` page-world posts. The Stage 1/§9
-items listed as open earlier in this document remain open.
+the December 2026 review is recorded above and deployed.
+
+### Post-remediation scoped review (2026-12-15/16)
+
+A four-reviewer pass over the remediation diff (`e2a0cba..1bd35b8`, the tree at
+5.302.0) found one Critical and 22 Warnings — issues introduced by the fixes
+themselves, interactions between them, incomplete patterns and doc drift. All
+are fixed in `bed29aa` / `d1e4e57`, verified (499 unit + 553 resolver tests,
+harness 366/366) and deployed as **5.303.0** (SDK `015bdcc7123f`).
+
+| Area | Finding | Fix |
+| --- | --- | --- |
+| Locks (Critical) | The lock TTL did not release a crashed holder: Forge keeps an expired-but-unswept key visible to `FAIL_IF_EXISTS` (confirmed by the Forge Storage team), so a ghost lock wedged its resource for up to 48 h | Lease value `{ token, expiresAt }` with expired/non-lease takeover; store failure throws `INTERNAL`; leases corrected (rename outer label lock, `qaEpicIndex`, pairing); D105/D106/§3.12b |
+| Enrollment (RB-1/RB-2) | C-3's host fix left `jiraBaseUrl` page-supplied and never stored the server's answer, so a page could aim the credentialed project fetch and installer/bookmarklet enrollment had no base at all | Server's `exchangeToken` response is the only source; all enrollment paths and options paste validate and store it |
+| Auth / bridge (RB-3/RB-5/RD-10/RB-4) | `generateUserToken` dropped `req.payload` (selected canvases minted `"all"`); probe token survived overlay close; dashboard posted the login code to `window.parent` with `*`; origin-targeted posts break on `document.domain` pages | Payload restored; close clears the probe token (harness re-authorises after in-place re-init); connect targets the Jira origin with source/origin checks; relaxed-domain fallback |
+| Access gate (RD-4) | `computePermittedProjects` scanned one page of 100; a canvas past it looked empty and skipped `NO_CANVAS_ACCESS` | Paged to 2,000; non-OK browse/search or truncated-without-match fails closed |
+| Stores (RA-3/RA-4/RA-5/RA-6/RA-7/RA-10/W1/C1) | Dictionary write failures answered `ok: true` (and a failed read could wipe the list); four config stores were unguarded RMW with lenient reads; admin resolvers mishandled the new shapes; preview read failure overwrote a fresher map; pairing rollback/cap raced; creation missed the label lock | Strict reads + locks; `writeFailed`/`readFailed` → `INTERNAL`; busy → `RATE_LIMITED`; result variants for canvas setters; per-invite pairing lock; label lock on creation released once the record exists; glossary delete index-first |
+| Diagnostics (RD-3/RD-6) | Epic panel returned caught `e.message`; `createProjects` cache had no read-time `at` check | Fixed-copy warnings + `internalError`; `at` checked |
+| Inputs (RC-1/RC-2/RC-3/RC-4/RC-5/RC-6/RC-7/RC-9) | Unbounded description marks; capture regex matched arbitrary body text; tiny DPR formatting; recording prefix over-count; 10 MiB cap client-only; failed re-record hid Remove; reveal jumped to bottom; QA URL over 2,048 dropped metadata | Marks deduped; closed capture vocabulary; fixed-decimal DPR; prefix stripped; server-side `MAX_UPLOAD_BASE64_CHARS` + declared-size chunk check; Remove restored; measured delta with actual bar edges; QA `VALIDATION_ERROR` |
+| Drift | Stale 72 h wording, pairing TTL contract, storage inventory, D114 wording, AI-CONTEXT baseline, dead imports | Docs sweep; D24/D29/D105/D106 amendments |
+
+**Carried forward outside both reviews:** the D112 follow-up sweep of the
+remaining `'*'` page-world posts, and the Stage 1/§9 items listed as open
+earlier in this document. The D105 lock-TTL question and the M-11
+`computePermittedProjects` residual above are now closed.
