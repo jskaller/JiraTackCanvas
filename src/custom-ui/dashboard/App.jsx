@@ -97,7 +97,21 @@ function readRouteKey() {
  * window where the extension's relay listens and waits for the matching answer.
  * A null result means the extension is not installed (or did not answer).
  */
-function askExtension(payload, expectedType, requestId, timeoutMs) {
+/**
+ * The Jira site's origin, for addressing the parent frame. Null when the base
+ * URL is missing or not https — a caller that is about to send a credential
+ * must not fall back to `*` (D112 follow-up, RD-10).
+ */
+function jiraOrigin(baseUrl) {
+  try {
+    const url = new URL(String(baseUrl || ''));
+    return url.protocol === 'https:' ? url.origin : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function askExtension(payload, expectedType, requestId, timeoutMs, targetOrigin = '*') {
   return new Promise((resolve) => {
     if (typeof window === 'undefined' || window.parent === window) {
       resolve(null);
@@ -111,6 +125,8 @@ function askExtension(payload, expectedType, requestId, timeoutMs) {
       resolve(null);
     }, timeoutMs);
     function onMessage(event) {
+      if (event.source !== window.parent) return;
+      if (targetOrigin !== '*' && event.origin !== targetOrigin) return;
       const data = event.data;
       if (!data || data.source !== 'jiratack' || data.type !== expectedType) return;
       if (data.requestId !== requestId) return;
@@ -122,7 +138,7 @@ function askExtension(payload, expectedType, requestId, timeoutMs) {
     }
     window.addEventListener('message', onMessage);
     try {
-      window.parent.postMessage(payload, '*');
+      window.parent.postMessage(payload, targetOrigin);
     } catch (e) {
       window.clearTimeout(timer);
       window.removeEventListener('message', onMessage);
@@ -383,6 +399,18 @@ export default function App() {
   async function handleConnectExtension() {
     setExtension({ status: 'connecting', message: '', displayName: null });
 
+    // The code is a one-time credential: it is only posted to the Jira site's
+    // own origin, never to '*'. Without a known origin we do not mint it.
+    const parentTarget = jiraOrigin(jiraBaseUrl);
+    if (!parentTarget) {
+      setExtension({
+        status: 'error',
+        message: 'Could not determine the Jira site address. Reload the page and try again.',
+        displayName: null,
+      });
+      return;
+    }
+
     const result = await createExtensionLogin();
     if (!result || !result.ok) {
       setExtension({
@@ -406,6 +434,7 @@ export default function App() {
       'jiratack-extension-connect-result',
       id,
       8000,
+      parentTarget,
     );
 
     if (!answer) {

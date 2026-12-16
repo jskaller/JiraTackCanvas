@@ -3,7 +3,7 @@ import api, { route } from '@forge/api';
 import { errorResult } from '../../lib/errors.js';
 import { canAccessCanvas } from '../middleware/scope.js';
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
-import { normalizeUrl } from '../../shared/urlNormalize.js';
+import { normalizeUrl, MAX_URL_CHARS } from '../../shared/urlNormalize.js';
 import { writeMetadata } from '../../lib/metadata.js';
 import { qaEmptyBody, qaTaskBody, qaTaskSummary } from '../../lib/qaBodies.js';
 import {
@@ -60,6 +60,9 @@ function validate(payload, claims) {
 
   const pageUrl = normalizeUrl(typeof (payload && payload.pageUrl) === 'string' ? payload.pageUrl : '');
   if (!pageUrl) return { error: errorResult('BAD_REQUEST', 'pageUrl is required.') };
+  if (pageUrl.length > MAX_URL_CHARS) {
+    return { error: errorResult('VALIDATION_ERROR', `pageUrl must be ${MAX_URL_CHARS} characters or fewer.`) };
+  }
 
   const tool = String((payload && payload.tool) || '');
   if (!TOOL_RE.test(tool)) return { error: errorResult('BAD_REQUEST', 'A valid tool id is required.') };

@@ -559,7 +559,7 @@ Server:
 
 7. Builds the description.
 
-8. Sets `labels: ["jiratack"]` plus `jiratack-guest` for guests; sets `reporter` from `claims.sub` for non-guests only; adds `priority`, `assignee`, `parent` when supplied.
+8. Sets `labels: ["jiratack"]` plus `jiratack-guest` for guests; sets `reporter` from `claims.sub` for every create, guests included (P-03) — a guest create that Jira refuses (400/422) is retried without the reporter; adds `priority`, `assignee`, `parent` when supplied.
 
 9. Creates the issue with `overrideScreenSecurity=true&overrideEditableFlag=true`.
 
@@ -582,7 +582,7 @@ Jira 400/422 is mapped to `VALIDATION_ERROR` with Jira's `errorMessages` and `er
 
 - `uploadId` is 32 hex characters; the manifest and chunks are KVS values with a 15-minute TTL, bound to the JWT `sub`.
 
-- `size` must be a positive integer no larger than `MAX_CHUNKS` × chunk size (14,745,600 base64 characters). The form's per-file ceiling is `min(Jira's uploadLimit, MAX_UPLOAD_BYTES)`, where `MAX_UPLOAD_BYTES` is 10,485,760 (10 MiB) and sits inside the derived transport cap of 11,059,200 bytes — so a file larger than the path can carry is refused before it is uploaded, not after, and the 10 MB it advertises is exact.
+- `size` must be a positive integer no larger than both `MAX_CHUNKS` × chunk size (14,745,600 base64 characters) and the 10 MiB product ceiling `MAX_UPLOAD_BASE64_CHARS` (13,981,016 base64 characters), enforced server-side. The form's per-file ceiling is `min(Jira's uploadLimit, MAX_UPLOAD_BYTES)` (or `MAX_UPLOAD_BYTES` when Jira reports none), where `MAX_UPLOAD_BYTES` is 10,485,760 (10 MiB) and sits inside the derived transport cap of 11,059,200 bytes — so a file larger than the path can carry is refused before it is uploaded, not after, and the 10 MB it advertises is exact.
 
 - **Upload starts are throttled**: 60 starts per identity per fixed 60-second window; beyond that the start is `RATE_LIMITED` with `retryAfterSec` and the reviewer waits. Validation runs first, so a malformed request does not spend the quota.
 
@@ -958,7 +958,7 @@ Per-operation, server-side. Hiding a control is never the control (D19, D21).
 
 **Accepted trade-offs and gaps:**
 
-- Guest links carry the **issuer's** browse access for the selected canvases. A seat holder can hand an external reviewer visibility into projects that holder can see. Mitigated by canvas scoping and a short invite expiry (72 h for new invites, D26); recorded in D19 rather than left implicit.
+- Guest links carry the **issuer's** browse access for the selected canvases. A seat holder can hand an external reviewer visibility into projects that holder can see. Mitigated by canvas scoping and a 90-day link expiry (D43, amended from D26's 72 h); recorded in D19 rather than left implicit.
 
 - Revocation is eventual: a deleted token blocks new exchanges, but a live JWT remains valid up to 8 hours.
 

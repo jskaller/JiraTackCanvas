@@ -19,8 +19,21 @@ let listening = false;
  * (`file:`, a sandboxed frame) cannot be named as a target, and the receiver is
  * still this window, so `*` is the only option there (D112).
  */
+function documentDomainRelaxed() {
+  try {
+    return Boolean(typeof document !== 'undefined' && document && typeof document.domain === 'string'
+      && document.domain && window.location && document.domain !== window.location.hostname);
+  } catch (e) {
+    return false;
+  }
+}
+
 function targetOrigin() {
   try {
+    // A page that sets document.domain has a relaxed effective origin that the
+    // target-origin comparison does not match when addressed as a URL origin;
+    // fall back to '*' (the receiver is still this same window). RB-4.
+    if (documentDomainRelaxed()) return '*';
     const origin = window.location && window.location.origin;
     return origin && origin !== 'null' ? origin : '*';
   } catch (e) {
@@ -31,6 +44,7 @@ function targetOrigin() {
 /** A message from another window or another origin is not ours. */
 function isSelfMessage(event) {
   if (event.source !== window) return false;
+  if (documentDomainRelaxed()) return true;
   try {
     return event.origin === window.location.origin;
   } catch (e) {

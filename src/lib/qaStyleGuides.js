@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { kvsGet, kvsSet } from './kvs.js';
 import { listStyles } from './qaStyleGuideShape.js';
 import { loadCanvasRecords } from './canvasRegistry.js';
+import { withLock } from './kvsLock.js';
 
 /**
  * Style guides are shared objects, not per-canvas blobs (D91).
@@ -24,26 +25,35 @@ function newId() {
   return `sg-${crypto.randomBytes(6).toString('hex')}`;
 }
 
-async function readRecord() {
+function shapeGuides(stored) {
+  const guides = stored && Array.isArray(stored.guides) ? stored.guides : [];
+  return guides
+    .filter((guide) => guide && typeof guide.id === 'string' && guide.id)
+    .slice(0, MAX_GUIDES)
+    .map((guide) => ({
+      ...listStyles(guide),
+      id: guide.id,
+      name: normaliseGuideName(guide.name) || guide.id,
+      createdBy: guide.createdBy || null,
+      createdAt: guide.createdAt || null,
+      updatedBy: guide.updatedBy || null,
+      updatedAt: guide.updatedAt || null,
+    }));
+}
+
+/** Strict read for the write path: null means "could not read" (RA-6). */
+async function readRecordStrict() {
   try {
-    const stored = await kvsGet(KEY);
-    const guides = stored && Array.isArray(stored.guides) ? stored.guides : [];
-    return guides
-      .filter((guide) => guide && typeof guide.id === 'string' && guide.id)
-      .slice(0, MAX_GUIDES)
-      .map((guide) => ({
-        ...listStyles(guide),
-        id: guide.id,
-        name: normaliseGuideName(guide.name) || guide.id,
-        createdBy: guide.createdBy || null,
-        createdAt: guide.createdAt || null,
-        updatedBy: guide.updatedBy || null,
-        updatedAt: guide.updatedAt || null,
-      }));
+    return shapeGuides(await kvsGet(KEY));
   } catch (e) {
     console.error('[JiraTack] style guides read failed:', e && e.message ? e.message : e);
-    return [];
+    return null;
   }
+}
+
+async function readRecord() {
+  const guides = await readRecordStrict();
+  return guides || [];
 }
 
 async function writeRecord(guides) {
@@ -61,44 +71,71 @@ export async function readStyleGuide(id) {
   return guides.find((guide) => guide.id === id) || null;
 }
 
+async function mutateGuides(fn) {
+  const outcome = await withLock('qaStyleGuidesLock', async () => {
+    const guides = await readRecordStrict();
+    if (!guides) return { error: 'The style guides could not be read. Try again.', failed: true };
+    return fn(guides);
+  });
+  return outcome.locked ? outcome.value : { error: 'Another style-guide change is in progress. Try again.', busy: true };
+}
+
 export async function createStyleGuide({ name, colours, fonts, by = null } = {}) {
-  const guides = await readRecord();
-  if (guides.length >= MAX_GUIDES) {
-    return { error: `There is room for ${MAX_GUIDES} style guides.` };
-  }
-  const guide = {
-    id: newId(),
-    name: normaliseGuideName(name) || 'Untitled style guide',
-    ...listStyles({ colours, fonts }),
-    createdBy: by,
-    createdAt: new Date().toISOString(),
-    updatedBy: by,
-    updatedAt: new Date().toISOString(),
-  };
-  return { guides: await writeRecord(guides.concat(guide)), guide };
+  return mutateGuides(async (guides) => {
+    if (guides.length >= MAX_GUIDES) {
+      return { error: `There is room for ${MAX_GUIDES} style guides.` };
+    }
+    const guide = {
+      id: newId(),
+      name: normaliseGuideName(name) || 'Untitled style guide',
+      ...listStyles({ colours, fonts }),
+      createdBy: by,
+      createdAt: new Date().toISOString(),
+      updatedBy: by,
+      updatedAt: new Date().toISOString(),
+    };
+    try {
+      return { guides: await writeRecord(guides.concat(guide)), guide };
+    } catch (e) {
+      console.error('[JiraTack] style guide write failed:', e && e.message ? e.message : e);
+      return { error: 'The style guide could not be stored. Try again.', failed: true };
+    }
+  });
 }
 
 export async function updateStyleGuide(id, { name, colours, fonts, by = null } = {}) {
-  const guides = await readRecord();
-  const at = guides.findIndex((guide) => guide.id === id);
-  if (at < 0) return { error: 'That style guide is not known.' };
-  const next = {
-    ...guides[at],
-    ...(name === undefined ? {} : { name: normaliseGuideName(name) || guides[at].name }),
-    ...(colours === undefined && fonts === undefined ? {} : listStyles({ colours, fonts })),
-    updatedBy: by,
-    updatedAt: new Date().toISOString(),
-  };
-  const copy = guides.slice();
-  copy[at] = next;
-  return { guides: await writeRecord(copy), guide: next };
+  return mutateGuides(async (guides) => {
+    const at = guides.findIndex((guide) => guide.id === id);
+    if (at < 0) return { error: 'That style guide is not known.' };
+    const next = {
+      ...guides[at],
+      ...(name === undefined ? {} : { name: normaliseGuideName(name) || guides[at].name }),
+      ...(colours === undefined && fonts === undefined ? {} : listStyles({ colours, fonts })),
+      updatedBy: by,
+      updatedAt: new Date().toISOString(),
+    };
+    const copy = guides.slice();
+    copy[at] = next;
+    try {
+      return { guides: await writeRecord(copy), guide: next };
+    } catch (e) {
+      console.error('[JiraTack] style guide write failed:', e && e.message ? e.message : e);
+      return { error: 'The style guide could not be stored. Try again.', failed: true };
+    }
+  });
 }
 
 export async function deleteStyleGuide(id) {
-  const guides = await readRecord();
-  const next = guides.filter((guide) => guide.id !== id);
-  if (next.length === guides.length) return { guides, removed: null };
-  return { guides: await writeRecord(next), removed: id };
+  return mutateGuides(async (guides) => {
+    const next = guides.filter((guide) => guide.id !== id);
+    if (next.length === guides.length) return { guides, removed: null };
+    try {
+      return { guides: await writeRecord(next), removed: id };
+    } catch (e) {
+      console.error('[JiraTack] style guide write failed:', e && e.message ? e.message : e);
+      return { error: 'The style guide could not be deleted. Try again.', failed: true };
+    }
+  });
 }
 
 /** How many canvases attach this guide. */

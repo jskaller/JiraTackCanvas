@@ -161,7 +161,7 @@ Guest creates a ticket
   → server does NOT set reporter (there is no reporter identity)
 ```
 
-**The delegation is real and recorded.** A guest link carries the issuer's browse access for the chosen canvases. A seat holder can expose projects they can see to someone with no Jira account. Canvas scoping plus a short invite expiry bound it; D19 records the trade-off rather than leaving it implicit, and D26 sets 72 h for new invites.
+**The delegation is real and recorded.** A guest link carries the issuer's browse access for the chosen canvases. A seat holder can expose projects they can see to someone with no Jira account. Canvas scoping plus the 90-day link expiry bound it; D19 records the trade-off rather than leaving it implicit (D43 amended D26's 72 h).
 
 ---
 
@@ -222,10 +222,10 @@ Admin status is resolved at issuance and frozen in the token. A demotion takes e
 | Key | Contents | TTL |
 | --- | --- | --- |
 | `installationConfig` | `viewPermissionMode`, `projects`, `deletedCanvasKeys`, `qaInstalledLanguages` (codes only), `configVersion`, `updatedAt`, `schemaVersion` — archive state lives on the canvas record | none |
-| `canvasTokens:<token>` | Canvas records (`canvasKey`, `canvasName` label, `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt`) and guest invite records (`issuer`, `permittedCanvasKeys`, `canvasAccess`) | 30 d / 90 d |
+| `canvasTokens:<token>` | Canvas records (`canvasKey`, `canvasName` label, `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt`) and guest invite records (`issuer`, `permittedCanvasKeys`, `canvasAccess`, `linkExpiresAt`) | 30 d (canvas) / none (invite; link expiry is the field) |
 | `userTokens:<token>` | `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt` | 90 d |
 | `guestCodeHashes:<sha256>` | `inviteToken`, `installationId`, `expiresAt` — the hash of a typed guest code (D46) | 90 d |
-| `extensionLoginCodes:<code>` | One-time extension sign-in code: `accountId`, `installationId`, `isAdmin`, `permittedProjectsJson`, `expiresAt` (D46) | 2 min (120 s, D108) |
+| `extensionLoginCodes:<code>` | One-time extension sign-in code: `accountId`, `installationId`, `isAdmin`, `permittedProjectsJson`, `scope`, `issuedAt`, `expiresAt` (D46) | 2 min (120 s, D108) |
 | `meterActive:<user\|guest>:<id>` | `{ kind, id, lastSeenAt }` — usage meter, one row per active identity; `id` is the account for a user and the reviewer binding for a guest (D47, D48) | 1 h |
 | `jiratack_licensed_users:<accountId>` | `true` — written whenever a seat holder uses a resolver | none |
 | `sessionSigningSecret` | 32-byte hex, HS256 key | none |
@@ -234,7 +234,7 @@ Admin status is resolved at issuance and frozen in the token. A demotion takes e
 Notes:
 
 - KVS values are capped at 240 KiB; a web-trigger body is community-measured at ~5 MiB and undocumented. That combination is why screenshots are chunked (D20).
-- **A TTL is a requested residency, not a guarantee.** Forge removes expired data asynchronously (deletion may lag by up to 48 hours, and a read may still return an expired value), so every short-lived credential carries its own expiry field (`expiresAt`, or `linkExpiresAt` on guest invites) and is checked on read rather than relying on the key disappearing (D108). Rows that are not credentials — the screenshot upload chunks — rely on the TTL alone; access to them is owner- and random-id-gated.
+- **A TTL is a requested residency, not a guarantee.** Forge removes expired data asynchronously (deletion may lag by up to 48 hours, and a read may still return an expired value), so every short-lived credential carries its own expiry field (`expiresAt`, or `linkExpiresAt` on guest invites) and is checked on read rather than relying on the key disappearing (D108). Short-lived non-credential rows — screenshot chunks, quota buckets, lock keys and the caches listed under CONTRACTS §12.3 — rely on the TTL or their own freshness field; access to them is owner-, id- or server-gated.
 
 - `sessionSigningSecret` is stored as a plain value, not with `kvs.setSecret`. Migration is tracked in the security review.
 
@@ -294,7 +294,7 @@ Any change to the delivery mechanism must preserve the property that the SDK tal
 
 7. **Revocation and admin status are eventual.** Both are bounded by the 8-hour session lifetime (D11, D21).
 
-8. **Guest links delegate the issuer's access.** Bounded by canvas scope and a short invite expiry (72 h for new invites, D26); recorded in D19.
+8. **Guest links delegate the issuer's access.** Bounded by canvas scope and the 90-day invite-link expiry (D43, amended from D26's 72 h); recorded in D19.
 
 9. **Sites whose CSP requires a nonce or hash cannot run the bookmarklet at all.** §11. The `javascript:` URL itself is refused, so there is no code to explain it; the extension channel (D22) is the only path. Where the bookmarklet *does* run but the external script is refused, the loader inlines the bundle (D31). A locked `connect-src` defeats that too.
 

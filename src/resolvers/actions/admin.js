@@ -15,14 +15,12 @@ import { emptyCanvasSummary, patchCanvasSummary } from './dashboard.js';
 import { prefillConfigKey, normalizePrefillFields, readCanvasPrefill } from '../../lib/fieldPrefill.js';
 import {
   clearCanvasThumbnailResult,
-  invalidateRegistrySnapshot,
   deleteCanvasRecord,
   loadCanvasRecords,
   readCanvasRecord,
   renameCanvasRecord,
-  setCanvasArchived,
-  setCanvasFolder,
-  setCanvasStyleGuideId,
+  setCanvasFolderResult,
+  setCanvasStyleGuideResult,
   updateCanvasRecordResult,
 } from '../../lib/canvasRegistry.js';
 import {
@@ -239,8 +237,11 @@ export async function setCanvasQaTermsEnabled(context, payload) {
     { customTerms: payload.enabled !== false },
     { by: (context && (context.accountId || context.userId)) || null },
   );
-  if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');
-  return { ok: true, data: { enabled: written.customTerms, updatedBy: written.updatedBy } };
+  if (!written.ok) return errorResult(written.busy ? 'RATE_LIMITED' : 'INTERNAL', written.error);
+  return {
+    ok: true,
+    data: { enabled: written.config.customTerms, updatedBy: written.config.updatedBy },
+  };
 }
 
 export async function setCanvasQaLanguage(context, payload) {
@@ -264,8 +265,8 @@ export async function setCanvasQaLanguage(context, payload) {
     { language: requested || 'auto' },
     { by: (context && (context.accountId || context.userId)) || null },
   );
-  if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');
-  return { ok: true, data: { language: written.language } };
+  if (!written.ok) return errorResult(written.busy ? 'RATE_LIMITED' : 'INTERNAL', written.error);
+  return { ok: true, data: { language: written.config.language } };
 }
 
 export async function uploadQaGlossary(context, payload) {
@@ -281,7 +282,11 @@ export async function uploadQaGlossary(context, payload) {
     text,
     uploadedBy: (context && (context.accountId || context.userId)) || null,
   });
-  if (saved.error) return errorResult('VALIDATION_ERROR', saved.error);
+  if (saved.error) {
+    if (saved.busy) return errorResult('RATE_LIMITED', saved.error);
+    if (saved.failed) return errorResult('INTERNAL', saved.error);
+    return errorResult('VALIDATION_ERROR', saved.error);
+  }
   return { ok: true, data: saved };
 }
 
@@ -293,7 +298,11 @@ export async function deleteQaGlossary(context, payload) {
   if (!id) return errorResult('BAD_REQUEST', 'A glossary id is required.');
 
   const removed = await deleteGlossary(id);
-  if (removed.error) return errorResult('VALIDATION_ERROR', removed.error);
+  if (removed.error) {
+    if (removed.busy) return errorResult('RATE_LIMITED', removed.error);
+    if (removed.failed) return errorResult('INTERNAL', removed.error);
+    return errorResult('VALIDATION_ERROR', removed.error);
+  }
   return { ok: true, data: { id: removed.deleted } };
 }
 
@@ -309,8 +318,8 @@ export async function setCanvasQaPacks(context, payload) {
     { packs: payload && Array.isArray(payload.packs) ? payload.packs : [] },
     { by: (context && (context.accountId || context.userId)) || null },
   );
-  if (!written) return errorResult('INTERNAL', 'That setting could not be stored.');
-  return { ok: true, data: { packs: written.packs } };
+  if (!written.ok) return errorResult(written.busy ? 'RATE_LIMITED' : 'INTERNAL', written.error);
+  return { ok: true, data: { packs: written.config.packs } };
 }
 
 export async function addCanvasQaTerm(context, payload) {
@@ -325,6 +334,8 @@ export async function addCanvasQaTerm(context, payload) {
     definition: payload && typeof payload.definition === 'string' ? payload.definition : '',
     source: 'manual',
   });
+  if (!words) return errorResult('RATE_LIMITED', 'Another dictionary change is in progress. Try again.');
+  if (!Array.isArray(words)) return internalError(new Error('Dictionary change failed'), 'addCanvasQaTerm');
   return { ok: true, data: { words } };
 }
 
@@ -338,6 +349,8 @@ export async function removeCanvasQaTerm(context, payload) {
   if (!word) return errorResult('BAD_REQUEST', 'A word is required.');
 
   const words = await removeDictionaryWord(word);
+  if (!words) return errorResult('RATE_LIMITED', 'Another dictionary change is in progress. Try again.');
+  if (!Array.isArray(words)) return internalError(new Error('Dictionary change failed'), 'removeCanvasQaTerm');
   return { ok: true, data: { words } };
 }
 
@@ -353,7 +366,11 @@ export async function importCanvasQaTerms(context, payload) {
     by: (context && (context.accountId || context.userId)) || null,
     dryRun: Boolean(payload && payload.dryRun),
   });
+  if (!report) return errorResult('RATE_LIMITED', 'Another dictionary change is in progress. Try again.');
   if (report.error) return errorResult('BAD_REQUEST', report.error);
+  if (report.writeFailed || report.readFailed) {
+    return internalError(new Error('Dictionary import failed'), 'importCanvasQaTerms');
+  }
   return {
     ok: true,
     data: {
@@ -537,7 +554,10 @@ export async function assignCanvasFolder(context, payload) {
   const folder = rawFolder ? rawFolder.slice(0, 60) : null;
 
   try {
-    const updated = await setCanvasFolder(canvasKey, folder);
+    const result = await setCanvasFolderResult(canvasKey, folder);
+    if (result.status === 'busy') return errorResult('RATE_LIMITED', 'Another change to this canvas is in progress. Try again.');
+    if (result.status === 'missing') return errorResult('NOT_FOUND', 'That canvas is not known.');
+    const updated = result.record;
     if (!updated) return errorResult('NOT_FOUND', 'That canvas is not known.');
     if (folder) await addCanvasFolder(folder, { by: (context && (context.accountId || context.userId)) || null });
     // The canvas moved, not the ticket list: patch the summary rather than
@@ -577,7 +597,11 @@ export async function createCanvasFolder(context, payload) {
   const result = await addCanvasFolder(name, {
     by: (context && (context.accountId || context.userId)) || null,
   });
-  if (result.error) return errorResult('BAD_REQUEST', result.error);
+  if (result.error) {
+    if (result.busy) return errorResult('RATE_LIMITED', result.error);
+    if (result.failed) return errorResult('INTERNAL', result.error);
+    return errorResult('BAD_REQUEST', result.error);
+  }
   await patchCanvasSummary(context && context.accountId, (snapshot) => ({ ...snapshot, folders: result.folders }));
   return { ok: true, data: { folders: result.folders, added: result.added || null } };
 }
@@ -608,7 +632,11 @@ export async function deleteCanvasFolder(context, payload) {
   }
 
   const result = await removeCanvasFolder(rawName);
-  if (result.error) return errorResult('BAD_REQUEST', result.error);
+  if (result.error) {
+    if (result.busy) return errorResult('RATE_LIMITED', result.error);
+    if (result.failed) return errorResult('INTERNAL', result.error);
+    return errorResult('BAD_REQUEST', result.error);
+  }
   await patchCanvasSummary(context && context.accountId, (snapshot) => ({
     ...snapshot,
     folders: result.folders,
@@ -636,8 +664,9 @@ export async function setCanvasStyleGuide(context, payload) {
   }
 
   try {
-    const updated = await setCanvasStyleGuideId(canvasKey, styleGuideId);
-    if (!updated) return errorResult('NOT_FOUND', 'That canvas is not known.');
+    const result = await setCanvasStyleGuideResult(canvasKey, styleGuideId);
+    if (result.status === 'busy') return errorResult('RATE_LIMITED', 'Another change to this canvas is in progress. Try again.');
+    if (result.status === 'missing') return errorResult('NOT_FOUND', 'That canvas is not known.');
     return { ok: true, data: { canvasKey, styleGuideId } };
   } catch (e) {
     return internalError(e, 'setCanvasStyleGuide');
@@ -673,7 +702,11 @@ export async function createQaStyleGuide(context, payload) {
     fonts: payload && payload.fonts,
     by: (context && (context.accountId || context.userId)) || null,
   });
-  if (result.error) return errorResult('BAD_REQUEST', result.error);
+  if (result.error) {
+    if (result.busy) return errorResult('RATE_LIMITED', result.error);
+    if (result.failed) return errorResult('INTERNAL', result.error);
+    return errorResult('BAD_REQUEST', result.error);
+  }
   return { ok: true, data: { guides: result.guides, guide: result.guide } };
 }
 
@@ -689,7 +722,11 @@ export async function updateQaStyleGuide(context, payload) {
     fonts: payload && payload.fonts,
     by: (context && (context.accountId || context.userId)) || null,
   });
-  if (result.error) return errorResult('BAD_REQUEST', result.error);
+  if (result.error) {
+    if (result.busy) return errorResult('RATE_LIMITED', result.error);
+    if (result.failed) return errorResult('INTERNAL', result.error);
+    return errorResult('BAD_REQUEST', result.error);
+  }
   return { ok: true, data: { guides: result.guides, guide: result.guide } };
 }
 
@@ -710,6 +747,11 @@ export async function deleteQaStyleGuide(context, payload) {
     );
   }
   const result = await deleteStyleGuide(id);
+  if (result.error) {
+    if (result.busy) return errorResult('RATE_LIMITED', result.error);
+    if (result.failed) return errorResult('INTERNAL', result.error);
+    return errorResult('BAD_REQUEST', result.error);
+  }
   if (!result.removed) return errorResult('NOT_FOUND', 'That style guide is not known.');
   return { ok: true, data: { guides: result.guides } };
 }
@@ -784,6 +826,7 @@ async function computePermittedProjects(mode, canvasKey) {
   }
 
   const raw = await api.asUser().requestJira(route`/rest/api/3/project/search?action=browse&maxResults=100`);
+  if (!raw.ok) throw new Error(`Project browse failed with HTTP ${raw.status}.`);
   const payload = await raw.json();
   const values = (payload && payload.values) || payload || [];
   const projects = Array.isArray(values) ? values : [];
@@ -793,30 +836,55 @@ async function computePermittedProjects(mode, canvasKey) {
     return { ok: true, permittedProjects };
   }
 
-  const search = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  // Paged scan, capped like the other installation scans (2,000 issues). A
+  // single page of 100 made a canvas whose tickets fell past it look
+  // ticket-less and skipped the intersection below (M-11 residual, RD-4).
+  const pinKeys = new Set();
+  let nextPageToken = null;
+  let scanned = 0;
+  let truncated = false;
+  do {
+    const body = {
       jql: 'labels = "jiratack"',
       fields: ['project'],
       properties: [METADATA_PROPERTY_KEY],
       maxResults: 100,
-    }),
-  });
-  const searchPayload = await search.json();
-  const issues = (searchPayload && searchPayload.issues) || [];
-  const pinProjectKeys = [...new Set(
-    issues
-      .filter((issue) => {
-        const metadata = metadataFromIssue(issue);
-        // Identity is the canvas key (D42/D93). Matching the label here made a
-        // renamed canvas look ticket-less, which skipped the intersection check
-        // below and handed the token every project the viewer can browse.
-        return metadata && metadata.pin.canvasId === canvasKey;
-      })
-      .map((issue) => issue.fields && issue.fields.project && issue.fields.project.key)
-      .filter(Boolean),
-  )];
+    };
+    if (nextPageToken) body.nextPageToken = nextPageToken;
+    const search = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!search.ok) throw new Error(`Canvas access scan failed with HTTP ${search.status}.`);
+    const searchPayload = await search.json();
+    if (!searchPayload || !Array.isArray(searchPayload.issues)) {
+      throw new Error('Canvas access scan returned no issue list.');
+    }
+    const issues = searchPayload.issues;
+    for (const issue of issues) {
+      const metadata = metadataFromIssue(issue);
+      // Identity is the canvas key (D42/D93). Matching the label here made a
+      // renamed canvas look ticket-less, which skipped the intersection check
+      // below and handed the token every project the viewer can browse.
+      if (metadata && metadata.pin.canvasId === canvasKey) {
+        const projectKey = issue.fields && issue.fields.project && issue.fields.project.key;
+        if (projectKey) pinKeys.add(projectKey);
+      }
+    }
+    scanned += issues.length;
+    nextPageToken = searchPayload && !searchPayload.isLast ? searchPayload.nextPageToken : null;
+    truncated = scanned >= 2000 && Boolean(nextPageToken);
+    if (!nextPageToken || issues.length === 0) break;
+  } while (scanned < 2000);
+
+  // If the cap stopped the scan before any of this canvas's tickets appeared,
+  // the canvas is not proven empty: fail closed rather than skip the gate.
+  if (truncated && pinKeys.size === 0) {
+    throw new Error('Canvas access scan hit its cap before finding the canvas.');
+  }
+
+  const pinProjectKeys = [...pinKeys];
   const intersection = pinProjectKeys.filter((k) => permittedProjects.includes(k));
 
   if (pinProjectKeys.length > 0 && intersection.length === 0) {

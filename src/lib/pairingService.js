@@ -6,7 +6,6 @@ import {
   pairingIndexPrefix,
   pairingKey,
   parentRefOf,
-  remainingTtlSeconds,
 } from './credentialsModel.js';
 
 /**
@@ -16,7 +15,7 @@ import {
  *
  * store shape: { get(key), set(key, value, options), remove(key), query(prefix) → values[] }
  */
-export function createPairingService(store) {
+export function createPairingService(store, { lock = null } = {}) {
   async function getPairing(pairingId) {
     if (typeof pairingId !== 'string' || pairingId.length === 0) return null;
     return (await store.get(pairingKey(pairingId))) || null;
@@ -62,60 +61,79 @@ export function createPairingService(store) {
     }
 
     const pairingId = pairingIdFor(inviteToken, installId);
-    const existing = await getPairing(pairingId);
-    if (existing) {
-      await touch(existing, now);
-      return { ok: true, pairingId, isNew: false };
-    }
-
     const ref = parentRefOf(inviteToken);
-    const used = await countPairingsForInvite(ref);
-    if (used >= MAX_PAIRINGS) {
-      return {
-        ok: false,
-        code: 'PAIRING_LIMIT',
-        message: `This link has reached ${MAX_PAIRINGS} devices. Ask the person who sent it for a new link.`,
-      };
-    }
 
-    const record = buildPairingRecord({
-      inviteToken,
-      installId,
-      userAgent,
-      now,
-    });
+    const work = async () => {
+      const existing = await getPairing(pairingId);
+      if (existing) {
+        await touch(existing, now);
+        return { ok: true, pairingId, isNew: false };
+      }
 
-    try {
-      await store.set(pairingKey(pairingId), record, { keyPolicy: 'FAIL_IF_EXISTS' });
-    } catch (e) {
-      // Lost the race for the same (invite, installId): not an error.
-      const winner = await getPairing(pairingId);
-      if (!winner) {
-        console.error('[JiraTack] Pairing write failed:', e && e.message ? e.message : e);
+      // Counted and inserted under the invite lock, so two devices arriving at
+      // the cap boundary cannot both pass the count (RA-7).
+      const used = await countPairingsForInvite(ref);
+      if (used >= MAX_PAIRINGS) {
+        return {
+          ok: false,
+          code: 'PAIRING_LIMIT',
+          message: `This link has reached ${MAX_PAIRINGS} devices. Ask the person who sent it for a new link.`,
+        };
+      }
+
+      const record = buildPairingRecord({
+        inviteToken,
+        installId,
+        userAgent,
+        now,
+      });
+
+      try {
+        await store.set(pairingKey(pairingId), record, { keyPolicy: 'FAIL_IF_EXISTS' });
+      } catch (e) {
+        // Only reachable if something outside the lock wrote the same pairing;
+        // treat a committed winner as success, otherwise it is a store error.
+        const winner = await getPairing(pairingId);
+        if (!winner) {
+          console.error('[JiraTack] Pairing write failed:', e && e.message ? e.message : e);
+          return { ok: false, code: 'INTERNAL', message: 'Could not record this device.' };
+        }
+        return { ok: true, pairingId, isNew: false };
+      }
+
+      // The index is what lists and caps this invite's pairings, so a pairing
+      // without one is a device nobody can see or revoke (L-6). If the index
+      // write fails, take the pairing back out rather than leave it unindexed.
+      try {
+        await store.set(
+          pairingIndexKey(ref, pairingId),
+          { pairingId, installId, firstSeenAt: now },
+        );
+      } catch (e) {
+        console.error('[JiraTack] Pairing index write failed:', e && e.message ? e.message : e);
+        try {
+          await store.remove(pairingKey(pairingId));
+        } catch (e2) {
+          console.error('[JiraTack] Pairing rollback failed:', e2 && e2.message ? e2.message : e2);
+        }
         return { ok: false, code: 'INTERNAL', message: 'Could not record this device.' };
       }
-      return { ok: true, pairingId, isNew: false };
-    }
 
-    // The index is what lists and caps this invite's pairings, so a pairing
-    // without one is a device nobody can see or revoke (L-6). If the index
-    // write fails, take the pairing back out rather than leave it unindexed.
-    try {
-      await store.set(
-        pairingIndexKey(ref, pairingId),
-        { pairingId, installId, firstSeenAt: now },
-      );
-    } catch (e) {
-      console.error('[JiraTack] Pairing index write failed:', e && e.message ? e.message : e);
-      try {
-        await store.remove(pairingKey(pairingId));
-      } catch (e2) {
-        console.error('[JiraTack] Pairing rollback failed:', e2 && e2.message ? e2.message : e2);
-      }
-      return { ok: false, code: 'INTERNAL', message: 'Could not record this device.' };
-    }
+      return { ok: true, pairingId, isNew: true };
+    };
 
-    return { ok: true, pairingId, isNew: true };
+    // Production passes the KVS lock. Without one (unit tests that inject a
+    // store) the CAS still guards the pairing and the lock is skipped.
+    if (!lock) return work();
+    const outcome = await lock(`pairing:${ref}`, work, { ttlSeconds: 10 });
+    if (!outcome.locked) {
+      return {
+        ok: false,
+        code: 'RATE_LIMITED',
+        message: 'Another device is being paired right now. Try again.',
+      };
+    }
+    return outcome.value;
   }
 
   return { recordPairing, getPairing, listPairingsForInvite, countPairingsForInvite };

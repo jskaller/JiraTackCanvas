@@ -3,7 +3,7 @@ import api, { route } from '@forge/api';
 import { errorResult } from '../../lib/errors.js';
 import { canAccessCanvas } from '../middleware/scope.js';
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
-import { normalizeUrl } from '../../shared/urlNormalize.js';
+import { normalizeUrl, MAX_URL_CHARS } from '../../shared/urlNormalize.js';
 import { writeMetadata } from '../../lib/metadata.js';
 import { withLock } from '../../lib/kvsLock.js';
 import {
@@ -102,6 +102,11 @@ function validate(payload, claims) {
 
   const pageUrl = normalizeUrl(typeof (payload && payload.pageUrl) === 'string' ? payload.pageUrl : '');
   if (!pageUrl) return { error: errorResult('BAD_REQUEST', 'pageUrl is required.') };
+  // The metadata property refuses a URL over MAX_URL_CHARS, so a QA ticket
+  // with a longer one would be created and then silently lose its property (RC-9).
+  if (pageUrl.length > MAX_URL_CHARS) {
+    return { error: errorResult('VALIDATION_ERROR', `pageUrl must be ${MAX_URL_CHARS} characters or fewer.`) };
+  }
 
   const projectKey = typeof (payload && payload.projectKey) === 'string'
     ? payload.projectKey.trim().toUpperCase()
@@ -724,8 +729,10 @@ export async function qaRaise(payload, claims) {
   if (epic) {
     let outcome = null;
     try {
+      // Held across a Jira read/write, so the lease is the 30 s one (D106).
       outcome = await withLock(`qaEpicIndex:${epic.key}`, async () => {
-        const all = await listCanvasTickets(canvasKey);
+        // A failed read must not be projected as an empty index: defer instead.
+        const all = await listCanvasTickets(canvasKey, { strict: true });
         const epicBody = qaEpicBody({
           canvasName,
           pageUrl: request.pageUrl,
@@ -734,7 +741,7 @@ export async function qaRaise(payload, claims) {
           groups: groupByPage(all),
         });
         return updateQaIssue(epic.key, { description: epicBody });
-      });
+      }, { ttlSeconds: 30 });
     } catch (e) {
       outcome = null;
     }

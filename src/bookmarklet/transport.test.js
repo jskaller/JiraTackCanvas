@@ -275,6 +275,50 @@ try {
     world.location = { origin: 'https://shop.example' };
   }
   console.log('PASS  D112 postToSelf exported and origin-addressed');
+
+  // RB-4: a page that relaxes `document.domain` has an effective origin that
+  // does not compare equal to the URL origin. Address it as '*' and accept the
+  // same-window message on source alone; an unrelaxed document still pins both.
+  {
+    const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    world.location = { origin: 'https://shop.example', hostname: 'shop.example' };
+    try {
+      globalThis.document = { domain: 'shop.example' };
+      world.posted = [];
+      postJson(apiConfig, { action: 'getIssueTypes' }, {});
+      assert.equal(world.posted[world.posted.length - 1].targetOrigin, 'https://shop.example',
+        'same-domain document is still origin-addressed');
+
+      globalThis.document = { domain: 'example.com' };
+      world.posted = [];
+      const promise = postJson(apiConfig, { action: 'getIssueTypes' }, {});
+      const entry = world.posted[world.posted.length - 1];
+      assert.equal(entry.targetOrigin, '*', 'a relaxed document.domain falls back to *');
+      const requestId = entry.data.requestId;
+
+      let settled = false;
+      let value = null;
+      promise.then((res) => { settled = true; value = res; }, () => { settled = true; });
+      const result = {
+        source: 'jiratack',
+        type: 'api-result',
+        requestId,
+        ok: true,
+        status: 200,
+        contentType: 'application/json',
+        body: { ok: true, via: 'relaxed-domain' },
+      };
+      dispatchMessage({ source: world, origin: 'https://other.example', data: result });
+      await promise;
+      assert.equal(settled, true, 'a same-window message is accepted on source alone when relaxed');
+      assert.deepEqual(await value.json(), { ok: true, via: 'relaxed-domain' });
+    } finally {
+      if (documentDescriptor) Object.defineProperty(globalThis, 'document', documentDescriptor);
+      else delete globalThis.document;
+      world.location = { origin: 'https://shop.example' };
+    }
+  }
+  console.log('PASS  RB-4 relaxed document.domain fallback');
 } finally {
   if (hadWindow) globalThis.window = previousWindow;
   else delete globalThis.window;

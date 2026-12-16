@@ -1,12 +1,13 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs, seedKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetKvs, seedKvs, setKvsQueryFailure } from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import {
   compactFindings,
   epicStorageKey,
   isTicketKey,
   keyNumber,
+  listCanvasTickets,
   listTickets,
   readContainer,
   readEpic,
@@ -217,4 +218,16 @@ test('the page listing says which round filed each ticket', async () => {
   const tickets = await listTickets(CANVAS, PAGE);
   assert.equal(tickets.find((ticket) => ticket.key === 'ET-2').roundId, 'epic:ET-1');
   assert.equal(tickets.find((ticket) => ticket.key === 'ET-3').roundId, null);
+});
+
+// RA-8: a failed canvas work-list read used to be projected as an empty list,
+// so the epic index was rewritten without any tickets. Strict mode throws.
+test('RA-8: listCanvasTickets strict mode throws on a query failure', async () => {
+  setKvsQueryFailure(['qaWork:']);
+
+  await assert.rejects(
+    () => listCanvasTickets(CANVAS, { strict: true }),
+    /Injected KVS query failure\./,
+  );
+  assert.deepEqual(await listCanvasTickets(CANVAS), [], 'the non-strict listing still degrades');
 });

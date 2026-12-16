@@ -57,8 +57,8 @@ export async function qaWordPacks(payload, claims) {
       { packs: await resolveAnyPackIds(request.packs) },
       { by: claims.sub },
     );
-    if (!config) return errorResult('INTERNAL', 'That setting could not be stored.');
-    return { ok: true, data: { packs: config.packs } };
+    if (!config.ok) return errorResult(config.busy ? 'RATE_LIMITED' : 'INTERNAL', config.error);
+    return { ok: true, data: { packs: config.config.packs } };
   }
 
   const config = request.canvasId ? await readCanvasQaConfig(request.canvasId) : null;

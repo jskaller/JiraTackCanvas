@@ -34,7 +34,11 @@ function isConsoleHeaderNode(node) {
  * like the console block. The patterns mirror `captureNode`'s vocabulary so an
  * ordinary sentence is not mistaken for it.
  */
-const CAPTURE_TEXT = /^(?:(?:Viewport \d+ \u00d7 \d+(?: @ [0-9.]+\u00d7)?)|(?:(?:Chrome|Firefox|Safari|Edge|Unknown)(?: on (?:Windows|Android|iOS|macOS|Linux|Unknown))?))(?: \u00b7 .*)?$/;
+const CAPTURE_VIEW = 'Viewport \\d+ \u00d7 \\d+(?: @ [0-9.]+\u00d7)?';
+const CAPTURE_ENV = '(?:Chrome|Firefox|Safari|Edge|Unknown)(?: on (?:Windows|Android|iOS|macOS|Linux|Unknown))?';
+// Both parts use the closed vocabulary: the old trailing `· .*` swallowed any
+// body paragraph that began with a browser name and a separator (RC-2).
+const CAPTURE_TEXT = new RegExp(`^(?:${CAPTURE_VIEW}(?: \\u00b7 ${CAPTURE_ENV})?|${CAPTURE_ENV})$`);
 
 function isCaptureNode(node) {
   if (!node || node.type !== 'paragraph' || !Array.isArray(node.content)) return false;

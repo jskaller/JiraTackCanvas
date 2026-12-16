@@ -5,6 +5,7 @@ import {
   readKvs,
   resetKvs,
   seedKvs,
+  setKvsFailure,
   setKvsGetFailure,
 } from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import { withLock } from './kvsLock.js';
@@ -34,8 +35,9 @@ test('acquires the key, runs the callback and releases it', async () => {
   });
 
   assert.deepEqual(outcome, { locked: true, value: 'done' });
-  assert.equal(typeof seen, 'string');
-  assert.ok(seen.length > 0);
+  assert.equal(typeof seen.token, 'string');
+  assert.ok(seen.token.length > 0);
+  assert.equal(typeof seen.expiresAt, 'number');
   // Released: a later raise can take it.
   assert.equal(readKvs(KEY), undefined);
 });
@@ -85,4 +87,60 @@ test('a release failure does not fail the caller', async () => {
 
   assert.equal(outcome.locked, true);
   assert.equal(outcome.value, 42);
+});
+
+// --- RD-1/RA-2/RA-11: lease expiry is the value, not a promise of the TTL ---
+
+test('an expired lease is taken over by overwriting the stale holder', async () => {
+  const ghost = { token: 'ghost-token', expiresAt: Date.now() - 1 };
+  seedKvs({ [KEY]: ghost });
+
+  let seen = null;
+  const outcome = await withLock(KEY, async () => {
+    seen = readKvs(KEY);
+    return 'taken';
+  });
+
+  assert.deepEqual(outcome, { locked: true, value: 'taken' });
+  assert.ok(seen && typeof seen === 'object');
+  assert.notEqual(seen.token, ghost.token, 'the stale holder token was replaced');
+  assert.ok(Number.isFinite(seen.expiresAt) && seen.expiresAt > Date.now());
+  assert.equal(readKvs(KEY), undefined, 'and the replacement was released');
+});
+
+test('a live lease is not taken over', async () => {
+  const live = { token: 'live-token', expiresAt: Date.now() + 60000 };
+  seedKvs({ [KEY]: live });
+
+  let ran = false;
+  const outcome = await withLock(KEY, async () => {
+    ran = true;
+    return 'never';
+  }, { timeoutMs: 60, retryMs: 10 });
+
+  assert.deepEqual(outcome, { locked: false, value: null });
+  assert.equal(ran, false, 'a live holder keeps the lock');
+  assert.deepEqual(readKvs(KEY), live, 'the live lease is untouched');
+});
+
+test('a store write failure with no key present throws instead of reporting busy', async () => {
+  setKvsFailure([KEY]);
+
+  await assert.rejects(
+    () => withLock(KEY, async () => 'never', { timeoutMs: 1000, retryMs: 1 }),
+    /Injected KVS write failure\./,
+  );
+  assert.equal(readKvs(KEY), undefined, 'the lock was never taken or left behind');
+});
+
+test('release does not delete a foreign record-shaped lock', async () => {
+  const foreign = { token: 'other-token', expiresAt: Date.now() + 60000 };
+  await withLock(KEY, async () => {
+    // Another invocation replaced the lock (foreign lease); the release check
+    // compares tokens in the record shape, not raw strings.
+    seedKvs({ [KEY]: foreign });
+    return 'ok';
+  });
+
+  assert.deepEqual(readKvs(KEY), foreign);
 });

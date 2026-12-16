@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   kvs,
+  kvsKeys,
   kvsStats,
   readKvs,
   resetKvs,
@@ -233,6 +234,62 @@ test('projects disabled in settings are excluded from the live list', async () =
 
   assert.equal(result.ok, true);
   assert.deepEqual(result.data.createProjects, ['KAN', 'DEV']);
+});
+
+// RD-6: the create-project cache carries its own `at`; expiry is asynchronous
+// (D108), so the age must be checked on read.
+test('RD-6: a createProjects cache entry older than the TTL is refetched', async () => {
+  seedKvs({ installationConfig: { projects: {} } });
+  await ensureCanvasRecord({ name: 'Seeded canvas', seedKey: 'KAN-118' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: 'Seeded canvas', canvasId: 'KAN-118', url: 'https://example.com/' }),
+    }),
+  ]);
+  stubProjects(['LIVE']);
+
+  const warm = await dashboardAggregate(ADMIN_CONTEXT, {});
+  assert.equal(warm.ok, true, JSON.stringify(warm));
+  const cacheKey = kvsKeys().find((key) => key.startsWith('dashboardCreateProjects:'));
+  assert.ok(cacheKey, 'the create-project list was cached');
+
+  seedKvs({ [cacheKey]: { at: Date.now() - 2 * 60 * 60 * 1000, projects: ['STALE'] } });
+  const searchesBefore = apiCalls().filter((call) => call.path.includes('/rest/api/3/project/search?action=create')).length;
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, { refresh: true });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.createProjects, ['LIVE'], 'the stale cached projects are not served');
+  const searchesAfter = apiCalls().filter((call) => call.path.includes('/rest/api/3/project/search?action=create')).length;
+  assert.equal(searchesAfter, searchesBefore + 1, 'the stale cache forced a live fetch');
+});
+
+test('RD-6: a fresh createProjects cache entry is served without a fetch', async () => {
+  seedKvs({ installationConfig: { projects: {} } });
+  await ensureCanvasRecord({ name: 'Seeded canvas', seedKey: 'KAN-118' });
+  stubSearch([
+    jiraIssue({
+      key: 'TEST-9',
+      metadata: pinMetadata({ canvas: 'Seeded canvas', canvasId: 'KAN-118', url: 'https://example.com/' }),
+    }),
+  ]);
+  stubProjects(['LIVE']);
+
+  const warm = await dashboardAggregate(ADMIN_CONTEXT, {});
+  assert.equal(warm.ok, true, JSON.stringify(warm));
+  const cacheKey = kvsKeys().find((key) => key.startsWith('dashboardCreateProjects:'));
+  assert.ok(cacheKey, 'the create-project list was cached');
+
+  seedKvs({ [cacheKey]: { at: Date.now(), projects: ['CACHED'] } });
+  const searchesBefore = apiCalls().filter((call) => call.path.includes('/rest/api/3/project/search?action=create')).length;
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, { refresh: true });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.createProjects, ['CACHED']);
+  const searchesAfter = apiCalls().filter((call) => call.path.includes('/rest/api/3/project/search?action=create')).length;
+  assert.equal(searchesAfter, searchesBefore, 'a fresh cache made no live fetch');
 });
 
 test('the label comes from the record after a rename, not from the tickets', async () => {

@@ -21,7 +21,9 @@ export async function attachmentLimits() {
       ok: true,
       data: {
         enabled: data && data.enabled === true,
-        uploadLimit: jiraLimit > 0 ? Math.min(jiraLimit, MAX_UPLOAD_BYTES) : 0,
+        // A missing/zero Jira limit still has to carry our own ceiling, or the
+        // form would skip its size check entirely (RC-5).
+        uploadLimit: jiraLimit > 0 ? Math.min(jiraLimit, MAX_UPLOAD_BYTES) : MAX_UPLOAD_BYTES,
       },
     };
   } catch (e) {

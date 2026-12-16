@@ -1,7 +1,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { readKvs, resetKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
+import { kvs, readKvs, resetKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import {
   ensureCanvasRecord,
   findCanvasKeyByLabel,
@@ -123,4 +123,26 @@ test('two canvases renaming to one label: one wins, the other is refused', async
     readCanvasRecord(beta.key),
   ]);
   assert.equal(records.filter((record) => record.name === 'Shared label').length, 1);
+});
+
+// D106/RA-8: the outer label lock is held across a full registry scan, so its
+// lease is 30 s; the inner record lock keeps the default.
+test('RD-2/RA-8: rename holds the label lock with a 30 s lease', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Lease canvas' });
+  const realSet = kvs.set;
+  const leases = {};
+  kvs.set = async (key, value, options) => {
+    if (typeof key === 'string' && (key.startsWith('canvasName:') || key.startsWith('canvasRecord:'))) {
+      leases[key.split(':')[0]] = options && options.ttl;
+    }
+    return realSet(key, value, options);
+  };
+  try {
+    const outcome = await renameCanvasRecord(record.key, 'Lease canvas v2');
+    assert.equal(outcome.ok, true, JSON.stringify(outcome));
+  } finally {
+    kvs.set = realSet;
+  }
+  assert.deepEqual(leases.canvasName, { value: 30, unit: 'SECONDS' }, 'label lock lease is 30 s');
+  assert.deepEqual(leases.canvasRecord, { value: 10, unit: 'SECONDS' }, 'record lock keeps the 10 s default');
 });

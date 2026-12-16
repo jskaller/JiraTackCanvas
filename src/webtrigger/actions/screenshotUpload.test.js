@@ -15,7 +15,7 @@ import { resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { handler } from '../api.js';
 import { generateSessionJwt } from '../../lib/tokens.js';
 import { UPLOAD_QUOTA, consumeUploadStart } from '../../lib/uploadQuota.js';
-import { UPLOAD_CHUNK_SIZE as CHUNK_SIZE, UPLOAD_MAX_CHUNKS as MAX_CHUNKS } from '../../../src/shared/attachmentLimits.js';
+import { UPLOAD_CHUNK_SIZE as CHUNK_SIZE, UPLOAD_MAX_CHUNKS as MAX_CHUNKS, MAX_UPLOAD_BASE64_CHARS } from '../../../src/shared/attachmentLimits.js';
 import {
   beginScreenshotUpload,
   deleteScreenshotUpload,
@@ -104,7 +104,7 @@ function chunkData(index) {
 }
 
 test('a screenshot upload is chunked, owner-scoped and assembled back', async () => {
-  const { uploadId, chunkSize } = await startUpload();
+  const { uploadId, chunkSize } = await startUpload({ size: 'iVBORw0KGgo='.length });
   assert.match(uploadId, /^[a-f0-9]{32}$/);
   assert.equal(chunkSize, CHUNK_SIZE);
 
@@ -168,6 +168,32 @@ test('upload metadata is validated before anything is stored', async () => {
     size: CHUNK_SIZE * MAX_CHUNKS + 1,
   }, ME);
   assert.equal(tooLarge.error.code, 'VALIDATION_ERROR');
+});
+
+test('RC-5: the product base64 ceiling refuses a manifest one character over', async () => {
+  const over = await beginScreenshotUpload({
+    mimeType: 'image/png',
+    filename: 'shot.png',
+    size: MAX_UPLOAD_BASE64_CHARS + 1,
+  }, ME);
+
+  assert.equal(over.ok, false, JSON.stringify(over));
+  assert.equal(over.error.code, 'VALIDATION_ERROR', 'the 10 MiB product limit applies before the transport ceiling');
+});
+
+test('RC-5: a chunk that exceeds the declared manifest size is refused', async () => {
+  const { uploadId } = await startUpload({ size: 10 });
+
+  const over = await uploadScreenshotChunk({ uploadId, index: 0, data: 'A'.repeat(11) }, ME);
+
+  assert.equal(over.ok, false, JSON.stringify(over));
+  assert.equal(over.error.code, 'VALIDATION_ERROR');
+  assert.match(over.error.message, /declared upload size/);
+  assert.deepEqual(
+    kvsKeys().filter((key) => key.startsWith(`screenshot:${uploadId}:`)),
+    [],
+    'the over-long chunk was not stored',
+  );
 });
 
 test('a hostile filename is sanitised, not trusted', async () => {
@@ -352,7 +378,7 @@ test('an empty or non-string chunk is incomplete, not concatenated away', async 
 });
 
 test('a single-chunk upload still assembles through the batched read', async () => {
-  const { uploadId } = await startUpload();
+  const { uploadId } = await startUpload({ size: 'iVBORw0KGgo='.length });
   await uploadScreenshotChunk({ uploadId, index: 0, data: 'iVBORw0KGgo=' }, ME);
 
   const getsBefore = kvsStats().gets;
@@ -415,19 +441,26 @@ test('a throttled start reaches the client as 429 with the wait in details', asy
   assert.match(parsed.error.message, /Too many uploads/);
 });
 
-test('a full-size upload assembles all MAX_CHUNKS through the batched read', async () => {
-  // MAX_CHUNKS is the ceiling the batch is bounded by; the batch must handle it
-  // and preserve order across every index.
-  const { uploadId } = await startUpload({ size: CHUNK_SIZE * (MAX_CHUNKS - 1) + 1 });
-  for (let index = 0; index < MAX_CHUNKS; index += 1) {
-    const uploaded = await uploadScreenshotChunk({ uploadId, index, data: `c${index}-` }, ME);
+test('a full-size upload assembles every chunk through the batched read', async () => {
+  // The product ceiling (10 MiB, RC-5) is what bounds a full upload now; the
+  // batch must handle every chunk it implies and preserve order.
+  const size = MAX_UPLOAD_BASE64_CHARS;
+  const fullChunks = Math.ceil(size / CHUNK_SIZE);
+  assert.ok(fullChunks <= MAX_CHUNKS);
+  const { uploadId } = await startUpload({ size });
+  for (let index = 0; index < fullChunks; index += 1) {
+    const data = index === fullChunks - 1
+      ? 'x'.repeat(size - (fullChunks - 1) * CHUNK_SIZE)
+      : `c${index}-`;
+    const uploaded = await uploadScreenshotChunk({ uploadId, index, data }, ME);
     assert.equal(uploaded.ok, true, `chunk ${index}: ${JSON.stringify(uploaded)}`);
   }
 
   const read = await readScreenshotUpload(uploadId, ME);
   assert.equal(read.ok, true, JSON.stringify(read));
-  assert.equal(read.chunkCount, MAX_CHUNKS);
-  const expected = Array.from({ length: MAX_CHUNKS }, (_, i) => `c${i}-`).join('');
+  assert.equal(read.chunkCount, fullChunks);
+  const expected = Array.from({ length: fullChunks - 1 }, (_, i) => `c${i}-`).join('')
+    + 'x'.repeat(size - (fullChunks - 1) * CHUNK_SIZE);
   assert.equal(read.dataUrl, `data:image/png;base64,${expected}`);
 });
 

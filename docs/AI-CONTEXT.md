@@ -1,5 +1,7 @@
 # AI context brief — JiraTack
 
+> **Superseded baseline (2026-10-30).** This brief describes the pre-pivot tree; several statements below (the extension, custom fields, the decision range, versions) are out of date. For current state see `docs/BASELINE.md`, DECISIONS D95–D114, and the December 2026 review ledger in `docs/SECURITY-REVIEW.md`.
+
 **Audience:** another AI context (or a new engineer) that needs an accurate picture of this product in ten minutes, without reading 5,000 lines of specification.
 **Baseline:** tag `baseline/pre-pivot-2026-10-30`. If the working tree has moved, the tag is still the reference; check `git log --oneline baseline/pre-pivot-2026-10-30..HEAD` for what changed since.
 **Rule:** this brief is a summary. Where it disagrees with the documents listed in §10, the documents win.

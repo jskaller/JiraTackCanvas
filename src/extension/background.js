@@ -48,13 +48,36 @@ function withConfig(cb) {
 function pickEnrollConfig(candidate) {
   if (!candidate || typeof candidate !== 'object') return null;
   var out = {};
+  // A page-supplied jiraBaseUrl is deliberately not read: the exchange response
+  // is the authority on which Jira host the projects are fetched from (RB-1).
   var keys = ['token', 'apiUrl', 'sdkUrl', 'canvasId', 'canvasName', 'sdkVersion',
-    'jiraBaseUrl', 'resumeCanvasId', 'resumeCanvasName'];
+    'resumeCanvasId', 'resumeCanvasName'];
   for (var i = 0; i < keys.length; i++) {
     if (typeof candidate[keys[i]] === 'string') out[keys[i]] = candidate[keys[i]];
   }
-  if (out.jiraBaseUrl && !/^https:\/\//i.test(out.jiraBaseUrl)) delete out.jiraBaseUrl;
   if (!out.token || !out.apiUrl || !/^https:\/\//i.test(out.apiUrl)) return null;
+  return out;
+}
+
+// The one trusted source for the Jira base URL: the server's exchangeToken
+// answer. Stored on every enrollment path, so a project fetch can only reach
+// the host that issued the token, and the installer/bookmarklet paths (which
+// never carried the field) get it too (RB-1, RB-2).
+function serverJiraBaseUrl(data) {
+  var value = data && typeof data.jiraBaseUrl === 'string' ? data.jiraBaseUrl.trim() : '';
+  if (!/^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[^\s]*)?$/i.test(value)) return '';
+  return value.replace(/\/+$/, '');
+}
+
+function configWithServerBase(candidate, data) {
+  var out = {};
+  for (var key in candidate) {
+    if (Object.prototype.hasOwnProperty.call(candidate, key) && key !== 'jiraBaseUrl') {
+      out[key] = candidate[key];
+    }
+  }
+  var base = serverJiraBaseUrl(data);
+  if (base) out.jiraBaseUrl = base;
   return out;
 }
 
@@ -87,7 +110,7 @@ function validateEnrollConfig(config, cb) {
   }).then(function (response) {
     return response.json().then(function (body) {
       if (body && body.ok === true) {
-        cb(true, null);
+        cb(true, null, body.data || {});
       } else {
         cb(false, (body && body.error && body.error.message) || 'The API rejected this token.');
       }
@@ -1172,9 +1195,9 @@ chrome.runtime.onMessageExternal.addListener(function (message, sender, sendResp
       sendResponse({ ok: false, reason: 'different-installation' });
       return;
     }
-    validateEnrollConfig(candidate, function (ok) {
+    validateEnrollConfig(candidate, function (ok, reason, data) {
       if (!ok) { sendResponse({ ok: false, reason: 'rejected' }); return; }
-      chrome.storage.local.set({ jiratackConfig: candidate }, function () {
+      chrome.storage.local.set({ jiratackConfig: configWithServerBase(candidate, data) }, function () {
         clearDictCache();
         sendResponse({ ok: true });
       });
@@ -1521,13 +1544,15 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       });
       return true;
     }
-    // The token belongs to the overlay the worker authorised for this tab, not
-    // to one SDK close/re-init cycle: the SDK tears down and re-inits in place
-    // (and on resume), so only an explicit toolbar close or tab removal clears
-    // it. Clearing here would strand the next overlay-state open message.
+    // A close ends the probe capability: the isolated-world token is cleared,
+    // so a page script cannot re-open the gate by posting overlay-state
+    // open:true after the reviewer closed the overlay (RB-5). Re-opening goes
+    // through the toolbar, which mints a fresh token.
     rememberTabConfig(sender.tab.id, null);
-    setOverlayOpen(sender.tab.id, false, function () {
-      sendResponse({ ok: true });
+    clearProbeToken(sender.tab.id, function () {
+      setOverlayOpen(sender.tab.id, false, function () {
+        sendResponse({ ok: true });
+      });
     });
     return true;
   }
@@ -1727,13 +1752,26 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     return;
   }
 
+  if (message.type === 'jiratack-connect-config') {
+    var connectCandidate = pickEnrollConfig(message.config);
+    if (!connectCandidate) { sendResponse({ ok: false, reason: 'That link is not a JiraTack canvas link.' }); return true; }
+    validateEnrollConfig(connectCandidate, function (ok, reason, data) {
+      if (!ok) { sendResponse({ ok: false, reason: reason || 'That token was rejected.' }); return; }
+      chrome.storage.local.set({ jiratackConfig: configWithServerBase(connectCandidate, data) }, function () {
+        clearDictCache();
+        sendResponse({ ok: true });
+      });
+    });
+    return true;
+  }
+
   if (message.type === 'jiratack-replace-config') {
     chrome.storage.local.get(['jiratackPendingConfig'], function (result) {
       var candidate = result && result.jiratackPendingConfig;
       if (!candidate) return;
-      validateEnrollConfig(candidate, function (ok) {
+      validateEnrollConfig(candidate, function (ok, reason, data) {
         if (!ok) return;
-        chrome.storage.local.set({ jiratackConfig: candidate }, function () {
+        chrome.storage.local.set({ jiratackConfig: configWithServerBase(candidate, data) }, function () {
           chrome.storage.local.remove(['jiratackPendingConfig']);
           clearDictCache();
         });
@@ -2025,15 +2063,16 @@ chrome.action.onClicked.addListener(function (tab) {
             });
             return;
           }
-          validateEnrollConfig(candidate, function (ok, reason) {
+          validateEnrollConfig(candidate, function (ok, reason, data) {
             if (!ok) {
               // Keep the stored config; the page's copy could not be verified.
               if (stored) { startOverlay(tab.id, stored); return; }
               chrome.runtime.openOptionsPage();
               return;
             }
-            chrome.storage.local.set({ jiratackConfig: candidate }, function () {
-              startOverlay(tab.id, candidate);
+            var enrolled = configWithServerBase(candidate, data);
+            chrome.storage.local.set({ jiratackConfig: enrolled }, function () {
+              startOverlay(tab.id, enrolled);
             });
           });
           return;

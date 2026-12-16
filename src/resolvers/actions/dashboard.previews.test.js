@@ -10,6 +10,7 @@ import {
   resetKvs,
   seedKvs,
   setKvsFailure,
+  setKvsGetFailure,
 } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import {
   jsonResponse,
@@ -78,7 +79,8 @@ const CACHE_KEY = 'canvasPreviewCache';
 const CACHE_LOCK = 'canvasPreviewCacheLock';
 const STAMP_KEY = 'canvasPreviewStamp';
 const OTHER_THUMBNAIL = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQAB';
-const FOREIGN = 'foreign-token';
+// A live lease record, not a bare string: strings are stale by definition now (W2).
+const FOREIGN = { token: 'foreign-token', expiresAt: Date.now() + 60_000 };
 /** PREVIEW_CACHE_TTL_MINUTES in canvasRegistry.js. */
 const TTL_MS = 60 * 60 * 1000;
 
@@ -276,6 +278,60 @@ test('D110: ensurePreviewCache refuses to overwrite a marker and asks for a retr
   assert.deepEqual(readKvs(CACHE_KEY), { rebuild: true }, 'and the marker is left in place for the retry');
 });
 
+// --- RA-3: an unreadable preview map is not "no map" ---
+
+test('RA-3: ensurePreviewCache does not overwrite a stored map when its read fails', async () => {
+  const seeded = { at: Date.now(), previews: { 'canvas:existing': THUMBNAIL } };
+  seedKvs({ [CACHE_KEY]: seeded });
+  const computed = { 'canvas:computed': OTHER_THUMBNAIL };
+
+  setKvsGetFailure([CACHE_KEY]);
+  const saved = await canvasRegistry.ensurePreviewCache(computed);
+  const loaded = await canvasRegistry.loadPreviewCache();
+
+  assert.deepEqual(saved, { previews: computed, rebuild: false }, 'the caller serves its computed map');
+  assert.deepEqual(loaded, { failed: true }, 'a failed read is reported as failed, not absent');
+  assert.deepEqual(readKvs(CACHE_KEY), seeded, 'the stored map was not overwritten');
+});
+
+test('RD-1/RA-3: ensurePreviewCache degrades to its computed map when the lock write fails', async () => {
+  setKvsFailure([CACHE_LOCK]);
+  const computed = { 'canvas:computed': OTHER_THUMBNAIL };
+
+  const saved = await canvasRegistry.ensurePreviewCache(computed);
+
+  assert.deepEqual(saved, { previews: computed, rebuild: false }, 'a store lock failure does not throw');
+});
+
+test('RA-3: a capture with an unreadable preview map writes the rebuild marker', async () => {
+  const record = await seedCanvas();
+  await setCanvasThumbnail(record.key, THUMBNAIL);
+  await firstView();
+  assert.equal(cachedPreviews()[record.key], THUMBNAIL, 'the map exists first');
+
+  setKvsGetFailure([CACHE_KEY]);
+  const written = await setCanvasThumbnail(record.key, OTHER_THUMBNAIL);
+
+  assert.ok(written, 'the record write succeeded');
+  assert.equal(readKvs(`canvas:${record.key}`).thumbnail, OTHER_THUMBNAIL);
+  assert.deepEqual(readKvs(CACHE_KEY), { rebuild: true }, 'the unreadable map is marked for a rebuild');
+});
+
+test('RA-3: the dashboard rebuilds instead of serving when the preview map read fails', async () => {
+  const record = await seedCanvas();
+  await setCanvasThumbnail(record.key, THUMBNAIL);
+  await firstView();
+  const cachedMap = readKvs(CACHE_KEY);
+  assert.equal(cachedPreviews()[record.key], THUMBNAIL);
+
+  setKvsGetFailure([CACHE_KEY]);
+  const view = await dashboardAggregate(ADMIN_CONTEXT, {});
+
+  assert.equal(view.ok, true, JSON.stringify(view));
+  assert.equal(view.data.canvases[0].thumbnail, THUMBNAIL, 'the preview is rebuilt from the records');
+  assert.deepEqual(readKvs(CACHE_KEY), cachedMap, 'the failed read did not overwrite the stored map');
+});
+
 test('D110: an oversize patch drops the map, and the panel still renders from the records', async () => {
   const record = await seedCanvas();
   await firstView();
@@ -338,7 +394,7 @@ test('D106/D110: a thumbnail write refused by the record lock patches nothing', 
   assert.equal(written, null, 'the write was refused');
   assert.deepEqual(readKvs(CACHE_KEY), previewsBefore, 'a refused write must not patch the map');
   assert.equal(readKvs(`canvas:${record.key}`).thumbnail, undefined, 'the record has no thumbnail');
-  assert.equal(readKvs(`canvasRecord:${record.key}`), FOREIGN, 'the holder still owns the lock');
+  assert.deepEqual(readKvs(`canvasRecord:${record.key}`), FOREIGN, 'the holder still owns the lock');
 });
 
 test('D110: two concurrent patches keep both entries rather than losing one', async () => {

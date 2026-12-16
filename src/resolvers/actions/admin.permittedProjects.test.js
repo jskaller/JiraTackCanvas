@@ -156,6 +156,82 @@ test('M-11(c) admin: the same label on another canvas key does not contribute it
   assert.deepEqual(unmatchedRequests(), []);
 });
 
+test('D-11/RD-4: a canvas ticket on page 2 is still found by the paged scan', async () => {
+  const record = await seedCanvas('Old label');
+
+  const firstPage = Array.from({ length: 100 }, (_, index) => jiraIssue({
+    key: `OTHER-${index + 1}`,
+    projectKey: 'ZZZ',
+    metadata: pinMetadata({ canvas: 'Other canvas', canvasId: `c-other-${index}`, url: CART }),
+  }));
+  const secondPage = [
+    jiraIssue({
+      key: 'TEST-9',
+      projectKey: 'AAA',
+      metadata: pinMetadata({ canvas: 'Old label', canvasId: record.key, url: CART }),
+    }),
+  ];
+
+  const tokens = [];
+  onRequest(isProjectBrowse, () => jsonResponse(200, { values: [{ key: 'ZZZ' }] }));
+  onRequest(isCanvasScan, (request) => {
+    const token = request.body && request.body.nextPageToken;
+    tokens.push(token || null);
+    if (!token) return jsonResponse(200, { issues: firstPage, isLast: false, nextPageToken: 'page-2' });
+    return jsonResponse(200, { issues: secondPage, isLast: true });
+  });
+
+  const result = await generateCanvasToken(USER_CONTEXT, { canvasKey: record.key, scope: 'create' });
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'NO_CANVAS_ACCESS', 'the page-2 ticket gates the token');
+  assert.deepEqual(tokens, [null, 'page-2'], 'the scanner followed the next page token');
+  assert.deepEqual(tokenKeys(), [], 'no token may be minted when the canvas has no browsable project');
+});
+
+test('D-11/RD-4: a capped scan that never found the canvas fails closed with INTERNAL', async () => {
+  const record = await seedCanvas('Old label');
+  const unrelated = (page, index) => jiraIssue({
+    key: `OTHER-${page}-${index}`,
+    projectKey: 'ZZZ',
+    metadata: pinMetadata({ canvas: `Other ${page}`, canvasId: `c-other-${page}-${index}`, url: CART }),
+  });
+
+  let scans = 0;
+  onRequest(isProjectBrowse, () => jsonResponse(200, { values: [{ key: 'ZZZ' }] }));
+  onRequest(isCanvasScan, () => {
+    scans += 1;
+    const page = scans - 1;
+    const issues = Array.from({ length: 100 }, (_, index) => unrelated(page, index));
+    return jsonResponse(200, {
+      issues,
+      isLast: false,
+      nextPageToken: `page-${page + 1}`,
+    });
+  });
+
+  const result = await generateCanvasToken(USER_CONTEXT, { canvasKey: record.key, scope: 'create' });
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'INTERNAL', 'a truncated scan cannot prove the canvas ticket-less');
+  assert.match(result.error.message, /Something went wrong/);
+  assert.equal(scans, 20, 'the scan stops at its 2,000-issue cap');
+  assert.deepEqual(tokenKeys(), []);
+});
+
+test('D-11/RD-4: a failed canvas scan is INTERNAL, not an empty canvas', async () => {
+  const record = await seedCanvas('Old label');
+
+  onRequest(isProjectBrowse, () => jsonResponse(200, { values: [{ key: 'ZZZ' }] }));
+  onRequest(isCanvasScan, () => jsonResponse(500, { errorMessages: ['injected failure'] }));
+
+  const result = await generateCanvasToken(USER_CONTEXT, { canvasKey: record.key, scope: 'create' });
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'INTERNAL');
+  assert.deepEqual(tokenKeys(), []);
+});
+
 test('M-11(c2) admin: a candidate with no pin.canvasId does not contribute its project', async () => {
   const record = await seedCanvas('Shared label');
 

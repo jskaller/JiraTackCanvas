@@ -30,7 +30,7 @@ resolver.define('generateGuestToken', async (req) => {
 
 resolver.define('generateUserToken', async (req) => {
   try {
-    return await generateUserToken(req.context);
+    return await generateUserToken(req.context, req.payload);
   } catch (e) {
     return internalError(e, 'generateUserToken');
   }

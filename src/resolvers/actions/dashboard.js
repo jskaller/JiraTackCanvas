@@ -66,7 +66,12 @@ async function loadCreateProjects(context, config) {
   const key = `${CREATE_PROJECTS_PREFIX}${accountId}:${config.configVersion || ''}`;
   try {
     const cached = await kvsGet(key);
-    if (cached && Array.isArray(cached.projects)) return cached.projects;
+    // Age is checked on read, not left to the KVS TTL: expiry is asynchronous
+    // (D108), so a stale project list could otherwise be served for hours.
+    if (cached && Array.isArray(cached.projects)
+      && Number.isFinite(cached.at) && Date.now() - cached.at < CREATE_PROJECTS_TTL_MS) {
+      return cached.projects;
+    }
   } catch (e) {
     // Fall through.
   }
@@ -639,7 +644,7 @@ export async function dashboardAggregate(context, payload) {
   // store — never because something was written (M-15).
   if (!previews) {
     const cachedPreviews = await loadPreviewCache();
-    if (cachedPreviews && !cachedPreviews.rebuild) {
+    if (cachedPreviews && !cachedPreviews.rebuild && !cachedPreviews.failed) {
       previews = cachedPreviews.previews;
     } else {
       const rebuilt = await rebuildPreviews();

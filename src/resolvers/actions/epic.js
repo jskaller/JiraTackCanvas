@@ -1,5 +1,5 @@
 import api, { route } from '@forge/api';
-import { errorResult } from '../../lib/errors.js';
+import { errorResult, internalError } from '../../lib/errors.js';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
 import { readCanvasRecord } from '../../lib/canvasRegistry.js';
@@ -181,18 +181,21 @@ export async function epicPanelData(context, payload) {
     const companyIssues = await searchIssues(companyJql, ['project'], 100);
     companyIssues.forEach((issue) => issuesByKey.set(issue.key, issue));
   } catch (e) {
-    warnings.push(`Company-managed query failed: ${e && e.message ? e.message : e}`);
+    // Raw error text stays in the log (D98): the client gets fixed copy.
+    console.error('[JiraTack] Company-managed epic query failed:', e);
+    warnings.push('Company-managed query failed.');
   }
 
   try {
     const teamIssues = await searchIssues(teamJql, ['project'], 100);
     teamIssues.forEach((issue) => issuesByKey.set(issue.key, issue));
   } catch (e) {
-    warnings.push(`Team-managed query failed: ${e && e.message ? e.message : e}`);
+    console.error('[JiraTack] Team-managed epic query failed:', e);
+    warnings.push('Team-managed query failed.');
   }
 
   if (warnings.length === 2) {
-    return errorResult('INTERNAL', 'Both epic queries failed.');
+    return internalError(new Error('Both epic queries failed.'), 'epicPanelData');
   }
 
   const canvases = new Map();

@@ -24,3 +24,6 @@ export const TRANSPORT_MAX_UPLOAD_BYTES = Math.floor((UPLOAD_CHUNK_SIZE * UPLOAD
 // could carry 10.55 MiB, and a measured 11,059,200 would display as 11 MB while
 // rejecting an 11 MB file.
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+// The same ceiling in base64 characters, which is what the upload path counts
+// (4 chars per 3 bytes, rounded up).
+export const MAX_UPLOAD_BASE64_CHARS = 4 * Math.ceil(MAX_UPLOAD_BYTES / 3);

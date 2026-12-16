@@ -2583,11 +2583,30 @@ async function main() {
           // Leave the workspace open on a spelling result, as a reviewer would
           // before following a link.
           const restoreConfig = { ...pageConfig, canvasId: 'universal', canvasName: 'Fixture canvas' };
+          // Closing the overlay now revokes the probe capability (RB-5), so a
+          // re-init has to be authorised again by the worker, as startOverlay
+          // does: the harness mirrors that setup here.
+          await page.evaluate(`(() => {
+            if (typeof window.__jiratackActiveCanvas === 'string') window.__jiratackClose();
+            return true;
+          })()`);
+          // Let the worker process the close before re-authorising; otherwise
+          // its token clear lands after this setup.
+          await sleep(250);
+          const restoreProbe = `harness-probe-${tabId}-${Date.now()}`;
+          await ext.evaluate(`new Promise((resolve) => {
+            chrome.storage.session.set({ 'probeToken:${tabId}': ${JSON.stringify(restoreProbe)} }, function () {
+              chrome.scripting.executeScript({
+                target: { tabId: ${tabId} },
+                func: function (token) { window.__jiratackProbeToken = token; },
+                args: [${JSON.stringify(restoreProbe)}],
+              }, function () { void chrome.runtime.lastError; resolve('done'); });
+            });
+          })`);
           const prepared = JSON.parse(await page.evaluate(`(async () => {
             const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
             // Launcher mode, then SELECT a canvas. That choice is runtime
             // state, not part of the enrolled config; the resume must keep it.
-            if (typeof window.__jiratackActiveCanvas === 'string') window.__jiratackClose();
             await wait(150);
             window.__jiratackInit(${JSON.stringify(restoreConfig)});
             for (let attempt = 0; attempt < 60; attempt += 1) {

@@ -3,6 +3,7 @@ import { kvsDelete, kvsGet, kvsQueryAll, kvsSet } from './kvs.js';
 import { mapLimit } from './concurrency.js';
 import { normaliseWord, parseCsvRows } from './qaDictionary.js';
 import { listPacks, packWords } from './qaPacks.js';
+import { withLock } from './kvsLock.js';
 
 /**
  * Custom glossaries: word lists an installation adds itself.
@@ -41,14 +42,19 @@ function slug(value) {
     .slice(0, 24) || 'glossary';
 }
 
-async function readIndex() {
+async function readIndexStrict() {
   try {
     const stored = await kvsGet(INDEX_KEY);
     return Array.isArray(stored && stored.ids) ? stored.ids.filter((id) => typeof id === 'string') : [];
   } catch (e) {
     console.error('[JiraTack] glossary index read failed:', e && e.message ? e.message : e);
-    return [];
+    return null;
   }
+}
+
+async function readIndex() {
+  const ids = await readIndexStrict();
+  return ids || [];
 }
 
 async function writeIndex(ids) {
@@ -163,20 +169,12 @@ export async function saveGlossary({ name, text, uploadedBy = null }) {
     return { error: 'That file is larger than 1 MB.' };
   }
 
-  const existing = await listGlossaries();
-  if (existing.length >= GLOSSARY_LIMITS.glossaries) {
-    return { error: `This installation already has ${GLOSSARY_LIMITS.glossaries} glossaries.` };
-  }
-
   const parsed = parseGlossary(raw);
   if (parsed.words.length === 0) {
     return { error: 'No usable words in that file.', rejected: parsed.rejected };
   }
 
   const id = `${slug(name)}-${crypto.createHash('sha256').update(raw).digest('hex').slice(0, 6)}`;
-  if (existing.some((glossary) => glossary.id === id)) {
-    return { error: 'That glossary has already been added.' };
-  }
 
   const body = parsed.words.join('\n');
   const parts = [];
@@ -184,23 +182,40 @@ export async function saveGlossary({ name, text, uploadedBy = null }) {
     parts.push(body.slice(index, index + GLOSSARY_LIMITS.chunkChars));
   }
 
-  try {
-    await mapLimit(parts, 6, (part, index) => kvsSet(chunkKey(id, index), part));
-    await kvsSet(metaKey(id), {
-      id,
-      name: String(name || 'Glossary').slice(0, 60),
-      version: 1,
-      wordCount: parsed.words.length,
-      chunks: parts.length,
-      uploadedBy: uploadedBy || null,
-      uploadedAt: new Date().toISOString(),
-    });
-  } catch (e) {
-    return { error: 'The glossary could not be stored.' };
-  }
+  // Cap, duplicate check, files and index entry are one read-modify-write of the
+  // index document: two concurrent saves used to lose one id, and a failed read
+  // was written back as the whole list (RA-6).
+  const outcome = await withLock('qaGlossaryIndexLock', async () => {
+    const ids = await readIndexStrict();
+    if (!ids) return { error: 'The glossary list could not be read. Try again.', failed: true };
+    if (ids.length >= GLOSSARY_LIMITS.glossaries) {
+      return { error: `This installation already has ${GLOSSARY_LIMITS.glossaries} glossaries.` };
+    }
+    if (ids.includes(id)) {
+      return { error: 'That glossary has already been added.' };
+    }
+    try {
+      await mapLimit(parts, 6, (part, index) => kvsSet(chunkKey(id, index), part));
+      await kvsSet(metaKey(id), {
+        id,
+        name: String(name || 'Glossary').slice(0, 60),
+        version: 1,
+        wordCount: parsed.words.length,
+        chunks: parts.length,
+        uploadedBy: uploadedBy || null,
+        uploadedAt: new Date().toISOString(),
+      });
+    } catch (e) {
+      return { error: 'The glossary could not be stored.', failed: true };
+    }
+    if (!(await writeIndex([...ids, id]))) {
+      return { error: 'The glossary could not be indexed. Try again.', failed: true };
+    }
+    return { ok: true };
+  });
+  if (!outcome.locked) return { error: 'Another glossary change is in progress. Try again.', busy: true };
+  if (!outcome.value || outcome.value.error) return outcome.value || { error: 'The glossary could not be stored.', failed: true };
 
-  const ids = await readIndex();
-  await writeIndex([...ids, id]);
   return {
     glossary: {
       id,
@@ -214,41 +229,89 @@ export async function saveGlossary({ name, text, uploadedBy = null }) {
   };
 }
 
-async function glossaryUsage(id) {
+/**
+ * Strict usage check for the delete path: a failed query must not read as
+ * "unused" and let an in-use glossary be deleted (W3 review follow-up).
+ */
+async function glossaryUsageStrict(id) {
   let entries;
   try {
     entries = await kvsQueryAll(CANVAS_PREFIX, { max: 500 });
   } catch (e) {
-    return 0;
+    console.error('[JiraTack] Glossary usage check failed:', e && e.message ? e.message : e);
+    return { ok: false, usage: 0 };
   }
-  return entries.filter((entry) => {
-    const value = entry && entry.value;
-    return value && Array.isArray(value.packs) && value.packs.includes(id);
-  }).length;
+  return {
+    ok: true,
+    usage: entries.filter((entry) => {
+      const value = entry && entry.value;
+      return value && Array.isArray(value.packs) && value.packs.includes(id);
+    }).length,
+  };
+}
+
+/**
+ * Meta read that distinguishes "no such glossary" from "could not read it":
+ * a store blip must not be mistaken for deleted data and unindex a live
+ * glossary (deleteGlossary review follow-up).
+ */
+async function readGlossaryMetaStrict(id) {
+  if (!/^[a-z0-9-]{1,48}$/.test(String(id || ''))) return { ok: true, meta: null };
+  try {
+    const meta = await kvsGet(metaKey(id));
+    return { ok: true, meta: meta && typeof meta === 'object' ? meta : null };
+  } catch (e) {
+    console.error('[JiraTack] Glossary meta read failed:', e && e.message ? e.message : e);
+    return { ok: false, meta: null };
+  }
 }
 
 export async function deleteGlossary(id) {
-  const meta = await readGlossary(id);
-  if (!meta) return { error: 'That glossary does not exist.' };
+  if (typeof id !== 'string' || !id) return { error: 'That glossary does not exist.' };
 
-  const inUse = await glossaryUsage(id);
-  if (inUse > 0) {
-    return {
-      error: `${inUse} canvas${inUse === 1 ? '' : 'es'} use this glossary. Turn it off there first.`,
-    };
-  }
-
-  try {
-    for (let index = 0; index < Math.ceil(meta.words.join('\n').length / GLOSSARY_LIMITS.chunkChars); index += 1) {
-      await kvsDelete(chunkKey(id, index));
+  // The index lock is taken FIRST. The index row is rewritten before any data
+  // is deleted, so a failure always leaves either nothing changed or orphan
+  // data that can be re-uploaded / retried — never an index id with no data
+  // that blocks the slot (W3 review follow-up). A read failure is not mistaken
+  // for a missing glossary.
+  const outcome = await withLock('qaGlossaryIndexLock', async () => {
+    const ids = await readIndexStrict();
+    if (!ids) return { error: 'The glossary list could not be read. Try again.', failed: true };
+    const metaRead = await readGlossaryMetaStrict(id);
+    if (!metaRead.ok) return { error: 'The glossary could not be read. Try again.', failed: true };
+    if (!metaRead.meta) {
+      // Data gone but the id lingering in the index: drop the id so the slot is
+      // not lost forever.
+      if (ids.includes(id) && !(await writeIndex(ids.filter((entry) => entry !== id)))) {
+        return { error: 'The glossary could not be removed from the list. Try again.', failed: true };
+      }
+      return { error: 'That glossary does not exist.' };
     }
-    await kvsDelete(metaKey(id));
-  } catch (e) {
-    return { error: 'The glossary could not be deleted.' };
+    const usage = await glossaryUsageStrict(id);
+    if (!usage.ok) return { error: 'The glossary usage could not be checked. Try again.', failed: true };
+    if (usage.usage > 0) {
+      return {
+        error: `${usage.usage} canvas${usage.usage === 1 ? '' : 'es'} use this glossary. Turn it off there first.`,
+      };
+    }
+    if (!(await writeIndex(ids.filter((entry) => entry !== id)))) {
+      return { error: 'The glossary could not be removed from the list. Try again.', failed: true };
+    }
+    try {
+      const chunks = Number(metaRead.meta.chunks || 0);
+      for (let index = 0; index < chunks; index += 1) {
+        await kvsDelete(chunkKey(id, index));
+      }
+      await kvsDelete(metaKey(id));
+    } catch (e) {
+      return { error: 'The glossary could not be deleted.', failed: true };
+    }
+    return { deleted: id };
+  });
+  if (!outcome.locked) {
+    return { error: 'Another glossary change is in progress. Try again.', busy: true };
   }
-  const ids = await readIndex();
-  await writeIndex(ids.filter((entry) => entry !== id));
-  return { deleted: id };
+  return outcome.value || { error: 'The glossary could not be deleted.', failed: true };
 }
 
 /** Provided packs plus custom glossaries, in one list. */

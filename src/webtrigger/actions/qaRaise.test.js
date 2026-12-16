@@ -12,10 +12,11 @@ import {
   resetApi,
   settledRequests,
 } from '../../../scripts/test-support/stubs/forge-api.mjs';
-import { readKvs, seedKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { kvs, readKvs, seedKvs, setKvsQueryFailure } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
 import { readTicket, writeContainer } from '../../lib/qaTickets.js';
 import { QA_RAISE_LIMITS, projectIsAllowed, qaRaise } from './qaRaise.js';
+import { MAX_URL_CHARS } from '../../shared/urlNormalize.js';
 
 function reviewer(extra = {}) {
   return {
@@ -933,7 +934,8 @@ test('M-9: two raises in flight against one epic both survive in the index', asy
 
 test('M-9: a lock held by someone else defers the index without failing the raise', async () => {
   // The other invocation's lock, with a token this raise does not own.
-  seedKvs({ 'qaEpicIndex:DEV-1': 'held-by-someone-else' });
+  const foreignLock = { token: 'held-by-someone-else', expiresAt: Date.now() + 60_000 };
+  seedKvs({ 'qaEpicIndex:DEV-1': foreignLock });
 
   const result = await qaRaise(payload({
     work: [workItem({ tool: 'tool-x', toolName: 'Tool X', label: 'item-x' })],
@@ -946,6 +948,56 @@ test('M-9: a lock held by someone else defers the index without failing the rais
   // The index was left to the next raise, and the holder's lock was not
   // deleted: a deferred display is better than a failed raise.
   assert.deepEqual(epicBodies, []);
-  assert.equal(readKvs('qaEpicIndex:DEV-1'), 'held-by-someone-else');
+  assert.deepEqual(readKvs('qaEpicIndex:DEV-1'), foreignLock);
   assert.ok(propertyWrites.some((write) => write.key === result.data.tasks[0].key));
+});
+
+// --- RC-9: QA page URLs over MAX_URL_CHARS are refused up front ---
+
+test('RC-9: a qaRaise pageUrl over MAX_URL_CHARS is VALIDATION_ERROR and creates nothing', async () => {
+  const overlong = `https://shopify.example/${'a'.repeat(MAX_URL_CHARS + 1)}`;
+  assert.ok(overlong.length > MAX_URL_CHARS);
+
+  const result = await qaRaise(payload({ pageUrl: overlong }), reviewer());
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, new RegExp(`${MAX_URL_CHARS} characters or fewer`));
+  assert.equal(created, 0, 'no task ticket was created');
+  assert.deepEqual(epicBodies, [], 'the epic was not updated');
+  assert.deepEqual(propertyWrites, []);
+});
+
+// --- RD-2/RA-8: a failed work-list read defers the epic rewrite ---
+
+test('RA-8: a failed canvas ticket read defers the epic rewrite instead of writing an empty index', async () => {
+  setKvsQueryFailure(['qaWork:']);
+
+  const result = await qaRaise(payload({
+    work: [workItem({ tool: 'tool-y', toolName: 'Tool Y', label: 'item-y' })],
+  }), reviewer());
+
+  assert.equal(result.ok, true, JSON.stringify(result.error || result));
+  assert.equal(result.data.tasks[0].created, true, 'the task ticket was still filed');
+  assert.deepEqual(epicBodies, [], 'no empty epic index was written');
+  assert.equal(readKvs('qaEpicIndex:DEV-1'), undefined, 'the lock was released after the error');
+  assert.ok(propertyWrites.some((write) => write.key === result.data.tasks[0].key));
+});
+
+test('RD-2/RA-8: the epic index lock asks for a 30 s lease', async () => {
+  const realSet = kvs.set;
+  const leases = {};
+  kvs.set = async (key, value, options) => {
+    if (String(key).startsWith('qaEpicIndex:')) leases[key] = options && options.ttl;
+    return realSet(key, value, options);
+  };
+  try {
+    const result = await qaRaise(payload({
+      work: [workItem({ tool: 'tool-ttl', toolName: 'Tool TTL', label: 'ttl' })],
+    }), reviewer());
+    assert.equal(result.ok, true, JSON.stringify(result.error || result));
+  } finally {
+    kvs.set = realSet;
+  }
+  assert.deepEqual(leases['qaEpicIndex:DEV-1'], { value: 30, unit: 'SECONDS' });
 });

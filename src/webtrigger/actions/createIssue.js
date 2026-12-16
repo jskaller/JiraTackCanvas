@@ -10,7 +10,7 @@ import { normaliseTextChange } from '../../lib/metadataModel.js';
 import { recordPinForBinding } from '../../lib/bindings.js';
 import { pairingService } from '../../lib/credentials.js';
 import { kvsGet, kvsSet, kvsDelete } from '../../lib/kvs.js';
-import { setCanvasThumbnail, setCanvasThumbnailNote } from '../../lib/canvasRegistry.js';
+import { setCanvasThumbnailResult, setCanvasThumbnailNoteResult } from '../../lib/canvasRegistry.js';
 import { isGeneratedCanvasKey, resolveCanvas } from '../../lib/canvasIdentity.js';
 import {
   prefillConfigKey,
@@ -327,14 +327,22 @@ export async function createIssue(payload, claims) {
   if (!alreadyCaptured) {
     try {
       if (usableThumbnail) {
-        await setCanvasThumbnail(canvasKey, thumbnail);
+        // A busy lock is a null result, not a throw: check it instead of
+        // treating the preview as stored (RA-4).
+        const result = await setCanvasThumbnailResult(canvasKey, thumbnail);
+        if (result.status !== 'written') {
+          console.error('[JiraTack] Canvas preview not stored:', canvasKey, result.status);
+        }
       } else {
         // Record the reason, so "not captured" is diagnosable instead of a
         // blind end state (D43).
-        await setCanvasThumbnailNote(
+        const result = await setCanvasThumbnailNoteResult(
           canvasKey,
           thumbnailNote || (thumbnail ? 'The captured image was too large to store.' : 'The browser sent no image.'),
         );
+        if (result.status !== 'written') {
+          console.error('[JiraTack] Canvas preview note not stored:', canvasKey, result.status);
+        }
       }
     } catch (e) {
       console.error('[JiraTack] Canvas preview write failed:', e && e.message ? e.message : e);

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { route } from '@forge/api';
 import { getInstallationConfig } from './config.js';
 import { ensureMasterTicket, markIssueDone, pickTaskIssueType } from './canvasTickets.js';
@@ -9,7 +10,8 @@ import { buildIssueDescription } from './issueDescription.js';
 import { writeMetadata } from './metadata.js';
 import { kvsSet, kvsDelete } from './kvs.js';
 import { normalizePrefillFields, prefillConfigKey } from './fieldPrefill.js';
-import { ensureCanvasRecord, findCanvasKeyByLabel } from './canvasRegistry.js';
+import { ensureCanvasRecord, findCanvasKeyByLabel, normaliseCanvasName } from './canvasRegistry.js';
+import { withLock } from './kvsLock.js';
 import { addCanvasFolder, normaliseFolderName } from './canvasFolders.js';
 import { resolveCanvasTarget } from './targetUrl.js';
 
@@ -115,102 +117,126 @@ export async function createSeedTicket(options) {
     // The name check is a guard; a failed read must not block creation.
   }
 
-  const resolvedIssueType = await resolveIssueType(requester, resolvedProject, config, issueTypeId);
-  if (!resolvedIssueType) {
-    return errorResult('BAD_REQUEST', 'No issue type is available for the project.');
-  }
-
   const target = resolveCanvasTarget({ canvasName, targetUrl });
   if (!target.ok) {
     return errorResult('VALIDATION_ERROR', target.message);
   }
   const url = target.url;
   // The property refuses a longer URL when the metadata is written, which would
-  // be after the seed ticket and the registry record exist. Refuse first.
+  // be after the seed ticket and the registry record exist. Refuse first,
+  // before anything is written (not even a lock).
   if (url.length > MAX_URL_CHARS) {
     return errorResult('VALIDATION_ERROR', `targetUrl must be ${MAX_URL_CHARS} characters or fewer.`);
   }
 
-  const fields = {
-    summary: 'Canvas created',
-    description: buildIssueDescription({
-      bodyText: `JiraTack canvas created: ${canvasName.trim()}`,
-    }),
-    issuetype: { id: resolvedIssueType },
-    project: { key: resolvedProject },
-    labels: ['jiratack'],
-  };
-
-  if (reporterAccountId) {
-    fields.reporter = { accountId: reporterAccountId };
-  }
-
-  const res = await requester.requestJira(
-    route`/rest/api/3/issue?overrideScreenSecurity=true&overrideEditableFlag=true`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields }),
-    },
-  );
-
-  if (!res.ok) {
-    let detail = '';
-    try {
-      detail = await res.text();
-    } catch (e) {
-      detail = '';
+  // Creation holds the same label lock rename uses (D106): the pre-check above
+  // is a fast path, and the lock closes the window between the check and the
+  // record write — otherwise two concurrent creates, or a create racing a
+  // rename, can still leave two live records with one label (RA-10). It is
+  // released as soon as the record exists: the metadata write, the index
+  // ticket and the prefill write run after it (W5), so the lease covers only
+  // check → seed create → record.
+  const labelKey = crypto.createHash('sha1').update(normaliseCanvasName(canvasName.trim())).digest('hex');
+  const labelOutcome = await withLock(`canvasName:${labelKey}`, async () => {
+    const stillFree = await findCanvasKeyByLabel(canvasName.trim()).catch(() => null);
+    if (stillFree) {
+      return errorResult('NAME_TAKEN', 'A canvas with that name already exists. Open it instead of creating another.');
     }
-    if (res.status === 400 || res.status === 422) {
-      return errorResult('VALIDATION_ERROR', 'Jira rejected the canvas seed ticket.', { raw: detail.slice(0, 800) });
+
+    const resolvedIssueType = await resolveIssueType(requester, resolvedProject, config, issueTypeId);
+    if (!resolvedIssueType) {
+      return errorResult('BAD_REQUEST', 'No issue type is available for the project.');
     }
-    return errorResult(
-      'INTERNAL',
-      `Jira canvas seed creation failed with HTTP ${res.status}.`,
-      { raw: detail.slice(0, 800) },
+
+    const fields = {
+      summary: 'Canvas created',
+      description: buildIssueDescription({
+        bodyText: `JiraTack canvas created: ${canvasName.trim()}`,
+      }),
+      issuetype: { id: resolvedIssueType },
+      project: { key: resolvedProject },
+      labels: ['jiratack'],
+    };
+
+    if (reporterAccountId) {
+      fields.reporter = { accountId: reporterAccountId };
+    }
+
+    const res = await requester.requestJira(
+      route`/rest/api/3/issue?overrideScreenSecurity=true&overrideEditableFlag=true`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields }),
+      },
     );
-  }
 
-  const created = await res.json();
-  if (!created || !created.key) {
-    return errorResult('INTERNAL', 'Canvas seed ticket creation returned no result.');
-  }
-
-  // Bookkeeping tickets stay off boards: attempt Done, keep the ticket either way.
-  await markIssueDone(requester, created.key, 'seed ticket');
-
-  // A folder typed during creation becomes a real folder in the rail, not
-  // just a label on this one record. Register first so the record uses the
-  // registry's spelling (folders de-duplicate case-insensitively); a failure
-  // still leaves the label on the canvas.
-  if (folderName) {
-    try {
-      const added = await addCanvasFolder(folderName, { by: reporterAccountId || null });
-      const canonical = Array.isArray(added && added.folders)
-        ? added.folders.find((name) => name.toLowerCase() === folderName.toLowerCase())
-        : null;
-      if (canonical) folderName = canonical;
-    } catch (e) {
-      console.error('[JiraTack] Canvas folder registration failed:', e && e.message ? e.message : e);
+    if (!res.ok) {
+      let detail = '';
+      try {
+        detail = await res.text();
+      } catch (e) {
+        detail = '';
+      }
+      if (res.status === 400 || res.status === 422) {
+        return errorResult('VALIDATION_ERROR', 'Jira rejected the canvas seed ticket.', { raw: detail.slice(0, 800) });
+      }
+      return errorResult(
+        'INTERNAL',
+        `Jira canvas seed creation failed with HTTP ${res.status}.`,
+        { raw: detail.slice(0, 800) },
+      );
     }
-  }
 
-  // The canvas key is the seed ticket's key (D42): stable, unique, and already
-  // visible in Jira. The display name can then change without orphaning pins.
-  let registry;
-  try {
-    registry = await ensureCanvasRecord({
-      name: canvasName.trim(),
-      seedKey: created.key,
-      createdBy: reporterAccountId || null,
-      folder: folderName,
-      targetUrl: url || null,
-    });
-  } catch (e) {
-    console.error('[JiraTack] Canvas record write failed:', e && e.message ? e.message : e);
-    return errorResult('INTERNAL', 'Canvas seed ticket was created but its record could not be stored.');
+    const created = await res.json();
+    if (!created || !created.key) {
+      return errorResult('INTERNAL', 'Canvas seed ticket creation returned no result.');
+    }
+
+    // Bookkeeping tickets stay off boards: attempt Done, keep the ticket either way.
+    await markIssueDone(requester, created.key, 'seed ticket');
+
+    // A folder typed during creation becomes a real folder in the rail, not
+    // just a label on this one record. Register first so the record uses the
+    // registry's spelling (folders de-duplicate case-insensitively); a failure
+    // still leaves the label on the canvas.
+    if (folderName) {
+      try {
+        const added = await addCanvasFolder(folderName, { by: reporterAccountId || null });
+        const canonical = Array.isArray(added && added.folders)
+          ? added.folders.find((name) => name.toLowerCase() === folderName.toLowerCase())
+          : null;
+        if (canonical) folderName = canonical;
+      } catch (e) {
+        console.error('[JiraTack] Canvas folder registration failed:', e && e.message ? e.message : e);
+      }
+    }
+
+    // The canvas key is the seed ticket's key (D42): stable, unique, and already
+    // visible in Jira. The display name can then change without orphaning pins.
+    let registry;
+    try {
+      registry = await ensureCanvasRecord({
+        name: canvasName.trim(),
+        seedKey: created.key,
+        createdBy: reporterAccountId || null,
+        folder: folderName,
+        targetUrl: url || null,
+      });
+    } catch (e) {
+      console.error('[JiraTack] Canvas record write failed:', e && e.message ? e.message : e);
+      return errorResult('INTERNAL', 'Canvas seed ticket was created but its record could not be stored.');
+    }
+    const canvasKey = registry && registry.record ? registry.record.key : created.key;
+    return { ok: true, created, canvasKey, folderName };
+  }, { ttlSeconds: 30 });
+  if (!labelOutcome.locked) {
+    return errorResult('RATE_LIMITED', 'Another canvas with that name is being created. Try again.');
   }
-  const canvasKey = registry && registry.record ? registry.record.key : created.key;
+  const lockedResult = labelOutcome.value;
+  if (!lockedResult || lockedResult.ok !== true) return lockedResult;
+  const { created, canvasKey } = lockedResult;
+  folderName = lockedResult.folderName;
 
   // The seed's metadata is written *after* the key exists, so it carries
   // `canvasId` like every other ticket. Writing it first meant the one ticket

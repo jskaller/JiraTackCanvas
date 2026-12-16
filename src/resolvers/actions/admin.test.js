@@ -407,6 +407,7 @@ test('configured folders survive a canvas delete', async () => {
 test('generateUserToken stores the selected canvas keys and refuses an unknown one', async () => {
   const first = await seedCanvas({ name: 'One' });
   const second = await seedCanvas({ name: 'Two' });
+  onPath('/rest/api/3/project/search', () => jsonResponse(200, { values: [] }));
 
   const result = await generateUserToken(ADMIN_CONTEXT, {
     permittedCanvasKeys: [first.key, second.key],

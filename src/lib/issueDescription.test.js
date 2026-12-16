@@ -217,6 +217,53 @@ test('devicePixelRatio is clamped to the server ceiling', () => {
   assert.doesNotMatch(json, /1000000000/);
 });
 
+test('RC-3: a tiny devicePixelRatio renders fixed and round-trips through split', () => {
+  const adf = buildIssueDescription({
+    bodyText: 'Something is wrong.',
+    capture: { viewport: { width: 1440, height: 900, devicePixelRatio: 1e-7 } },
+    pageUrl: 'https://example.com/page',
+  });
+  const json = textOf(adf);
+
+  assert.match(json, /Viewport 1440 \u00d7 900 @ 0\.1\u00d7/);
+  assert.doesNotMatch(json, /1e-7/, 'no exponential notation reaches the description');
+
+  const split = splitDescription(adf);
+  assert.ok(split.capture, 'the emitted capture line is recognised by the splitter');
+  assert.equal(
+    split.capture.content.map((node) => node.text || '').join(''),
+    'Viewport 1440 \u00d7 900 @ 0.1\u00d7',
+  );
+  assert.deepEqual(split.body.map((node) => node.content && node.content[0] && node.content[0].text), ['Something is wrong.']);
+});
+
+// RC-1: marks are a set of allowed types, not an unbounded echo of the client.
+test('RC-1: 50,000 duplicate marks collapse to one per allowed type', () => {
+  const marks = [];
+  for (let index = 0; index < 50000; index += 1) {
+    marks.push({ type: 'strong', attrs: { color: 'red' } });
+  }
+  marks.push({ type: 'link', attrs: { href: 'https://evil.example' } });
+  marks.push({ type: 'code' });
+  marks.push({ type: 'em' });
+  marks.push({ type: 'em' });
+
+  const adf = sanitiseBodyAdf({
+    type: 'doc',
+    version: 1,
+    content: [{
+      type: 'paragraph',
+      content: [{ type: 'text', text: 'hello', marks }],
+    }],
+  });
+
+  const textNode = nodesOfType(adf, 'text')[0];
+  assert.ok(textNode, 'the text node survives');
+  assert.equal(textNode.marks.length, 3, 'the 50,000 duplicate marks were collapsed');
+  assert.deepEqual(textNode.marks, [{ type: 'strong' }, { type: 'code' }, { type: 'em' }]);
+  assert.ok(textOf(adf).length < 2000, `description was ${textOf(adf).length} bytes`);
+});
+
 test('a capture that is not an object still yields no line', () => {
   for (const capture of ['x'.repeat(1024 * 1024), 42, true]) {
     const adf = buildIssueDescription({ bodyText: 'Something is wrong.', capture });

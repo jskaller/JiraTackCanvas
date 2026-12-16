@@ -143,7 +143,9 @@ export async function loadPreviewCache() {
     if (!Number.isFinite(value.at) || Date.now() - value.at >= PREVIEW_CACHE_TTL_MS) return null;
     return { previews: value.previews };
   } catch (e) {
-    return null;
+    // Unreadable is not absent: a caller that treated a failed read as "no map"
+    // would write its older copy over a fresher one (RA-3).
+    return { failed: true };
   }
 }
 
@@ -186,8 +188,16 @@ export async function clearPreviewMarker() {
  */
 export async function ensurePreviewCache(previews) {
   const computed = previews && typeof previews === 'object' ? previews : {};
-  const outcome = await withLock(PREVIEW_CACHE_LOCK, async () => {
+  let outcome;
+  try {
+    outcome = await withLock(PREVIEW_CACHE_LOCK, async () => {
     const existing = await loadPreviewCache();
+    if (existing && existing.failed) {
+      // Cannot tell what is stored: do not write over it. The caller renders
+      // the map it computed from the records; the next view reads again.
+      console.error('[JiraTack] preview cache unreadable; not overwriting it');
+      return { previews: computed, rebuild: false };
+    }
     if (existing && existing.rebuild) {
       // A capture outran the records this build read. Leave the marker in place
       // and tell the caller: it clears the marker, reads the records again and
@@ -207,7 +217,13 @@ export async function ensurePreviewCache(previews) {
     } catch (e) {
       return { previews: computed, rebuild: false };
     }
-  });
+    });
+  } catch (e) {
+    // The store rejected the lock itself (not contention): degrade like a lock
+    // miss. The caller already holds a correct map.
+    console.error('[JiraTack] preview cache lock failed:', e && e.message ? e.message : e);
+    return { previews: computed, rebuild: false };
+  }
   // A lock miss is not a failure: the caller already has a correct map.
   if (!outcome.locked) return { previews: computed, rebuild: false };
   return outcome.value || { previews: computed, rebuild: false };
@@ -240,11 +256,14 @@ async function readCanvasRecordForPatch(key) {
  */
 async function setPreviewEntry(key, thumbnail) {
   if (!key) return false;
-  const outcome = await withLock(PREVIEW_CACHE_LOCK, async () => {
+  let outcome;
+  try {
+    outcome = await withLock(PREVIEW_CACHE_LOCK, async () => {
     const existing = await loadPreviewCache();
-    // No map, an aged one, or a marker already saying "a preview is newer":
-    // record that a rebuild is due, so this capture is not lost.
-    if (!existing || existing.rebuild) {
+    // No map, an unreadable one, an aged one, or a marker already saying "a
+    // preview is newer": record that a rebuild is due, so this capture is not
+    // lost. A marker replaces the map; the next view rebuilds it from records.
+    if (!existing || existing.failed || existing.rebuild) {
       return markPreviewCacheStale();
     }
 
@@ -277,7 +296,14 @@ async function setPreviewEntry(key, thumbnail) {
       console.error('[JiraTack] preview cache patch failed:', key, e && e.message ? e.message : e);
       return false;
     }
-  });
+    });
+  } catch (e) {
+    // The lock could not be taken because the store rejected the write, not
+    // because someone holds it. Fall through to the recovery, which can still
+    // drop the map (a delete may work where a set does not).
+    console.error('[JiraTack] preview cache lock failed:', key, e && e.message ? e.message : e);
+    outcome = { locked: false, value: null };
+  }
 
   // `capacity` is not a failure: the map cannot hold this preview, so it was
   // dropped and every view will read the records — the documented trade, not a
@@ -288,14 +314,19 @@ async function setPreviewEntry(key, thumbnail) {
   // that was stalled inside the critical section cannot restore it without our
   // entry; if even that cannot be taken, leave the marker, which asks for a
   // rebuild rather than claiming completeness.
-  const recovery = await withLock(PREVIEW_CACHE_LOCK, async () => {
-    try {
-      await kvsDelete(PREVIEW_CACHE_KEY);
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }, { timeoutMs: 2000 });
+  let recovery;
+  try {
+    recovery = await withLock(PREVIEW_CACHE_LOCK, async () => {
+      try {
+        await kvsDelete(PREVIEW_CACHE_KEY);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }, { timeoutMs: 2000 });
+  } catch (e) {
+    recovery = { locked: false, value: null };
+  }
   if (!recovery.locked || recovery.value !== true) {
     // Ask for a rebuild; if the store will not take that write either, drop the
     // map, which is the one recovery a store that refuses writes can still do.
@@ -445,7 +476,8 @@ export async function renameCanvasRecord(key, newName) {
   // legal KVS key character, so the label lock is keyed by its hash.
   const labelKey = crypto.createHash('sha1').update(normaliseCanvasName(trimmed)).digest('hex');
   // The label lock is held across a full registry scan, so its lease is longer
-  // than the default: a scan at the caps is up to 40 KVS pages (D106).
+  // than the default: a scan at the caps is up to 40 KVS pages (D106). The
+  // record lock inside is KVS only and keeps the default.
   const outcome = await withLock(`canvasName:${labelKey}`, async () => withLock(`canvasRecord:${key}`, async () => {
     const fresh = await readCanvasRecord(key);
     if (!fresh) return { failed: { ok: false, reason: 'NOT_FOUND' } };
@@ -462,23 +494,33 @@ export async function renameCanvasRecord(key, newName) {
       // Proceed; a duplicate label is recoverable, a failed rename is not.
     }
     return { written: await writeCanvasRecord({ ...fresh, name: trimmed }) };
-  }, { ttlSeconds: 30 }));
+  }), { ttlSeconds: 30 });
   if (!outcome.locked || !outcome.value) return { ok: false, reason: 'BUSY' };
   if (!outcome.value.locked || !outcome.value.value) return { ok: false, reason: 'BUSY' };
   if (outcome.value.value.failed) return outcome.value.value.failed;
   return { ok: true, record: outcome.value.value.written };
 }
 
+export async function setCanvasFolderResult(key, folder) {
+  return updateCanvasRecordResult(key, (record) => ({ ...record, folder: folder || null }));
+}
+
 export async function setCanvasFolder(key, folder) {
-  return updateCanvasRecord(key, (record) => ({ ...record, folder: folder || null }));
+  const result = await setCanvasFolderResult(key, folder);
+  return result.status === 'written' ? result.record : null;
 }
 
 /**
  * Attach one shared style guide (D91). Setting `null` detaches; there is no
  * inline guide and no fallback, so a detached canvas has none.
  */
+export async function setCanvasStyleGuideResult(key, styleGuideId) {
+  return updateCanvasRecordResult(key, (record) => ({ ...record, styleGuideId: styleGuideId || null }));
+}
+
 export async function setCanvasStyleGuideId(key, styleGuideId) {
-  return updateCanvasRecord(key, (record) => ({ ...record, styleGuideId: styleGuideId || null }));
+  const result = await setCanvasStyleGuideResult(key, styleGuideId);
+  return result.status === 'written' ? result.record : null;
 }
 
 /**
@@ -512,8 +554,8 @@ export function cleanIgnoreTerms(terms) {
 }
 
 /** The canvas card preview lives on the record, so clearing cannot miss a key. */
-export async function setCanvasThumbnail(key, dataUrl) {
-  const written = await updateCanvasRecord(key, (record) => {
+export async function setCanvasThumbnailResult(key, dataUrl) {
+  const result = await updateCanvasRecordResult(key, (record) => {
     const next = {
       ...record,
       thumbnail: dataUrl,
@@ -523,18 +565,28 @@ export async function setCanvasThumbnail(key, dataUrl) {
     delete next.thumbnailNote;
     return next;
   });
-  if (written) await setPreviewEntry(key, dataUrl);
-  return written;
+  if (result.status === 'written') await setPreviewEntry(key, dataUrl);
+  return result;
+}
+
+export async function setCanvasThumbnail(key, dataUrl) {
+  const result = await setCanvasThumbnailResult(key, dataUrl);
+  return result.status === 'written' ? result.record : null;
 }
 
 /** Why a canvas has no preview, so the dashboard can say rather than guess. */
-export async function setCanvasThumbnailNote(key, note) {
-  return updateCanvasRecord(key, (record) => {
+export async function setCanvasThumbnailNoteResult(key, note) {
+  return updateCanvasRecordResult(key, (record) => {
     const next = { ...record };
     if (note) next.thumbnailNote = String(note).slice(0, 200);
     else delete next.thumbnailNote;
     return next;
   });
+}
+
+export async function setCanvasThumbnailNote(key, note) {
+  const result = await setCanvasThumbnailNoteResult(key, note);
+  return result.status === 'written' ? result.record : null;
 }
 
 export async function clearCanvasThumbnailResult(key) {

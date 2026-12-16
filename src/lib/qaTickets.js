@@ -426,12 +426,13 @@ export async function listTickets(canvasKey, pageUrl) {
 }
 
 /** Every ticket on the canvas, for the epic's index body. */
-export async function listCanvasTickets(canvasKey) {
+export async function listCanvasTickets(canvasKey, { strict = false } = {}) {
   let entries;
   try {
     entries = await kvsQueryAll(`${WORK_PREFIX}${digest(canvasKey, 12)}:`, { max: 2000 });
   } catch (e) {
     console.error('[JiraTack] QA canvas work list failed:', e && e.message ? e.message : e);
+    if (strict) throw e;
     return [];
   }
   return entries.map(ticketOf).filter(Boolean);

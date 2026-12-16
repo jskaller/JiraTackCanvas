@@ -1,7 +1,12 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
+import {
+  kvsKeys,
+  readKvs,
+  resetKvs,
+  setKvsGetFailure,
+} from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import { readCanvasQaConfig, writeCanvasQaConfig } from './qaCanvasConfig.js';
 
 beforeEach(() => {
@@ -47,4 +52,40 @@ test('a later write keeps fields it was not asked about', async () => {
   assert.equal(config.customTerms, false);
   assert.deepEqual(config.packs, ['medical', 'legal']);
   assert.equal(config.updatedBy, 'b');
+});
+
+// RA-6: the read-modify-write is serialised, and a failed read inside it must
+// not be replaced by defaults and written over the stored settings.
+test('two concurrent config writes both survive under the lock', async () => {
+  await Promise.all([
+    writeCanvasQaConfig('Canvas A', { customTerms: false }, { by: 'a' }),
+    writeCanvasQaConfig('Canvas A', { packs: ['medical'], language: 'es' }, { by: 'b' }),
+  ]);
+
+  const config = await readCanvasQaConfig('Canvas A');
+  assert.equal(config.customTerms, false, 'the customTerms switch was not lost');
+  assert.deepEqual(config.packs, ['medical'], 'the packs were not lost');
+  assert.equal(config.language, 'es', 'the language was not lost');
+});
+
+test('a failed read makes the write return null and leaves the stored config intact', async () => {
+  await writeCanvasQaConfig('Canvas A', {
+    customTerms: false,
+    packs: ['medical', 'legal'],
+    language: 'es',
+  }, { by: 'a' });
+  const key = kvsKeys().find((candidate) => candidate.startsWith('qaCanvas:'));
+  assert.ok(key, 'the config document exists');
+  const stored = readKvs(key);
+
+  setKvsGetFailure(['qaCanvas:']);
+  const result = await writeCanvasQaConfig(
+    'Canvas A',
+    { customTerms: true, packs: [], language: 'auto' },
+    { by: 'b' },
+  );
+
+  assert.equal(result.ok, false, 'a failed read is not a write of the defaults');
+  assert.ok(!result.busy);
+  assert.deepEqual(readKvs(key), stored, 'the stored settings were not wiped');
 });

@@ -57,9 +57,17 @@ document.getElementById('save').addEventListener('click', () => {
     status.textContent = 'That is not a JiraTack canvas link. Copy the whole javascript: link.';
     return;
   }
-  chrome.storage.local.set({ [KEY]: config }, () => {
+  // Validated by the background against the real API, which also supplies the
+  // trusted Jira base URL (RB-1/RB-2).
+  chrome.runtime.sendMessage({ type: 'jiratack-connect-config', config }, (response) => {
+    void chrome.runtime.lastError;
+    if (!response || response.ok !== true) {
+      status.textContent = (response && response.reason)
+        || 'That token could not be verified. Check the link and try again.';
+      return;
+    }
     input.value = '';
-    render(config);
+    chrome.storage.local.get([KEY], (result) => render(result && result[KEY]));
   });
 });
 

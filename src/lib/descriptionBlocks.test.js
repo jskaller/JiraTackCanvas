@@ -318,6 +318,30 @@ test('mergeDescription writes no capture node when the split has none', () => {
   assert.equal(splitDescription(merged).capture, null);
 });
 
+test('RC-2: a capture line uses the closed vocabulary, not a trailing separator', () => {
+  const bodies = [
+    'Chrome \u00b7 checkout button does nothing',
+    'Viewport 1 \u00d7 1 \u00b7 prose',
+  ];
+  for (const body of bodies) {
+    const description = buildIssueDescription({ bodyText: body, pageUrl: PAGE_URL });
+    const split = splitDescription(description);
+
+    assert.equal(split.capture, null, `"${body}" was mistaken for a capture line`);
+    assert.deepEqual(split.body.map(nodeText), [body], `"${body}" stays in the body`);
+  }
+
+  const recognized = buildIssueDescription({
+    bodyText: 'Something is wrong.',
+    capture: { environment: { browser: 'Chrome', os: 'macOS' } },
+    pageUrl: PAGE_URL,
+  });
+  const split = splitDescription(recognized);
+  assert.ok(split.capture, 'a real environment line is still a capture');
+  assert.equal(nodeText(split.capture), 'Chrome on macOS');
+  assert.deepEqual(split.body.map(nodeText), ['Something is wrong.']);
+});
+
 // --- M-3/D100: an update's body is what textToAdf would write, then bounded ---
 
 const EMPTY_SPLIT = { header: null, body: [], console: [], capture: null, footer: null };

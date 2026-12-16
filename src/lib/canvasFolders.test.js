@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
+import {
+  readKvs,
+  resetKvs,
+  seedKvs,
+  setKvsGetFailure,
+} from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import {
   addCanvasFolder,
   mergeFolderNames,
@@ -45,4 +50,31 @@ test('an empty name is refused', async () => {
   resetKvs();
   const result = await addCanvasFolder('   ');
   assert.match(String(result.error), /required/);
+});
+
+// RA-6: a failed read inside the folder lock must not turn into "no folders"
+// and overwrite the stored registry.
+test('a failed folder read refuses the write and leaves the registry intact', async () => {
+  resetKvs();
+  await addCanvasFolder('Client A');
+  const stored = readKvs('canvasFolders');
+  assert.deepEqual(stored.names, ['Client A']);
+
+  setKvsGetFailure(['canvasFolders']);
+  const added = await addCanvasFolder('Client B');
+
+  assert.match(String(added.error), /could not be read/);
+  assert.deepEqual(readKvs('canvasFolders'), stored, 'the stored folders were not wiped');
+});
+
+test('two concurrent folder adds both survive', async () => {
+  resetKvs();
+  seedKvs({});
+  const [first, second] = await Promise.all([
+    addCanvasFolder('Client A'),
+    addCanvasFolder('Client B'),
+  ]);
+  assert.equal(first.error, undefined, JSON.stringify(first.error));
+  assert.equal(second.error, undefined, JSON.stringify(second.error));
+  assert.deepEqual((await readCanvasFolders()).sort(), ['Client A', 'Client B']);
 });

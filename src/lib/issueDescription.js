@@ -61,11 +61,16 @@ function sanitiseInline(node, budget) {
   if (text.length === 0) return null;
   budget.inlineNodes -= 1;
 
-  const marks = Array.isArray(node.marks)
-    ? node.marks
-      .map((mark) => (mark && MARK_TYPES.has(mark.type) ? { type: mark.type } : null))
-      .filter(Boolean)
-    : [];
+  // Marks are rebuilt through a set: at most one of each allowed type per text
+  // node. Without it a single node carrying 50,000 duplicate marks passed every
+  // DESCRIPTION_LIMITS budget (RC-1).
+  const seenMarks = new Set();
+  if (Array.isArray(node.marks)) {
+    for (const mark of node.marks) {
+      if (mark && MARK_TYPES.has(mark.type)) seenMarks.add(mark.type);
+    }
+  }
+  const marks = [...seenMarks].map((type) => ({ type }));
   return marks.length > 0 ? { type: 'text', text, marks } : { type: 'text', text };
 }
 
@@ -154,8 +159,14 @@ function captureNode(capture) {
   const height = viewport ? positiveInteger(viewport.height, DESCRIPTION_LIMITS.viewportMax) : null;
   if (width && height) {
     const requested = Number(viewport.devicePixelRatio);
-    const ratio = Number.isFinite(requested) && requested > 0 ? Math.min(requested, 10) : 1;
-    const suffix = ratio !== 1 ? ` @ ${ratio}\u00d7` : '';
+    // A tiny positive ratio stringifies as 1e-7, which the capture-line regex
+    // and a reader cannot round-trip (RC-3). Keep a fixed two-decimal form and
+    // clamp to the range a browser actually reports.
+    const ratio = Number.isFinite(requested) && requested > 0
+      ? Math.min(Math.max(requested, 0.1), 10)
+      : 1;
+    const rounded = Math.round(ratio * 100) / 100;
+    const suffix = rounded !== 1 ? ` @ ${rounded}\u00d7` : '';
     parts.push(`Viewport ${width} \u00d7 ${height}${suffix}`);
   }
   if (environment) {

@@ -6,6 +6,7 @@ import { jsonResponse, onRequest, resetApi } from '../../../scripts/test-support
 import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
 import { readWorkItem, writeContainer, writeTicket } from '../../lib/qaTickets.js';
 import { qaToggleFinding } from './qaToggleFinding.js';
+import { MAX_URL_CHARS } from '../../shared/urlNormalize.js';
 
 const PAGE = 'https://shopify.example/checkout?utm_source=mail';
 
@@ -258,4 +259,19 @@ test('the pack gate and the guest exclusion apply', async () => {
 
   const guest = await qaToggleFinding(payload(), reviewer({ scope: 'guest_create' }));
   assert.equal(guest.error.code, 'INSUFFICIENT_SCOPE');
+});
+
+// RC-9: the metadata property refuses a URL over MAX_URL_CHARS, so the QA
+// click must be refused before creating a ticket that would lose its property.
+test('RC-9: a qaToggleFinding pageUrl over MAX_URL_CHARS is VALIDATION_ERROR and creates nothing', async () => {
+  const overlong = `https://shopify.example/${'a'.repeat(MAX_URL_CHARS + 1)}`;
+  assert.ok(overlong.length > MAX_URL_CHARS);
+
+  const result = await qaToggleFinding(payload({ pageUrl: overlong }), reviewer());
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, new RegExp(`${MAX_URL_CHARS} characters or fewer`));
+  assert.equal(created, 0, 'no ticket was created');
+  assert.deepEqual(updates, [], 'no update was issued');
 });

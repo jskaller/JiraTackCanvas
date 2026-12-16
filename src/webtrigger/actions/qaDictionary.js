@@ -1,4 +1,4 @@
-import { errorResult } from '../../lib/errors.js';
+import { errorResult, internalError } from '../../lib/errors.js';
 import { canAccessCanvas } from '../middleware/scope.js';
 import { claimsAreAdmin } from '../../lib/access.js';
 import {
@@ -88,8 +88,8 @@ export async function qaDictionary(payload, claims) {
       { customTerms: request.enabled },
       { by: claims.sub },
     );
-    if (!config) return errorResult('INTERNAL', 'That setting could not be stored.');
-    return { ok: true, data: { enabled: config.customTerms } };
+    if (!config.ok) return errorResult(config.busy ? 'RATE_LIMITED' : 'INTERNAL', config.error);
+    return { ok: true, data: { enabled: config.config.customTerms } };
   }
 
   if (request.op === 'add') {
@@ -99,12 +99,14 @@ export async function qaDictionary(payload, claims) {
       source: 'manual',
     });
     if (!words) return errorResult('RATE_LIMITED', 'Another dictionary change is in progress. Try again.');
+    if (!Array.isArray(words)) return internalError(new Error('Dictionary write failed'), 'qaDictionary');
     return { ok: true, data: { words, added: request.word } };
   }
 
   if (request.op === 'remove') {
     const words = await removeDictionaryWord(request.word);
     if (!words) return errorResult('RATE_LIMITED', 'Another dictionary change is in progress. Try again.');
+    if (!Array.isArray(words)) return internalError(new Error('Dictionary write failed'), 'qaDictionary');
     return { ok: true, data: { words, removed: request.word } };
   }
 
@@ -115,6 +117,7 @@ export async function qaDictionary(payload, claims) {
     });
     if (!report) return errorResult('RATE_LIMITED', 'Another dictionary change is in progress. Try again.');
     if (report.error) return errorResult('BAD_REQUEST', report.error);
+    if (report.writeFailed || report.readFailed) return internalError(new Error('Dictionary change failed'), 'qaDictionary');
     return {
       ok: true,
       data: {

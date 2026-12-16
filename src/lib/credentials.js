@@ -1,5 +1,6 @@
 import { kvs, WhereConditions } from '@forge/kvs';
 import { createPairingService } from './pairingService.js';
+import { withLock } from './kvsLock.js';
 
 export { createPairingService };
 
@@ -25,4 +26,4 @@ const kvsAdapter = {
   },
 };
 
-export const pairingService = createPairingService(kvsAdapter);
+export const pairingService = createPairingService(kvsAdapter, { lock: withLock });

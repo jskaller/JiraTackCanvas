@@ -23,7 +23,8 @@ import { qaDictionary } from './qaDictionary.js';
 
 const DATA_KEY = 'qaDictionary:words';
 const LOCK_KEY = `qaDictionary:${DATA_KEY}`;
-const FOREIGN = 'foreign-token';
+// A live lease record, not a bare string: strings are stale by definition now (W2).
+const FOREIGN = { token: 'foreign-token', expiresAt: Date.now() + 60_000 };
 
 function reviewer(extra = {}) {
   return {
@@ -48,7 +49,7 @@ function assertRefused(result) {
     'Another dictionary change is in progress. Try again.',
   );
   assert.equal(readKvs(DATA_KEY), undefined, 'the dictionary was not written');
-  assert.equal(readKvs(LOCK_KEY), FOREIGN, 'the holder still owns the lock');
+  assert.deepEqual(readKvs(LOCK_KEY), FOREIGN, 'the holder still owns the lock');
 }
 
 test('add refuses with RATE_LIMITED and stores nothing when the lock is held', async () => {
@@ -79,5 +80,5 @@ test('a dry-run import takes no lock, so it still previews while one is held', a
   assert.equal(result.data.preview, true);
   assert.equal(result.data.added, 1);
   assert.equal(readKvs(DATA_KEY), undefined, 'a dry run does not store the words');
-  assert.equal(readKvs(LOCK_KEY), FOREIGN, 'the holder still owns the lock');
+  assert.deepEqual(readKvs(LOCK_KEY), FOREIGN, 'the holder still owns the lock');
 });

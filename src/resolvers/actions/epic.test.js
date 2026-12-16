@@ -561,7 +561,10 @@ test('M-14: both epic queries failing is INTERNAL and skips the totals scan', as
 
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'INTERNAL');
-  assert.equal(result.error.message, 'Both epic queries failed.');
+  // D98: generic copy + correlation id; the raw text stays in the log.
+  assert.match(result.error.message, /Something went wrong/);
+  assert.match(result.error.message, /ref [0-9a-f]{16}/);
+  assert.equal(typeof result.error.details.correlationId, 'string');
   assert.equal(totalsScans().length, 0, 'a failing panel does not pay for the scan');
   assert.equal(readKvs(CACHE_KEY), undefined);
 });
@@ -575,8 +578,22 @@ test('M-14: one failing epic query produces a warning and still resolves', async
   const data = await panel();
 
   assert.deepEqual(data.warnings, [
-    'Company-managed query failed: JQL query failed with HTTP 500.',
+    'Company-managed query failed.',
   ]);
+  assert.equal(data.canvases.length, 1);
+  assert.equal(data.canvases[0].epicTicketCount, 1);
+  assert.equal(totalsScans().length, 1);
+});
+
+test('RD-3: a team-managed query failure warns with fixed copy and still resolves', async () => {
+  seedKvs({ [`canvas:${ALPHA}`]: { key: ALPHA, name: 'Alpha Canvas' } });
+  stubEpicQueries({ company: [ticket('EPIC-1', ALPHA, CART)], team: { status: 500 } });
+  stubTotalsIssues(totalsIssues({ [ALPHA]: 5 }));
+  stubServerInfo();
+
+  const data = await panel();
+
+  assert.deepEqual(data.warnings, ['Team-managed query failed.']);
   assert.equal(data.canvases.length, 1);
   assert.equal(data.canvases[0].epicTicketCount, 1);
   assert.equal(totalsScans().length, 1);

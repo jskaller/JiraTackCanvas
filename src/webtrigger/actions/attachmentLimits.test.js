@@ -58,7 +58,7 @@ test('attachmentLimits passes a smaller Jira limit through unchanged (L-5)', asy
   assert.equal(result.data.uploadLimit, smaller);
 });
 
-test('attachmentLimits keeps 0 at 0 when Jira reports no limit (L-5)', async () => {
+test('attachmentLimits falls back to our ceiling when Jira reports no limit (RC-5)', async () => {
   onPath('/rest/api/3/attachment/meta', () => jsonResponse(200, {
     enabled: true,
     uploadLimit: 0,
@@ -67,5 +67,6 @@ test('attachmentLimits keeps 0 at 0 when Jira reports no limit (L-5)', async () 
   const result = await attachmentLimits();
 
   assert.equal(result.ok, true, JSON.stringify(result));
-  assert.equal(result.data.uploadLimit, 0);
+  // A missing Jira limit must not leave the form unguarded.
+  assert.equal(result.data.uploadLimit, MAX_UPLOAD_BYTES);
 });

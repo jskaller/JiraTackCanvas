@@ -121,7 +121,7 @@ test('a move that cannot take the pin lock refuses with RATE_LIMITED and no retr
     jiraIssue({ key: 'TEST-1', metadata: METADATA, statusCategory: 'new' }),
   ])));
   const writes = recordPropertyWrites();
-  seedKvs({ 'pinMeta:TEST-1': 'foreign-token' });
+  seedKvs({ 'pinMeta:TEST-1': { token: 'foreign-token', expiresAt: Date.now() + 60_000 } });
 
   const result = await updatePinPosition(
     { issueKey: 'TEST-1', pinPosition: '30,40', selector: '#new' },

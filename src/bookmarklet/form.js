@@ -747,6 +747,9 @@ export function renderTicketForm(container, options) {
     videoButton.disabled = false;
     videoButton.textContent = 'Record screen';
     videoButton.classList.remove('jiratack-recording');
+    // A failed or cancelled re-record must give the existing clip's Remove
+    // button back (RC-6); only an active capture hides it.
+    videoRemove.style.display = hasRecording() ? 'inline-block' : 'none';
     updateEvidenceButtons();
   }
 
@@ -949,16 +952,21 @@ export function renderTicketForm(container, options) {
       const view = form.getBoundingClientRect();
       // The form has sticky bars at both ends; the message must clear the
       // footer, not merely the scrollport, or it lands underneath the buttons.
-      const footer = actions.getBoundingClientRect().height || 0;
-      const header = topBar.getBoundingClientRect().height || 0;
-      const visibleBottom = view.bottom - footer;
-      const visibleTop = view.top + header;
+      // Measure the bars' actual edges rather than subtracting their height:
+      // padding/margins between the content and the sticky bar otherwise leave
+      // the message a few pixels under it.
+      const footerBar = actions.getBoundingClientRect();
+      const headerBar = topBar.getBoundingClientRect();
+      const visibleBottom = Math.min(view.bottom, footerBar.top);
+      const visibleTop = Math.max(view.top, headerBar.bottom);
+      // Scroll by the measured delta, not to the end: the attachment warning
+      // sits above the recording preview and the additional-fields section, so
+      // jumping to the bottom could leave the alert above the visible area
+      // (RC-7).
       if (box.bottom > visibleBottom) {
-        // The message is the last content before the pinned actions, so the
-        // end of the form is exactly where it becomes readable.
-        form.scrollTop = form.scrollHeight;
+        form.scrollTop += (box.bottom - visibleBottom) + 8;
       } else if (box.top < visibleTop) {
-        form.scrollTop -= visibleTop - box.top + 8;
+        form.scrollTop -= (visibleTop - box.top) + 8;
       }
     } catch (e) {
       // Measuring can fail before layout; the message is still shown.
@@ -1491,8 +1499,13 @@ export function renderTicketForm(container, options) {
       for (const file of files) {
         if (file.size > attachmentLimit) return `${file.name} is larger than allowed (${mb} MB).`;
       }
+      // Strip the `data:...;base64,` prefix before the 3/4 estimate: counting
+      // it made a recording within ~23 bytes of the ceiling look too large (RC-4).
+      const recordingBase64 = recordingDataUrl
+        ? recordingDataUrl.slice(recordingDataUrl.indexOf(',') + 1)
+        : '';
       const bytes = recordingDataUrl
-        ? Math.round((recordingDataUrl.length * 3) / 4)
+        ? Math.round((recordingBase64.length * 3) / 4)
         : (recordingBlob ? recordingBlob.size : 0);
       if (bytes > attachmentLimit) return `The recording is larger than allowed (${mb} MB).`;
     }

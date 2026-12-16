@@ -1,7 +1,11 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
+import {
+  readKvs,
+  resetKvs,
+  setKvsGetFailure,
+} from '../../scripts/test-support/stubs/forge-kvs.mjs';
 import { writeCanvasQaConfig } from './qaCanvasConfig.js';
 import {
   GLOSSARY_LIMITS,
@@ -74,4 +78,33 @@ test('a glossary in use cannot be deleted', async () => {
 
 test('an empty or oversized glossary is refused', async () => {
   assert.match(String((await saveGlossary({ name: 'Empty', text: 'word\n' })).error), /No usable words/);
+});
+
+// RA-6: the cap check, duplicate check, files and index entry are one locked
+// read-modify-write; a failed index read must not be rewritten as the new list.
+test('a failed glossary index read refuses the save and leaves the index intact', async () => {
+  const first = await saveGlossary({ name: 'Service lines', text: 'word\nMontefiore\n' });
+  assert.ok(first.glossary.id);
+  const storedIndex = readKvs('qaGloss:index');
+
+  setKvsGetFailure(['qaGloss:index']);
+  const second = await saveGlossary({ name: 'Brands', text: 'word\nacme\n' });
+
+  assert.match(String(second.error), /could not be read/);
+  assert.deepEqual(readKvs('qaGloss:index'), storedIndex, 'the index was not overwritten');
+});
+
+test('two concurrent glossary saves both keep their ids in the index', async () => {
+  const [first, second] = await Promise.all([
+    saveGlossary({ name: 'Service lines', text: 'word\nMontefiore\n' }),
+    saveGlossary({ name: 'Drug names', text: 'word\npaclitaxel\n' }),
+  ]);
+  assert.ok(first.glossary.id, JSON.stringify(first));
+  assert.ok(second.glossary.id, JSON.stringify(second));
+  const index = readKvs('qaGloss:index');
+  assert.ok(index.ids.includes(first.glossary.id), 'first glossary indexed');
+  assert.ok(index.ids.includes(second.glossary.id), 'second glossary indexed');
+  const list = await listGlossaries();
+  assert.ok(list.some((entry) => entry.id === first.glossary.id));
+  assert.ok(list.some((entry) => entry.id === second.glossary.id));
 });

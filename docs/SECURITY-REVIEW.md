@@ -247,7 +247,7 @@ Because URLs originate from pin metadata written by any seat holder, a `javascri
 **Problem:** the full base64 screenshot travelled in the `createIssue` request body. The web-trigger body ceiling is ~5 MiB (community-measured, undocumented) and **KVS values are capped at 240 KiB** (documented), so the old design was both fragile and unstoreable in one piece.
 
 **Implementation (D20):**
-- `beginScreenshotUpload { mimeType, size }` → `{ uploadId, chunkSize }`. Random 32-hex id, manifest in KVS with a 15-minute TTL, bound to the JWT subject. Size capped at 20 × 200 KiB ≈ 4 MiB base64.
+- `beginScreenshotUpload { mimeType, size }` → `{ uploadId, chunkSize }`. Random 32-hex id, manifest in KVS with a 15-minute TTL, bound to the JWT subject. Size capped at the 10 MiB product ceiling (13,981,016 base64 chars, ≤ 72 chunks of 200 KiB; L-5/RC-5).
 - `uploadScreenshotChunk { uploadId, index, data }` → stores one ≤200 KiB base64 chunk. Wrong owner → `NOT_FOUND` (existence not disclosed); out-of-range index or oversized chunk → rejected.
 - `createIssue` accepts **`screenshotUploadId`** (no binary); it assembles chunks, attaches to Jira, and deletes manifest + chunks. Missing/expired/incomplete upload or attachment failure is logged and the ticket is still created — the image never blocks the ticket.
 - Client: `api.js uploadScreenshot()` chunks at the server-provided size; `form.js` uploads before creating and passes only the id; `console.error` on upload failure (screenshot is optional).

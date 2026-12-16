@@ -57,8 +57,7 @@ export async function readDictionaryRecord() {
   }
 }
 
-export async function readDictionary() {
-  const stored = await readDictionaryRecord();
+function shapeEntries(stored) {
   const raw = Array.isArray(stored && stored.words) ? stored.words : [];
   const seen = new Set();
   const entries = [];
@@ -69,6 +68,24 @@ export async function readDictionary() {
     if (entries.length < MAX_WORDS) entries.push(entry);
   });
   return entries;
+}
+
+/**
+ * Strict read for the locked write paths: `null` means the record could not be
+ * read, which must not be written back as an empty dictionary (C1).
+ */
+async function readDictionaryStrict() {
+  try {
+    return shapeEntries((await kvsGet(KEY)) || null);
+  } catch (e) {
+    console.error('[JiraTack] QA dictionary read failed:', e && e.message ? e.message : e);
+    return null;
+  }
+}
+
+export async function readDictionary() {
+  const entries = await readDictionaryStrict();
+  return entries || [];
 }
 
 async function writeDictionary(entries) {
@@ -112,7 +129,8 @@ export async function addDictionaryWord(word, { by = null, definition = '', sour
 }
 
 async function addDictionaryWordLocked(normalised, { by, definition, source }) {
-  const entries = await readDictionary();
+  const entries = await readDictionaryStrict();
+  if (!entries) return { readFailed: true };
   const existing = entries.find((entry) => entry.word === normalised);
   if (existing) {
     const nextDefinition = cleanDefinition(definition) || existing.definition;
@@ -121,7 +139,9 @@ async function addDictionaryWordLocked(normalised, { by, definition, source }) {
       entry.word === normalised ? { ...entry, definition: nextDefinition } : entry
     ));
     const written = await writeDictionary(next);
-    return written === null ? entries : written;
+    // A failed write is not "unchanged": the action must report it, not return
+    // the old list as a success (RA-5).
+    return written === null ? { writeFailed: true } : written;
   }
   const next = entries.concat([{
     word: normalised,
@@ -131,7 +151,7 @@ async function addDictionaryWordLocked(normalised, { by, definition, source }) {
     source,
   }]);
   const written = await writeDictionary(next);
-  return written === null ? entries : written;
+  return written === null ? { writeFailed: true } : written;
 }
 
 export async function removeDictionaryWord(word) {
@@ -141,11 +161,12 @@ export async function removeDictionaryWord(word) {
 }
 
 async function removeDictionaryWordLocked(normalised) {
-  const entries = await readDictionary();
+  const entries = await readDictionaryStrict();
+  if (!entries) return { readFailed: true };
   const next = entries.filter((entry) => entry.word !== normalised);
   if (next.length === entries.length) return entries;
   const written = await writeDictionary(next);
-  return written === null ? entries : written;
+  return written === null ? { writeFailed: true } : written;
 }
 
 /**
@@ -212,7 +233,9 @@ export async function importDictionaryCsv(text, { by = null, dryRun = false } = 
 
 async function importDictionaryCsvLocked(text, { by = null, dryRun = false } = {}) {
   const rows = parseCsvRows(text);
-  const empty = { added: 0, duplicates: 0, rejected: [], entries: await readDictionary() };
+  const current = await readDictionaryStrict();
+  if (!current) return { readFailed: true };
+  const empty = { added: 0, duplicates: 0, rejected: [], entries: current };
   if (rows.length === 0) return empty;
 
   const header = rows[0].map((cell) => String(cell || '').trim().toLowerCase());
@@ -222,7 +245,7 @@ async function importDictionaryCsvLocked(text, { by = null, dryRun = false } = {
     return { ...empty, error: 'The first row must be a header with a "word" column.' };
   }
 
-  const entries = await readDictionary();
+  const entries = current;
   const byWord = new Map(entries.map((entry) => [entry.word, entry]));
   const rejected = [];
   let added = 0;
@@ -284,5 +307,6 @@ async function importDictionaryCsvLocked(text, { by = null, dryRun = false } = {
     duplicates,
     rejected,
     entries: written === null ? entries : written,
+    ...(written === null ? { writeFailed: true } : {}),
   };
 }

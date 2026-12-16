@@ -18,7 +18,13 @@ import {
   setCanvasThumbnail,
 } from '../../lib/canvasRegistry.js';
 import { normaliseCanvasName } from '../../lib/canvasNames.js';
-import { archiveCanvas, clearCanvasPreview, renameCanvas } from './admin.js';
+import {
+  archiveCanvas,
+  assignCanvasFolder,
+  clearCanvasPreview,
+  renameCanvas,
+  setCanvasStyleGuide,
+} from './admin.js';
 import { ADMIN_CONTEXT, THUMBNAIL } from '../../../scripts/test-support/fixtures.mjs';
 
 /**
@@ -36,7 +42,8 @@ import { ADMIN_CONTEXT, THUMBNAIL } from '../../../scripts/test-support/fixtures
  * the whole refusal without a clock.
  */
 
-const FOREIGN = 'foreign-token';
+// A live lease record, not a bare string: strings are stale by definition now (W2).
+const FOREIGN = { token: 'foreign-token', expiresAt: Date.now() + 60_000 };
 const REFUSAL = 'Another change to this canvas is in progress. Try again.';
 
 /** A canvas addressed by a seed ticket key, so it also has a Jira ticket. */
@@ -92,7 +99,7 @@ test('archiveCanvas with the record lock held refuses, archives nothing and mark
     'the cached summary was not patched to archived',
   );
 
-  assert.equal(readKvs(`canvasRecord:${record.key}`), FOREIGN, 'the holder still owns the lock');
+  assert.deepEqual(readKvs(`canvasRecord:${record.key}`), FOREIGN, 'the holder still owns the lock');
 });
 
 test('clearCanvasPreview with the record lock held refuses and keeps the thumbnail', async () => {
@@ -118,7 +125,34 @@ test('clearCanvasPreview with the record lock held refuses and keeps the thumbna
     previewsBefore,
     'the preview cache was not patched, because the record was not written',
   );
-  assert.equal(readKvs(`canvasRecord:${record.key}`), FOREIGN, 'the holder still owns the lock');
+  assert.deepEqual(readKvs(`canvasRecord:${record.key}`), FOREIGN, 'the holder still owns the lock');
+});
+
+test('assignCanvasFolder with the record lock held refuses with RATE_LIMITED, not NOT_FOUND', async () => {
+  const record = await seedCanvas();
+  seedKvs({ [`canvasRecord:${record.key}`]: FOREIGN });
+
+  const result = await assignCanvasFolder(ADMIN_CONTEXT, { canvasKey: record.key, folder: 'QA' });
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'RATE_LIMITED', 'a busy lock is retryable, not a missing canvas');
+  assert.equal(result.error.message, REFUSAL);
+  assert.equal(readKvs(`canvas:${record.key}`).folder, null, 'the folder is unchanged');
+  assert.equal(readKvs('canvasFolders'), undefined, 'the folder registry was not touched');
+  assert.deepEqual(readKvs(`canvasRecord:${record.key}`), FOREIGN, 'the holder still owns the lock');
+});
+
+test('setCanvasStyleGuide with the record lock held refuses with RATE_LIMITED, not NOT_FOUND', async () => {
+  const record = await seedCanvas();
+  seedKvs({ [`canvasRecord:${record.key}`]: FOREIGN });
+
+  const result = await setCanvasStyleGuide(ADMIN_CONTEXT, { canvasKey: record.key, styleGuideId: null });
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'RATE_LIMITED');
+  assert.equal(result.error.message, REFUSAL);
+  assert.equal(readKvs(`canvas:${record.key}`).styleGuideId, undefined);
+  assert.deepEqual(readKvs(`canvasRecord:${record.key}`), FOREIGN, 'the holder still owns the lock');
 });
 
 test('renameCanvas with the label lock held refuses and keeps the old label', async () => {
@@ -140,5 +174,5 @@ test('renameCanvas with the label lock held refuses and keeps the old label', as
   assert.equal(result.error.code, 'RATE_LIMITED');
   assert.equal(result.error.message, 'Another rename is in progress. Try again.');
   assert.equal(readKvs(`canvas:${record.key}`).name, 'Old label', 'the label did not change');
-  assert.equal(readKvs(`canvasName:${labelKey}`), FOREIGN, 'the holder still owns the lock');
+  assert.deepEqual(readKvs(`canvasName:${labelKey}`), FOREIGN, 'the holder still owns the lock');
 });

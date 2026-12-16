@@ -123,7 +123,7 @@ Removed with custom fields. No resolver, no field registry, no screen manipulati
 
 - Generation: `crypto.randomBytes(32).toString('hex')` → 64-char hex.
 
-- Storage: KVS `canvasTokens:<token>`, written with `{ ttl: { value: 30, unit: 'DAYS' } }` for canvas tokens and `{ ttl: { value: 72, unit: 'HOURS' } }` for new guest invites. Grandfathered invites keep their original expiry.
+- Storage: KVS `canvasTokens:<token>`. Canvas tokens are written with `{ ttl: { value: 30, unit: 'DAYS' } }`; guest invite records carry **no KVS TTL** — their 90-day link expiry is `linkExpiresAt`, checked on read (D43), and the invitation lives until deactivated or revoked.
 
 - **Canvas record:**
 
@@ -315,8 +315,6 @@ Success:  { token, installId, scope: "guest_create", guestName, guestEmail,
 
 Errors: `BAD_REQUEST`, `TOKEN_INVALID`, `TOKEN_EXPIRED`, `PAIRING_LIMIT`, `INTERNAL`.
 
-`permittedProjects` is returned for display only. The client must not treat it as an access check; the server filters results before returning them.
-
 ### 3.2 `getPinsForCanvasAndUrl`
 
 ```text
@@ -440,7 +438,7 @@ Server behaviour:
    - `issuetype` = `{ id: issueTypeId }`.
    - `project` = `{ key: projectKey }`.
    - `labels` = `["jiratack"]`, plus `"jiratack-guest"` for guests.
-   - `reporter` = `{ accountId: claims.sub }` — **non-guests only**, never from client.
+   - `reporter` = `{ accountId: claims.sub }` for every create, guests included (P-03), never from the client; a guest create that Jira refuses (400/422) is retried without the reporter and reports `warning: "reporter-not-set"`.
    - `priority`, `assignee`, `parent` when supplied.
    - **Canvas field pre-fills (D41)** when the canvas has any: a row with a `fieldId` is added as `fields[fieldId] = value` **only** when that field is on this ticket's Create screen (see step 6b); every other row is appended to the description as `Field: value` (bare URLs get a link mark). No pre-filled value is ever dropped silently.
    - **No other custom-field entries.** Canvas, URL, position and selector go into the property, not into fields.
@@ -469,7 +467,7 @@ attachmentLimits       → { enabled, uploadLimit }     // Jira's ceiling clampe
 
 - `filename` is sanitised by `src/shared/filename.js` (no CR/LF, no quotes, no path separators, ≤120 chars) because it is interpolated into a multipart `Content-Disposition` header.
 
-- `CHUNK_SIZE` = 200 KiB of base64 characters (`200 * 1024`); `MAX_CHUNKS` = 72; so `size` (base64 chars) must be `0 < size ≤ 14,745,600`. All of these live in `src/shared/attachmentLimits.js`: `UPLOAD_CHUNK_SIZE`, `UPLOAD_MAX_CHUNKS`, the derived **transport** cap `TRANSPORT_MAX_UPLOAD_BYTES = 11,059,200` bytes (what the chunked path can physically carry), and the **product** cap `MAX_UPLOAD_BYTES = 10,485,760` (10 MiB — a whole MB so the form's copy is exact). `attachmentLimits` returns **`min(Jira's uploadLimit, MAX_UPLOAD_BYTES)`** (0 when Jira reports none), so the client refuses a file before uploading one the chunked path could not carry (L-5).
+- `CHUNK_SIZE` = 200 KiB of base64 characters (`200 * 1024`); `MAX_CHUNKS` = 72; so `size` (base64 chars) must be `0 < size ≤ 14,745,600`. All of these live in `src/shared/attachmentLimits.js`: `UPLOAD_CHUNK_SIZE`, `UPLOAD_MAX_CHUNKS`, the derived **transport** cap `TRANSPORT_MAX_UPLOAD_BYTES = 11,059,200` bytes (what the chunked path can physically carry), and the **product** cap `MAX_UPLOAD_BYTES = 10,485,760` (10 MiB — a whole MB so the form's copy is exact). `attachmentLimits` returns **`min(Jira's uploadLimit, MAX_UPLOAD_BYTES)`**, or `MAX_UPLOAD_BYTES` when Jira reports none/0, so the client is never left unguarded; `beginScreenshotUpload` enforces the same ceiling server-side (`MAX_UPLOAD_BASE64_CHARS`) and rejects a chunk past the manifest's declared size (L-5, RC-5).
 
 - `uploadId` is 32 hex chars, bound to `claims.sub`.
 
@@ -477,6 +475,7 @@ attachmentLimits       → { enabled, uploadLimit }     // Jira's ceiling clampe
 
 - Another session's upload reports `NOT_FOUND`, not `FORBIDDEN`; existence is not disclosed.
 
+- **Upload ceiling:** `beginScreenshotUpload` refuses `size > min(MAX_CHUNKS × CHUNK_SIZE, MAX_UPLOAD_BASE64_CHARS)` with `VALIDATION_ERROR`; the product ceiling is 10 MiB (`MAX_UPLOAD_BYTES = 10,485,760`, `MAX_UPLOAD_BASE64_CHARS = 13,981,016`), and `uploadScreenshotChunk` refuses a chunk that would run past the manifest's declared size (RC-5).
 - **Upload starts are throttled** (D103): a fixed 60-second window allows 60 `beginScreenshotUpload` calls per identity (`claims.guestId || claims.sub`). Exceeding it → `RATE_LIMITED` with `details: { retryAfterSec }` (1–60) and the copy `Too many uploads. Wait about N seconds, then try again.` Forge storage is already scoped to the installation, so the installation is not part of the key (its ARI contains `/`, which KVS rejects); the identity is scrubbed to the KVS key class for the same reason. The counter is best-effort: a KVS read failure fails open, and the read-modify-write can lose a count under two simultaneous starts. Validation runs first, so a malformed request does not spend quota.
 - **Chunks assemble concurrently** (D103): `readScreenshotUpload` reads all `manifest.chunks` (≤72) in one `Promise.all`, preserving index order; a missing or empty chunk is `VALIDATION_ERROR` "incomplete", and the unreadable upload's manifest and chunks are deleted at once rather than left to the TTL (L-4).
 - Errors: `BAD_REQUEST` (invalid id/index), `VALIDATION_ERROR` (chunk empty or oversized), `NOT_FOUND` (missing, expired, or wrong owner), `RATE_LIMITED` (quota window exhausted).
@@ -706,6 +705,10 @@ suppressedRules: { [ruleId]:     { reason, by, at } }
 - More than 500 entries, or a record over 128 KB → `CAPACITY_EXCEEDED`.
 - `tool` must match `^[a-z0-9][a-z0-9-]{0,31}$`; a missing canvas, page or tool → `BAD_REQUEST`.
 
+### 3.12b Lock semantics (D106, amended 2026-12-15)
+
+Every per-key lock in the actions below is `kvsLock.withLock`: the value is `{ token, expiresAt }`, the lease is 10 s (30 s for `pinMeta:`, `canvasName:`, `qaEpicIndex:`), the wait is 3 s. A held lock → `RATE_LIMITED`. On contention an **expired lease is taken over** by overwriting the key, because Forge keeps an expired-but-unswept key visible to `FAIL_IF_EXISTS` (non-atomic — the residual race is recorded in D106); a value that is not a lease (a bare token string from the previous release) is treated as abandoned for the same reason. A `FAIL_IF_EXISTS` failure with no key present, or a failed read, is a store error and is `INTERNAL`, never "busy". The same distinction holds for the stores whose reads/writes sit inside a lock: a lock miss answers `RATE_LIMITED`, a store failure answers `INTERNAL`, and only a validation failure is `BAD_REQUEST`/`VALIDATION_ERROR` — or `NOT_FOUND` where the action documents it for an unknown id (§3.12b applies to qa settings, folders, style guides, glossaries and the dictionary).
+
 ### 3.13 `qaGetIgnore` / `qaSetIgnore` (Q17)
 
 Add and remove compute from the canvas record **inside its lock** (D106), so two reviewers adding different terms both survive; a term already present writes nothing; a lock that cannot be taken → `RATE_LIMITED`.
@@ -730,9 +733,11 @@ Success:       { ok: true, data: { terms: [{ term, by, at }], changed? } }
 
 ### 3.14 `qaRaise` (Q1)
 
+A `pageUrl` over `MAX_URL_CHARS` (2,048) is refused with `VALIDATION_ERROR` before any ticket is created: the metadata write would reject it afterwards and leave a QA ticket with no property (RC-9).
+
 ```text
 Request:  { action: "qaRaise", payload: {
-              canvasId, canvasName?, pageUrl, projectKey?,
+              canvasId, canvasName?, pageUrl (≤ MAX_URL_CHARS, else VALIDATION_ERROR), projectKey?,
               cycleAt, reviewerName, pinPosition,
               work: [{ workRef, tool, toolName, label, status, raised, accepted,
                        findings: [finding], updateKey? }] } }
@@ -777,9 +782,9 @@ Success:  { ok: true, data: {
   **missing** `permittedProjects` claim fails closed. The snapshot is a fast path, not the
   authority: a Jira space created after the browser connected is not in it.
 - Findings are capped at 100 per work item; more than 30 work items in one raise is rejected. Up to **12 work items are processed concurrently**; results and pin offsets are returned in payload order, not completion order, and a new ticket's offset comes from its position among the creates.
-- **Calls are capped at 120 per raise** (D105). An item reserves its whole worst-case cost in one tick before it starts work: a create is **four** (issue, a possible reporter-less retry, property write, the property retry), an update is three (description read, archive comment, replace). That makes the ceiling impossible to overshoot from in-flight items or retries and prevents an item being left half-applied. Items the pool cannot reserve are refused — each appears in `failed` with `{ budget: true }` and gets a `skipped: true, key: null` `tasks` entry, so the response is never sparse — and the raise still answers `ok: true` with `warning: "raise-capped"`. The ceiling counts work-item calls only; the ~7 fixed per-raise calls (canvas, container, issue types, epic link, epic existence, epic rewrite) sit outside it. A call that fails is not refunded, so a failure can only under-spend. At the shipped limits the maximum demand is 30 × 3 = 90, so the ceiling is headroom that binds only if `MAX_WORK` or the per-item cost grows. Each raise logs items, calls, whether the ceiling was hit, concurrency, failures and elapsed ms.
+- **Calls are capped at 120 per raise** (D105). An item reserves its whole worst-case cost in one tick before it starts work: a create is **four** (issue, a possible reporter-less retry, property write, the property retry), an update is three (description read, archive comment, replace). That makes the ceiling impossible to overshoot from in-flight items or retries and prevents an item being left half-applied. Items the pool cannot reserve are refused — each appears in `failed` with `{ budget: true }` and gets a `skipped: true, key: null` `tasks` entry, so the response is never sparse — and the raise still answers `ok: true` with `warning: "raise-capped"`. The ceiling counts work-item calls only; the ~7 fixed per-raise calls (canvas, container, issue types, epic link, epic existence, epic rewrite) sit outside it. A call that fails is not refunded, so a failure can only under-spend. At the shipped limits the maximum demand is 30 × 4 = 120, exactly the ceiling — it cannot overshoot, and any added per-item call or a larger `MAX_WORK` must raise the budget with it. Each raise logs items, calls, whether the ceiling was hit, concurrency, failures and elapsed ms.
 - **Two work items naming the same `updateKey` are processed one at a time** (per-target lane), so each read→comment→replace cycle archives the previous body; they never interleave on one issue. Every item — success, failure or refused — has a `tasks` entry, and a failed item also appears in `failed`.
-- **The epic description is a projection of the KVS work-item rows.** The final rewrite runs under a per-epic lock and re-reads the rows inside it, so concurrent raises compose: the last writer writes the complete list, not its own view. A rewrite that cannot take the lock is logged and deferred to the next raise — the tickets and rows already exist.
+- **The epic description is a projection of the KVS work-item rows.** The final rewrite runs under a per-epic lock (30 s lease, held across a Jira call) and re-reads the rows inside it, so concurrent raises compose: the last writer writes the complete list, not its own view. A rewrite that cannot take the lock, or whose ticket read fails, is logged and deferred to the next raise — the tickets and rows already exist, and an unreadable row list is never written out as an empty index.
 - **`copy-diff` findings** carry
   `evidence: { actual, expected, segments, section, comparison, lowConfidence }`. `actual` and
   `expected` are whole sentences with whitespace normalised; either may be empty. `segments` is
@@ -893,6 +898,8 @@ Success:  { ok: true, data: {
 
 ### 3.17 `qaToggleFinding` (Q1)
 
+A `pageUrl` over `MAX_URL_CHARS` is `VALIDATION_ERROR` before any ticket is created, for the same reason as §3.14 (RC-9).
+
 ```text
 Request:  { action: "qaToggleFinding", payload: {
               canvasId, pageUrl, roundId?, tool, toolName, label?,
@@ -945,7 +952,7 @@ Shape:             { id, name, nativeName, bundled: true, version, licence }
 
 ### 3.18 `qaDictionary` (D52) — Custom Terms
 
-Add, remove and import are read-modify-writes of one installation document, serialised under a lock (D106), so two adds both survive; a dry-run import does not lock and writes nothing; a lock that cannot be taken → `RATE_LIMITED`.
+Add, remove and import are read-modify-writes of one installation document, serialised under a lock (D106), so two adds both survive; a dry-run import does not lock and writes nothing; a lock that cannot be taken → `RATE_LIMITED`. A failed read inside the lock refuses the change with `INTERNAL` rather than writing the empty list back, and a failed write is `INTERNAL`, never `ok: true` with the old list.
 
 ```text
 Request:  { action: "qaDictionary", payload: {
@@ -1062,7 +1069,7 @@ Payload: { canvasKey: string, scope: "create" | "view" }
 3. **`computePermittedProjects(mode, record.key)`:**
    - `mode === "open"` → `"*"`.
    - Else `GET /rest/api/3/project/search?action=browse&maxResults=100` as the user; `projects.length >= 100` → `"*"`, else the key array.
-   - With a canvas key and a non-`*` list: search `labels = "jiratack"` (100 max), collect the project keys of the tickets whose `pin.canvasId` equals that key, intersect. Non-empty set and empty intersection → `NO_CANVAS_ACCESS`. An empty canvas issues the token; the viewer sees an empty overlay. **Identity is the key (D42/D93): a renamed canvas must not look empty, which would skip the intersection and hand the token every project the viewer can browse.**
+   - With a canvas key and a non-`*` list: page through `labels = "jiratack"` (100 per page, up to 2,000 tickets), collect the project keys of the tickets whose `pin.canvasId` equals that key, and intersect. Non-empty set and empty intersection → `NO_CANVAS_ACCESS`. An empty canvas issues the token; the viewer sees an empty overlay. A failed search is `INTERNAL`, and if the 2,000-ticket cap is hit before any ticket of this canvas appears the request fails closed rather than treating the canvas as empty. **Identity is the key (D42/D93): a renamed canvas must not look empty, which would skip the intersection and hand the token every project the viewer can browse.**
    - With no canvas key (personal and guest tokens) the intersection step is skipped.
 
 4. **Mint:** 64-hex token, record per §2.1 including `isAdmin`, TTL 30 days, plus a signed JWT so the caller can skip an exchange round-trip. Returns `apiUrl` and `sdkUrl` resolved independently (D10) and `sdkVersion` (D13). `canvasId` and `canvasKey` are both the canvas key; `canvasName` is the record's label.
@@ -1135,7 +1142,7 @@ EpicCanvasSummary: { canvasName, epicTicketCount, totalTicketCount, urlCount }
 - `epicTicketCount` counts tickets in this epic; `totalTicketCount` comes from a separate `labels = "jiratack"` scan run as the viewer (cap 2,000), so it reflects what that user can see.
 - **The totals scan is cached per viewer** in `epicCanvasTotals:<accountId>` → `{ at, totals: { <canvasKey>: count }, truncated }` for **10 minutes** — the same window as the dashboard summary (D95, §4.2), and per viewer because the scan runs as that user. `at` is checked on read as well as the TTL, because Forge removes expired keys asynchronously (D108). A failed scan is **not** cached, so a transient Jira error cannot pin "totals unavailable"; a cache read or write failure falls back to the live scan and never fails the panel. A cache record that cannot be read whole (missing `at`, a non-object or array `totals`, a non-numeric or negative count) is **rejected entire and rescanned** rather than partially used, because a dropped entry would show the epic count as the canvas total with no warning. A ticket created inside the window appears in `epicTicketCount` immediately and in `totalTicketCount` when the cache expires (D109). `totalTicketCount` is floored at `epicTicketCount`, so a stale total can never render below the epic it describes; a canvas missing from the cached map (created inside the window) shows its epic count as the total.
 - If the totals scan fails, `totalTicketCount` falls back to `epicTicketCount` and a warning is returned. If it hits the cap, a warning says totals may be incomplete.
-- One failing epic query produces a warning; both failing → `INTERNAL`.
+- One failing epic query produces a fixed-copy warning ("Company-managed query failed."); both failing → `INTERNAL` via `internalError` (generic copy + correlation id). Raw error text is logged, never returned (D98).
 
 ### 4.4 `issuePanelData`
 
@@ -1151,7 +1158,7 @@ Payload: { issueKey: string }
 - A failed lookup returns `INTERNAL`, never `isJiraTack: false`, so "could not verify" is not reported as "not JiraTack".
 - `pin` is the full `{ canvas, url, position, selector }`; `guest` is `{ name, email }` or `null`; `textChange` is `{ original, suggested }` or `null`.
 - `screenshot` is `{ filename, mimeType, dataUrl }` or `null`. It is fetched with `asUser()` from `/rest/api/3/attachment/content/{id}` and returned as a base64 `data:` URL, because UI Kit cannot authenticate a raw Jira attachment URL. The chosen file is the superseding screenshot with the highest filename timestamp (`jiratack-<key>-<epoch-ms>.<ext>`); if none exists, the newest image attachment by creation time (pre-D33 tickets have one `jiratack-<key>.<ext>`). Old attachments are never deleted, so list order is not relied on.
-- `relatedTickets` scans `labels = "jiratack"` (cap 2,000, result cap 20) matching `pin.canvasId` and `pin.url` exactly, excluding self, via `asUser()`. Identity is the key (D42/D93): the label is never matched, so a rename cannot break the list, and a ticket without `pin.canvasId` has no related tickets rather than falling into a name bucket.
+- `relatedTickets` scans `labels = "jiratack"` (cap 2,000, result cap 20) matching `pin.canvasId` exactly and the same normalised page URL (`normalizeUrl`), excluding self, via `asUser()`. Identity is the key (D42/D93): the label is never matched, so a rename cannot break the list, and a ticket without `pin.canvasId` has no related tickets rather than falling into a name bucket.
 - `deepLink` is the page URL with `jiratack_ticket=<key>` appended.
 - Jira 404 or 403 on the issue → `NOT_FOUND`.
 
@@ -1318,7 +1325,7 @@ listAvailableTextFields(context) → { ok, data: { fields: [{ id, name }] } }
 - `getCanvasConfig` reads the record for the label and reads `canvasAux:<hash>`. `thumbnailCaptured` reports whether the record holds a card preview (`thumbnailVersion: 2` plus image data) and `thumbnailNote` carries the last failure reason recorded by `createIssue`.
 - `createIssue` accepts `canvasThumbnail` (a `data:image/*` URL, ≤ 150 000 chars) and `canvasThumbnailNote` (≤ 200 chars). The preview is written to the canvas record as `thumbnail`/`thumbnailAt`/`thumbnailVersion: 2`; when no usable image arrives and the record has none, the note is stored as `thumbnailNote` so the dashboard can show why. `canvasId` must be a key with a record; anything else answers `NOT_FOUND` (a name is not an identity, and a deleted canvas is not recreated). `pin.canvas` is always the canvas **label** from the record and `pin.canvasId` the stable key. `clearCanvasPreview` clears `thumbnail`, `thumbnailVersion` and `thumbnailNote` on the record.
 - `setCanvasConfig` validates through `normalizePrefillFields` → `BAD_REQUEST` on a bad row, and replaces the stored pre-fills; the record is `{ version: 2, prefillFields }`.
-- `renameCanvas` changes only the label: the key and the ticket data are untouched, and the old label stays on the record's `names` as history. A label already used by another live canvas → `VALIDATION_ERROR`; a label over 215 characters → `VALIDATION_ERROR` (same ceiling as create, `MAX_CANVAS_NAME`, D102). Two renames racing for one label are serialised under a label lock (D106); a lock that cannot be taken → `RATE_LIMITED`. Labels compare under the same normalisation as canvas identity (case and internal whitespace collapsed), so two spellings of one label clash.
+- `renameCanvas` changes only the label: the key and the ticket data are untouched, and the old label stays on the record's `names` as history. A label already used by another live canvas → `VALIDATION_ERROR`; a label over 215 characters → `VALIDATION_ERROR` (same ceiling as create, `MAX_CANVAS_NAME`, D102). Two renames racing for one label are serialised under a label lock (D106; 30 s lease because it spans a paged registry scan); a lock that cannot be taken → `RATE_LIMITED`. Canvas creation takes the same label lock around its duplicate-label check, seed-ticket creation and record write, and releases it as soon as the record exists (metadata write, index-ticket ensure and prefill write follow outside the lock); a create racing a create or a rename therefore cannot leave two live records with one label, and a lock miss there is `RATE_LIMITED`. Labels compare under the same normalisation as canvas identity (case and internal whitespace collapsed), so two spellings of one label clash.
 - `listAvailableTextFields` returns the installation-level catalogue (`installationConfig.textFields`); the per-project lists from the first D41 cut are no longer read.
 
 ### 4.8e Canvas identity (`resolveCanvas`)
@@ -1455,7 +1462,7 @@ OPTIONS is answered by the handler with 204 (the platform may front it with 200)
 
 The body is the bundle with `__JIRATACK_SDK_VERSION__` already replaced (D13). CORS is required by the inline fallback (D31), not by the `<script src>` path, which is not a cross-origin `fetch`.
 
-**Enrollment contract (extension, D39).** The background reads `window.__jiratackConfig` (plus a truthy `window.__jiratackActiveCanvas`) from the tab's MAIN world on a toolbar click. A candidate is only stored when `pickEnrollConfig` accepts its shape (token non-empty, https `apiUrl`, optional https `jiraBaseUrl`) **and** a real `exchangeToken` POST to the candidate's `apiUrl` returns `ok: true`. When a stored config exists, a candidate that differs (`apiUrl` or token) must win that exchange before it replaces anything; a failed exchange keeps the stored config. This is why the extension no longer depends on a pasted bookmark and why stale `apiUrl` values self-heal with one toolbar click. The stored config also carries `jiraBaseUrl` from the connect response; `loadProjects` uses only that host.
+**Enrollment contract (extension, D39).** The background reads `window.__jiratackConfig` (plus a truthy `window.__jiratackActiveCanvas`) from the tab's MAIN world on a toolbar click. A candidate is only stored when `pickEnrollConfig` accepts its shape (token non-empty, https `apiUrl`, optional https `jiraBaseUrl`) **and** a real `exchangeToken` POST to the candidate's `apiUrl` returns `ok: true`. When a stored config exists, a candidate that differs (`apiUrl` or token) must win that exchange before it replaces anything; a failed exchange keeps the stored config. This is why the extension no longer depends on a pasted bookmark and why stale `apiUrl` values self-heal with one toolbar click. Every enrollment path (connect, toolbar, installer page, bookmarklet, options paste) stores the `jiraBaseUrl` from a successful `exchangeToken` response and ignores any page-supplied value; `loadProjects` uses only that host (RB-1/RB-2).
 
 **Bridge message shapes (D37, D40).** The page world posts to the isolated-world `bridge.js`, which validates and relays:
 
@@ -1492,7 +1499,7 @@ The body is the bundle with `__JIRATACK_SDK_VERSION__` already replaced (D13). C
                checked, unknown, names } → page: spelling-result
 ```
 
-**Addressing and request ids (D112).** The bridge's own traffic is addressed in both directions
+**Addressing and request ids (D112).** A page that sets `document.domain` has a relaxed effective origin that a URL target does not match, so both sides fall back to `*` there (the receiver is still the same window and the `event.source` guard remains). The dashboard's extension-connect message — the one-time login code — is addressed to the Jira site's origin (`jiraBaseUrl`) and never `*` (RD-10). The bridge's own traffic is addressed in both directions
 to this document's own origin (`window.location.origin`), not `*`: `api-request`/`api-result`,
 `dict-request`/`dict-result`, and the page's `overlay-state` — the one page-world post that
 carries a credential, because `config` includes the enrolment `token`. Their listeners in
@@ -1830,8 +1837,8 @@ Rules:
 
 - The header is always the **first** node and must start with `[JiraTack`.
 - The footer is the **last** node and must start with `Page:`.
-- The console block, when present, sits immediately before the footer.
-- `splitDescription()` identifies these three blocks by those markers; `mergeDescription()` re-emits them in the same order around a new body.
+- The console block, when present, sits immediately before the footer. The capture line (when present) sits immediately before the footer, or before the console block when both exist.
+- `splitDescription()` identifies the header, console block, capture line and footer by those markers; `mergeDescription()` re-emits them in the same order around a new body.
 - Editing a description with no recognisable header fails closed (`VALIDATION_ERROR`) rather than rebuilding the document, so a malformed ticket cannot lose its guest identity.
 - The property is written immediately after issue creation and is the source of truth. There is no JSON in the description and no marker to recover from.
 
@@ -1870,7 +1877,7 @@ paths is bounded at the server, not only in the browser. Limits live in
 | Body ADF (client) | 20,000 characters, 500 block nodes, 2,000 inline nodes, depth 8 | Only `paragraph`, `bulletList`, `orderedList`, `listItem`, `text`, `hardBreak` and the `strong`/`em`/`code` marks are rebuilt; other nodes and all `attrs` are dropped; a list left with no children is dropped too (an empty list is not valid ADF). A clipped body ends with a `[JiraTack] The description was truncated…` line. Inline nodes need their own ceiling because a paragraph of `hardBreak`s costs no characters and no block nodes |
 | `bodyText` (server) | none | Built by `textToAdf` from server-held text; the only request-influenced case is the seed name, capped at 215 characters |
 | `descriptionText` (update) | 20,000 characters, then the same block/inline/depth budgets | `VALIDATION_ERROR` for the length; a body rebuilt from many short lines is clipped by the ADF budgets with the truncation line |
-| Footer capture line / console block | peeled as server-owned | `splitDescription` returns `console` and `capture` separately, so `mergeDescription` re-emits them after a body edit. The capture line is recognised by the exact D51 vocabulary (viewport, or a known browser `on` a known OS, or both joined with ` · `); a body paragraph that is only that text is treated as the capture line |
+| Footer capture line / console block | peeled as server-owned | `splitDescription` returns `console` and `capture` separately, so `mergeDescription` re-emits them after a body edit. The capture line is recognised by the exact D51 vocabulary (viewports, a known browser `on` a known OS, or the viewport followed by ` · ` and that environment — nothing else, and the DPR is a fixed decimal); a body paragraph that is only that text is treated as the capture line |
 | `consoleLog` | 8,000 characters | Clipped; a `[JiraTack] The console output was truncated…` line follows the code block |
 | `captureContext.viewport.width/height` | positive integer ≤ 20,000 | A non-numeric or absent value drops the viewport part of the line |
 | `captureContext.viewport.devicePixelRatio` | positive number ≤ 10 | Used only as the `@ N×` suffix |
@@ -2108,12 +2115,16 @@ listPairingsForInvite(inviteTokenRef) → record[]
 countPairingsForInvite(inviteTokenRef) → number    // from the index, includes revoked rows
 ```
 
-- **CAS:** `set(pairings:<pairingId>, record, { keyPolicy: 'FAIL_IF_EXISTS', ttl })`. Success is a new pairing; a conflict means the pairing already exists and `lastSeenAt` is touched.
-- **Index, or nothing:** after a successful CAS the index row is written. If that write fails, the pairing is removed (`store.remove`) and the call returns `INTERNAL`, so a device can never exist without a row that lists and caps it (L-6). The CAS loser path never writes or removes the index.
-- **Cap:** read from `pairingIndex:<inviteTokenRef>:*`, never from a stored counter. Revoked rows count (monotonic, D24). The count-then-insert window is accepted; the cap may overrun by concurrent pairings at the boundary.
-- **TTL:** pairing and index rows carry `remaining(invite.expiresAt)` seconds, floor 60.
-- **Record:** `{ pairingId, inviteTokenRef, installId, userAgent, state: 'active', firstSeenAt, lastSeenAt, expiresAt }`. `state: 'revoked'` exists but no setter ships in this slice.
+- **CAS under a lock:** production wiring supplies `withLock` and `recordPairing` runs under `pairing:<inviteTokenRef>` (10 s lease, D106). Inside it: `set(pairings:<pairingId>, record, { keyPolicy: 'FAIL_IF_EXISTS' })` (success is a new pairing; an existing pairing has `lastSeenAt` touched and returns `isNew: false`). Counting and inserting under the same lock is what makes the cap hold at the boundary (RA-7); without a lock (unit tests injecting a bare store) the CAS still guards a single pairing.
+- **Index, or nothing:** after a successful CAS the index row is written. If that write fails, the pairing is removed (`store.remove`) and the call returns `INTERNAL`, so a device can never exist without a row that lists and caps it (L-6).
+- **Cap:** read from `pairingIndex:<inviteTokenRef>:*`, never from a stored counter. Revoked rows count (monotonic, D24).
+- **TTL:** none. Pairing and index rows carry no KVS TTL; a pairing lives until revoked (D29). No `expiresAt` field is stored on a pairing.
+- **Record:** `{ pairingId, inviteTokenRef, installId, userAgent, state: 'active', firstSeenAt, lastSeenAt }`. `state: 'revoked'` exists but no setter ships in this slice. A lock that cannot be taken → `RATE_LIMITED`; a store failure → `INTERNAL`.
 - `pairingId = SHA-256(inviteToken ‖ installId)`; `installId` must be 32 lowercase hex (`BAD_REQUEST` otherwise), so a null pairing cannot be created (D113).
+
+**Lock keys** (D106; value `{ token, expiresAt }`, TTL = lease): `canvasRecord:<key>`, `canvasName:<sha1>`, `pinMeta:<issue>`, `qaDecisions:<key>`, `qaDictionary:qaDictionary:words`, `qaEpicIndex:<epic>`, `pairing:<inviteRef>`, `canvasPreviewCacheLock`, `canvasFoldersLock`, `qaStyleGuidesLock`, `qaGlossaryIndexLock`, `qaCanvasConfig:<key>`. The lock names are distinct from the data keys they guard.
+
+**Caches** (each carries `at`, checked on read — D108): `canvasPreviewCache` (60 min, `{ at, previews }` or `{ rebuild: true }`), `epicCanvasTotals:<account>` (10 min), `canvasSummary:<account>` (10 min), `dashboardMeterCache`, `jiraBaseUrlCache` (24 h), `dashboardCreateProjects:<account>:<configVersion>` (1 h). `uploadQuota:<identity>:<bucket>` is a fixed 60 s window keyed by the bucket.
 
 ### 12.4 Installer phases and states
 

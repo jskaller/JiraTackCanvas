@@ -25,7 +25,8 @@ const ACCOUNT = 'acc-reviewer-1';
 
 const RECORD_KEY = decisionsStorageKey(ACCOUNT, CANVAS, normalizeUrl(PAGE), 'spelling');
 const LOCK_KEY = `qaDecisions:${RECORD_KEY}`;
-const FOREIGN = 'foreign-token';
+// A live lease record, not a bare string: strings are stale by definition now (W2).
+const FOREIGN = { token: 'foreign-token', expiresAt: Date.now() + 60_000 };
 
 function reviewer() {
   return {
@@ -58,5 +59,5 @@ test('a save that cannot take the document lock refuses, writes nothing and leav
   assert.ok(waitedMs >= 2900, `the bounded wait should be spent before refusing (waited ${waitedMs}ms)`);
 
   assert.equal(readKvs(RECORD_KEY), undefined, 'no half-written document');
-  assert.equal(readKvs(LOCK_KEY), FOREIGN, 'the holder still owns the lock');
+  assert.deepEqual(readKvs(LOCK_KEY), FOREIGN, 'the holder still owns the lock');
 });

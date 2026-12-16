@@ -9,7 +9,11 @@ import { consumeUploadStart } from '../../lib/uploadQuota.js';
  * base64 chunks (each comfortably under the 240 KiB KVS value limit and the
  * web-trigger body limit), then createIssue receives only `screenshotUploadId`.
  */
-import { UPLOAD_CHUNK_SIZE as CHUNK_SIZE, UPLOAD_MAX_CHUNKS as MAX_CHUNKS } from '../../shared/attachmentLimits.js';
+import {
+  MAX_UPLOAD_BASE64_CHARS,
+  UPLOAD_CHUNK_SIZE as CHUNK_SIZE,
+  UPLOAD_MAX_CHUNKS as MAX_CHUNKS,
+} from '../../shared/attachmentLimits.js';
 
 const TTL_SECONDS = 15 * 60;
 
@@ -38,7 +42,8 @@ export async function beginScreenshotUpload(payload, claims) {
   if (typeof mimeType !== 'string' || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(mimeType)) {
     return errorResult('VALIDATION_ERROR', 'mimeType is invalid.');
   }
-  if (!Number.isInteger(size) || size <= 0 || size > CHUNK_SIZE * MAX_CHUNKS) {
+  if (!Number.isInteger(size) || size <= 0
+    || size > Math.min(CHUNK_SIZE * MAX_CHUNKS, MAX_UPLOAD_BASE64_CHARS)) {
     return errorResult('VALIDATION_ERROR', 'File is too large for this upload path.');
   }
 
@@ -91,6 +96,12 @@ export async function uploadScreenshotChunk(payload, claims) {
     return errorResult('NOT_FOUND', 'Screenshot upload not found or expired.');
   }
   if (index >= manifest.chunks) return errorResult('BAD_REQUEST', 'chunk index is out of range.');
+  // The assembled payload must fit the declared size: a manifest inside the
+  // ceiling could otherwise carry chunks that add up past it (RC-5).
+  const declaredEnd = Math.min((index + 1) * CHUNK_SIZE, manifest.size);
+  if (index * CHUNK_SIZE + data.length > declaredEnd) {
+    return errorResult('VALIDATION_ERROR', 'Chunk exceeds the declared upload size.');
+  }
 
   try {
     await kvsSet(chunkKey(uploadId, index), data, { ttl: { value: TTL_SECONDS, unit: 'SECONDS' } });

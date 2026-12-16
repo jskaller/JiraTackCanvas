@@ -30,7 +30,8 @@ const METADATA = pinMetadata({
 });
 
 const LOCK_KEY = 'pinMeta:TEST-1';
-const FOREIGN = 'foreign-token';
+// A live lease record, not a bare string: strings are stale by definition now (W2).
+const FOREIGN = { token: 'foreign-token', expiresAt: Date.now() + 60_000 };
 
 beforeEach(() => {
   resetKvs();
@@ -60,5 +61,5 @@ test('a move that cannot take the pin lock refuses without writing', async () =>
     (call) => call.method === 'PUT' && call.path.includes('/properties/'),
   );
   assert.deepEqual(writes, [], 'the property was not written');
-  assert.equal(readKvs(LOCK_KEY), FOREIGN, 'the holder still owns the lock');
+  assert.deepEqual(readKvs(LOCK_KEY), FOREIGN, 'the holder still owns the lock');
 });
