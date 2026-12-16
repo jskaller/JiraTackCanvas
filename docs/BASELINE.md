@@ -13,13 +13,13 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.303.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-16T15:42Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.304.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-16T19:00Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `015bdcc7123f` | served `ETag`, `src/lib/version.js` |
-| SDK hash (tree) | `bc1e64a46ff0` | `src/lib/version.js` |
-| Extension manifest version | **5.303.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
-| Bookmarklet bundle (tree) | 587,942 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
+| SDK hash (deployed) | `18b39f8ad891` | served `ETag`, `src/lib/version.js` |
+| SDK hash (tree) | `18b39f8ad891` | `src/lib/version.js` |
+| Extension manifest version | **5.304.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Bookmarklet bundle (tree) | 614,797 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
 | Scopes (deployed) | `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user` | `forge version details` |
@@ -28,7 +28,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-16.** Development runs the current tree as app **5.303.0**, SDK `015bdcc7123f`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-16.** Development runs the current tree as app **5.304.0**, SDK `18b39f8ad891`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -224,6 +224,7 @@
 | M-16/M-17: the cached session is keyed by a SHA-256 digest of the canvas token (FNV-1a-128 where SubtleCrypto cannot run), schema 8, so a djb2 collision can no longer reuse a session; and the bridge addresses its messages (api, dict, overlay-state) to this document's origin with 96-bit random request ids, ignoring foreign-source/origin messages. Other page-world posts keep '*' (page content or ids, no credentials) as a D112 follow-up. Docs: CONTRACTS 5.3/5.1b, SPEC 5.3, D111/D112. SDK f44d0de33a9e; extension manifests move to 5.301.0. | working tree (uncommitted) | **Deployed** 2026-12-14 as 5.301.0 |
 | L-1..L-8: deleted three dead legacy branches and the bare guest invite (composite-only pairing, device id required structurally); a failed canvas-record write is INTERNAL; an incomplete upload read cleans up its chunks; the attachment ceiling is 10 MiB, clamped server-side; a pairing whose index write fails is rolled back; the installer answers a handled page instead of rejecting; installation-level QA reads recorded as intentional (D113/D114). SDK e93178dceb18; extension manifests move to 5.302.0. | working tree (uncommitted) | **Deployed** 2026-12-14 as 5.302.0 |
 | Scoped review of the 5.285.0-5.302.0 remediation diff: lock leases ({ token, expiresAt }) with expired/non-lease takeover and store-error INTERNAL; enrollment stores the server jiraBaseUrl only; probe token cleared on close; generateUserToken payload restored; dashboard connect targets the Jira origin; computePermittedProjects pages to 2,000 and fails closed; dictionary read/write failures INTERNAL; preview/cache/store locking and busy-vs-failed codes; pairing and canvas-create lock fixes; QA URL ceiling; 10 MiB enforced server-side; description marks/capture regex; form re-record/scroll fixes. Docs sweep. SDK 015bdcc7123f; manifests move to 5.303.0. | working tree (uncommitted) | **Deployed** 2026-12-16 as 5.303.0 |
+| QA tools pass 1 (D115/D116): accessibility findings lead with axe evidence grouped by rule (plain-language title/fix, element label, contrast ratio and colours, WCAG reference, impact chip, Learn more, per-rule bulk Add N to ticket, per-node decisions and stable keys, click-to-locate element outline/scroll, manual-review and truncation details, richer ticket body, QA dock self-audit), and the QA dock header/workspace bar/footer chrome is consolidated (width readout removed, Rerun and meta with title, container target in footer, quieter Review/decision wording, distinct row action names, darker faint text token). SDK 18b39f8ad891; manifests move to 5.304.0. | working tree (uncommitted) | **Deployed** 2026-12-16 as 5.304.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
