@@ -40,3 +40,5 @@ coverage/
 *.swp
 *.swo
 *~
+# Local OpenCode config
+opencode.json
