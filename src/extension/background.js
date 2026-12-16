@@ -417,27 +417,89 @@ function runAxe(tabId, sendResponse) {
       target: { tabId: tabId },
       func: function () {
         if (typeof axe === 'undefined') return { ok: false, error: 'axe did not load' };
+        var tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+        function trimData(data) {
+          if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+          var out = {};
+          Object.keys(data).slice(0, 30).forEach(function (key) {
+            var value = data[key];
+            if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+              if (String(key).length <= 40) {
+                out[key] = typeof value === 'string' ? value.slice(0, 200) : value;
+              }
+            } else if (Array.isArray(value)) {
+              out[key] = value.slice(0, 8).filter(function (item) {
+                return typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean';
+              }).map(function (item) {
+                return typeof item === 'string' ? item.slice(0, 120) : item;
+              });
+            }
+          });
+          return out;
+        }
+        function checks(list) {
+          return (Array.isArray(list) ? list : []).slice(0, 8).map(function (check) {
+            return {
+              id: check.id || '',
+              impact: check.impact || '',
+              message: String(check.message || '').slice(0, 300),
+              data: trimData(check.data),
+            };
+          });
+        }
+        function targetOf(target) {
+          if (Array.isArray(target)) {
+            return target.map(function (part) {
+              return Array.isArray(part) ? part.join(' ') : String(part || '');
+            }).join(' ').trim();
+          }
+          return String(target || '').trim();
+        }
+        function ruleSummary(violation) {
+          return {
+            id: violation.id,
+            impact: violation.impact || 'minor',
+            help: violation.help || violation.id,
+            description: violation.description || '',
+            helpUrl: violation.helpUrl || '',
+            tags: Array.isArray(violation.tags) ? violation.tags : [],
+          };
+        }
         return axe.run(document, {
           runOnly: {
             type: 'tag',
-            values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+            values: tags,
           },
         }).then(function (results) {
+          var allRules = (results.passes || []).length + (results.violations || []).length
+            + (results.incomplete || []).length + (results.inapplicable || []).length;
           return {
             ok: true,
+            axeVersion: (axe && axe.version) || '',
+            tags: tags,
+            rulesRun: allRules,
+            totalNodes: (results.violations || []).reduce(function (sum, violation) {
+              return sum + (violation.nodes || []).length;
+            }, 0),
             violations: (results.violations || []).map(function (violation) {
-              return {
-                id: violation.id,
-                impact: violation.impact || 'minor',
-                help: violation.help || violation.id,
-                helpUrl: violation.helpUrl || '',
-                nodes: (violation.nodes || []).slice(0, 20).map(function (node) {
-                  return {
-                    target: Array.isArray(node.target) ? node.target.join(' ') : String(node.target || ''),
-                    summary: node.failureSummary || '',
-                  };
-                }),
-              };
+              var base = ruleSummary(violation);
+              base.totalNodes = (violation.nodes || []).length;
+              base.nodes = (violation.nodes || []).slice(0, 20).map(function (node) {
+                return {
+                  target: targetOf(node.target),
+                  html: String(node.html || '').slice(0, 300),
+                  summary: String(node.failureSummary || ''),
+                  any: checks(node.any),
+                  all: checks(node.all),
+                  none: checks(node.none),
+                };
+              });
+              return base;
+            }),
+            incomplete: (results.incomplete || []).map(function (violation) {
+              var base = ruleSummary(violation);
+              base.totalNodes = (violation.nodes || []).length;
+              return base;
             }),
           };
         });

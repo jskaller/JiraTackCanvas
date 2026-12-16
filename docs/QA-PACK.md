@@ -288,10 +288,28 @@ them apart would have meant two front ends over one engine.
 - axe-core is plain JS, not WASM, so the CSP entry is irrelevant to it; unlike Harper it
   needs a live DOM with computed styles, so it runs in the extension's content script
   (isolated world), not the offscreen document and not the page world.
-- Configure for WCAG 2.2 A/AA; report rule id, selector, help text and "how to fix".
-- Group by severity; do not dump raw axe JSON.
+- Configure for WCAG 2.2 A/AA (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`);
+  do not dump raw axe JSON. The worker sends the rule facts, element markup, failure
+  summaries, trimmed check data (contrast ratio, colours, text size), WCAG tags, help URLs
+  and `incomplete` counts; CONTRACTS owns the `axe-result` wire shape (D115).
+- **Findings:** one row per affected element, grouped under a rule header with its
+  plain-language title, impact chip, element count, WCAG reference, *Learn more* link,
+  fix line and rule-level *Add N to ticket* action. Each row leads with a human element
+  label, then the reason (contrast/reason summary) and a truncated monospaced selector as
+  secondary detail. Per-node decisions remain (Q15), keyed by rule + selector + occurrence;
+  clicking a row outlines and scrolls to the element on the page and keeps the dock open.
+- **Summary and honesty:** the headline counts elements across rules (`5 elements across 2
+  rules`); clean is `No automated accessibility issues found` with the manual-review
+  caveat. `incomplete` results are reported as elements needing manual review, never as
+  violations. Details states axe-core version, rules run, WCAG tags, manual-review count
+  and a truncation note when the 20-nodes-per-rule / 150-findings caps bite.
 - **Borrow Sa11y's register for the fix copy** — plain words, who is affected, what to
-  change — rather than axe's developer-facing phrasing.
+  change — rather than axe's developer-facing phrasing. `qaAccessibility.js` owns the
+  rule-title/fix map, with axe `help` and failure summary as fallback.
+- **The ticket body** groups kept findings by rule title with rule id, WCAG criterion,
+  impact, help and fix, then lists each element's label, selector and reason.
+- **The QA dock is scanned too.** The harness runs the tool with the dock open and asserts
+  no finding targets the dock itself.
 
 ### 9. Additional screenshot/comment when status = additional rework
 

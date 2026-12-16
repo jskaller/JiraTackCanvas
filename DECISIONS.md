@@ -1907,6 +1907,40 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** CONTRACTS §3.18, §3.19; `src/webtrigger/actions/qaDictionary.js`, `src/webtrigger/actions/qaWordPacks.js`.
 
+### D115 — Accessibility findings lead with evidence grouped by rule
+
+**Status:** Resolved (2026-12-16)
+
+**Question:** the accessibility tool showed a raw axe rule sentence followed by a CSS selector, counted axe rules in the headline (`2 violations`) while the rows counted affected nodes (`5 findings`), threw away `node.html`, failure summaries, check data, tags, `helpUrl`, axe's incomplete results and truncation totals, and offered only per-node *Add to ticket* buttons with identical names. There was no element locate loop and no group action; a single CSS token fix could need several clicks. The QA dock's own 10–11 px muted text and missing accessibility context contradicted the tool's purpose.
+
+**Resolution:**
+- The isolated-world `runAxe` payload is enriched (CONTRACTS `axe-result`): rule description/tags/help/helpUrl and uncapped `totalNodes`, node `html`, failure summary and trimmed `any`/`all`/`none` check data (so contrast ratio, expected ratio, colours and text size arrive), plus axe version, rules-run count and `incomplete` rule counts. Caps stay (20 nodes per rule, 150 findings overall) but totals are reported and surfaced as a truncation note.
+- `qaAccessibility.js` maps each axe node to a finding with a plain-language rule title and fix copy (axe `help` fallback), a human element label from the captured markup, selector as secondary evidence, WCAG success criterion + level from rule tags, contrast/reason facts, `evidence` for the ticket and `keyParts: [rule, selector, occurrence]` for stable per-node decisions. The headline is `N elements across M rules`; the clean state is `No automated accessibility issues found` with a manual-review caveat. `incomplete` results are reported as elements needing manual review, never as violations.
+- The dock groups rows under a rule header carrying the title, impact chip (text, not colour only), element count, WCAG reference, *Learn more* link (safe `http(s)` only), fix line and a rule-level *Add N to ticket* action (toggle back off when all kept). Per-node *Add to ticket / Leave as is / Create ticket* rows remain; buttons carry distinct accessible names from the row's label and selector. Clicking an accessibility row always outlines and scrolls to the element through `qaElementPreview.js` and keeps the dock open; an unlocatable selector says so. Ticket bodies (`qaBodies.js`) group by rule title with rule id/WCAG/impact/help/fix and list each element's label, selector and reason.
+- No automatic third-party ownership tag: selector substrings like `onetrust` are not evidence of a vendor, so ownership stays with the reviewer; a reviewer-applied triage reason remains an optional follow-up if wanted.
+- The QA dock is scanned with the same rules: the harness asserts the accessibility scan reports no dock targets, and the faint text token is darkened to clear AA contrast on hover/sunken surfaces.
+
+**Rejected alternatives:** keeping raw axe rule text as the row headline (a QA reader and assignee still cannot see what element failed); auto-detecting vendor ownership from ids (fragile and can mislabel first-party wrappers); dropping axe's incomplete results (it hides work that needs a human); silently keeping the 20/150 caps (a truncated list looks complete); changing only the accessibility tool's labels while leaving the shared dock chrome as-is (the dock is part of the QA deliverable).
+
+**Applies to:** `src/extension/background.js`, `src/bookmarklet/qaAccessibility.js`, `src/bookmarklet/qaElementPreview.js`, `src/bookmarklet/qa.js`, `src/lib/qaBodies.js`, `src/lib/qaTickets.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; CONTRACTS bridge message shapes; SPEC §10.6; `docs/QA-PACK.md` §8.
+
+### D116 — The QA dock puts run controls and the raise target in context
+
+**Status:** Resolved (2026-12-16)
+
+**Question:** the dock header stacked the tabs, a `480 px` debug readout, the project/container bar, and a workspace bar carrying the tool title, then put Rerun on a separate row above the headline, far from the timestamp it acts on. The meta line read `12:38 · /`, the footer said `1 of 12 run`, the decision line repeated `5 open` beside a `Review 5` pill, and row action names repeated identically without their finding.
+
+**Resolution:**
+- The top header is one compact row: QA tools / Tickets switch, Wide/Restore, close. The `480 px` readout is removed; the grip's ARIA values still report width, and resize tests read the panel width dataset. Top padding stays aligned with the ticket sidebar's switch.
+- In workspace mode the same bar carries the back control, tool title, meta (`14:32 on host/path`, with `· another page` when stale) and Rerun/Cancel on one row; the tool row's index line is hidden while mounted there and restored on back. This reverses D82/D86's separate-control-row layout while keeping one control set per tool.
+- The container/round bar moves from above the results to the footer immediately above the summary strip, where tickets are raised; the container sheet still opens from *Create / join an epic / Change* and from the first spelling ticket click. The footer summary reads `N of 12 tools run · K with findings`. This deliberately revises D82's pinned container-bar placement.
+- The decision line omits `N open` while all rows are untouched, and the review control reads *Review* (the open count stays in its tooltip) rather than repeating the headline count. Row actions carry `aria-label`s naming their row (label + selector where present).
+- Contrast token `--jt-text-faint` darkens from `#6b778c` to `#576680` so muted text still clears AA on white, hover and sunken surfaces; the harness asserts the QA panel is not reported by its own accessibility scan.
+
+**Rejected alternatives:** removing the container bar entirely (the round still has to be visible and changeable at raise time; moving it to the footer keeps it next to the action); hiding Rerun only for some tools (every workspace needs it beside its timestamp); leaving the width readout (internal debug residue in prime header space); keeping the duplicate open count because the old tests expected it (the tests pin the new wording instead).
+
+**Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6; `docs/QA-PACK.md`.
+
 ## How to update this file
 
 When a decision is resolved:

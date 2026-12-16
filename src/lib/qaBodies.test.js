@@ -197,23 +197,60 @@ test('a style finding shows expected and actual values', () => {
   assert.ok(text.includes('light scheme'));
 });
 
-test('accessibility groups nodes under their rule', () => {
+test('accessibility groups nodes under their rule with plain-language spec', () => {
   const doc = qaTaskBody({
     toolId: 'accessibility',
     findings: [
-      finding({ tool: 'accessibility', rule: 'image-alt', evidence: { selector: 'img.logo', help: 'Images need alternate text.' } }),
-      finding({ tool: 'accessibility', rule: 'image-alt', evidence: { selector: 'img.hero' } }),
-      finding({ tool: 'accessibility', rule: 'label', evidence: { selector: 'input#email' } }),
+      finding({
+        tool: 'accessibility',
+        rule: 'image-alt',
+        message: 'Image has no alternative text',
+        fix: 'Add a short description in alt, or mark a decorative image with alt="".',
+        evidence: {
+          selector: 'img.logo',
+          label: 'Image \u201cClinic logo\u201d',
+          help: 'Images must have alternative text.',
+          wcag: '1.1.1 A',
+          impact: 'critical',
+          reason: 'Element does not have an alt attribute',
+        },
+      }),
+      finding({
+        tool: 'accessibility',
+        rule: 'image-alt',
+        message: 'Image has no alternative text',
+        evidence: {
+          selector: 'img.hero',
+          label: 'Image img.hero',
+        },
+      }),
+      finding({
+        tool: 'accessibility',
+        rule: 'label',
+        message: 'Form field has no label',
+        evidence: {
+          selector: 'input#email',
+          label: 'Field input#email',
+        },
+      }),
     ],
   });
   assertValidAdf(doc);
 
   const headings = nodesOfType(doc, 'heading').map((node) => textOf(node).join(''));
-  assert.deepEqual(headings, ['image-alt (2)', 'label (1)']);
+  assert.deepEqual(headings, ['Image has no alternative text (2)', 'Form field has no label (1)']);
 
   const lists = nodesOfType(doc, 'listItem').map((node) => textOf(node).join(''));
-  assert.deepEqual(lists, ['img.logo', 'img.hero', 'input#email']);
-  assert.ok(textOf(doc).join(' ').includes('Images need alternate text.'));
+  assert.deepEqual(lists, [
+    'Image \u201cClinic logo\u201d \u2014 img.logo \u00b7 Element does not have an alt attribute',
+    'Image img.hero \u2014 img.hero',
+    'Field input#email \u2014 input#email',
+  ]);
+  const body = textOf(doc).join(' ');
+  assert.ok(body.includes('image-alt'));
+  assert.ok(body.includes('WCAG 1.1.1 A'));
+  assert.ok(body.includes('Images must have alternative text.'));
+  assert.ok(body.includes('Add a short description in alt'));
 });
 
 test('a long list is capped and says how many were left out', () => {

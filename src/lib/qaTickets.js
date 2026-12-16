@@ -325,7 +325,10 @@ function clean(value, limit = MAX_FINDING_TEXT) {
 function compactEvidence(evidence) {
   if (!evidence || typeof evidence !== 'object') return null;
   const out = {};
-  ['context', 'sentence', 'actual', 'expected', 'word', 'placement', 'percent'].forEach((name) => {
+  [
+    'context', 'sentence', 'actual', 'expected', 'word', 'placement', 'percent',
+    'selector', 'label', 'help', 'wcag', 'impact', 'reason', 'fix', 'helpUrl',
+  ].forEach((name) => {
     const value = evidence[name];
     if (typeof value === 'string' && value) out[name] = clean(value, 300);
   });

@@ -1,6 +1,6 @@
 # QA pack — working plan
 
-**Status:** working notes, 2026-11-08. **Nothing here is binding.**
+**Status:** working notes, 2026-11-08; accessibility/UI pass reconciled 2026-12-16 (D115/D116). **Nothing here is binding.**
 
 This is the scratch pad for the next phase of the QA pack: the questions still open, the
 decisions we have leaned toward but not formalised, and the order we intend to build in.
@@ -10,7 +10,7 @@ When something settles, it graduates to its owner and is deleted from here:
 
 | Settles as | Goes to |
 | --- | --- |
-| A choice between options | `DECISIONS.md` (next id: D52) |
+| A choice between options | `DECISIONS.md` (next id: D117) |
 | A request/response, metadata field or manifest change | `CONTRACTS.md` |
 | Product behaviour | `SPEC.md` |
 | A per-tool rule or build note | `docs/QA-PACK.md` |
@@ -63,7 +63,7 @@ update, keeps one QA ticket pair per scope instead of a growing pile.
 | Copy doc review | 5 | merged into 4 | block alignment is the section alignment in copy diff |
 | Link checker | 6 | yes | depth 2, page cap 20, SW probes |
 | Missing assets | 7 | yes | lazy images excluded |
-| Accessibility | 8 | yes | axe-core in the isolated world |
+| Accessibility | 8 | yes | axe-core in the isolated world; evidence/grouping/locate pass built (D115) |
 | Status change | 9 | **no** | needs the hierarchy decision below |
 | Status automation | 10 | **no** | ditto |
 | Capture context | 11 | yes | one line in the ticket description |
@@ -117,7 +117,7 @@ No tool is finished. Roughly half of what remains is **shared UI**, not scanning
 | 5 Copy doc | heading/section parsing (flat today), two-pane mapping queue, persisted mapping, confidence labelling |
 | 6 Links | progress + cancel, filters, surrounding-text extraction, URL ignore list, depth/cap config |
 | 7 Missing assets | CSS-background toggle, payload |
-| 8 Accessibility | plain-language fix copy, hybrid decisions, per-node un-stet, selector table, region screenshot |
+| 8 Accessibility | region screenshot; reviewer-applied third-party ownership triage (optional, not built) |
 | 9 Status change | unbuilt; rework status config; capture-timing labelling |
 | 10 Status automation | unbuilt; reframed onto the QA hierarchy |
 | 11 Capture context | done |
@@ -327,7 +327,7 @@ set as one group. "Raise as pin" per finding is replaced by "Raise as QA group" 
 | 5 | Copy doc | merged into 4 | — | — | — |
 | 6 | Links | per link | **anchor text, surrounding sentence**, status, redirect target | the `<a>` | none — surrounding text is the context (Q16) |
 | 7 | Missing assets | per asset | src, type, selector | the element | element crop |
-| 8 | Accessibility | per rule, node list shown (Q15) | rule, plain-language fix, **selector table** | first node | page shot with the region highlighted |
+| 8 | Accessibility | per rule, node list shown (Q15) | plain-language title/fix, rule id, WCAG, impact, each element's label/selector/reason | first node | page shot with the region highlighted |
 | 9 | Status change | n/a | comment + screenshot | n/a | required — it is the tool's purpose |
 | 10 | Status automation | n/a | comment / subtask | n/a | as configured |
 | 11 | Capture context | n/a | one line in the description | n/a | n/a |

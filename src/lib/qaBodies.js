@@ -272,12 +272,32 @@ function accessibilityBlocks(findings) {
 
   const blocks = [];
   groups.forEach((rows, rule) => {
+    const first = rows[0] || {};
+    const evidence = first.evidence || {};
+    const title = clean(first.message || evidence.help || rule, 120) || rule;
+    const metaParts = [textNode('Rule '), code(rule)];
+    const wcag = clean(evidence.wcag, 50);
+    const impact = clean(evidence.impact, 30);
+    if (wcag) metaParts.push(textNode(` \u00b7 WCAG ${wcag}`));
+    if (impact) metaParts.push(textNode(` \u00b7 ${impact}`));
+    blocks.push(heading(3, `${title} (${rows.length})`));
+    blocks.push(para(metaParts));
     const help = rows.map((row) => row && row.evidence && row.evidence.help).find(Boolean);
-    blocks.push(heading(3, `${rule} (${rows.length})`));
     if (help) blocks.push(para([textNode(clean(help, MAX_CONTEXT))]));
-    blocks.push(bullet(rows.map((row) => para([
-      code((row && row.evidence && row.evidence.selector) || (row && row.target) || rule),
-    ]))));
+    const fix = clean(first.fix || evidence.fix, MAX_CONTEXT);
+    if (fix) blocks.push(para([textNode(fix)]));
+    blocks.push(bullet(rows.map((row) => {
+      const itemEvidence = (row && row.evidence) || {};
+      const label = clean(itemEvidence.label, 160);
+      const selector = clean(itemEvidence.selector || (row && row.target) || rule, 200);
+      const reason = clean(itemEvidence.reason, MAX_CONTEXT);
+      const parts = [strong(label || selector)];
+      if (label && selector) {
+        parts.push(textNode(' \u2014 '), code(selector));
+      }
+      if (reason) parts.push(textNode(` \u00b7 ${reason}`));
+      return para(parts);
+    })));
   });
   return blocks.filter(Boolean);
 }

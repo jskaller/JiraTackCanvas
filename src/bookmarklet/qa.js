@@ -21,7 +21,12 @@ import { summariseLinks } from './qaLinks.js';
 import { summariseHygiene } from './qaHygiene.js';
 import { summariseStyleGuide } from './qaStyleGuide.js';
 import { summariseReadability } from './qaReadability.js';
-import { summariseAccessibility } from './qaAccessibility.js';
+import {
+  accessibilityDetail,
+  accessibilityNote,
+  impactLabel,
+  summariseAccessibility,
+} from './qaAccessibility.js';
 import { summariseGrammar } from './qaGrammar.js';
 import { summariseLargeAssets } from './qaLargeAssets.js';
 import { summariseDiff } from './qaDiff.js';
@@ -38,6 +43,7 @@ import {
   unsuppressRule,
 } from './qaDecisions.js';
 import { createTextPreview } from './textPreview.js';
+import { createElementPreview } from './qaElementPreview.js';
 import { createQaSwitch } from './qaSwitch.js';
 import { createSelectionTracker } from './selectionTracker.js';
 import { button as qaButton, chip as qaChip, badge as qaBadge } from './qaUi.js';
@@ -587,7 +593,46 @@ const VIEWS = {
   )),
   'style-guide': plainView(summariseStyleGuide, (finding) => finding.message),
   readability: plainView(summariseReadability, (finding) => `${finding.message} \u2014 ${finding.target}`),
-  accessibility: plainView(summariseAccessibility, (finding) => `${finding.message} \u2014 ${finding.target}`),
+  accessibility: (result) => {
+    const findings = Array.isArray(result && result.findings) ? result.findings : [];
+    return {
+      summary: summariseAccessibility(result),
+      note: accessibilityNote(result),
+      detail: accessibilityDetail(result),
+      rows: findings.map((finding, index) => {
+        const evidence = (finding && finding.evidence) || {};
+        const title = finding.message || evidence.help || finding.rule || 'Accessibility issue';
+        const reason = evidence.reason || evidence.fix || finding.fix || '';
+        const fix = evidence.fix || finding.fix || '';
+        const selector = evidence.selector || finding.target || '';
+        const impact = evidence.impact || '';
+        const wcag = evidence.wcag || '';
+        const contextParts = [title, reason, fix && fix !== reason ? fix : '', selector]
+          .filter(Boolean);
+        return {
+          id: `a${index}`,
+          // What the element is, in human words; the selector is secondary.
+          text: evidence.label || title,
+          subtext: reason || fix,
+          selector,
+          status: severityOf(finding),
+          finding,
+          group: title,
+          groupKey: finding.rule,
+          groupRule: finding.rule,
+          groupMeta: [impact ? impactLabel(impact) : '', wcag ? `WCAG ${wcag}` : '']
+            .filter(Boolean)
+            .join(' \u00b7 '),
+          groupChip: impact ? impactLabel(impact) : '',
+          groupChipStatus: severityOf(finding),
+          groupHelpUrl: evidence.helpUrl || '',
+          groupFix: fix,
+          groupBulk: true,
+          context: contextParts.join(' \u00b7 '),
+        };
+      }),
+    };
+  },
   grammar: plainView(summariseGrammar, (finding) => (
     `${finding.message} \u2014 ${finding.snippet || finding.target}`
   )),
@@ -709,11 +754,12 @@ function storeWidth(value) {
   }
 }
 
-function pagePath(url) {
+function pageLabel(url) {
   try {
-    return new URL(url).pathname || '/';
+    const parsed = new URL(url);
+    return `${parsed.host}${parsed.pathname || '/'}`;
   } catch (e) {
-    return '';
+    return String(url || '');
   }
 }
 
@@ -753,6 +799,7 @@ export function createQaLauncher({
   // Its own preview instance: the compose form owns the other one, and a shared
   // show()/hide() pair would let the two previews cancel each other.
   const preview = createTextPreview();
+  const elementPreview = createElementPreview();
 
   let selectionTracker = null;
   function getTracker() {
@@ -775,7 +822,7 @@ export function createQaLauncher({
   panel.style.cssText = `position:fixed;right:0;top:0;bottom:0;z-index:2147483647;width:${readWidth()}px;max-width:100vw;height:100vh;display:none;flex-direction:column;border-left:1px solid var(--jt-border);border-radius:0;background:var(--jt-surface);color:var(--jt-text);color-scheme:light;${FONT}${SHADOW}pointer-events:auto;`;
 
   const head = document.createElement('div');
-  head.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:16px 16px 12px;border-bottom:1px solid var(--jt-surface-hover);font-weight:700;';
+  head.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:16px 12px 8px;border-bottom:1px solid var(--jt-surface-hover);font-weight:700;';
   const viewSwitch = createQaSwitch({
     active: 'qa',
     onSelect: (view) => {
@@ -784,19 +831,13 @@ export function createQaLauncher({
   });
   head.appendChild(viewSwitch.element);
 
-  const widthLabel = document.createElement('span');
-  widthLabel.dataset.qaWidthLabel = 'true';
-  widthLabel.textContent = `${readWidth()} px`;
-  widthLabel.className = 'jt-row-meta';
-  widthLabel.style.margin = '0 var(--jt-space-2) 0 auto';
-  widthLabel.style.fontWeight = '400';
-
   const wide = document.createElement('button');
   wide.type = 'button';
   wide.dataset.qaWide = 'true';
   wide.textContent = 'Wide';
   wide.title = 'Widen for a side-by-side diff';
   wide.className = 'jt-btn';
+  wide.style.marginLeft = 'auto';
   wide.style.marginRight = 'var(--jt-space-2)';
 
   const close = document.createElement('button');
@@ -808,7 +849,6 @@ export function createQaLauncher({
   close.style.minHeight = '24px';
   close.style.padding = '0 4px';
 
-  head.appendChild(widthLabel);
   head.appendChild(wide);
   head.appendChild(close);
 
@@ -816,7 +856,7 @@ export function createQaLauncher({
   // raise, and shown here so the target is never a mystery.
   const containerBar = document.createElement('div');
   containerBar.dataset.qaContainer = 'true';
-  containerBar.style.cssText = 'padding:9px 12px;border-bottom:1px solid var(--jt-surface-hover);background:var(--jt-surface-sunken);font-size:var(--jt-text-sm);color:var(--jt-text-muted);';
+  containerBar.style.cssText = 'padding:6px 12px;border-top:1px solid var(--jt-surface-hover);background:var(--jt-surface-sunken);font-size:var(--jt-text-xs);color:var(--jt-text-muted);max-height:60vh;overflow-y:auto;';
 
   const containerRowEl = document.createElement('div');
   containerRowEl.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;';
@@ -851,7 +891,8 @@ export function createQaLauncher({
   const workspaceBar = document.createElement('div');
   workspaceBar.dataset.qaWorkspace = 'true';
   workspaceBar.hidden = true;
-  workspaceBar.style.cssText = 'display:none;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--jt-surface-hover);background:var(--jt-surface);';
+  workspaceBar.className = 'jt-workspace-bar';
+  workspaceBar.style.cssText = 'display:none;align-items:center;flex-wrap:wrap;gap:6px 8px;padding:8px 12px;border-bottom:1px solid var(--jt-surface-hover);background:var(--jt-surface);';
 
   const backButton = qaButton({ label: '\u2190 All tools', dataset: { qaBack: 'true' } });
 
@@ -890,6 +931,7 @@ export function createQaLauncher({
     activeToolId = null;
     detailState = null;
     if (reviewState) reviewDone();
+    elementPreview.hide();
     rows.forEach((entry) => {
       entry.paintedKey = null;
       paintCurrent(entry);
@@ -1024,7 +1066,6 @@ export function createQaLauncher({
     const changed = panel.dataset.qaWidth !== String(clamped);
     panel.style.width = `${clamped}px`;
     panel.dataset.qaWidth = String(clamped);
-    widthLabel.textContent = `${clamped} px`;
     grip.setAttribute('aria-valuemax', String(maxWidth()));
     grip.setAttribute('aria-valuenow', String(clamped));
     wide.textContent = clamped >= maxWidth() - 1 ? 'Restore' : 'Wide';
@@ -1145,6 +1186,37 @@ export function createQaLauncher({
     // reads as a second heading (D86).
     entry.nameEl.hidden = inWorkspace;
     if (inWorkspace) renderHeadline(entry);
+    mountWorkspaceExtras(entry, inWorkspace);
+  }
+
+  /**
+   * The workspace bar owns the run controls: when and where on the left, Run
+   * beside them, not on a detached row above the headline (D123). In the index
+   * the same nodes sit in the tool's row so Run/Badge stay one control set.
+   */
+  function mountWorkspaceExtras(entry, inWorkspace) {
+    if (!entry || !entry.line || !entry.right) return;
+    if (inWorkspace) {
+      entry.line.hidden = true;
+      if (entry.workspaceMounted === true) return;
+      workspaceBar.appendChild(entry.meta);
+      if (entry.runButton) workspaceBar.appendChild(entry.runButton);
+      if (entry.cancelButton) workspaceBar.appendChild(entry.cancelButton);
+      if (entry.ticketLink) workspaceBar.appendChild(entry.ticketLink);
+      entry.workspaceMounted = true;
+      return;
+    }
+    if (entry.workspaceMounted !== true) {
+      entry.line.hidden = false;
+      return;
+    }
+    entry.headBlock.insertBefore(entry.meta, entry.detailToggle);
+    entry.right.appendChild(entry.ticketLink);
+    entry.right.appendChild(entry.badge);
+    if (entry.runButton) entry.right.appendChild(entry.runButton);
+    if (entry.cancelButton) entry.right.appendChild(entry.cancelButton);
+    entry.workspaceMounted = false;
+    entry.line.hidden = false;
   }
 
   /** A count, not a sentence: the index answers "anything here?". */
@@ -1165,12 +1237,12 @@ export function createQaLauncher({
       entry.meta.title = '';
       return;
     }
-    const path = pagePath(entry.resultUrl);
+    const path = pageLabel(entry.resultUrl);
     const stale = Boolean(entry.resultUrl)
       && normalizeUrl(entry.resultUrl) !== normalizeUrl(window.location.href);
     // When and where. What was read — coverage, dictionary, skipped names —
     // is provenance, so it belongs behind Details (D86), not in the meta line.
-    entry.meta.textContent = `${clockTime(entry.resultAt)} \u00b7 ${path}${stale ? ' \u00b7 another page' : ''}`;
+    entry.meta.textContent = `${clockTime(entry.resultAt)} on ${path || 'this page'}${stale ? ' \u00b7 another page' : ''}`;
     entry.meta.title = stale ? `These results belong to ${entry.resultUrl}` : (entry.resultUrl || '');
     entry.meta.style.color = stale ? 'var(--jt-warning-text)' : 'var(--jt-text-faint)';
     renderHeadline(entry);
@@ -1247,7 +1319,7 @@ export function createQaLauncher({
       footText.textContent = 'Nothing runs until you start it.';
     } else {
       const withFindings = done.filter((entry) => (entry.rows || []).length > 0).length;
-      const parts = [`${done.length} of ${QA_TOOLS.length} run`, `${withFindings} with findings`];
+      const parts = [`${done.length} of ${QA_TOOLS.length} tools run`, `${withFindings} with findings`];
       if (totals.kept > 0) parts.push(`${totals.kept} kept`);
       footText.textContent = parts.join(' \u00b7 ');
     }
@@ -2641,6 +2713,9 @@ export function createQaLauncher({
 
   /** What the finding is in, in full: the page sentence, or the row's context. */
   function rowFullContext(row) {
+    if (typeof row.context === 'string' && row.context.trim()) {
+      return row.context.replace(/\s+/g, ' ').trim();
+    }
     const evidence = (row.finding && row.finding.evidence) || {};
     const sentence = String(evidence.sentence || '').replace(/\s+/g, ' ').trim();
     if (sentence) return sentence;
@@ -2863,7 +2938,12 @@ export function createQaLauncher({
       return;
     }
     const counts = tally((entry.rows || []).map((row) => ({ key: row.key, rule: row.rule })), entry.decisions);
-    const parts = [`${counts.open} open`];
+    const parts = [];
+    // The headline already carries the total; "5 open" beside it is noise
+    // until a decision (or a muted rule) changes the state.
+    if (counts.kept > 0 || counts.stet > 0 || counts.suppressed > 0 || counts.open < entry.rows.length) {
+      parts.push(`${counts.open} open`);
+    }
     if (counts.kept > 0) parts.push(`${counts.kept} to add`);
     if (counts.stet > 0) parts.push(`${counts.stet} left as is`);
     if (counts.suppressed > 0) parts.push(`${counts.suppressed} hidden by rule`);
@@ -2877,7 +2957,10 @@ export function createQaLauncher({
     }
     entry.decisionText.title = entry.saveError ? entry.saveErrorMessage : '';
     if (entry.reviewButton) {
-      entry.reviewButton.textContent = entry.reviewing ? 'Stop' : `Review ${counts.open}`;
+      entry.reviewButton.textContent = entry.reviewing ? 'Stop' : 'Review';
+      entry.reviewButton.title = entry.reviewing
+        ? 'Stop reviewing'
+        : `Review ${counts.open} open ${counts.open === 1 ? 'finding' : 'findings'} one at a time`;
       entry.reviewButton.hidden = entry.rows.length === 0 || (!entry.reviewing && counts.open === 0);
     }
     renderMuted(entry);
@@ -3082,6 +3165,56 @@ export function createQaLauncher({
     renderDetailBar();
   }
 
+  /**
+   * The rule-level counterpart of "Add to ticket": one CSS token fix can
+   * affect several nodes, so a group action keeps every open row in the rule.
+   * When the rule is already kept, the same control takes them back off.
+   */
+  function decideGroup(entry, groupRows) {
+    const list = (Array.isArray(groupRows) ? groupRows : []).filter(Boolean);
+    if (list.length === 0) return;
+    const open = list.filter((row) => kindOf(entry, row) === DECISION.OPEN);
+    const kept = list.filter((row) => kindOf(entry, row) === DECISION.KEPT);
+    const targetRows = open.length > 0 ? open : kept;
+    if (targetRows.length === 0) return;
+    const next = open.length > 0 ? DECISION.KEPT : DECISION.OPEN;
+    let state = entry.decisions;
+    targetRows.forEach((row) => {
+      state = setDecision(state, row.key, next, { by: entry.accountId || null });
+    });
+    entry.decisions = state;
+    scheduleSave(entry);
+    renderChips(entry);
+    renderRows(entry);
+    renderDecisionLine(entry);
+    renderDetailBar();
+    if (entry.previewOn) showPreview(entry);
+  }
+
+  /** Locate an accessibility finding's element on the page, always on click. */
+  function locateAccessibilityRow(entry, row) {
+    const evidence = (row && row.finding && row.finding.evidence) || {};
+    const selector = String(
+      (row && row.selector) || evidence.selector || (row && row.finding && row.finding.target) || '',
+    ).trim();
+    if (!selector) {
+      setPreviewNote(entry, 'This finding has no selector to locate.');
+      return false;
+    }
+    let result = null;
+    try {
+      result = elementPreview.highlight(selector, { scroll: true, text: String(row.text || '') });
+    } catch (e) {
+      result = null;
+    }
+    if (!result || result.matched === 0) {
+      setPreviewNote(entry, 'Could not locate this element on the page.');
+      return false;
+    }
+    setPreviewNote(entry, result.shown === 0 ? 'The element is on the page but not visible.' : '');
+    return true;
+  }
+
   // --- on-page preview -----------------------------------------------------
   /**
    * Rows the page may show. "Leave as is" is excluded: the reviewer has just
@@ -3106,6 +3239,7 @@ export function createQaLauncher({
     entry.previewOn = false;
     if (reviewState && reviewState.entry === entry) reviewDone();
     preview.hideMarks();
+    elementPreview.hide();
     if (entry.previewToggle) {
       entry.previewToggle.setAttribute('aria-pressed', 'false');
       entry.previewToggle.textContent = 'View on page';
@@ -3282,6 +3416,10 @@ export function createQaLauncher({
     const decision = immediate
       ? (onTicket ? DECISION.KEPT : DECISION.OPEN)
       : kindOf(entry, row);
+    const baseName = shortLabel(String(row.text || (row.finding && row.finding.message) || 'finding'));
+    const rowName = row.selector
+      ? `${baseName} (${shortLabel(String(row.selector))})`
+      : baseName;
     const rowEl = document.createElement('div');
     rowEl.className = 'jt-finding-row';
     rowEl.style.borderLeftColor = decision === 'kept'
@@ -3349,6 +3487,14 @@ export function createQaLauncher({
       sub.title = rowFullContext(row) || row.subtext;
       text.appendChild(sub);
     }
+    if (typeof row.selector === 'string' && row.selector) {
+      const selector = document.createElement('div');
+      selector.className = 'jt-row-selector';
+      selector.dataset.qaSelector = 'true';
+      selector.textContent = row.selector;
+      selector.title = `Selector: ${row.selector}`;
+      text.appendChild(selector);
+    }
     rowEl.appendChild(text);
 
     const tools = document.createElement('span');
@@ -3379,6 +3525,7 @@ export function createQaLauncher({
           onClick: () => toggleFindingRow(entry, row),
         });
         toggle.setAttribute('aria-pressed', onTicket ? 'true' : 'false');
+        toggle.setAttribute('aria-label', `${toggle.textContent}: ${rowName}`);
         toggle.classList.add('jt-finding-action', 'jt-finding-action--primary');
         if (onTicket) toggle.classList.add('jt-row-btn--on');
         tools.appendChild(toggle);
@@ -3393,6 +3540,7 @@ export function createQaLauncher({
           onClick: () => openRowMenu(entry, row, rowEl),
         });
         more.setAttribute('aria-haspopup', 'true');
+        more.setAttribute('aria-label', `Not a problem: ${rowName}`);
         more.classList.add('jt-finding-action');
         tools.appendChild(more);
       }
@@ -3404,6 +3552,7 @@ export function createQaLauncher({
         onClick: () => decide(entry, row, DECISION.KEPT),
       });
       keep.setAttribute('aria-pressed', decision === 'kept' ? 'true' : 'false');
+      keep.setAttribute('aria-label', `Add to ticket: ${rowName}`);
       keep.classList.add('jt-finding-action', 'jt-finding-action--primary');
       if (decision === 'kept') keep.classList.add('jt-row-btn--on');
       tools.appendChild(keep);
@@ -3416,6 +3565,7 @@ export function createQaLauncher({
         onClick: () => decide(entry, row, DECISION.STET),
       });
       stet.setAttribute('aria-pressed', decision === 'stet' ? 'true' : 'false');
+      stet.setAttribute('aria-label', `Leave as is: ${rowName}`);
       stet.classList.add('jt-finding-action');
       if (decision === 'stet') stet.classList.add('jt-row-btn--on');
       tools.appendChild(stet);
@@ -3429,6 +3579,7 @@ export function createQaLauncher({
         dataset: { qaRaise: entry.tool.id },
         onClick: () => onRaise({ tool: entry.tool, finding: row.finding }),
       });
+      raise.setAttribute('aria-label', `Create ticket: ${rowName}`);
       raise.classList.add('jt-finding-action');
       tools.appendChild(raise);
     }
@@ -3450,6 +3601,12 @@ export function createQaLauncher({
       // A batch row has no review queue, but it still has a full version:
       // the detail bar holds the sentence and the decisions (D86).
       selectRow(entry, row);
+      if (entry.tool.id === 'accessibility') {
+        // Find me where I am: an accessibility finding is an element, so a
+        // click always outlines and scrolls to it regardless of a preview toggle.
+        locateAccessibilityRow(entry, row);
+        return;
+      }
       if (!entry.previewOn) return;
       // Every difference is already drawn; a click locates this one.
       const spec = PREVIEWS[entry.tool.id](row);
@@ -3457,6 +3614,90 @@ export function createQaLauncher({
     });
 
     return rowEl;
+  }
+
+  function renderGroupHeading(entry, row, groupRows) {
+    // Copy diff uses bare section headings; a richer grouped tool (accessibility)
+    // supplies severity/meta/fix/help and a rule-level action.
+    if (!(row.groupChip || row.groupMeta || row.groupFix || row.groupHelpUrl || row.groupBulk)) {
+      const heading = document.createElement('div');
+      heading.dataset.qaGroup = row.group;
+      heading.textContent = row.group;
+      heading.title = row.group;
+      heading.style.cssText = 'margin:6px 0 2px;font-size:var(--jt-text-xs);font-weight:700;color:var(--jt-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      return heading;
+    }
+    const heading = document.createElement('div');
+    heading.className = 'jt-rule-head';
+    heading.dataset.qaGroup = row.group;
+    if (row.groupRule) heading.dataset.qaRule = row.groupRule;
+    heading.title = row.group;
+
+    const top = document.createElement('div');
+    top.className = 'jt-rule-top';
+    const title = document.createElement('span');
+    title.className = 'jt-rule-title';
+    title.textContent = row.group;
+    title.title = row.group;
+    top.appendChild(title);
+
+    if (row.groupChip) {
+      const chip = document.createElement('span');
+      chip.className = `jt-rule-chip jt-rule-chip--${row.groupChipStatus || 'warning'}`;
+      chip.textContent = row.groupChip;
+      top.appendChild(chip);
+    }
+
+    if (row.groupBulk && canKeep()) {
+      const open = groupRows.filter((item) => kindOf(entry, item) === DECISION.OPEN).length;
+      const kept = groupRows.filter((item) => kindOf(entry, item) === DECISION.KEPT).length;
+      if (open > 0 || kept > 0) {
+        const label = open > 0 ? `Add ${open} to ticket` : `On ticket \u2713 (${kept})`;
+        const action = qaButton({
+          label,
+          title: open > 0
+            ? `Add ${open} ${open === 1 ? 'element' : 'elements'} from this rule to the ticket`
+            : 'Remove this rule\u2019s findings from the ticket',
+          dataset: { qaGroupKeep: row.groupKey || row.group },
+          onClick: () => decideGroup(entry, groupRows),
+        });
+        action.classList.add('jt-rule-action');
+        if (open === 0) action.classList.add('jt-rule-action--on');
+        action.setAttribute('aria-label', `${label}: ${row.group}`);
+        top.appendChild(action);
+      }
+    }
+    heading.appendChild(top);
+
+    const meta = document.createElement('div');
+    meta.className = 'jt-rule-meta';
+    const count = groupRows.length;
+    const metaText = [`${count} ${count === 1 ? 'element' : 'elements'}`, row.groupMeta]
+      .filter(Boolean)
+      .join(' \u00b7 ');
+    const metaSpan = document.createElement('span');
+    metaSpan.textContent = metaText;
+    meta.appendChild(metaSpan);
+    const helpUrl = /^https?:\/\//i.test(String(row.groupHelpUrl || '')) ? row.groupHelpUrl : '';
+    if (helpUrl) {
+      const link = document.createElement('a');
+      link.className = 'jt-rule-link';
+      link.href = helpUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Learn more';
+      link.setAttribute('aria-label', `Learn more about ${row.group}`);
+      meta.appendChild(link);
+    }
+    heading.appendChild(meta);
+
+    if (row.groupFix) {
+      const fix = document.createElement('div');
+      fix.className = 'jt-rule-fix';
+      fix.textContent = row.groupFix;
+      heading.appendChild(fix);
+    }
+    return heading;
   }
 
   function renderRows(entry) {
@@ -3485,20 +3726,25 @@ export function createQaLauncher({
     const shown = visible.slice(0, MAX_ROWS);
     // A single-section document would only repeat its own opening line above
     // every row, so headings appear only when there is more than one section.
+    // A tool that supplies groupKey owns its groups and always shows them.
     const groupCount = new Set(shown.map((row) => row.group).filter(Boolean)).size;
+    const groupedRows = new Map();
+    visible.forEach((row) => {
+      const groupId = row.groupKey || row.group;
+      if (!groupId) return;
+      if (!groupedRows.has(groupId)) groupedRows.set(groupId, []);
+      groupedRows.get(groupId).push(row);
+    });
     let lastGroup = null;
     shown.forEach((row) => {
       row.markIndex = row.number || 1;
-      // A tool may group its rows (copy diff groups by document section). The
-      // heading is generic so a second grouped tool needs no renderer change.
-      if (groupCount > 1 && row.group && row.group !== lastGroup) {
-        const heading = document.createElement('div');
-        heading.dataset.qaGroup = row.group;
-        heading.textContent = row.group;
-        heading.title = row.group;
-        heading.style.cssText = 'margin:6px 0 2px;font-size:var(--jt-text-xs);font-weight:700;color:var(--jt-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-        entry.rowsEl.appendChild(heading);
-        lastGroup = row.group;
+      // A tool may group its rows (copy diff groups by document section, the
+      // accessibility tool by axe rule). The heading is generic so another
+      // grouped tool needs no renderer change.
+      const groupId = row.groupKey || row.group;
+      if (row.group && (row.groupKey || groupCount > 1) && groupId !== lastGroup) {
+        entry.rowsEl.appendChild(renderGroupHeading(entry, row, groupedRows.get(groupId) || [row]));
+        lastGroup = groupId;
       }
       const rowEl = rowElement(entry, row);
       entry.rowsEl.appendChild(rowEl);
@@ -3963,8 +4209,9 @@ export function createQaLauncher({
       const reviewButton = document.createElement('button');
       reviewButton.type = 'button';
       reviewButton.dataset.qaReview = tool.id;
+      reviewButton.className = 'jt-chip';
       reviewButton.hidden = true;
-      reviewButton.style.cssText = 'padding:1px 7px;border:1px solid var(--jt-primary);border-radius:10px;background:var(--jt-surface);color:var(--jt-primary);font:inherit;font-size:var(--jt-text-xs);font-weight:600;cursor:pointer;';
+      reviewButton.style.cssText = 'padding:1px 7px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
       reviewButton.addEventListener('click', (event) => {
         event.stopPropagation();
         if (entry.reviewing) stopReview(entry);
@@ -4063,6 +4310,9 @@ export function createQaLauncher({
       const entry = {
         tool,
         row,
+        line,
+        right,
+        workspaceMounted: false,
         nameEl: name,
         state,
         badge,
@@ -4170,11 +4420,13 @@ export function createQaLauncher({
     });
 
   panel.appendChild(head);
-  panel.appendChild(containerBar);
   panel.appendChild(workspaceBar);
   panel.appendChild(list);
   panel.appendChild(raiseBar);
   panel.appendChild(reviewBar);
+  // Where tickets go belongs with the raise action at the foot, not above the
+  // run's findings. The sheet still opens from the spelling click that needs it.
+  panel.appendChild(containerBar);
   panel.appendChild(foot);
   panel.appendChild(grip);
   host.appendChild(panel);
@@ -4318,6 +4570,7 @@ export function createQaLauncher({
         if (entry.input && typeof entry.input.destroy === 'function') entry.input.destroy();
       });
       preview.hide();
+      elementPreview.hide();
       if (selectionTracker) selectionTracker.destroy();
       window.removeEventListener('resize', onResize);
       panel.remove();

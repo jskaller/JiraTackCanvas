@@ -614,20 +614,32 @@ async function main() {
           qaShell.names.slice(0, 3).join(', '),
         );
 
-        // D85 regression: `Wide` and the width label both claimed a left auto
-        // margin after the token conversion, so the free space split in two and
-        // the header showed a hole between them.
+        // Header: the pixel readout was internal debug residue; the switch and
+        // the window controls share one compact row.
         const qaHeadGap = JSON.parse(await page.evaluate(`(() => {
-          const label = document.querySelector('#jiratack-qa-panel [data-qa-width-label]');
-          const wide = document.querySelector('#jiratack-qa-panel [data-qa-wide]');
-          if (!label || !wide) return JSON.stringify({ ok: false });
-          const a = label.getBoundingClientRect();
-          const b = wide.getBoundingClientRect();
-          return JSON.stringify({ ok: true, gap: Math.round(b.left - a.right) });
+          const panel = document.getElementById('jiratack-qa-panel');
+          const label = panel ? panel.querySelector('[data-qa-width-label]') : null;
+          const wide = panel ? panel.querySelector('[data-qa-wide]') : null;
+          const close = panel ? panel.querySelector('button[aria-label="Close QA tools"]') : null;
+          const switcher = panel ? panel.querySelector('[data-qa-switch]') : null;
+          if (!wide || !close) return JSON.stringify({ ok: false });
+          const a = wide.getBoundingClientRect();
+          const b = close.getBoundingClientRect();
+          const s = switcher ? switcher.getBoundingClientRect() : null;
+          return JSON.stringify({
+            ok: true,
+            widthLabel: Boolean(label),
+            gap: Math.round(b.left - a.right),
+            gapLeft: s ? Math.round(a.left - s.right) : null,
+          });
         })()`));
         record(
-          'qa: the header controls sit together',
-          qaHeadGap.ok === true && qaHeadGap.gap >= 0 && qaHeadGap.gap <= 24,
+          'qa: the header drops the pixel readout and keeps its controls together',
+          qaHeadGap.ok === true
+            && qaHeadGap.widthLabel === false
+            && qaHeadGap.gap >= 0
+            && qaHeadGap.gap <= 24
+            && qaHeadGap.gapLeft > 0,
           JSON.stringify(qaHeadGap),
         );
 
@@ -1238,23 +1250,162 @@ async function main() {
           String(qaRead),
         );
 
-        const qaAxe = await page.evaluate(`(async () => {
+        const qaAxe = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          // Two deterministic WCAG failures exercise the real axe payload, the
+          // grouping/evidence UI, the per-rule bulk action and locate-on-click.
+          const fixture = document.createElement('div');
+          fixture.id = 'a11y-fixture';
+          const low = document.createElement('p');
+          low.id = 'a11y-low';
+          low.textContent = 'Low contrast sample';
+          low.style.cssText = 'color:#aaaaaa;background:#ffffff;font-size:12px;padding:4px;';
+          const low2 = document.createElement('span');
+          low2.id = 'a11y-low-2';
+          low2.textContent = 'Second low contrast sample';
+          low2.style.cssText = 'display:inline-block;color:#aaaaaa;background:#ffffff;font-size:12px;padding:4px;';
+          const link = document.createElement('a');
+          link.id = 'a11y-link';
+          link.href = '#a11y-link';
+          link.setAttribute('aria-label', 'Go');
+          link.textContent = 'Explore Education';
+          fixture.appendChild(low);
+          fixture.appendChild(low2);
+          fixture.appendChild(link);
+          document.body.appendChild(fixture);
+
           const button = document.querySelector('[data-qa-run="accessibility"]');
-          if (!button) return 'no-button';
+          if (!button) return JSON.stringify({ ok: false, reason: 'no-button' });
           button.click();
           const started = Date.now();
+          let timedOut = true;
           while (Date.now() - started < 20000) {
             const state = document.querySelector('[data-qa-state="accessibility"]');
             const text = state ? state.textContent : '';
-            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) return text;
-            await new Promise((r) => window.setTimeout(r, 100));
+            if (text && text !== 'Not run' && text.indexOf('Running') !== 0) {
+              timedOut = false;
+              break;
+            }
+            await wait(100);
           }
-          return 'timeout';
-        })()`);
+          if (timedOut) return JSON.stringify({ ok: false, reason: 'timeout' });
+
+          const panel = document.getElementById('jiratack-qa-panel');
+          const state = document.querySelector('[data-qa-state="accessibility"]');
+          const rows = Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-status]'));
+          const groups = Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-group]'));
+          const selectorOfRow = (row) => {
+            const node = row ? row.querySelector('[data-qa-selector]') : null;
+            return node ? node.textContent : '';
+          };
+          const linkRow = rows.find((row) => /a11y-link/.test(selectorOfRow(row))) || null;
+          const contrastRow = rows.find((row) => /a11y-low/.test(selectorOfRow(row))) || null;
+          const keep = contrastRow ? contrastRow.querySelector('[data-qa-keep]') : null;
+          const groupAction = document.querySelector('[data-qa-rows="accessibility"] [data-qa-group-keep]');
+          const detailToggle = document.querySelector('[data-qa-detail-toggle="accessibility"]');
+          const detailBody = document.querySelector('[data-qa-detail-body="accessibility"]');
+          if (detailToggle && detailBody && detailBody.hidden) detailToggle.click();
+          await wait(60);
+
+          let groupActionChanged = false;
+          if (groupAction) {
+            const before = document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-decision="kept"]').length;
+            groupAction.click();
+            await wait(120);
+            const after = document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-decision="kept"]').length;
+            groupActionChanged = after > before;
+            const restore = document.querySelector('[data-qa-rows="accessibility"] [data-qa-group-keep]');
+            if (restore) {
+              restore.click();
+              await wait(120);
+            }
+          }
+
+          const freshRows = Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-status]'));
+          const freshContrastRow = freshRows.find((row) => /a11y-low/.test(selectorOfRow(row))) || null;
+          if (freshContrastRow) {
+            freshContrastRow.click();
+            await wait(150);
+          }
+          const layer = document.querySelector('.jiratack-qa-element-layer');
+          const boxes = document.querySelectorAll('.jiratack-qa-element-box');
+          const panelDisplay = panel ? getComputedStyle(panel).display : null;
+          const out = {
+            ok: true,
+            headline: state ? state.textContent : '',
+            rowCount: rows.length,
+            groupCount: groups.length,
+            groupTexts: groups.map((node) => node.textContent),
+            linkLabel: linkRow ? linkRow.textContent : '',
+            linkSelector: selectorOfRow(linkRow),
+            contrastText: contrastRow ? contrastRow.textContent : '',
+            keepLabel: keep ? keep.getAttribute('aria-label') : '',
+            keepText: keep ? keep.textContent : '',
+            groupActionText: groupAction ? groupAction.textContent : '',
+            groupActionLabel: groupAction ? groupAction.getAttribute('aria-label') : '',
+            groupActionChanged,
+            detailText: detailBody ? detailBody.textContent : '',
+            locateLayer: Boolean(layer),
+            locateBoxes: boxes.length,
+            panelDisplay,
+            dockTargets: rows
+              .map((row) => selectorOfRow(row))
+              .filter((selector) => /jiratack-qa-panel|jiratack-overlay/.test(selector)),
+            headingLabels: Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-keep]'))
+              .map((node) => node.getAttribute('aria-label')),
+          };
+          fixture.remove();
+          return JSON.stringify(out);
+        })()`));
         record(
           'qa: the accessibility scan runs through the isolated world',
-          qaAxe !== 'no-button' && qaAxe !== 'timeout',
-          String(qaAxe),
+          qaAxe.ok === true
+            && /^\d+ elements? across \d+ rules?$/.test(String(qaAxe.headline)),
+          JSON.stringify({ headline: qaAxe.headline, rowCount: qaAxe.rowCount, reason: qaAxe.reason }),
+        );
+        record(
+          'qa: accessibility groups by rule with plain-language evidence and a bulk action',
+          qaAxe.ok === true
+            && qaAxe.rowCount >= 3
+            && qaAxe.groupCount >= 2
+            && /Text contrast too low/.test(String(qaAxe.groupTexts.join(' ')))
+            && /Explore Education/.test(String(qaAxe.linkLabel))
+            && /a11y-link/.test(String(qaAxe.linkSelector))
+            && /Low contrast/.test(String(qaAxe.contrastText))
+            && /a11y-low/.test(String(qaAxe.contrastText))
+            && /axe-core/.test(String(qaAxe.detailText))
+            && /rules run/.test(String(qaAxe.detailText))
+            && /^Add \d+ to ticket$/.test(String(qaAxe.groupActionText))
+            && qaAxe.groupActionChanged === true
+            && qaAxe.keepText === 'Add to ticket'
+            && /Low contrast/.test(String(qaAxe.keepLabel))
+            && /a11y-low/.test(String(qaAxe.keepLabel)),
+          JSON.stringify({
+            groupTexts: qaAxe.groupTexts,
+            linkLabel: qaAxe.linkLabel,
+            contrastText: qaAxe.contrastText,
+            keepLabel: qaAxe.keepLabel,
+            groupActionText: qaAxe.groupActionText,
+            detailText: qaAxe.detailText,
+            groupActionChanged: qaAxe.groupActionChanged,
+          }),
+        );
+        record(
+          'qa: clicking an accessibility row locates its element and keeps the dock open',
+          qaAxe.ok === true
+            && qaAxe.locateLayer === true
+            && qaAxe.locateBoxes > 0
+            && qaAxe.panelDisplay !== 'none',
+          JSON.stringify({
+            locateLayer: qaAxe.locateLayer,
+            locateBoxes: qaAxe.locateBoxes,
+            panelDisplay: qaAxe.panelDisplay,
+          }),
+        );
+        record(
+          'qa: the accessibility scan does not report the QA dock itself',
+          qaAxe.ok === true && Array.isArray(qaAxe.dockTargets) && qaAxe.dockTargets.length === 0,
+          JSON.stringify(qaAxe.dockTargets),
         );
 
         const qaGrammar = await page.evaluate(`(async () => {
@@ -3099,6 +3250,8 @@ async function main() {
             detailHidden: detail ? detail.hidden : null,
             toggleHidden: toggle ? toggle.hidden : null,
             meta: meta ? meta.textContent : '',
+            metaInBar: Boolean(meta && meta.closest('[data-qa-workspace]')),
+            runInBar: Boolean(document.querySelector('[data-qa-workspace] [data-qa-run="spelling"]')),
             rowsHeight: rows ? Math.round(rows.getBoundingClientRect().height) : 0,
             maxHeight: rows ? getComputedStyle(rows).maxHeight : '',
             // "Fills the panel" is about taking the leftover height, so the
@@ -3123,7 +3276,9 @@ async function main() {
             && /blocks/.test(String(qaHierarchy.detail))
             && qaHierarchy.detailHidden === true
             && qaHierarchy.toggleHidden === false
-            && /^\d{2}:\d{2} · \//.test(String(qaHierarchy.meta))
+            && /^\d{2}:\d{2} on /.test(String(qaHierarchy.meta))
+            && qaHierarchy.metaInBar === true
+            && qaHierarchy.runInBar === true
             && !/blocks|words/.test(String(qaHierarchy.meta)),
           JSON.stringify(qaHierarchy),
         );
