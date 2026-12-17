@@ -13,13 +13,13 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.305.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-17T12:46Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.306.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-17T13:34Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `d72e0a2da52c` | served `ETag`, `src/lib/version.js` |
-| SDK hash (tree) | `d72e0a2da52c` | `src/lib/version.js` |
-| Extension manifest version | **5.305.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
-| Bookmarklet bundle (tree) | 620,105 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
+| SDK hash (deployed) | `4dfe4e03ab3e` | served `ETag`, `src/lib/version.js` |
+| SDK hash (tree) | `4dfe4e03ab3e` | `src/lib/version.js` |
+| Extension manifest version | **5.306.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Bookmarklet bundle (tree) | 620,381 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
 | Scopes (deployed) | `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user` | `forge version details` |
@@ -28,7 +28,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-17.** Development runs the current tree as app **5.305.0**, SDK `d72e0a2da52c`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-17.** Development runs the current tree as app **5.306.0**, SDK `4dfe4e03ab3e`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -226,6 +226,7 @@
 | Scoped review of the 5.285.0-5.302.0 remediation diff: lock leases ({ token, expiresAt }) with expired/non-lease takeover and store-error INTERNAL; enrollment stores the server jiraBaseUrl only; probe token cleared on close; generateUserToken payload restored; dashboard connect targets the Jira origin; computePermittedProjects pages to 2,000 and fails closed; dictionary read/write failures INTERNAL; preview/cache/store locking and busy-vs-failed codes; pairing and canvas-create lock fixes; QA URL ceiling; 10 MiB enforced server-side; description marks/capture regex; form re-record/scroll fixes. Docs sweep. SDK 015bdcc7123f; manifests move to 5.303.0. | working tree (uncommitted) | **Deployed** 2026-12-16 as 5.303.0 |
 | QA tools pass 1 (D115/D116): accessibility findings lead with axe evidence grouped by rule (plain-language title/fix, element label, contrast ratio and colours, WCAG reference, impact chip, Learn more, per-rule bulk Add N to ticket, per-node decisions and stable keys, click-to-locate element outline/scroll, manual-review and truncation details, richer ticket body, QA dock self-audit), and the QA dock header/workspace bar/footer chrome is consolidated (width readout removed, Rerun and meta with title, container target in footer, quieter Review/decision wording, distinct row action names, darker faint text token). SDK 18b39f8ad891; manifests move to 5.304.0. | working tree (uncommitted) | **Deployed** 2026-12-16 as 5.304.0 |
 | QA UI pass 2 (D117): accessibility findings put evidence first (muted one-line manual-review coverage note, Details manual-review count, wrapped reason/selector without native title tooltips), add visible-text vs accessible-name evidence for label-in-name and plain missing-name labels, de-duplicate rule header severity/counts and style the impact marker as text not a pill, add a visible Locate control and auto-Peek with temporary restore, add a More below scroll cue, raise row targets to 28 px and ensure unique row accessible names. SDK d72e0a2da52c; manifests move to 5.305.0. | working tree (uncommitted) | **Deployed** 2026-12-17 as 5.305.0 |
+| QA UI fix (D117): Hide Sidebar replaces Peek; hiding releases the reserved page width and fixed-widget shift (panel width 0 for layout) and Show Sidebar restores the workspace and layout. SDK 4dfe4e03ab3e; manifests move to 5.306.0. | working tree (uncommitted) | **Deployed** 2026-12-17 as 5.306.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
