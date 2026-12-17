@@ -292,11 +292,11 @@ them apart would have meant two front ends over one engine.
   do not dump raw axe JSON. The worker sends the rule facts, element markup, failure
   summaries, trimmed check data (contrast ratio, colours, text size), WCAG tags, help URLs
   and `incomplete` counts; CONTRACTS owns the `axe-result` wire shape (D115).
-- **Findings:** each rule is one group box with an informational header strip inside the
-  top and one outlined issue card per affected element below it (D119). The header states the
-  plain-language title with element count, impact marker, aggregated shared evidence (e.g.
-  contrast ratios and required ratio), WCAG reference and *Learn more* link; it carries no
-  action. Each issue card leads with a human element label, then the reason (with colour
+- **Findings:** each rule is one severity-tinted group box — light wash header strip on top,
+  fainter tinted interior, darker severity-coloured outer border — with one outlined white
+  issue card per affected element below it (D119/D120). The header states the plain-language
+  title with element count, impact marker, aggregated shared evidence (e.g. contrast ratios
+  and required ratio), WCAG reference and *Learn more* link; it carries no action. Each issue card leads with a human element label, then the reason (with colour
   swatches beside contrast hex codes) and a single muted truncated monospaced selector, with
   *Locate on Page*, *Add to ticket* (or *Remove from ticket*) and *Leave as is* actions. The
   full selector stays in the detail bar, accessible name and ticket. Per-node decisions remain
@@ -311,8 +311,10 @@ them apart would have meant two front ends over one engine.
 - **Borrow Sa11y's register for the fix copy** — plain words, who is affected, what to
   change — rather than axe's developer-facing phrasing. `qaAccessibility.js` owns the
   rule-title/fix map, with axe `help` and failure summary as fallback.
-- **Evidence stays readable (D117/D119).** Reasons wrap in full and colour values carry
-  swatches; no native `title` tooltips on accessibility rows or rule headers. The selector is
+- **Evidence stays readable (D117/D119/D120).** Reasons wrap in full and colour values carry
+  swatches; no native `title` tooltips on accessibility rows or rule headers. Error and
+  warning groups use distinct red/amber wash, tint and border tokens so the header, cards and
+  box separate visually while the severity text states the exact level. The selector is
   one truncated muted line in the issue card, with the full selector in the detail bar,
   accessible name and ticket. Name-required rules with no usable name say so in plain words
   rather than using the selector as the label, and `label-content-name-mismatch` shows

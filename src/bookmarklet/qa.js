@@ -3799,7 +3799,7 @@ export function createQaLauncher({
         const groupRows = groupedRows.get(groupId) || [row];
         if (row.groupKey) {
           const box = document.createElement('div');
-          box.className = 'jt-rule-group';
+          box.className = `jt-rule-group jt-rule-group--${row.groupChipStatus === 'error' ? 'error' : 'warning'}`;
           box.dataset.qaRuleGroup = row.groupKey;
           box.appendChild(renderGroupHeading(entry, row, groupRows));
           currentIssues = document.createElement('div');

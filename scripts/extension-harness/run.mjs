@@ -1396,6 +1396,23 @@ async function main() {
           const cardStyle = contrastCards[0] ? getComputedStyle(contrastCards[0]) : null;
           const contrastFactNode = contrastHead ? contrastHead.querySelector('[data-qa-rule-fact]') : null;
           const contrastTitleNode = contrastHead ? contrastHead.querySelector('.jt-rule-title') : null;
+          const rgbSum = (value) => {
+            const parts = String(value || '').match(/\\d+/g);
+            return parts ? parts.slice(0, 3).reduce((total, part) => total + Number(part), 0) : 0;
+          };
+          const warningProbe = document.createElement('div');
+          warningProbe.className = 'jt-rule-group jt-rule-group--warning';
+          warningProbe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;';
+          const warningHead = document.createElement('div');
+          warningHead.className = 'jt-rule-head';
+          warningProbe.appendChild(warningHead);
+          panel.appendChild(warningProbe);
+          const warningProbeStyle = getComputedStyle(warningProbe);
+          const warningHeadStyle = getComputedStyle(warningHead);
+          const warningTint = warningProbeStyle.backgroundColor;
+          const warningWash = warningHeadStyle.backgroundColor;
+          const warningBorder = warningProbeStyle.borderTopColor;
+          warningProbe.remove();
           const out = {
             ok: true,
             headline: state ? state.textContent : '',
@@ -1450,6 +1467,20 @@ async function main() {
               return cs.whiteSpace === 'nowrap' && cs.overflow === 'hidden' && cs.textOverflow === 'ellipsis';
             }),
             detailSelector,
+            errorModifier: contrastGroup ? contrastGroup.className.includes('jt-rule-group--error') : false,
+            headerBg: headStyle ? headStyle.backgroundColor : '',
+            interiorBg: groupStyle ? groupStyle.backgroundColor : '',
+            cardBg: cardStyle ? cardStyle.backgroundColor : '',
+            outerBorderColor: groupStyle ? groupStyle.borderTopColor : '',
+            cardBorderColor: cardStyle ? cardStyle.borderTopColor : '',
+            outerDarkerThanCard: Boolean(
+              groupStyle
+              && cardStyle
+              && rgbSum(groupStyle.borderTopColor) < rgbSum(cardStyle.borderTopColor)
+            ),
+            warningTint,
+            warningWash,
+            warningBorder,
             detailText: detailBody ? detailBody.textContent : '',
             locateLayer: Boolean(layer),
             locateBoxes: boxes.length,
@@ -1508,6 +1539,18 @@ async function main() {
             && qaAxe.swatchCount >= 6
             && qaAxe.selectorTruncated === true
             && /a11y-low/.test(String(qaAxe.detailSelector))
+            && qaAxe.errorModifier === true
+            && qaAxe.headerBg && qaAxe.interiorBg && qaAxe.cardBg
+            && qaAxe.headerBg !== qaAxe.interiorBg
+            && qaAxe.interiorBg !== qaAxe.cardBg
+            && qaAxe.headerBg !== qaAxe.cardBg
+            && /^rgb\(255, 255, 255\)$/.test(String(qaAxe.cardBg))
+            && qaAxe.outerBorderColor !== qaAxe.cardBorderColor
+            && qaAxe.outerDarkerThanCard === true
+            && qaAxe.warningTint && qaAxe.warningWash
+            && qaAxe.warningTint !== qaAxe.warningWash
+            && qaAxe.warningWash !== qaAxe.headerBg
+            && qaAxe.warningBorder !== qaAxe.outerBorderColor
             && qaAxe.groupTitleAttrs === 0
             && qaAxe.rowContextTitles === 0
             && qaAxe.keepText === 'Add to ticket'
@@ -1541,6 +1584,16 @@ async function main() {
             swatchCount: qaAxe.swatchCount,
             selectorTruncated: qaAxe.selectorTruncated,
             detailSelector: qaAxe.detailSelector,
+            errorModifier: qaAxe.errorModifier,
+            headerBg: qaAxe.headerBg,
+            interiorBg: qaAxe.interiorBg,
+            cardBg: qaAxe.cardBg,
+            outerBorderColor: qaAxe.outerBorderColor,
+            cardBorderColor: qaAxe.cardBorderColor,
+            outerDarkerThanCard: qaAxe.outerDarkerThanCard,
+            warningTint: qaAxe.warningTint,
+            warningWash: qaAxe.warningWash,
+            warningBorder: qaAxe.warningBorder,
           }),
         );
         record(

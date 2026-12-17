@@ -55,6 +55,8 @@ test('the tokens the tools rely on actually exist', () => {
     '--jt-border', '--jt-surface', '--jt-surface-sunken', '--jt-surface-hover',
     '--jt-primary', '--jt-primary-text', '--jt-primary-wash',
     '--jt-danger-text', '--jt-warning-text', '--jt-success-text',
+    '--jt-danger-wash', '--jt-danger-tint', '--jt-danger-border',
+    '--jt-warning-wash', '--jt-warning-tint', '--jt-warning-border',
     '--jt-text-2xs', '--jt-text-xs', '--jt-text-sm', '--jt-text-md',
   ];
   const missing = required.filter((name) => !css.includes(`${name}:`));

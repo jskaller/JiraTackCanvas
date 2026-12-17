@@ -2925,7 +2925,13 @@ body.jiratack-qa-docked #jiratack-sidebar {
   --jt-primary-wash: #deebff;
   --jt-danger: #c9372c;
   --jt-danger-text: #bf2600;
+  --jt-danger-wash: #ffebe6;
+  --jt-danger-tint: #fff5f2;
+  --jt-danger-border: #d97a70;
   --jt-warning-text: #974f0c;
+  --jt-warning-wash: #fff4d6;
+  --jt-warning-tint: #fffaed;
+  --jt-warning-border: #c99a3d;
   --jt-success-text: #006644;
   --jt-success-wash: #e3fcef;
 
@@ -3216,7 +3222,7 @@ body.jiratack-qa-docked #jiratack-sidebar {
   flex-wrap: wrap;
   gap: 4px 6px;
   padding: 8px 9px;
-  border: 1px solid var(--jt-border);
+  border: 1px solid var(--jt-border-strong);
   border-radius: var(--jt-radius-sm);
   background: var(--jt-surface);
 }
@@ -3225,12 +3231,13 @@ body.jiratack-qa-docked #jiratack-sidebar {
   background: var(--jt-surface-hover);
 }
 
+/* Decision state stays on the buttons; at most a border tint on the card. */
 #jiratack-overlay .jt-rule-issues .jt-finding-row--card[data-qa-decision="kept"] {
-  background: var(--jt-success-wash);
+  border-color: var(--jt-success-text);
 }
 
 #jiratack-overlay .jt-rule-issues .jt-finding-row--card[data-qa-decision="stet"] {
-  background: var(--jt-surface-sunken);
+  border-color: var(--jt-text-subtle);
 }
 
 #jiratack-overlay .jt-rule-issues .jt-finding-row--card .jt-finding-actions {
@@ -3365,9 +3372,21 @@ body.jiratack-qa-docked #jiratack-sidebar {
    top, each affected element an outlined issue card below. */
 #jiratack-overlay .jt-rule-group {
   margin: 10px 0 12px;
-  border: 1px solid var(--jt-border);
+  border: 1px solid var(--jt-rule-border, var(--jt-border-strong));
   border-radius: var(--jt-radius-md);
-  background: var(--jt-surface);
+  background: var(--jt-rule-tint, var(--jt-surface-sunken));
+}
+
+#jiratack-overlay .jt-rule-group--error {
+  --jt-rule-wash: var(--jt-danger-wash);
+  --jt-rule-tint: var(--jt-danger-tint);
+  --jt-rule-border: var(--jt-danger-border);
+}
+
+#jiratack-overlay .jt-rule-group--warning {
+  --jt-rule-wash: var(--jt-warning-wash);
+  --jt-rule-tint: var(--jt-warning-tint);
+  --jt-rule-border: var(--jt-warning-border);
 }
 
 #jiratack-overlay .jt-rule-head {
@@ -3375,9 +3394,9 @@ body.jiratack-qa-docked #jiratack-sidebar {
   top: 0;
   z-index: 2;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--jt-border);
+  border-bottom: 1px solid var(--jt-rule-border, var(--jt-border));
   border-radius: var(--jt-radius-md) var(--jt-radius-md) 0 0;
-  background: var(--jt-surface-sunken);
+  background: var(--jt-rule-wash, var(--jt-surface-sunken));
 }
 
 #jiratack-overlay .jt-rule-issues {

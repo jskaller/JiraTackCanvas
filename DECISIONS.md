@@ -1994,6 +1994,22 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6; `docs/QA-PACK.md` §8; `docs/QA-PACK-WORKING.md`.
 
+### D120 — Accessibility rule boxes and headers are tinted by severity
+
+**Status:** Resolved (2026-12-17)
+
+**Question:** D119 put the header, box and cards in the right tree, but the visual values were still nearly identical: header `#fafbfc` on a white box with `#dfe1e6` card borders, so the zones read as one flat white surface and the relatedness/severity hierarchy was not visible without inspection.
+
+**Resolution:**
+- **Three-step severity value hierarchy.** The group box is tinted by its status: error/serious uses `--jt-danger-wash` (#ffebe6) for the header, `--jt-danger-tint` (#fff5f2) for the box interior, and `--jt-danger-border` (#d97a70) for the outer border; warning/moderate uses `--jt-warning-wash` (#fff4d6), `--jt-warning-tint` (#fffaed), and `--jt-warning-border` (#c99a3d). Issue cards stay white with the stronger neutral `--jt-border-strong` border, so header ≠ interior ≠ card by computed background and the outer border is the darker line in the stack. Contrast of chip, muted, subtle and link text on both header washes and tints was measured ≥4.5:1.
+- **Two status families, not four shades.** The existing error/warning mapping (`critical`/`serious` -> error red, `moderate`/`minor` -> warning amber) drives `jt-rule-group--error` / `--warning`; the text label still states the exact impact, so colour is redundant encoding.
+- **Decision state does not recolour the card background.** Kept uses a green border tint and stet a neutral stronger border; the on-state button remains the primary signal, avoiding green/red washes fighting inside a severity-tinted box.
+- **Harness/verification:** computed-style assertions prove the error box's header, interior and white cards are distinct, the outer border is darker than the card border, and a hidden warning probe has its own distinct header wash/tint/border; token existence is pinned in `qaStyle.test.js`.
+
+**Rejected alternatives:** tinting by the four impact labels (more shades to maintain, and the text label already states exact impact); colouring the whole box red/amber at full strength (would overpower the white cards and the dock); keeping backgrounds flat and relying on shadows (the dock has no shadow system and the hierarchy still blurs in a narrow column).
+
+**Applies to:** `src/bookmarklet/styles.css`, `src/bookmarklet/qa.js`, `src/bookmarklet/qaStyle.test.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6; `docs/QA-PACK.md` §8; `docs/QA-PACK-WORKING.md`.
+
 ## How to update this file
 
 When a decision is resolved:
