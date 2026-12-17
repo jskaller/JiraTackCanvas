@@ -3237,6 +3237,28 @@ async function main() {
             })(),
           };
           outer.remove();
+          // The site's menu drawer lives inside a full-viewport fixed layer.
+          // That layer spans the viewport, so it must never be shifted; only
+          // a right-anchored widget is shifted, or the left drawer slides
+          // off-screen when the sidebar opens or the layout rescans.
+          const menuLayer = document.createElement('div');
+          menuLayer.id = 'me-menu-layer';
+          menuLayer.style.cssText = 'position:fixed;inset:0;z-index:999998;pointer-events:none;';
+          const menuDrawer = document.createElement('div');
+          menuDrawer.id = 'me-menu-drawer';
+          menuDrawer.style.cssText = 'position:absolute;left:0;top:0;bottom:0;width:40%;background:#fff;';
+          menuLayer.appendChild(menuDrawer);
+          document.body.appendChild(menuLayer);
+          window.dispatchEvent(new Event('resize'));
+          await wait(900);
+          const menu = {
+            layerShifted: menuLayer.classList.contains('jiratack-fixed-shift'),
+            drawerShifted: menuDrawer.classList.contains('jiratack-fixed-shift'),
+            drawerLeft: Math.round(menuDrawer.getBoundingClientRect().left),
+            layerWidth: Math.round(menuLayer.getBoundingClientRect().width),
+            viewport: document.documentElement.clientWidth || window.innerWidth,
+          };
+          menuLayer.remove();
           window.removeEventListener('resize', onResize);
           const onScreen = (() => {
             const rect = el.getBoundingClientRect();
@@ -3255,6 +3277,7 @@ async function main() {
             onScreen,
             jumps: jumps.length,
             nested,
+            menu,
           });
         })()`));
         record(
@@ -3274,9 +3297,15 @@ async function main() {
             && qaWidget.fit.onScreen === true
             && qaWidget.finalSamples[0] === true
             && qaWidget.finalSamples.every((value) => value === qaWidget.finalSamples[0])
-            && qaWidget.nested.outer === true
-            && qaWidget.nested.inner === false
+            // A full-viewport fixed wrapper is page chrome and stays put;
+            // the right-anchored widget nested inside it still shifts.
+            && qaWidget.nested.outer === false
+            && qaWidget.nested.inner === true
             && qaWidget.nested.visible === true
+            && qaWidget.menu.layerShifted === false
+            && qaWidget.menu.drawerShifted === false
+            && Math.abs(qaWidget.menu.drawerLeft) <= 1
+            && qaWidget.menu.layerWidth >= qaWidget.menu.viewport - 1
             && qaWidget.jumps === 0
             && qaWidget.nudges >= 2,
           JSON.stringify(qaWidget),

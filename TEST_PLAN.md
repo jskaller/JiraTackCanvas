@@ -1169,6 +1169,7 @@ All of 5.1–5.11 pass. Commit: `feat(s5): canvas dashboard`.
 
 - Default mode is Actual size; the "Fit to sidebar" switch in its own row above the ticket filter switches to Fit page and persists across reopen.
 - Fit on a rigid-header page (Montefiore): assert the "Call us today" button is visible beside the sidebar; assert page scrolls normally; assert no horizontal scrollbar.
+- Open the site's menu drawer with the sidebar open (and through a Hide Sidebar / Show Sidebar cycle, in both Actual size and Fit page): assert the full-viewport menu wrapper never gains `jiratack-fixed-shift` and the left-anchored drawer stays at `left: 0`; a right-anchored fixed widget still shifts and stays on-screen.
 - Pin in Fit mode (selector + absolute), toggle to Actual size: assert pins stay on their targets; screenshot crop stays centered on the pin.
 - Narrow the window until zoom would drop below 0.5: assert automatic fallback to Actual size with a toast.
 - Close in each mode: assert exact original layout (no residual margin, zoom, translate, or style tag; `__jiratackLayoutDebug()` confirms).
