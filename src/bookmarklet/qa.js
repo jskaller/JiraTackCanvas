@@ -902,8 +902,8 @@ export function createQaLauncher({
   workspaceTitle.className = 'jt-workspace-title';
   workspaceTitle.dataset.qaWorkspaceTitle = 'true';
 
-  const peekButton = qaButton({ label: 'Peek', dataset: { qaPeek: 'true' } });
-  peekButton.title = 'Hide the dock to see the page; your findings stay here';
+  const peekButton = qaButton({ label: 'Hide Sidebar', dataset: { qaPeek: 'true' } });
+  peekButton.title = 'Hide the QA sidebar to see the page; your findings stay here';
   peekButton.addEventListener('click', (event) => {
     event.stopPropagation();
     enterPeek();
@@ -936,13 +936,13 @@ export function createQaLauncher({
       ? document.activeElement
       : null;
     panel.style.display = 'none';
-    const active = activeToolId ? rows.get(activeToolId) : null;
+    if (typeof onWidthChange === 'function') onWidthChange();
     const restore = document.createElement('button');
     restore.type = 'button';
     restore.dataset.qaPeekRestore = 'true';
     restore.className = 'jt-btn jt-btn--primary jt-peek-restore';
-    restore.textContent = active ? `Back to ${active.tool.name}` : 'Back to QA tools';
-    restore.title = 'Show the QA dock again';
+    restore.textContent = 'Show Sidebar';
+    restore.title = 'Show the QA sidebar again';
     restore.addEventListener('click', (event) => {
       event.stopPropagation();
       exitPeek();
@@ -961,6 +961,7 @@ export function createQaLauncher({
     peeked = false;
     clearPeekRestore();
     panel.style.display = open ? 'flex' : 'none';
+    if (typeof onWidthChange === 'function') onWidthChange();
     const target = peekReturnFocus;
     peekReturnFocus = null;
     if (target && target.isConnected && typeof target.focus === 'function') {
@@ -4658,6 +4659,7 @@ export function createQaLauncher({
       return true;
     },
     width: () => Number(panel.dataset.qaWidth),
+    isPeeking: () => peeked,
     setIgnored,
     // The site's spelling dictionary, loaded once by the host.
     setDictionary,

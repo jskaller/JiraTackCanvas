@@ -1364,7 +1364,7 @@ async function main() {
             underPeeked = Boolean(panel && getComputedStyle(panel).display === 'none' && underRestore);
             if (underRestore) {
               underRestore.click();
-              await wait(80);
+              await wait(300);
               underRestored = panel ? getComputedStyle(panel).display : null;
             }
           }
@@ -1373,16 +1373,26 @@ async function main() {
           let peekHidden = false;
           let peekRestoreButton = false;
           let peekBackDisplay = null;
+          let peekLabel = '';
+          let peekRestoreLabel = '';
+          let peekMarginBefore = null;
+          let peekMarginWhileHidden = null;
+          let peekMarginRestored = null;
           if (peekButton) {
+            peekLabel = peekButton.textContent;
+            peekMarginBefore = Number.parseFloat(getComputedStyle(document.documentElement).marginRight) || 0;
             peekButton.click();
-            await wait(80);
+            await wait(300);
             peekHidden = panel ? getComputedStyle(panel).display === 'none' : false;
+            peekMarginWhileHidden = Number.parseFloat(getComputedStyle(document.documentElement).marginRight) || 0;
             const restore = document.querySelector('[data-qa-peek-restore]');
             peekRestoreButton = Boolean(restore);
             if (restore) {
+              peekRestoreLabel = restore.textContent;
               restore.click();
-              await wait(80);
+              await wait(300);
               peekBackDisplay = panel ? getComputedStyle(panel).display : null;
+              peekMarginRestored = Number.parseFloat(getComputedStyle(document.documentElement).marginRight) || 0;
             }
           }
 
@@ -1417,6 +1427,11 @@ async function main() {
             peekHidden,
             peekRestoreButton,
             peekBackDisplay,
+            peekLabel,
+            peekRestoreLabel,
+            peekMarginBefore,
+            peekMarginWhileHidden,
+            peekMarginRestored,
             underPeeked,
             underRestored,
             dockTargets: rows
@@ -1485,19 +1500,29 @@ async function main() {
           }),
         );
         record(
-          'qa: Peek hides the dock without losing the workspace and restores it',
+          'qa: Hide Sidebar releases the page width and Show Sidebar restores the workspace',
           qaAxe.ok === true
             && qaAxe.peekHidden === true
             && qaAxe.peekRestoreButton === true
-            && qaAxe.peekBackDisplay === 'flex',
+            && qaAxe.peekBackDisplay === 'flex'
+            && qaAxe.peekLabel === 'Hide Sidebar'
+            && qaAxe.peekRestoreLabel === 'Show Sidebar'
+            && qaAxe.peekMarginBefore > 0
+            && qaAxe.peekMarginWhileHidden < qaAxe.peekMarginBefore
+            && qaAxe.peekMarginRestored === qaAxe.peekMarginBefore,
           JSON.stringify({
             peekHidden: qaAxe.peekHidden,
             peekRestoreButton: qaAxe.peekRestoreButton,
             peekBackDisplay: qaAxe.peekBackDisplay,
+            peekLabel: qaAxe.peekLabel,
+            peekRestoreLabel: qaAxe.peekRestoreLabel,
+            peekMarginBefore: qaAxe.peekMarginBefore,
+            peekMarginWhileHidden: qaAxe.peekMarginWhileHidden,
+            peekMarginRestored: qaAxe.peekMarginRestored,
           }),
         );
         record(
-          'qa: locating an element covered by the dock auto-enters Peek',
+          'qa: locating an element covered by the dock auto-hides the sidebar',
           qaAxe.ok === true && qaAxe.underPeeked === true && qaAxe.underRestored === 'flex',
           JSON.stringify({ underPeeked: qaAxe.underPeeked, underRestored: qaAxe.underRestored }),
         );

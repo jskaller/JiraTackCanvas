@@ -96,11 +96,14 @@ function teardownLayout(options = {}) {
  */
 function effectivePanelWidth() {
   try {
-    if (current && current.qaLauncher
-      && typeof current.qaLauncher.isOpen === 'function'
-      && current.qaLauncher.isOpen()) {
-      const width = Number(current.qaLauncher.width());
-      if (Number.isFinite(width) && width > SIDEBAR_WIDTH_PX) return Math.round(width);
+    if (current && current.qaLauncher) {
+      // Hide Sidebar releases the page completely: the dock stays open in
+      // memory (workspace and run preserved) but reserves no width.
+      if (typeof current.qaLauncher.isPeeking === 'function' && current.qaLauncher.isPeeking()) return 0;
+      if (typeof current.qaLauncher.isOpen === 'function' && current.qaLauncher.isOpen()) {
+        const width = Number(current.qaLauncher.width());
+        if (Number.isFinite(width) && width > SIDEBAR_WIDTH_PX) return Math.round(width);
+      }
     }
   } catch (e) {
     // ignore
@@ -137,6 +140,20 @@ function applyLayoutMode(mode) {
   // gave nothing to work with, and the numbers are the whole answer (D73).
   jlog(`[JiraTack] layout: request ${mode} (viewport ${window.innerWidth}, panel ${panel}, min ${MIN_FIT_SCALE})`);
   teardownLayout({ keepFixedShift: true });
+  if (panel <= 0) {
+    // Hide Sidebar: give the page its full width back and remove the fixed
+    // widget shift, but keep the reviewer's push/fit preference for restore.
+    if (current.fixedShift) {
+      try {
+        current.fixedShift.destroy();
+      } catch (e) {
+        // ignore
+      }
+      current.fixedShift = null;
+    }
+    jlog('[JiraTack] layout: hidden sidebar (panel 0px)');
+    return current.layoutMode || 'push';
+  }
   let effective = mode === 'fit' ? 'fit' : 'push';
   if (effective === 'fit') {
     let installed = null;
