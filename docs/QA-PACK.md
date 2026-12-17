@@ -292,15 +292,17 @@ them apart would have meant two front ends over one engine.
   do not dump raw axe JSON. The worker sends the rule facts, element markup, failure
   summaries, trimmed check data (contrast ratio, colours, text size), WCAG tags, help URLs
   and `incomplete` counts; CONTRACTS owns the `axe-result` wire shape (D115).
-- **Findings:** one row per affected element, grouped under a rule header with its
-  plain-language title, impact chip, element count, WCAG reference, *Learn more* link,
-  fix line and rule-level *Add N to ticket* / *Remove N from ticket* action. Each row leads
-  with a human element label, then the reason (contrast/reason summary) and a truncated
-  monospaced selector as secondary detail, with *Locate on Page*, *Add to ticket* (or
-  *Remove from ticket*) and *Leave as is* actions. Per-node decisions remain (Q15), keyed by
-  rule + selector + occurrence; clicking a row outlines and scrolls to the element on the page
-  and keeps the dock open. There is no per-node *Create ticket*; the workspace's static
-  *View Ticket* control opens the ticket overlay.
+- **Findings:** each rule is one group box with an informational header strip inside the
+  top and one outlined issue card per affected element below it (D119). The header states the
+  plain-language title with element count, impact marker, aggregated shared evidence (e.g.
+  contrast ratios and required ratio), WCAG reference and *Learn more* link; it carries no
+  action. Each issue card leads with a human element label, then the reason (with colour
+  swatches beside contrast hex codes) and a single muted truncated monospaced selector, with
+  *Locate on Page*, *Add to ticket* (or *Remove from ticket*) and *Leave as is* actions. The
+  full selector stays in the detail bar, accessible name and ticket. Per-node decisions remain
+  (Q15), keyed by rule + selector + occurrence; clicking a row outlines and scrolls to the
+  element on the page and keeps the dock open. There is no per-node *Create ticket*; the
+  workspace's static *View Ticket* control opens the ticket overlay.
 - **Summary and honesty:** the headline counts elements across rules (`5 elements across 2
   rules`); clean is `No automated accessibility issues found` with the manual-review
   caveat. `incomplete` results are reported as elements needing manual review, never as
@@ -309,10 +311,12 @@ them apart would have meant two front ends over one engine.
 - **Borrow Sa11y's register for the fix copy** — plain words, who is affected, what to
   change — rather than axe's developer-facing phrasing. `qaAccessibility.js` owns the
   rule-title/fix map, with axe `help` and failure summary as fallback.
-- **Evidence stays readable (D117).** Visible context and selectors wrap in full; no native
-  `title` tooltips on accessibility rows or rule headers. Name-required rules with no usable
-  name say so in plain words rather than using the selector as the label, and
-  `label-content-name-mismatch` shows `Visible text “…” · Accessible name “…”`.
+- **Evidence stays readable (D117/D119).** Reasons wrap in full and colour values carry
+  swatches; no native `title` tooltips on accessibility rows or rule headers. The selector is
+  one truncated muted line in the issue card, with the full selector in the detail bar,
+  accessible name and ticket. Name-required rules with no usable name say so in plain words
+  rather than using the selector as the label, and `label-content-name-mismatch` shows
+  `Visible text “…” · Accessible name “…”`.
 - **Locate on Page and Hide Sidebar (D117/D118).** Every element row has a visible *Locate on
   Page* control alongside row-click; locating scrolls and outlines the element, and auto-hides
   the sidebar when the dock covers more than half of the target, showing a temporary *Show

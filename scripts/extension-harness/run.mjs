@@ -1253,7 +1253,7 @@ async function main() {
         const qaAxe = JSON.parse(await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
           // Two deterministic WCAG failures exercise the real axe payload, the
-          // grouping/evidence UI, the per-rule bulk action and locate-on-click.
+          // grouped box/issue-card UI and locate-on-click.
           const fixture = document.createElement('div');
           fixture.id = 'a11y-fixture';
           const low = document.createElement('p');
@@ -1310,26 +1310,10 @@ async function main() {
           const contrastRow = rows.find((row) => /a11y-low/.test(selectorOfRow(row))) || null;
           const keep = contrastRow ? contrastRow.querySelector('[data-qa-toggle]') : null;
           const locate = contrastRow ? contrastRow.querySelector('[data-qa-locate]') : null;
-          const groupAction = document.querySelector('[data-qa-rows="accessibility"] [data-qa-group-keep]');
           const detailToggle = document.querySelector('[data-qa-detail-toggle="accessibility"]');
           const detailBody = document.querySelector('[data-qa-detail-body="accessibility"]');
           if (detailToggle && detailBody && detailBody.hidden) detailToggle.click();
           await wait(60);
-
-          let groupActionAskedContainer = false;
-          let groupActionCancelled = false;
-          if (groupAction) {
-            groupAction.click();
-            await wait(150);
-            const sheet = document.querySelector('[data-qa-container-sheet]');
-            groupActionAskedContainer = Boolean(sheet && !sheet.hidden);
-            const cancel = document.querySelector('[data-qa-container-open]');
-            if (cancel && sheet && !sheet.hidden) {
-              cancel.click();
-              await wait(80);
-              groupActionCancelled = Boolean(sheet.hidden);
-            }
-          }
 
           const freshRows = Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-status]'));
           const freshContrastRow = freshRows.find((row) => /a11y-low/.test(selectorOfRow(row))) || null;
@@ -1339,6 +1323,8 @@ async function main() {
             freshContrastRow.click();
             await wait(150);
           }
+          const detailSelectorNode = document.querySelector('[data-qa-detail-selector]');
+          const detailSelector = detailSelectorNode ? detailSelectorNode.textContent : '';
           const layer = document.querySelector('.jiratack-qa-element-layer');
           const boxes = document.querySelectorAll('.jiratack-qa-element-box');
           const panelDisplay = panel ? getComputedStyle(panel).display : null;
@@ -1397,6 +1383,19 @@ async function main() {
             }
           }
 
+          const ruleGroups = Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-rule-group]'));
+          const contrastGroup = ruleGroups.find((box) => box.querySelector('[data-qa-rule="color-contrast"]')) || null;
+          const contrastHead = contrastGroup ? contrastGroup.querySelector('[data-qa-group]') : null;
+          const contrastIssues = contrastGroup ? contrastGroup.querySelector('[data-qa-rule-issues]') : null;
+          const contrastCards = contrastIssues
+            ? Array.from(contrastIssues.querySelectorAll('[data-qa-status]'))
+            : [];
+          const headStyle = contrastHead ? getComputedStyle(contrastHead) : null;
+          const issuesStyle = contrastIssues ? getComputedStyle(contrastIssues) : null;
+          const groupStyle = contrastGroup ? getComputedStyle(contrastGroup) : null;
+          const cardStyle = contrastCards[0] ? getComputedStyle(contrastCards[0]) : null;
+          const contrastFactNode = contrastHead ? contrastHead.querySelector('[data-qa-rule-fact]') : null;
+          const contrastTitleNode = contrastHead ? contrastHead.querySelector('.jt-rule-title') : null;
           const out = {
             ok: true,
             headline: state ? state.textContent : '',
@@ -1416,10 +1415,41 @@ async function main() {
             keepHeight,
             locateText: locate ? locate.textContent : '',
             locateLabel: locate ? locate.getAttribute('aria-label') : '',
-            groupActionText: groupAction ? groupAction.textContent : '',
-            groupActionLabel: groupAction ? groupAction.getAttribute('aria-label') : '',
-            groupActionAskedContainer,
-            groupActionCancelled,
+            groupKeepButtons: document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-group-keep]').length,
+            groupContainment: Boolean(
+              contrastGroup
+              && contrastHead
+              && contrastIssues
+              && contrastGroup.contains(contrastHead)
+              && contrastGroup.contains(contrastIssues)
+              && contrastGroup.firstElementChild === contrastHead
+            ),
+            cardsInside: contrastCards.length,
+            cardBorders: contrastCards.length > 0 && contrastCards.every((card) => {
+              const cs = getComputedStyle(card);
+              return parseFloat(cs.borderTopWidth) >= 1
+                && parseFloat(cs.borderBottomWidth) >= 1
+                && parseFloat(cs.borderLeftWidth) >= 1
+                && parseFloat(cs.borderRightWidth) >= 1;
+            }),
+            cardRadius: cardStyle ? parseFloat(cardStyle.borderTopLeftRadius) || 0 : 0,
+            issueGap: issuesStyle ? parseFloat(issuesStyle.rowGap || issuesStyle.gap) || 0 : 0,
+            groupBorder: groupStyle ? parseFloat(groupStyle.borderTopWidth) || 0 : 0,
+            headerSticky: headStyle ? headStyle.position : '',
+            headerBottomBorder: headStyle ? parseFloat(headStyle.borderBottomWidth) || 0 : 0,
+            groupTitle: contrastTitleNode ? contrastTitleNode.textContent : '',
+            factText: contrastFactNode ? contrastFactNode.textContent : '',
+            swatchCount: contrastCards.reduce(
+              (total, card) => total + card.querySelectorAll('.jt-colour-swatch').length,
+              0,
+            ),
+            selectorTruncated: contrastCards.length > 0 && contrastCards.every((card) => {
+              const selector = card.querySelector('[data-qa-selector]');
+              if (!selector) return true;
+              const cs = getComputedStyle(selector);
+              return cs.whiteSpace === 'nowrap' && cs.overflow === 'hidden' && cs.textOverflow === 'ellipsis';
+            }),
+            detailSelector,
             detailText: detailBody ? detailBody.textContent : '',
             locateLayer: Boolean(layer),
             locateBoxes: boxes.length,
@@ -1452,7 +1482,7 @@ async function main() {
           JSON.stringify({ headline: qaAxe.headline, rowCount: qaAxe.rowCount, reason: qaAxe.reason }),
         );
         record(
-          'qa: accessibility groups by rule with plain-language evidence and a bulk action',
+          'qa: accessibility groups each rule in one box with informational header and outlined issue cards',
           qaAxe.ok === true
             && qaAxe.rowCount >= 3
             && qaAxe.groupCount >= 2
@@ -1463,15 +1493,28 @@ async function main() {
             && /a11y-low/.test(String(qaAxe.contrastText))
             && /axe-core/.test(String(qaAxe.detailText))
             && /rules run/.test(String(qaAxe.detailText))
-            && /^Add \d+ to ticket$/.test(String(qaAxe.groupActionText))
-            && qaAxe.groupActionAskedContainer === true
-            && qaAxe.groupActionCancelled === true
+            && qaAxe.groupKeepButtons === 0
+            && qaAxe.groupContainment === true
+            && qaAxe.cardsInside === 3
+            && qaAxe.cardBorders === true
+            && qaAxe.cardRadius >= 2
+            && qaAxe.issueGap >= 4
+            && qaAxe.groupBorder >= 1
+            && qaAxe.headerSticky === 'sticky'
+            && qaAxe.headerBottomBorder >= 1
+            && /Text contrast too low \u00b7 3 elements/.test(String(qaAxe.groupTitle))
+            && /^Contrast /.test(String(qaAxe.factText))
+            && /needs 4\.5:1/.test(String(qaAxe.factText))
+            && qaAxe.swatchCount >= 6
+            && qaAxe.selectorTruncated === true
+            && /a11y-low/.test(String(qaAxe.detailSelector))
             && qaAxe.groupTitleAttrs === 0
             && qaAxe.rowContextTitles === 0
             && qaAxe.keepText === 'Add to ticket'
             && /Add to ticket/.test(String(qaAxe.keepLabel))
             && /Low contrast/.test(String(qaAxe.keepLabel))
             && /a11y-low/.test(String(qaAxe.keepLabel))
+            && /Text contrast too low/.test(String(qaAxe.keepLabel))
             && qaAxe.keepHeight >= 24
             && qaAxe.locateText === 'Locate on Page'
             && /^Locate on Page: /.test(String(qaAxe.locateLabel))
@@ -1483,10 +1526,21 @@ async function main() {
             keepLabel: qaAxe.keepLabel,
             locateLabel: qaAxe.locateLabel,
             keepHeight: qaAxe.keepHeight,
-            groupActionText: qaAxe.groupActionText,
             detailText: qaAxe.detailText,
-            groupActionAskedContainer: qaAxe.groupActionAskedContainer,
-            groupActionCancelled: qaAxe.groupActionCancelled,
+            groupKeepButtons: qaAxe.groupKeepButtons,
+            groupContainment: qaAxe.groupContainment,
+            cardsInside: qaAxe.cardsInside,
+            cardBorders: qaAxe.cardBorders,
+            cardRadius: qaAxe.cardRadius,
+            issueGap: qaAxe.issueGap,
+            groupBorder: qaAxe.groupBorder,
+            headerSticky: qaAxe.headerSticky,
+            headerBottomBorder: qaAxe.headerBottomBorder,
+            groupTitle: qaAxe.groupTitle,
+            factText: qaAxe.factText,
+            swatchCount: qaAxe.swatchCount,
+            selectorTruncated: qaAxe.selectorTruncated,
+            detailSelector: qaAxe.detailSelector,
           }),
         );
         record(

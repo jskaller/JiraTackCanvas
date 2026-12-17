@@ -1977,6 +1977,23 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/index.js`, `src/bookmarklet/styles.css`, `src/lib/qaTickets.js`, `src/webtrigger/actions/qaToggleFinding.js`, `scripts/extension-harness/run.mjs`, `scripts/extension-harness/server.mjs`; CONTRACTS §3.15/§3.17; SPEC §10.6; `docs/QA-PACK.md` §8; `docs/QA-PACK-WORKING.md` §2.4/§2.5.
 
+### D119 — Accessibility rule groups are one box: informational header, outlined issue cards
+
+**Status:** Resolved (2026-12-17)
+
+**Question:** the D115/D117 accessibility pass left the rule header as a detached grey-bordered card beside red-lined finding rows. Users read the grey card as unrelated to the issues under it; the rule-level *Add N to ticket* action mixed an informational header with an action card and hosted a count the user could not see below the fold, while each row repeated raw hex and two lines of monospaced selector.
+
+**Resolution:**
+- **One group box.** Each accessibility rule renders as a `.jt-rule-group` box containing its informational `.jt-rule-head` strip at the top (flush, sunken, hairline divider) and a `.jt-rule-issues` list of outlined `.jt-finding-row--card` issue cards below (full border, radius, surface, 6 px gap). Relatedness is structural: if it is inside the box, it belongs to the rule.
+- **Header is informational only.** The group action (`Add N to ticket` / `Remove N from ticket`) and its `toggleGroupTicket`/pending-group plumbing are removed. The header states `Title · N elements` (plus on-ticket/left-as-is counts when decided), the severity marker, aggregated contrast facts computed from the group's rows (`Contrast 4.38:1 and 3.34:1 · needs 4.5:1`), and the WCAG meta + *Learn more ↗*. The generic fix sentence is omitted when an aggregated fact supersedes it. The header is sticky within the findings scroller.
+- **Issue cards are individually outlined and scannable.** Grouped rows lose their individual severity left bars; decision state shows as a subtle wash and button state. Contrast reasons show colour swatches beside hex codes. Selectors are a single muted truncated line in the row; the full selector stays in the detail bar, accessible names and the ticket (partly reversing D117's wrapped-selector rule for card rows).
+- **Row accessible names** include the rule name so repeated *Add to ticket* controls remain distinguishable without seeing the group header.
+- **Harness/verification:** asserts the header is inside the group box, no `[data-qa-group-keep]` exists, three outlined cards inside the contrast group, computed card borders, radius and gap, group border, sticky header, aggregated contrast fact, colour swatches, truncated selector, detail-bar selector, and unique row labels.
+
+**Rejected alternatives:** leaving the bulk action in the header (it mixed an informational heading with an action card and acted on rows below the fold); keeping the header as a separate card above the box (the visual seam was the original complaint); nested cards with the header as its own outlined card inside the box (one less border reads cleaner with the fused strip); keeping per-row left severity bars inside cards (severity is already stated once in the header; recolouring each card re-creates the visual noise).
+
+**Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6; `docs/QA-PACK.md` §8; `docs/QA-PACK-WORKING.md`.
+
 ## How to update this file
 
 When a decision is resolved:

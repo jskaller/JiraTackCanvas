@@ -3208,7 +3208,53 @@ body.jiratack-qa-docked #jiratack-sidebar {
   align-items: flex-start;
   gap: 6px;
   padding: 6px 2px 6px 6px;
-  border-left: 2px solid transparent;
+  border-left: 2px solid var(--jt-row-accent, transparent);
+}
+
+/* Grouped issue cards: each finding is an outlined card inside its rule box. */
+#jiratack-overlay .jt-rule-issues .jt-finding-row--card {
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 8px 9px;
+  border: 1px solid var(--jt-border);
+  border-radius: var(--jt-radius-sm);
+  background: var(--jt-surface);
+}
+
+#jiratack-overlay .jt-rule-issues .jt-finding-row--card:hover {
+  background: var(--jt-surface-hover);
+}
+
+#jiratack-overlay .jt-rule-issues .jt-finding-row--card[data-qa-decision="kept"] {
+  background: var(--jt-success-wash);
+}
+
+#jiratack-overlay .jt-rule-issues .jt-finding-row--card[data-qa-decision="stet"] {
+  background: var(--jt-surface-sunken);
+}
+
+#jiratack-overlay .jt-rule-issues .jt-finding-row--card .jt-finding-actions {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+#jiratack-overlay .jt-rule-issues .jt-finding-row--card .jt-row-context {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+#jiratack-overlay .jt-rule-issues .jt-finding-row--card .jt-row-selector {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 #jiratack-overlay .jt-finding-row:hover {
@@ -3283,18 +3329,62 @@ body.jiratack-qa-docked #jiratack-sidebar {
   white-space: nowrap;
 }
 
+#jiratack-overlay .jt-colour {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+#jiratack-overlay .jt-colour-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--jt-border-strong);
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+#jiratack-overlay .jt-colour-code {
+  font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+#jiratack-overlay .jt-detail-selector {
+  margin-top: var(--jt-space-1);
+  font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--jt-text-subtle);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
 #jiratack-overlay .jt-finding-row + .jt-finding-row {
   border-top: 1px solid var(--jt-border-subtle);
 }
 
-/* Accessibility rule groups: spec, severity and one bulk action per rule. */
-#jiratack-overlay .jt-rule-head {
-  margin: 10px 0 3px;
-  padding: 6px 8px;
+/* Accessibility rule groups: one box per rule, informational header strip on
+   top, each affected element an outlined issue card below. */
+#jiratack-overlay .jt-rule-group {
+  margin: 10px 0 12px;
   border: 1px solid var(--jt-border);
-  border-left: 3px solid var(--jt-border-strong);
-  border-radius: var(--jt-radius-sm);
+  border-radius: var(--jt-radius-md);
+  background: var(--jt-surface);
+}
+
+#jiratack-overlay .jt-rule-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--jt-border);
+  border-radius: var(--jt-radius-md) var(--jt-radius-md) 0 0;
   background: var(--jt-surface-sunken);
+}
+
+#jiratack-overlay .jt-rule-issues {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
 }
 
 #jiratack-overlay .jt-rule-top {
@@ -3310,6 +3400,12 @@ body.jiratack-qa-docked #jiratack-sidebar {
   font: 600 var(--jt-text-sm)/1.4 var(--jt-font);
   color: var(--jt-text);
   overflow-wrap: anywhere;
+}
+
+#jiratack-overlay .jt-rule-fact {
+  margin-top: 4px;
+  font: 600 var(--jt-text-xs)/1.45 var(--jt-font);
+  color: var(--jt-text-muted);
 }
 
 #jiratack-overlay .jt-rule-chip {
@@ -3334,18 +3430,6 @@ body.jiratack-qa-docked #jiratack-sidebar {
   color: var(--jt-warning-text);
 }
 
-#jiratack-overlay .jt-rule-action {
-  flex: 0 0 auto;
-  min-height: 28px;
-  padding: 3px 8px;
-  font-size: var(--jt-text-xs);
-}
-
-#jiratack-overlay .jt-rule-action--on {
-  border-color: var(--jt-primary);
-  background: var(--jt-primary-wash);
-  color: var(--jt-primary-text);
-}
 
 #jiratack-overlay .jt-rule-meta {
   display: flex;
@@ -3607,7 +3691,7 @@ body.jiratack-qa-docked #jiratack-sidebar {
   background: var(--jt-primary-wash);
   outline: 2px solid var(--jt-primary);
   outline-offset: -2px;
-  border-radius: 2px;
+  border-radius: var(--jt-radius-sm);
 }
 
 /* The bar's title takes the room; the position and the arrows sit right. */

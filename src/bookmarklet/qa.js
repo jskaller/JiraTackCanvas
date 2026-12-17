@@ -629,7 +629,6 @@ const VIEWS = {
           groupChipStatus: severityOf(finding),
           groupHelpUrl: evidence.helpUrl || '',
           groupFix: fix,
-          groupBulk: true,
           context: contextParts.join(' \u00b7 '),
         };
       }),
@@ -2025,10 +2024,7 @@ export function createQaLauncher({
         closeContainerSheet({ keepPending: true });
         const pending = pendingToggle;
         pendingToggle = null;
-        if (pending) {
-          if (Array.isArray(pending.groupRows)) toggleGroupTicket(pending.entry, pending.groupRows);
-          else toggleFindingRow(pending.entry, pending.row);
-        }
+        if (pending) toggleFindingRow(pending.entry, pending.row);
       } catch (e) {
         showError((e && e.message) || 'Could not save the container.');
       } finally {
@@ -2646,6 +2642,13 @@ export function createQaLauncher({
       contextEl.textContent = `\u201c${full}\u201d`;
       reviewBar.appendChild(contextEl);
     }
+    if (typeof row.selector === 'string' && row.selector) {
+      const selectorEl = document.createElement('div');
+      selectorEl.className = 'jt-detail-selector';
+      selectorEl.dataset.qaDetailSelector = 'true';
+      selectorEl.textContent = row.selector;
+      reviewBar.appendChild(selectorEl);
+    }
 
     if (reviewing && immediate) {
       const keys = document.createElement('div');
@@ -2886,38 +2889,6 @@ export function createQaLauncher({
     }
     renderAfterTicketChange(entry);
     if (entry.reviewing) advanceQueue(entry);
-  }
-
-  async function toggleGroupTicket(entry, groupRows) {
-    const list = (Array.isArray(groupRows) ? groupRows : []).filter(Boolean);
-    if (list.length === 0) return;
-    const openish = list.filter((row) => !isOnTicket(entry, row) && kindOf(entry, row) !== DECISION.STET);
-    const kept = list.filter((row) => isOnTicket(entry, row));
-    const target = openish.length > 0;
-    const targets = target ? openish : kept;
-    if (targets.length === 0) return;
-    if (!container) {
-      pendingToggle = { entry, groupRows: list };
-      openContainerSheet();
-      return;
-    }
-    entry.groupUpdating = true;
-    renderRows(entry);
-    for (const row of targets) {
-      if (row.updating) continue;
-      row.updating = true;
-      await applyTicketMembership(entry, row, target, { clearStet: target });
-      row.updating = false;
-      if (target) {
-        // A group add moves previously stetted rows back to open too.
-        entry.decisions = setDecision(entry.decisions, row.key, DECISION.OPEN, {
-          by: entry.accountId || null,
-        });
-      }
-    }
-    if (target) scheduleSave(entry);
-    entry.groupUpdating = false;
-    renderAfterTicketChange(entry);
   }
 
   function renderDecisionLine(entry) {
@@ -3459,15 +3430,17 @@ export function createQaLauncher({
     const decision = kindOf(entry, row);
     const rawLabel = String(row.text || (row.finding && row.finding.message) || 'finding');
     const baseName = row.wrap ? rawLabel : shortLabel(rawLabel);
-    const rowName = row.selector
+    const baseRowName = row.selector
       ? `${baseName} (${row.wrap ? String(row.selector) : shortLabel(String(row.selector))})`
       : baseName;
+    const rowName = row.group && row.groupKey ? `${baseRowName} \u2014 ${row.group}` : baseRowName;
     const rowEl = document.createElement('div');
     rowEl.className = 'jt-finding-row';
     if (row.wrap) rowEl.classList.add('jt-finding-row--wrap');
-    rowEl.style.borderLeftColor = decision === 'kept'
+    const accent = decision === 'kept'
       ? DECISION_COLOURS.kept
       : decision === 'stet' ? DECISION_COLOURS.stet : (STATUS_COLOURS[row.status] || 'var(--jt-border)');
+    rowEl.style.setProperty('--jt-row-accent', accent);
     rowEl.dataset.qaStatus = row.status;
     rowEl.dataset.qaDecision = decision;
     rowEl.dataset.qaKey = row.key;
@@ -3525,7 +3498,31 @@ export function createQaLauncher({
       const sub = document.createElement('div');
       sub.dataset.qaSubtext = 'true';
       sub.className = 'jt-row-context';
-      sub.textContent = row.subtext;
+      if (row.wrap && /#[0-9a-fA-F]{3,8}\b/.test(row.subtext)) {
+        // Contrast facts carry colours: show a swatch beside each hex code so
+        // the shared background is visible at a glance.
+        row.subtext.split(/(#[0-9a-fA-F]{3,8}\b)/).forEach((part) => {
+          if (!part) return;
+          if (/^#[0-9a-fA-F]{3,8}$/.test(part)) {
+            const pair = document.createElement('span');
+            pair.className = 'jt-colour';
+            const swatch = document.createElement('span');
+            swatch.className = 'jt-colour-swatch';
+            swatch.style.background = part;
+            swatch.setAttribute('aria-hidden', 'true');
+            const code = document.createElement('span');
+            code.className = 'jt-colour-code';
+            code.textContent = part;
+            pair.appendChild(swatch);
+            pair.appendChild(code);
+            sub.appendChild(pair);
+          } else {
+            sub.appendChild(document.createTextNode(part));
+          }
+        });
+      } else {
+        sub.textContent = row.subtext;
+      }
       // Wrapped rows show their facts in full; native title tooltips are
       // omitted so they cannot cover the card.
       if (!row.wrap) sub.title = rowFullContext(row) || row.subtext;
@@ -3654,10 +3651,30 @@ export function createQaLauncher({
     return rowEl;
   }
 
+  /** The shared contrast facts across one rule group, stated once. */
+  function groupContrastLine(groupRows) {
+    const contrasts = groupRows
+      .map((item) => item && item.finding && item.finding.evidence && item.finding.evidence.contrast)
+      .filter((contrast) => contrast && contrast.ratio);
+    if (contrasts.length === 0) return '';
+    const unique = (values) => Array.from(new Set(values.filter(Boolean)));
+    const listed = (values) => (
+      values.length <= 1
+        ? (values[0] || '')
+        : `${values.slice(0, -1).join(', ')} and ${values[values.length - 1]}`
+    );
+    const ratios = listed(unique(contrasts.map((contrast) => `${contrast.ratio}:1`)));
+    const expected = listed(unique(contrasts.map((contrast) => (
+      contrast.expected ? `${contrast.expected}:1` : ''
+    ))));
+    return expected ? `Contrast ${ratios} \u00b7 needs ${expected}` : `Contrast ${ratios}`;
+  }
+
   function renderGroupHeading(entry, row, groupRows) {
     // Copy diff uses bare section headings; a richer grouped tool (accessibility)
-    // supplies severity/meta/fix/help and a rule-level action.
-    if (!(row.groupChip || row.groupMeta || row.groupFix || row.groupHelpUrl || row.groupBulk)) {
+    // supplies severity/meta/help and gets an informational header inside the
+    // group box. No group action lives here: ticket changes are on the rows.
+    if (!(row.groupChip || row.groupMeta || row.groupFix || row.groupHelpUrl)) {
       const heading = document.createElement('div');
       heading.dataset.qaGroup = row.group;
       heading.textContent = row.group;
@@ -3674,7 +3691,13 @@ export function createQaLauncher({
     top.className = 'jt-rule-top';
     const title = document.createElement('span');
     title.className = 'jt-rule-title';
-    title.textContent = row.group;
+    const count = groupRows.length;
+    let titleText = `${row.group} \u00b7 ${count} ${count === 1 ? 'element' : 'elements'}`;
+    const kept = groupRows.filter((item) => isOnTicket(entry, item)).length;
+    const stet = groupRows.filter((item) => kindOf(entry, item) === DECISION.STET).length;
+    if (kept > 0) titleText += ` \u00b7 ${kept} on ticket`;
+    if (stet > 0) titleText += ` \u00b7 ${stet} left as is`;
+    title.textContent = titleText;
     top.appendChild(title);
 
     if (row.groupChip) {
@@ -3683,30 +3706,16 @@ export function createQaLauncher({
       chip.textContent = row.groupChip;
       top.appendChild(chip);
     }
-
-    if (row.groupBulk && canKeep()) {
-      const openish = groupRows.filter((item) => (
-        !isOnTicket(entry, item) && kindOf(entry, item) !== DECISION.STET
-      )).length;
-      const kept = groupRows.filter((item) => isOnTicket(entry, item)).length;
-      if (openish > 0 || kept > 0) {
-        const label = openish > 0 ? `Add ${openish} to ticket` : `Remove ${kept} from ticket`;
-        const action = qaButton({
-          label,
-          title: openish > 0
-            ? `Add ${openish} ${openish === 1 ? 'element' : 'elements'} from this rule to the ticket`
-            : 'Remove this rule\u2019s findings from the ticket',
-          dataset: { qaGroupKeep: row.groupKey || row.group },
-          disabled: Boolean(entry.groupUpdating),
-          onClick: () => toggleGroupTicket(entry, groupRows),
-        });
-        action.classList.add('jt-rule-action');
-        if (openish === 0) action.classList.add('jt-rule-action--on');
-        action.setAttribute('aria-label', `${label}: ${row.group}`);
-        top.appendChild(action);
-      }
-    }
     heading.appendChild(top);
+
+    const factText = groupContrastLine(groupRows);
+    if (factText) {
+      const fact = document.createElement('div');
+      fact.className = 'jt-rule-fact';
+      fact.dataset.qaRuleFact = 'true';
+      fact.textContent = factText;
+      heading.appendChild(fact);
+    }
 
     const metaText = String(row.groupMeta || '');
     const helpUrl = /^https?:\/\//i.test(String(row.groupHelpUrl || '')) ? row.groupHelpUrl : '';
@@ -3732,7 +3741,7 @@ export function createQaLauncher({
       heading.appendChild(meta);
     }
 
-    if (row.groupFix) {
+    if (!factText && row.groupFix) {
       const fix = document.createElement('div');
       fix.className = 'jt-rule-fix';
       fix.textContent = row.groupFix;
@@ -3778,18 +3787,39 @@ export function createQaLauncher({
       groupedRows.get(groupId).push(row);
     });
     let lastGroup = null;
+    let currentIssues = null;
     shown.forEach((row) => {
       row.markIndex = row.number || 1;
       // A tool may group its rows (copy diff groups by document section, the
-      // accessibility tool by axe rule). The heading is generic so another
-      // grouped tool needs no renderer change.
+      // accessibility tool by axe rule). A rich group owns a box: its
+      // informational header sits inside the box above the outlined issue
+      // cards, so relatedness is structural. Bare section headings stay plain.
       const groupId = row.groupKey || row.group;
       if (row.group && (row.groupKey || groupCount > 1) && groupId !== lastGroup) {
-        entry.rowsEl.appendChild(renderGroupHeading(entry, row, groupedRows.get(groupId) || [row]));
+        const groupRows = groupedRows.get(groupId) || [row];
+        if (row.groupKey) {
+          const box = document.createElement('div');
+          box.className = 'jt-rule-group';
+          box.dataset.qaRuleGroup = row.groupKey;
+          box.appendChild(renderGroupHeading(entry, row, groupRows));
+          currentIssues = document.createElement('div');
+          currentIssues.className = 'jt-rule-issues';
+          currentIssues.dataset.qaRuleIssues = row.groupKey;
+          box.appendChild(currentIssues);
+          entry.rowsEl.appendChild(box);
+        } else {
+          entry.rowsEl.appendChild(renderGroupHeading(entry, row, groupRows));
+          currentIssues = null;
+        }
         lastGroup = groupId;
       }
       const rowEl = rowElement(entry, row);
-      entry.rowsEl.appendChild(rowEl);
+      if (currentIssues) {
+        rowEl.classList.add('jt-finding-row--card');
+        currentIssues.appendChild(rowEl);
+      } else {
+        entry.rowsEl.appendChild(rowEl);
+      }
       if (entry.queue.currentKey === row.key) entry.queue.currentEl = rowEl;
     });
 

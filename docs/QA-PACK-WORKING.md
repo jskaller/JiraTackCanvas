@@ -1,6 +1,6 @@
 # QA pack — working plan
 
-**Status:** working notes, 2026-11-08; accessibility/UI passes reconciled 2026-12-16/17 (D115–D118). **Nothing here is binding.**
+**Status:** working notes, 2026-11-08; accessibility/UI passes reconciled 2026-12-16/17 (D115–D119). **Nothing here is binding.**
 
 This is the scratch pad for the next phase of the QA pack: the questions still open, the
 decisions we have leaned toward but not formalised, and the order we intend to build in.
