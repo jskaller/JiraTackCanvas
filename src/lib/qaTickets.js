@@ -224,15 +224,17 @@ function roundScope(canvasKey, roundId) {
  * "does this work item have a ticket?" is one deterministic read. That is the
  * question the per-row action asks on every click.
  */
-export function workItemStorageKey(canvasKey, roundId, pageUrl, tool) {
+export function workItemStorageKey(canvasKey, roundId, pageUrl, tool, label = '') {
   const round = String(roundId == null ? '' : roundId).trim();
   const id = String(tool == null ? '' : tool).trim();
   if (!round || !TOOL_RE.test(id)) return null;
-  return `${roundScope(canvasKey, round)}${digest(normalizeUrl(pageUrl) || pageUrl, 16)}:${id}`;
+  const workLabel = typeof label === 'string' ? label.trim() : '';
+  const labelPart = workLabel ? `:${digest(workLabel, 12)}` : '';
+  return `${roundScope(canvasKey, round)}${digest(normalizeUrl(pageUrl) || pageUrl, 16)}:${id}${labelPart}`;
 }
 
-export async function readWorkItem(canvasKey, roundId, pageUrl, tool) {
-  const storageKey = workItemStorageKey(canvasKey, roundId, pageUrl, tool);
+export async function readWorkItem(canvasKey, roundId, pageUrl, tool, label = '') {
+  const storageKey = workItemStorageKey(canvasKey, roundId, pageUrl, tool, label);
   if (!storageKey) return null;
   let stored;
   try {
@@ -246,6 +248,7 @@ export async function readWorkItem(canvasKey, roundId, pageUrl, tool) {
     key: isTicketKey(stored.key) ? stored.key : null,
     roundId: typeof stored.roundId === 'string' ? stored.roundId : roundId,
     tool: String(tool || ''),
+    label: typeof stored.label === 'string' ? stored.label : (typeof label === 'string' ? label : ''),
     pageUrl: normalizeUrl(pageUrl) || String(pageUrl || ''),
     status: stored.status === 'creating' ? 'creating' : 'ready',
     findings: compactFindings(stored.findings),
@@ -260,17 +263,20 @@ export async function readWorkItem(canvasKey, roundId, pageUrl, tool) {
 export async function writeWorkItem(canvasKey, roundId, pageUrl, tool, {
   key,
   status,
+  label,
   findings,
   skippedWords,
   bodyHash,
 } = {}) {
-  const storageKey = workItemStorageKey(canvasKey, roundId, pageUrl, tool);
+  const workLabel = typeof label === 'string' ? label.trim().slice(0, 120) : '';
+  const storageKey = workItemStorageKey(canvasKey, roundId, pageUrl, tool, workLabel);
   if (!storageKey) return false;
   const record = {
     version: RECORD_VERSION,
     roundId,
     key: isTicketKey(key) ? key : null,
     tool: String(tool || ''),
+    label: workLabel,
     status: status === 'creating' ? 'creating' : 'ready',
     pageUrl: normalizeUrl(pageUrl) || String(pageUrl || ''),
     findings: compactFindings(findings),
@@ -310,6 +316,7 @@ export async function listWorkItems(canvasKey, roundId, pageUrl) {
     .filter((value) => value && typeof value === 'object' && isTicketKey(value.key))
     .map((value) => ({
       tool: typeof value.tool === 'string' ? value.tool : '',
+      label: typeof value.label === 'string' ? value.label : '',
       key: value.key,
       findings: compactFindings(value.findings).map((finding) => finding.key),
       updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : null,
@@ -328,6 +335,7 @@ function compactEvidence(evidence) {
   [
     'context', 'sentence', 'actual', 'expected', 'word', 'placement', 'percent',
     'selector', 'label', 'help', 'wcag', 'impact', 'reason', 'fix', 'helpUrl',
+    'comparison',
   ].forEach((name) => {
     const value = evidence[name];
     if (typeof value === 'string' && value) out[name] = clean(value, 300);
@@ -335,17 +343,50 @@ function compactEvidence(evidence) {
   if (Array.isArray(evidence.suggestions)) {
     out.suggestions = evidence.suggestions.slice(0, 6).map((item) => clean(item, 40));
   }
+  if (Array.isArray(evidence.segments)) {
+    const merged = [];
+    evidence.segments
+      .filter((segment) => segment && typeof segment === 'object' && typeof segment.text === 'string')
+      .slice(0, 240)
+      .forEach((segment) => {
+        const type = segment.type === 'removed' || segment.type === 'added' ? segment.type : 'same';
+        const text = clean(segment.text, 300);
+        if (!text) return;
+        const last = merged[merged.length - 1];
+        if (last && last.type === type) {
+          last.text = clean(`${last.text} ${text}`, 300);
+        } else {
+          merged.push({ type, text });
+        }
+      });
+    if (merged.length > 0) out.segments = merged;
+  }
   if (evidence.lowConfidence === true) out.lowConfidence = true;
   if (Object.keys(out).length === 0) return null;
-  try {
-    if (JSON.stringify(out).length > MAX_EVIDENCE_JSON) {
-      // Keep what a reader needs to find the text; drop the rest rather than
-      // store a record too large to write.
-      const context = out.context || out.sentence || '';
-      return context ? { context } : null;
+  const jsonLength = (value) => {
+    try {
+      return JSON.stringify(value).length;
+    } catch (e) {
+      return Infinity;
     }
-  } catch (e) {
-    return null;
+  };
+  if (jsonLength(out) > MAX_EVIDENCE_JSON) {
+    // Segments are the longest part; the actual/expected sentences still
+    // render the change without them.
+    delete out.segments;
+  }
+  if (jsonLength(out) > MAX_EVIDENCE_JSON) {
+    if (out.actual || out.expected) {
+      const condensed = {};
+      if (out.actual) condensed.actual = clean(out.actual, 220);
+      if (out.expected) condensed.expected = clean(out.expected, 220);
+      if (out.comparison) condensed.comparison = clean(out.comparison, 80);
+      if (jsonLength(condensed) <= MAX_EVIDENCE_JSON) return condensed;
+    }
+    // Keep what a reader needs to find the text; drop the rest rather than
+    // store a record too large to write.
+    const context = out.context || out.sentence || '';
+    return context ? { context } : null;
   }
   return out;
 }

@@ -72,7 +72,7 @@ beforeEach(async () => {
     (request) => {
       created += 1;
       createdFields.push(request.body && request.body.fields ? request.body.fields : null);
-      return jsonResponse(201, { key: 'ET-2', self: 'https://example/browse/ET-2' });
+      return jsonResponse(201, { key: `ET-${created + 1}`, self: `https://example/browse/ET-${created + 1}` });
     },
   );
   onRequest(
@@ -125,6 +125,64 @@ test('the first click creates the ticket, with the assignee inherited from the e
   const work = await readWorkItem(canvasKey, 'epic:ET-1', PAGE, 'spelling');
   assert.equal(work.key, 'ET-2');
   assert.equal(work.findings.length, 1);
+});
+
+test('copy diff comparisons keep separate work items and tickets by label', async () => {
+  const hero = finding('Hero', {
+    key: 'copy-diff:hero',
+    evidence: {
+      actual: 'Old hero line',
+      expected: 'New hero line',
+      segments: [
+        { type: 'same', text: 'Old' },
+        { type: 'removed', text: 'hero' },
+        { type: 'added', text: 'new' },
+      ],
+      comparison: 'c1',
+    },
+  });
+  const pricing = finding('Pricing', {
+    key: 'copy-diff:pricing',
+    evidence: { actual: 'Old price', expected: 'New price', comparison: 'c2' },
+  });
+
+  const first = await qaToggleFinding(payload({
+    tool: 'copy-diff',
+    toolName: 'Copy diff',
+    label: 'Hero',
+    finding: hero,
+  }), reviewer());
+  const second = await qaToggleFinding(payload({
+    tool: 'copy-diff',
+    toolName: 'Copy diff',
+    label: 'Pricing',
+    finding: pricing,
+  }), reviewer());
+
+  assert.equal(first.data.action, 'created');
+  assert.equal(second.data.action, 'created');
+  assert.notEqual(first.data.key, second.data.key);
+  assert.equal(created, 2);
+
+  const heroWork = await readWorkItem(canvasKey, 'epic:ET-1', PAGE, 'copy-diff', 'Hero');
+  const pricingWork = await readWorkItem(canvasKey, 'epic:ET-1', PAGE, 'copy-diff', 'Pricing');
+  assert.equal(heroWork.key, first.data.key);
+  assert.equal(heroWork.label, 'Hero');
+  assert.equal(pricingWork.key, second.data.key);
+  assert.equal(pricingWork.label, 'Pricing');
+  assert.equal(heroWork.findings[0].evidence.comparison, 'c1');
+  assert.ok(Array.isArray(heroWork.findings[0].evidence.segments));
+
+  const removed = await qaToggleFinding(payload({
+    tool: 'copy-diff',
+    toolName: 'Copy diff',
+    label: 'Hero',
+    finding: hero,
+    onTicket: false,
+  }), reviewer());
+  assert.equal(removed.data.key, first.data.key);
+  assert.equal(removed.data.action, 'emptied');
+  assert.equal((await readWorkItem(canvasKey, 'epic:ET-1', PAGE, 'copy-diff', 'Pricing')).findings.length, 1);
 });
 
 test('a second click adds to the same ticket instead of creating another', async () => {

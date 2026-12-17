@@ -1,6 +1,6 @@
 import { exchangeSession, clearSession } from './auth.js';
 import { postToSelf } from './transport.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, raiseQa, getQaTickets, getQaDictionaries, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, getQaTickets, getQaDictionaries, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { showCaptureInterstitial } from './captureInterstitial.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
@@ -1680,52 +1680,6 @@ async function runPageLinkCheck() {
   return { ...result, scanned: collected.scanned };
 }
 
-async function raiseQaFinding({ tool, finding }) {
-  if (!current || current.composing || !current.canvasKey) return;
-  const { overlay } = current;
-
-  const clientX = Math.round(window.innerWidth / 2);
-  const clientY = Math.round(window.innerHeight / 2);
-  const docWidth = Math.max(1, document.documentElement.scrollWidth || window.innerWidth);
-  const docHeight = Math.max(1, document.documentElement.scrollHeight || window.innerHeight);
-  const pinPosition = `${(((window.scrollX + clientX) / docWidth) * 100).toFixed(1)},${(((window.scrollY + clientY) / docHeight) * 100).toFixed(1)}`;
-
-  const capture = {
-    selector: null,
-    pinPosition,
-    clientX,
-    clientY,
-    consoleSnapshot: '',
-    elementTag: null,
-  };
-
-  if (current.qaLauncher) current.qaLauncher.setOpen(false);
-  clearPendingPin();
-  current.pendingPin = createPendingPin(overlay.overlayEl, capture);
-
-  const summary = `${tool.name}: ${finding.message || 'issue'}`.slice(0, 240);
-  const description = [
-    `${tool.name} finding`,
-    finding.message || '',
-    finding.url || window.location.href,
-  ].filter(Boolean).join('\n');
-
-  // The sidebar skeleton is the visible wait for this path too.
-  prefetchFormLookups(computeDefaults().projectKey);
-  const screenshotDataUrl = await captureForTicket(clientX, clientY);
-  if (!current) return;
-
-  openTicketForm({
-    capture,
-    screenshotDataUrl,
-    initialSummary: summary,
-    initialDescription: description,
-    textChange: null,
-    textSelection: null,
-    defaults: computeDefaults(),
-  });
-}
-
 function computeDefaults() {
   if (!current || !current.session) return {};
   const session = current.session;
@@ -2997,7 +2951,6 @@ async function init(config) {
           dictionary: current && current.qaCustomTermsEnabled !== false ? current.qaDictionary : [],
         },
       ),
-      onRaise: (payload) => raiseQaFinding(payload),
       // D52: the container is chosen explicitly, and one click on a finding is
       // the write. Both carry the canvas and page the server validates.
       bindContainer: async (payload) => {
@@ -3115,24 +3068,6 @@ async function init(config) {
           pageUrl: window.location.href,
           cycleAt: new Date().toISOString(),
           reviewerName: current.session.displayName || '',
-        });
-      },
-      // Q1: the panel decides which findings are kept; the host adds the
-      // canvas, page and reviewer identity the server validates. One work item
-      // per comparison, or per tool, becomes one ticket.
-      onRaiseGroup: async (payload) => {
-        if (!current || !current.session || !current.canvasKey) {
-          throw new Error('Open a canvas first.');
-        }
-        return raiseQa(current.config, current.session, {
-          canvasId: current.canvasKey,
-          canvasKey: current.canvasKey,
-          pageUrl: window.location.href,
-          projectKey: payload.projectKey,
-          cycleAt: new Date().toISOString(),
-          reviewerName: current.session.displayName || '',
-          pinPosition: payload.pinPosition,
-          work: payload.work,
         });
       },
       // The project picker reads Jira with this user's session, so a space

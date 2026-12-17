@@ -132,9 +132,14 @@ async function projectOfEpic(epicKey) {
  * was created. The page's ticket list is the second record, so a retry adopts
  * that ticket instead of filing a second one.
  */
-async function existingRoundTicket(canvasKey, pageUrl, tool, roundId) {
+async function existingRoundTicket(canvasKey, pageUrl, tool, roundId, label = '') {
   const tickets = await listTickets(canvasKey, pageUrl);
-  const match = tickets.find((ticket) => ticket.tool === tool && ticket.roundId === roundId);
+  const wantedLabel = typeof label === 'string' ? label : '';
+  const match = tickets.find((ticket) => (
+    ticket.tool === tool
+    && ticket.roundId === roundId
+    && (ticket.label || '') === wantedLabel
+  ));
   return match ? match.key : null;
 }
 
@@ -162,7 +167,7 @@ export async function qaToggleFinding(payload, claims) {
     return errorResult('NO_CONTAINER', 'The project for this round could not be resolved.');
   }
 
-  const work = await readWorkItem(canvasKey, container.roundId, request.pageUrl, request.tool);
+  const work = await readWorkItem(canvasKey, container.roundId, request.pageUrl, request.tool, request.label);
   const findings = (work ? work.findings : []).filter((finding) => finding.key !== request.finding.key);
   if (request.onTicket) findings.push(request.finding);
   const ordered = inPageOrder(findings);
@@ -193,7 +198,7 @@ export async function qaToggleFinding(payload, claims) {
     });
 
   const bodyHash = bodyHashOf(ordered, request.skippedWords);
-  const key = (work && work.key) || (await existingRoundTicket(canvasKey, request.pageUrl, request.tool, container.roundId));
+  const key = (work && work.key) || (await existingRoundTicket(canvasKey, request.pageUrl, request.tool, container.roundId, request.label));
 
   if (key) {
     if (work && work.key && work.bodyHash === bodyHash) {
@@ -205,6 +210,7 @@ export async function qaToggleFinding(payload, claims) {
     }
     const stored = await writeWorkItem(canvasKey, container.roundId, request.pageUrl, request.tool, {
       key,
+      label: request.label,
       findings: ordered,
       skippedWords: request.skippedWords,
       bodyHash,
@@ -266,6 +272,7 @@ export async function qaToggleFinding(payload, claims) {
 
   const stored = await writeWorkItem(canvasKey, container.roundId, request.pageUrl, request.tool, {
     key: created.key,
+    label: request.label,
     findings: ordered,
     skippedWords: request.skippedWords,
     bodyHash,

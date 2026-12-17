@@ -190,6 +190,53 @@ test('a work item is one deterministic read, scoped by round and page', async ()
   assert.equal(await readWorkItem(CANVAS, 'epic:ET-1', 'https://shopify.example/other', 'spelling'), null);
 });
 
+test('a work item label is part of the key, so comparisons do not collide', async () => {
+  await writeWorkItem(CANVAS, 'epic:ET-1', PAGE, 'copy-diff', {
+    key: 'ET-2',
+    label: 'Hero',
+    findings: [{ key: 'copy-diff:hero' }],
+  });
+  await writeWorkItem(CANVAS, 'epic:ET-1', PAGE, 'copy-diff', {
+    key: 'ET-3',
+    label: 'Pricing',
+    findings: [{ key: 'copy-diff:pricing' }],
+  });
+
+  const hero = await readWorkItem(CANVAS, 'epic:ET-1', PAGE, 'copy-diff', 'Hero');
+  const pricing = await readWorkItem(CANVAS, 'epic:ET-1', PAGE, 'copy-diff', 'Pricing');
+  assert.equal(hero.key, 'ET-2');
+  assert.equal(hero.label, 'Hero');
+  assert.equal(pricing.key, 'ET-3');
+  assert.equal(pricing.label, 'Pricing');
+  assert.notEqual(
+    workItemStorageKey(CANVAS, 'epic:ET-1', PAGE, 'copy-diff', 'Hero'),
+    workItemStorageKey(CANVAS, 'epic:ET-1', PAGE, 'copy-diff', 'Pricing'),
+  );
+});
+
+test('compact findings keep the comparison and diff sentences', () => {
+  const findings = compactFindings([{
+    key: 'copy-diff:hero',
+    message: 'Differs from the reference',
+    evidence: {
+      actual: 'Old hero line',
+      expected: 'New hero line',
+      comparison: 'c1',
+      segments: [
+        { type: 'same', text: 'Old' },
+        { type: 'removed', text: 'hero' },
+        { type: 'added', text: 'new' },
+        { type: 'same', text: 'line' },
+      ],
+    },
+  }]);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].evidence.actual, 'Old hero line');
+  assert.equal(findings[0].evidence.expected, 'New hero line');
+  assert.equal(findings[0].evidence.comparison, 'c1');
+  assert.ok(findings[0].evidence.segments.some((segment) => segment.type === 'removed'));
+});
+
 test('a work item storage key refuses an id JiraTack did not issue', () => {
   assert.equal(workItemStorageKey(CANVAS, 'epic:ET-1', PAGE, 'Spelling!'), null);
   assert.equal(workItemStorageKey(CANVAS, '', PAGE, 'spelling'), null);

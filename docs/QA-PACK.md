@@ -294,10 +294,13 @@ them apart would have meant two front ends over one engine.
   and `incomplete` counts; CONTRACTS owns the `axe-result` wire shape (D115).
 - **Findings:** one row per affected element, grouped under a rule header with its
   plain-language title, impact chip, element count, WCAG reference, *Learn more* link,
-  fix line and rule-level *Add N to ticket* action. Each row leads with a human element
-  label, then the reason (contrast/reason summary) and a truncated monospaced selector as
-  secondary detail. Per-node decisions remain (Q15), keyed by rule + selector + occurrence;
-  clicking a row outlines and scrolls to the element on the page and keeps the dock open.
+  fix line and rule-level *Add N to ticket* / *Remove N from ticket* action. Each row leads
+  with a human element label, then the reason (contrast/reason summary) and a truncated
+  monospaced selector as secondary detail, with *Locate on Page*, *Add to ticket* (or
+  *Remove from ticket*) and *Leave as is* actions. Per-node decisions remain (Q15), keyed by
+  rule + selector + occurrence; clicking a row outlines and scrolls to the element on the page
+  and keeps the dock open. There is no per-node *Create ticket*; the workspace's static
+  *View Ticket* control opens the ticket overlay.
 - **Summary and honesty:** the headline counts elements across rules (`5 elements across 2
   rules`); clean is `No automated accessibility issues found` with the manual-review
   caveat. `incomplete` results are reported as elements needing manual review, never as
@@ -310,12 +313,12 @@ them apart would have meant two front ends over one engine.
   `title` tooltips on accessibility rows or rule headers. Name-required rules with no usable
   name say so in plain words rather than using the selector as the label, and
   `label-content-name-mismatch` shows `Visible text “…” · Accessible name “…”`.
-- **Locate and Hide Sidebar (D117).** Every element row has a visible *Locate* control
-  alongside row-click; locating scrolls and outlines the element, and auto-hides the sidebar
-  when the dock covers more than half of the target, showing a temporary *Show Sidebar*
-  control without losing the workspace or run. The workspace bar also offers **Hide Sidebar**
-  directly; hiding releases the reserved page width and fixed-widget shift so the page uses
-  the full width, and *Show Sidebar* restores the same workspace and layout.
+- **Locate on Page and Hide Sidebar (D117/D118).** Every element row has a visible *Locate on
+  Page* control alongside row-click; locating scrolls and outlines the element, and auto-hides
+  the sidebar when the dock covers more than half of the target, showing a temporary *Show
+  Sidebar* control without losing the workspace or run. The workspace bar also offers **Hide
+  Sidebar** directly; hiding releases the reserved page width and fixed-widget shift so the page
+  uses the full width, and *Show Sidebar* restores the same workspace and layout.
 - **Hierarchy and density (D117).** Severity appears once per rule (text-only marker, not a
   button look-alike); the rule meta carries only WCAG + *Learn more ↗*; counts are not
   repeated in the header meta. The manual-review line is a single muted coverage sentence,

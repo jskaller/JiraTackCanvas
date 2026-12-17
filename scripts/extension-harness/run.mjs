@@ -1140,7 +1140,7 @@ async function main() {
             current: Boolean(currentRow),
             // The bar shows; it does not act. One action set, on the row.
             barActions: bar ? bar.querySelectorAll('button[data-qa-review-add], button[data-qa-review-keep], button[data-qa-review-stet]').length : -1,
-            rowKeep: Boolean(selectedRow && selectedRow.querySelector('[data-qa-keep]')),
+            rowKeep: Boolean(selectedRow && selectedRow.querySelector('[data-qa-toggle]')),
             rowStet: Boolean(selectedRow && selectedRow.querySelector('[data-qa-stet]')),
             count: title,
           });
@@ -1308,7 +1308,7 @@ async function main() {
           };
           const linkRow = rows.find((row) => /a11y-link/.test(selectorOfRow(row))) || null;
           const contrastRow = rows.find((row) => /a11y-low/.test(selectorOfRow(row))) || null;
-          const keep = contrastRow ? contrastRow.querySelector('[data-qa-keep]') : null;
+          const keep = contrastRow ? contrastRow.querySelector('[data-qa-toggle]') : null;
           const locate = contrastRow ? contrastRow.querySelector('[data-qa-locate]') : null;
           const groupAction = document.querySelector('[data-qa-rows="accessibility"] [data-qa-group-keep]');
           const detailToggle = document.querySelector('[data-qa-detail-toggle="accessibility"]');
@@ -1316,23 +1316,24 @@ async function main() {
           if (detailToggle && detailBody && detailBody.hidden) detailToggle.click();
           await wait(60);
 
-          let groupActionChanged = false;
+          let groupActionAskedContainer = false;
+          let groupActionCancelled = false;
           if (groupAction) {
-            const before = document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-decision="kept"]').length;
             groupAction.click();
-            await wait(120);
-            const after = document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-decision="kept"]').length;
-            groupActionChanged = after > before;
-            const restore = document.querySelector('[data-qa-rows="accessibility"] [data-qa-group-keep]');
-            if (restore) {
-              restore.click();
-              await wait(120);
+            await wait(150);
+            const sheet = document.querySelector('[data-qa-container-sheet]');
+            groupActionAskedContainer = Boolean(sheet && !sheet.hidden);
+            const cancel = document.querySelector('[data-qa-container-open]');
+            if (cancel && sheet && !sheet.hidden) {
+              cancel.click();
+              await wait(80);
+              groupActionCancelled = Boolean(sheet.hidden);
             }
           }
 
           const freshRows = Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-status]'));
           const freshContrastRow = freshRows.find((row) => /a11y-low/.test(selectorOfRow(row))) || null;
-          const freshKeep = freshContrastRow ? freshContrastRow.querySelector('[data-qa-keep]') : null;
+          const freshKeep = freshContrastRow ? freshContrastRow.querySelector('[data-qa-toggle]') : null;
           const keepHeight = freshKeep ? Math.round(freshKeep.getBoundingClientRect().height) : 0;
           if (freshContrastRow) {
             freshContrastRow.click();
@@ -1417,7 +1418,8 @@ async function main() {
             locateLabel: locate ? locate.getAttribute('aria-label') : '',
             groupActionText: groupAction ? groupAction.textContent : '',
             groupActionLabel: groupAction ? groupAction.getAttribute('aria-label') : '',
-            groupActionChanged,
+            groupActionAskedContainer,
+            groupActionCancelled,
             detailText: detailBody ? detailBody.textContent : '',
             locateLayer: Boolean(layer),
             locateBoxes: boxes.length,
@@ -1437,7 +1439,7 @@ async function main() {
             dockTargets: rows
               .map((row) => selectorOfRow(row))
               .filter((selector) => /jiratack-qa-panel|jiratack-overlay/.test(selector)),
-            headingLabels: Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-keep]'))
+            headingLabels: Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-toggle]'))
               .map((node) => node.getAttribute('aria-label')),
           };
           fixture.remove();
@@ -1462,15 +1464,17 @@ async function main() {
             && /axe-core/.test(String(qaAxe.detailText))
             && /rules run/.test(String(qaAxe.detailText))
             && /^Add \d+ to ticket$/.test(String(qaAxe.groupActionText))
-            && qaAxe.groupActionChanged === true
+            && qaAxe.groupActionAskedContainer === true
+            && qaAxe.groupActionCancelled === true
             && qaAxe.groupTitleAttrs === 0
             && qaAxe.rowContextTitles === 0
             && qaAxe.keepText === 'Add to ticket'
+            && /Add to ticket/.test(String(qaAxe.keepLabel))
             && /Low contrast/.test(String(qaAxe.keepLabel))
             && /a11y-low/.test(String(qaAxe.keepLabel))
             && qaAxe.keepHeight >= 24
-            && qaAxe.locateText === 'Locate'
-            && /Locate on page/.test(String(qaAxe.locateLabel))
+            && qaAxe.locateText === 'Locate on Page'
+            && /^Locate on Page: /.test(String(qaAxe.locateLabel))
             && new Set(qaAxe.headingLabels).size === qaAxe.headingLabels.length,
           JSON.stringify({
             groupTexts: qaAxe.groupTexts,
@@ -1481,7 +1485,8 @@ async function main() {
             keepHeight: qaAxe.keepHeight,
             groupActionText: qaAxe.groupActionText,
             detailText: qaAxe.detailText,
-            groupActionChanged: qaAxe.groupActionChanged,
+            groupActionAskedContainer: qaAxe.groupActionAskedContainer,
+            groupActionCancelled: qaAxe.groupActionCancelled,
           }),
         );
         record(
@@ -1763,7 +1768,7 @@ async function main() {
             await wait(100);
           }
           const added = line() ? line().textContent : '';
-          const remove = toggleFor(/On ticket/);
+          const remove = toggleFor(/Remove from ticket/);
           if (!remove) return JSON.stringify({ ok: false, reason: 'no-on-ticket-row', added });
           remove.click();
           for (let attempt = 0; attempt < 80; attempt += 1) {
@@ -1786,7 +1791,7 @@ async function main() {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
           const line = () => document.querySelector('[data-qa-decisions="spelling"]');
           const remove = Array.from(document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-toggle]'))
-            .find((node) => /On ticket/.test(node.textContent));
+            .find((node) => /Remove from ticket/.test(node.textContent));
           if (!remove) return JSON.stringify({ ok: false, reason: 'nothing-on-ticket' });
           remove.click();
           for (let attempt = 0; attempt < 80; attempt += 1) {
@@ -2275,7 +2280,7 @@ async function main() {
           'qa: review walks the filter one finding at a time and A adds it',
           qaReview.ok === true
             && qaReview.first !== qaReview.second
-            && qaReview.addLabel === 'On ticket \u2713'
+            && qaReview.addLabel === 'Remove from ticket'
             && qaReview.closed === true
             && qaReview.current === 1
             // Selection is review: no third entry point into triage (D86).
@@ -2343,8 +2348,8 @@ async function main() {
           JSON.stringify({ listMode: qaBadge.listMode, title: qaBadge.workspaceTitle, detailsOpen: qaBadge.detailsOpen }),
         );
 
-        // The batch flow is unchanged for the other tools: keep a readability
-        // finding, then raise the kept set.
+        // A batch tool writes membership immediately and has one static
+        // View Ticket control instead of per-row or footer Create ticket.
         const qaBatch = JSON.parse(await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
           const run = document.querySelector('[data-qa-run="readability"]');
@@ -2356,49 +2361,76 @@ async function main() {
               && state.textContent.indexOf('Running') !== 0) break;
             await wait(100);
           }
-          const keep = document.querySelector('[data-qa-rows="readability"] [data-qa-keep]');
-          if (!keep) return JSON.stringify({ ok: false, reason: 'no-keep' });
-          keep.click();
-          await wait(120);
-          const button = document.querySelector('[data-qa-raise-group]');
-          if (!button) return JSON.stringify({ ok: false, reason: 'no-raise-button' });
-          button.click();
-          await wait(80);
-          const submit = document.querySelector('[data-qa-raise-submit]');
-          if (!submit) return JSON.stringify({ ok: false, reason: 'no-dialog' });
-          submit.click();
-          for (let attempt = 0; attempt < 120; attempt += 1) {
-            const status = document.querySelector('[data-qa-raise-status]');
-            if (status && status.dataset.qaRaiseStatus === 'done') {
-              return JSON.stringify({ ok: true, text: status.textContent });
-            }
+          const toggle = document.querySelector('[data-qa-rows="readability"] [data-qa-toggle]');
+          if (!toggle) return JSON.stringify({ ok: false, reason: 'no-toggle' });
+          toggle.click();
+          const line = () => document.querySelector('[data-qa-decisions="readability"]');
+          for (let attempt = 0; attempt < 80; attempt += 1) {
+            if (line() && /1 finding on TEST-QA-READABILITY/.test(line().textContent)) break;
             await wait(100);
           }
-          return JSON.stringify({ ok: false, reason: 'timeout' });
+          const addedLine = line() ? line().textContent : '';
+          const view = document.querySelector('[data-qa-view-ticket]');
+          if (!view) return JSON.stringify({ ok: false, reason: 'no-view-ticket', addedLine });
+          view.click();
+          await wait(150);
+          const overlay = document.querySelector('[data-qa-ticket-overlay]');
+          if (!overlay || overlay.hidden) return JSON.stringify({ ok: false, reason: 'no-overlay', addedLine });
+          const status = overlay.querySelector('.jt-ticket-status');
+          const link = status ? status.querySelector('a') : null;
+          const destination = overlay.querySelector('[data-qa-container]');
+          const change = overlay.querySelector('[data-qa-container-open]');
+          const findings = overlay.querySelectorAll('[data-qa-ticket-finding]').length;
+          const oldControls = document.querySelectorAll('[data-qa-raise], [data-qa-raise-group], [data-qa-raise-submit], [data-qa-raise-bar]').length;
+          const destinationInside = Boolean(destination && overlay.contains(destination));
+          const close = overlay.querySelector('[data-qa-ticket-done], [data-qa-ticket-close]');
+          if (close) close.click();
+          await wait(80);
+          return JSON.stringify({
+            ok: true,
+            addedLine,
+            status: status ? status.textContent : '',
+            linkText: link ? link.textContent : '',
+            linkHref: link ? link.getAttribute('href') : '',
+            findings,
+            destination: destination ? destination.textContent : '',
+            destinationInside,
+            changeText: change ? change.textContent : '',
+            oldControls,
+            hiddenAfter: overlay.hidden,
+          });
         })()`));
         record(
-          'qa: the batch raise still files a kept set',
-          qaBatch.ok === true,
+          'qa: a batch tool writes the ticket on click and View Ticket shows it',
+          qaBatch.ok === true
+            && /1 finding on TEST-QA-READABILITY/.test(String(qaBatch.addedLine))
+            && /1 finding on/.test(String(qaBatch.status))
+            && qaBatch.linkText === 'TEST-QA-READABILITY'
+            && qaBatch.linkHref.length > 0
+            && qaBatch.findings === 1
+            && qaBatch.destinationInside === true
+            && /Epic TEST-EPIC/.test(String(qaBatch.destination))
+            && /assigned to Josh Reviewer/.test(String(qaBatch.destination))
+            && /Change/.test(String(qaBatch.changeText))
+            && qaBatch.oldControls === 0
+            && qaBatch.hiddenAfter === true,
           JSON.stringify(qaBatch),
         );
 
-        const raisePayload = servers.state.lastQaRaise;
-        const raisedTool = raisePayload
-          ? (raisePayload.work || []).find((item) => item.tool === 'readability')
-          : null;
+        const batchWork = Object.values(servers.state.qaWork || {})
+          .find((item) => item && item.tool === 'readability');
         record(
-          'qa: the raise payload carries the project and the kept findings',
-          Boolean(raisePayload)
-            && raisePayload.projectKey === 'TEST'
-            && Boolean(raisedTool)
-            && raisedTool.raised === 1
-            && raisedTool.findings.length === 1,
-          JSON.stringify(raisePayload && {
-            projectKey: raisePayload.projectKey,
-            work: raisedTool && {
-              tool: raisedTool.tool,
-              raised: raisedTool.raised,
-              findings: raisedTool.findings.length,
+          'qa: the batch ticket toggle sends the finding to the server',
+          Boolean(batchWork)
+            && batchWork.findings.length === 1
+            && servers.state.lastQaToggle
+            && servers.state.lastQaToggle.tool === 'readability'
+            && servers.state.lastQaToggle.onTicket === true,
+          JSON.stringify({
+            work: batchWork && { tool: batchWork.tool, findings: batchWork.findings.length },
+            toggle: servers.state.lastQaToggle && {
+              tool: servers.state.lastQaToggle.tool,
+              onTicket: servers.state.lastQaToggle.onTicket,
             },
           }),
         );
@@ -2661,56 +2693,73 @@ async function main() {
         );
 
         // The ticket gets the two sentences it needs, not just the changed words.
+        // Copy diff has one work item per comparison label, so each comparison
+        // gets its own ticket and its findings carry actual/expected/segments.
         const qaDiffRaise = JSON.parse(await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
-          const keep = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-keep]');
-          if (!keep) return JSON.stringify({ ok: false, reason: 'no-keep' });
-          keep.click();
-          await wait(150);
-          const dialog = () => document.querySelector('[data-qa-raise-submit]');
-          let submit = dialog();
-          // The raise bar toggles: after the first group it stays open with its
-          // status, so one click closes it and the next opens a fresh one.
-          for (let attempt = 0; attempt < 2 && !submit; attempt += 1) {
-            const button = document.querySelector('[data-qa-raise-group]');
-            if (!button) return JSON.stringify({ ok: false, reason: 'no-raise' });
-            button.click();
+          const rows = () => Array.from(document.querySelectorAll('[data-qa-rows="copy-diff"] [data-qa-key]'));
+          const initial = rows().map((row) => row.querySelector('[data-qa-toggle]')).filter(Boolean);
+          if (initial.length === 0) return JSON.stringify({ ok: false, reason: 'no-toggle' });
+          let clicked = 0;
+          for (let index = 0; index < Math.min(initial.length, 8); index += 1) {
+            const toggle = (rows()[index] || {}).querySelector
+              ? rows()[index].querySelector('[data-qa-toggle]')
+              : null;
+            if (!toggle || /Remove from ticket/.test(toggle.textContent)) continue;
+            toggle.click();
+            clicked += 1;
             await wait(80);
-            submit = dialog();
-          }
-          if (!submit) return JSON.stringify({ ok: false, reason: 'no-dialog' });
-          submit.click();
-          const started = Date.now();
-          while (Date.now() - started < 10000) {
-            const status = document.querySelector('[data-qa-raise-status]');
-            if (status && status.dataset.qaRaiseStatus === 'done') return JSON.stringify({ ok: true });
-            if (status && status.dataset.qaRaiseStatus === 'failed') {
-              return JSON.stringify({ ok: false, reason: status.textContent });
+            for (let attempt = 0; attempt < 80; attempt += 1) {
+              const live = (rows()[index] || {}).querySelector
+                ? rows()[index].querySelector('[data-qa-toggle]')
+                : null;
+              if (live && /Remove from ticket/.test(live.textContent)) break;
+              await wait(100);
             }
-            await wait(100);
           }
-          return JSON.stringify({ ok: false, reason: 'timeout' });
+          await wait(160);
+          const line = document.querySelector('[data-qa-decisions="copy-diff"]');
+          return JSON.stringify({
+            ok: true,
+            clicked,
+            line: line ? line.textContent : '',
+          });
         })()`));
-        const diffTool = servers.state.lastQaRaise
-          ? (servers.state.lastQaRaise.work || []).find((item) => item.tool === 'copy-diff')
-          : null;
+        const diffWork = Object.values(servers.state.qaWork || {})
+          .filter((item) => item && item.tool === 'copy-diff');
+        const diffFinding = diffWork
+          .flatMap((item) => item.findings || [])
+          .find((finding) => finding.evidence
+            && finding.evidence.actual
+            && finding.evidence.expected
+            && Array.isArray(finding.evidence.segments));
         record(
-          'qa: a kept diff finding carries the actual and expected sentences',
+          'qa: a diff finding carries the actual and expected sentences',
           qaDiffRaise.ok === true
-            && Boolean(diffTool)
-            && diffTool.findings.some((finding) => finding.evidence
-              && finding.evidence.actual
-              && finding.evidence.expected
-              && Array.isArray(finding.evidence.segments)),
-          JSON.stringify({ raise: qaDiffRaise, tool: diffTool && diffTool.id }),
+            && qaDiffRaise.clicked >= 1
+            && diffWork.length >= 2
+            && new Set(diffWork.map((item) => item.label)).size >= 2
+            && new Set(diffWork.map((item) => item.key)).size >= 2
+            && Boolean(diffFinding)
+            && /across \d+ tickets/.test(String(qaDiffRaise.line)),
+          JSON.stringify({
+            diff: qaDiffRaise,
+            work: diffWork.map((item) => ({
+              key: item.key,
+              label: item.label,
+              findings: item.findings.length,
+            })),
+            hasEvidence: Boolean(diffFinding),
+          }),
         );
 
         // Labels: the reviewer should not need a glossary for Raise / Keep / Stet.
         const qaLabels = JSON.parse(await page.evaluate(`(() => {
-          const keep = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-keep]');
+          const keep = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-toggle]');
           const stet = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-stet]');
-          const foot = document.querySelector('[data-qa-raise-group]');
+          const foot = document.querySelector('[data-qa-view-ticket]');
           const single = document.querySelector('[data-qa-rows="copy-diff"] [data-qa-raise]');
+          const oldGroup = document.querySelector('[data-qa-raise-group]');
           // The panel can be collapsed by a preview, so the switch may be in
           // the sidebar view at this point.
           const switcher = document.querySelector('#jiratack-qa-panel [data-qa-switch]')
@@ -2721,6 +2770,7 @@ async function main() {
             stet: stet ? stet.textContent : null,
             foot: foot ? foot.textContent : null,
             single: single ? single.textContent : null,
+            oldGroup: Boolean(oldGroup),
             switcher: switcher ? switcher.textContent : null,
             switchLeft: rect ? Math.round(rect.left) : null,
             switchTop: rect ? Math.round(rect.top) : null,
@@ -2729,16 +2779,17 @@ async function main() {
         })()`));
         record(
           'qa: decisions read as Add to ticket and Leave as is',
-          qaLabels.keep === 'Add to ticket'
+          /^(Add to ticket|Remove from ticket)$/.test(String(qaLabels.keep))
             && qaLabels.stet === 'Leave as is'
-            // The one-off action must not repeat the decision's label.
-            && qaLabels.single === 'Create ticket',
+            && !qaLabels.single,
           JSON.stringify(qaLabels),
         );
         record(
-          'qa: the group action names the count and the destination',
-          /^Add \d+ findings? to Jira$/.test(String(qaLabels.foot)),
-          String(qaLabels.foot),
+          'qa: View Ticket is the single static ticket control',
+          qaLabels.foot === 'View Ticket'
+            && !qaLabels.single
+            && qaLabels.oldGroup === false,
+          JSON.stringify(qaLabels),
         );
         const switchInHeader = /QA tools/.test(String(qaLabels.switcher))
           && /Tickets/.test(String(qaLabels.switcher));
@@ -2835,20 +2886,19 @@ async function main() {
           JSON.stringify(qaDeep),
         );
 
-        // Regression pin (tranche 1): a finding still offers the per-finding
-        // Raise affordance. This fixture is the universal launcher, so there is
-        // no selected canvas to drive the composer against; tranche 2c pins the
-        // click-through together with the group raise.
+        // Ticket creation is not a per-row or per-rule control: the only
+        // ticket entry point is the static View Ticket button.
         const qaRaise = JSON.parse(await page.evaluate(`(() => {
           const buttons = Array.from(document.querySelectorAll('[data-qa-raise]'));
           return JSON.stringify({
             raiseButtons: buttons.length,
             tools: Array.from(new Set(buttons.map((b) => b.dataset.qaRaise))),
+            oldBar: Boolean(document.querySelector('[data-qa-raise-bar], [data-qa-raise-group], [data-qa-raise-submit]')),
           });
         })()`));
         record(
-          'qa: spelling findings no longer carry a second Create ticket affordance',
-          !qaRaise.tools.includes('spelling'),
+          'qa: findings carry no per-row or footer Create ticket affordance',
+          qaRaise.raiseButtons === 0 && qaRaise.oldBar === false,
           JSON.stringify(qaRaise),
         );
         // A navigation used to take the workspace with it. The dock's open

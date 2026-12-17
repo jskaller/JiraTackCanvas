@@ -810,7 +810,7 @@ Success:  { ok: true, data: {
               language: "auto" | "en" | "es",
               tickets: [{ key, url, tool, label, roundId, updatedAt }],
               earlier: [ same shape ],
-              work: [{ tool, key, findings: [findingKey], updatedAt }] } }
+              work: [{ tool, label, key, findings: [findingKey], updatedAt }] } }
 ```
 
 - Returns what this **canvas+page** has already been raised to, so the panel can put a link on
@@ -824,9 +824,10 @@ Success:  { ok: true, data: {
   should offer the ticket you made a moment ago, not the oldest in the project.
 - Backed by `qaEpic:<sha(canvasKey):12>` (the container),
   `qaWork:<sha(canvasKey):12>:<sha(page):16>:<ticketKey>` (the page listing) and
-  `qaWorkItem:<sha(canvasKey):12>:<sha(roundId):12>:<sha(page):16>:<tool>` (the work item's
-  identity and finding set). One record per ticket and one per work item, so concurrent raises
-  cannot overwrite each other's map.
+  `qaWorkItem:<sha(canvasKey):12>:<sha(roundId):12>:<sha(page):16>:<tool>[:<sha(label):12>]` (the work item's
+  identity and finding set; the label digest is present only for copy-diff comparisons, so each
+  comparison remains separately ticketable). One record per ticket and one per work item, so
+  concurrent raises cannot overwrite each other's map.
 - A canvas the caller cannot access → `INSUFFICIENT_SCOPE`; a missing `canvasId`/`pageUrl` →
   `BAD_REQUEST`.
 
@@ -915,12 +916,14 @@ Success:  { ok: true, data: {
 - One click, one finding. `onTicket: true` adds it to the work item's ticket; `false` removes it.
   The server applies **add/remove to its stored set**, so clicks commute and two reviewers cannot
   overwrite each other's view of the set.
-- The work item is keyed by (canvas, round, page, tool). A click with a `roundId` that is not the
-  canvas's current round → `CONTAINER_MISMATCH`; no container → `NO_CONTAINER`. A stale tab
+- The work item is keyed by (canvas, round, page, tool, label), where `label` is optional (max
+  120 chars) and used by copy-diff for its comparison label. A click with a `roundId` that is not
+  the canvas's current round → `CONTAINER_MISMATCH`; no container → `NO_CONTAINER`. A stale tab
   therefore cannot update a ticket from a replaced round.
 - Before creating, the page listing is checked for a ticket already filed by this round for the
-  same tool; if one exists it is adopted and updated. A missing identity record therefore cannot
-  produce a second ticket.
+  same tool **and the same label**; if one exists it is adopted and updated. A missing identity
+  record therefore cannot produce a second ticket, and two copy-diff comparisons do not adopt
+  each other's ticket.
 - The first finding creates the task, inheriting the container's assignee and epic; later clicks
   update the same key. Removing the last finding writes
   `No spelling suggestions at this time.` (per-tool text; the generic body for other tools) and
@@ -931,7 +934,9 @@ Success:  { ok: true, data: {
   visible to whoever reads the ticket, not only to the reviewer who added the word.
 - Bodies are built server-side by `src/lib/qaBodies.js`, ordered by the finding's `evidence.percent`
   so the ticket reads top-to-bottom. Stored findings are capped (100 per work item, 300 chars per
-  field, 700 chars of evidence) so the record always fits.
+  field, 700 chars of evidence) so the record always fits; evidence keeps `comparison` and
+  diff `segments` while within that cap (adjacent same-type segments are merged, and segments are
+  dropped before the actual/expected sentences if the cap bites).
 - A storage failure after a successful write returns `ok` with a `warning`, rather than pretending
   the link was kept.
 

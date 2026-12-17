@@ -642,13 +642,29 @@ function apiServer(state) {
           return;
         }
         state.qaWork = state.qaWork || {};
-        const current = state.qaWork[payload.tool] || { key: null, findings: [] };
-        const next = current.findings.filter((key) => key !== (payload.finding && payload.finding.key));
-        if (payload.onTicket !== false) next.push(payload.finding.key);
+        const label = typeof payload.label === 'string' ? payload.label : '';
+        const workKey = label ? `${payload.tool}|${label}` : payload.tool;
+        const current = state.qaWork[workKey] || {
+          tool: payload.tool,
+          label,
+          key: null,
+          findings: [],
+        };
+        const next = current.findings.filter((finding) => (
+          (typeof finding === 'string' ? finding : finding && finding.key) !== (payload.finding && payload.finding.key)
+        ));
+        if (payload.onTicket !== false) next.push(payload.finding);
         const first = !current.key && next.length > 0;
-        if (first) current.key = `TEST-QA-${String(payload.tool || 'x').toUpperCase()}`;
+        if (first) {
+          state.qaTicketSuffix = (state.qaTicketSuffix || 0) + 1;
+          current.key = label
+            ? `TEST-QA-${String(payload.tool || 'x').toUpperCase()}-${state.qaTicketSuffix}`
+            : `TEST-QA-${String(payload.tool || 'x').toUpperCase()}`;
+        }
+        current.tool = payload.tool;
+        current.label = label;
         current.findings = next;
-        state.qaWork[payload.tool] = current;
+        state.qaWork[workKey] = current;
         state.qaTicketCount = (state.qaTicketCount || 0) + (first ? 1 : 0);
         send({
           ok: true,
@@ -690,10 +706,13 @@ function apiServer(state) {
       }
 
       if (action === 'qaGetTickets') {
-        const work = Object.entries(state.qaWork || {}).map(([tool, item]) => ({
-          tool,
+        const work = Object.entries(state.qaWork || {}).map(([key, item]) => ({
+          tool: item.tool || key,
+          label: item.label || '',
           key: item.key,
-          findings: item.findings,
+          findings: (item.findings || []).map((finding) => (
+            typeof finding === 'string' ? finding : finding && finding.key
+          )),
         }));
         const tickets = work
           .filter((item) => item.key)
@@ -701,7 +720,7 @@ function apiServer(state) {
             key: item.key,
             url: null,
             tool: item.tool,
-            label: '',
+            label: item.label || '',
             roundId: state.qaContainer ? state.qaContainer.roundId : null,
             updatedAt: null,
           }));

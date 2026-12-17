@@ -773,8 +773,6 @@ function clockTime(date) {
 export function createQaLauncher({
   host,
   runTool,
-  onRaise,
-  onRaiseGroup,
   decisions,
   canDecide,
   ticketUrl,
@@ -909,9 +907,18 @@ export function createQaLauncher({
     enterPeek();
   });
 
+  const viewTicketButton = qaButton({ label: 'View Ticket', dataset: { qaViewTicket: 'true' } });
+  viewTicketButton.title = 'View the current ticket and its creation settings';
+  viewTicketButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const active = activeToolId ? rows.get(activeToolId) : null;
+    if (active) openTicketOverlay(active);
+  });
+
   workspaceBar.appendChild(backButton);
   workspaceBar.appendChild(workspaceTitle);
   workspaceBar.appendChild(peekButton);
+  workspaceBar.appendChild(viewTicketButton);
 
   let activeToolId = null;
   let peeked = false;
@@ -990,6 +997,9 @@ export function createQaLauncher({
     entry.row.classList.add('jt-row--workspace');
     applyRowTint(entry, true);
     rows.forEach(applyMode);
+    // Workspace controls stay on the right, after the tool's own meta/Rerun.
+    workspaceBar.appendChild(viewTicketButton);
+    workspaceBar.appendChild(peekButton);
     try {
       entry.row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     } catch (e) {
@@ -1002,6 +1012,7 @@ export function createQaLauncher({
     activeToolId = null;
     detailState = null;
     if (reviewState) reviewDone();
+    closeTicketOverlay();
     elementPreview.hide();
     rows.forEach((entry) => {
       entry.paintedKey = null;
@@ -1023,11 +1034,6 @@ export function createQaLauncher({
     closeWorkspace();
   });
 
-  const raiseBar = document.createElement('div');
-  raiseBar.dataset.qaRaiseBar = 'true';
-  raiseBar.style.cssText = 'display:none;flex-direction:column;gap:6px;padding:8px 10px;border-top:1px solid var(--jt-surface-hover);background:var(--jt-surface-sunken);';
-  raiseBar.hidden = true;
-
   // One-at-a-time review: the finding under the cursor, with the page in view.
   const reviewBar = document.createElement('div');
   reviewBar.dataset.qaReviewBar = 'true';
@@ -1042,21 +1048,6 @@ export function createQaLauncher({
   const footText = document.createElement('span');
   footText.textContent = 'Nothing runs until you start it.';
 
-  const entryFootButton = document.createElement('button');
-  entryFootButton.type = 'button';
-  entryFootButton.dataset.qaRaiseGroup = 'true';
-  entryFootButton.hidden = true;
-  entryFootButton.style.cssText = 'margin-left:auto;padding:2px 10px;border:1px solid var(--jt-primary);border-radius:3px;background:var(--jt-primary);color:var(--jt-surface);font:inherit;font-size:var(--jt-text-xs);font-weight:600;cursor:pointer;';
-  entryFootButton.addEventListener('click', (event) => {
-    event.stopPropagation();
-    if (raiseBar.hidden) openRaiseBar();
-    else {
-      raiseBar.hidden = true;
-      raiseBar.style.display = 'none';
-      updateFoot();
-    }
-  });
-
   foot.appendChild(footText);
 
   const epicLine = document.createElement('span');
@@ -1065,7 +1056,13 @@ export function createQaLauncher({
   epicLine.hidden = true;
   foot.appendChild(epicLine);
 
-  foot.appendChild(entryFootButton);
+  const ticketOverlay = document.createElement('div');
+  ticketOverlay.className = 'jt-ticket-overlay';
+  ticketOverlay.dataset.qaTicketOverlay = 'true';
+  ticketOverlay.hidden = true;
+  ticketOverlay.style.display = 'none';
+
+  let ticketOverlayEntry = null;
 
   const rows = new Map();
 
@@ -1092,7 +1089,6 @@ export function createQaLauncher({
   let projectsLive = null;
   let defaultProject = null;
   let projectsMintedAt = null;
-  let raising = false;
   let pendingToggle = null;
   let epicKey = null;
   let container = null;
@@ -1113,7 +1109,6 @@ export function createQaLauncher({
   // A row clicked outside a review queue: the detail bar shows it and the
   // queue's keys stay disarmed (D86).
   let detailState = null;
-  let updateExistingEl = null;
 
   function setIgnored(list) {
     ignoredItems = Array.isArray(list) ? list : [];
@@ -1360,23 +1355,11 @@ export function createQaLauncher({
     entry.detailBody.hidden = !entry.showDetail || segments.length === 0;
   }
 
-  function openRowsFor(entry) {
-    return (entry.rows || [])
-      .filter((row) => kindOf(entry, row) === DECISION.OPEN)
-      .filter((row) => !isRuleSuppressed(entry.decisions, row.rule))
-      .filter((row) => !ignoredSet.has(ignoredTermOf(row.finding)));
-  }
-
-  function keptRowsOf(entry) {
-    return (entry.rows || [])
-      .filter((row) => kindOf(entry, row) === DECISION.KEPT)
-      .filter((row) => !isRuleSuppressed(entry.decisions, row.rule))
-      .filter((row) => !ignoredSet.has(ignoredTermOf(row.finding)));
-  }
-
   function raiseTotals() {
-    const entries = Array.from(rows.values()).filter((entry) => !IMMEDIATE_TOOLS.has(entry.tool.id));
-    const kept = entries.reduce((sum, entry) => sum + keptRowsOf(entry).length, 0);
+    const entries = Array.from(rows.values());
+    const kept = entries.reduce((sum, entry) => (
+      sum + (entry.rows || []).filter((row) => isOnTicket(entry, row)).length
+    ), 0);
     const accepted = entries.reduce((sum, entry) => sum + (entry.rows || [])
       .filter((row) => kindOf(entry, row) === DECISION.STET).length, 0);
     const tools = entries.filter((entry) => (entry.rows || []).length > 0 || entry.kind !== 'not-run');
@@ -1399,7 +1382,7 @@ export function createQaLauncher({
     } else {
       const withFindings = done.filter((entry) => (entry.rows || []).length > 0).length;
       const parts = [`${done.length} of ${QA_TOOLS.length} tools run`, `${withFindings} with findings`];
-      if (totals.kept > 0) parts.push(`${totals.kept} kept`);
+      if (totals.kept > 0) parts.push(`${totals.kept} on ticket`);
       footText.textContent = parts.join(' \u00b7 ');
     }
 
@@ -1409,11 +1392,6 @@ export function createQaLauncher({
       sidebarSwitch.textContent = totals.kept > 0 ? `QA tools \u00b7 ${totals.kept}` : 'QA tools';
     }
 
-    if (entryFootButton) {
-      entryFootButton.hidden = totals.kept === 0 || !canKeep();
-      const noun = totals.kept === 1 ? 'finding' : 'findings';
-      entryFootButton.textContent = `Add ${totals.kept} ${noun} to Jira`;
-    }
   }
 
   /**
@@ -1433,13 +1411,156 @@ export function createQaLauncher({
         if (!Array.isArray(list) || list.length === 0) return;
         projectsLive = list;
         applyProjects();
-        // The bar may already be open; rebuild it with the live list.
-        if (!raiseBar.hidden) openRaiseBar();
         console.log(`[JiraTack] QA projects (live): ${projects.join(', ')}`);
       })
       .catch(() => {
         // Keep the snapshot; the dialog says where it came from.
       });
+  }
+
+  /** The ticket keys this tool currently owns (copy diff has one per comparison). */
+  function ticketKeysOfEntry(entry) {
+    const keys = [];
+    if (entry.tool.id === 'copy-diff'
+      && entry.input
+      && typeof entry.input.comparisons === 'function') {
+      entry.input.comparisons().forEach((comparison) => {
+        if (!comparison.ticketKey) return;
+        if (!keys.some((item) => item.key === comparison.ticketKey)) {
+          keys.push({ key: comparison.ticketKey, label: comparison.label || '' });
+        }
+      });
+    }
+    if (entry.ticketKey && !keys.some((item) => item.key === entry.ticketKey)) {
+      keys.unshift({ key: entry.ticketKey, label: '' });
+    }
+    return keys;
+  }
+
+  function openTicketOverlay(entry) {
+    if (!entry) return;
+    ticketOverlayEntry = entry;
+    closeContainerSheet();
+    renderTicketOverlay();
+    ticketOverlay.hidden = false;
+    ticketOverlay.style.display = 'flex';
+  }
+
+  function closeTicketOverlay() {
+    if (!ticketOverlayEntry) return;
+    ticketOverlayEntry = null;
+    ticketOverlay.hidden = true;
+    ticketOverlay.style.display = 'none';
+    ticketOverlay.textContent = '';
+    if (containerBar.parentNode !== panel) panel.insertBefore(containerBar, foot);
+  }
+
+  function renderTicketOverlay() {
+    const entry = ticketOverlayEntry;
+    if (!entry) return;
+    ticketOverlay.textContent = '';
+
+    const head = document.createElement('div');
+    head.className = 'jt-ticket-head';
+    const title = document.createElement('span');
+    title.className = 'jt-ticket-title';
+    title.textContent = `Ticket \u00b7 ${entry.tool.name}`;
+    const close = qaButton({
+      label: '\u00d7',
+      variant: 'ghost',
+      title: 'Close ticket view',
+      dataset: { qaTicketClose: 'true' },
+      onClick: closeTicketOverlay,
+    });
+    close.setAttribute('aria-label', 'Close ticket view');
+    head.appendChild(title);
+    head.appendChild(close);
+    ticketOverlay.appendChild(head);
+
+    const body = document.createElement('div');
+    body.className = 'jt-ticket-body';
+
+    const onRows = (entry.rows || []).filter((row) => isOnTicket(entry, row));
+    const keys = ticketKeysOfEntry(entry);
+    const status = document.createElement('div');
+    status.className = 'jt-ticket-status';
+    if (keys.length > 0) {
+      const noun = onRows.length === 1 ? 'finding' : 'findings';
+      status.appendChild(document.createTextNode(`${onRows.length} ${noun} on `));
+      keys.forEach((item, index) => {
+        if (index > 0) status.appendChild(document.createTextNode(', '));
+        const link = document.createElement('a');
+        link.href = ticketHref(item.key);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = item.label ? `${item.key} (${item.label})` : item.key;
+        link.title = 'Open this ticket in Jira';
+        status.appendChild(link);
+      });
+    } else {
+      status.textContent = 'No ticket yet \u2014 Add to ticket creates it.';
+    }
+    body.appendChild(status);
+
+    const onHead = document.createElement('div');
+    onHead.className = 'jt-ticket-section';
+    onHead.textContent = `On this ticket \u00b7 ${onRows.length}`;
+    body.appendChild(onHead);
+
+    if (onRows.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'jt-ticket-empty';
+      empty.textContent = 'No findings have been added to the ticket yet.';
+      body.appendChild(empty);
+    } else {
+      const groups = new Map();
+      onRows.forEach((row) => {
+        const group = row.group || '';
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push(row);
+      });
+      groups.forEach((groupRows, group) => {
+        if (group) {
+          const groupHead = document.createElement('div');
+          groupHead.className = 'jt-ticket-group';
+          groupHead.textContent = group;
+          body.appendChild(groupHead);
+        }
+        groupRows.forEach((row) => {
+          const item = document.createElement('div');
+          item.className = 'jt-ticket-finding';
+          item.dataset.qaTicketFinding = row.key;
+          const text = document.createElement('div');
+          text.className = 'jt-ticket-finding-text';
+          text.textContent = String(row.text || '');
+          item.appendChild(text);
+          if (row.subtext) {
+            const sub = document.createElement('div');
+            sub.className = 'jt-ticket-finding-sub';
+            sub.textContent = String(row.subtext);
+            item.appendChild(sub);
+          }
+          body.appendChild(item);
+        });
+      });
+    }
+
+    const destinationHead = document.createElement('div');
+    destinationHead.className = 'jt-ticket-section';
+    destinationHead.textContent = 'Ticket destination';
+    body.appendChild(destinationHead);
+    body.appendChild(containerBar);
+
+    const done = qaButton({
+      label: 'Done',
+      variant: 'primary',
+      dataset: { qaTicketDone: 'true' },
+      onClick: closeTicketOverlay,
+    });
+    done.classList.add('jt-ticket-done');
+    body.appendChild(done);
+
+    ticketOverlay.appendChild(body);
   }
 
   function renderTicketLinks() {
@@ -1509,20 +1630,30 @@ export function createQaLauncher({
       Array.from(rows.values()).forEach((entry) => {
         entry.ticketKey = null;
         entry.onTicket = new Set();
+        if (entry.tool.id === 'copy-diff'
+          && entry.input
+          && typeof entry.input.comparisons === 'function'
+          && typeof entry.input.setTicket === 'function') {
+          entry.input.comparisons().forEach((comparison) => {
+            if (comparison.ticketKey) entry.input.setTicket(comparison.id, null);
+          });
+        }
         renderRows(entry);
         renderDecisionLine(entry);
       });
       renderTicketLinks();
       updateFoot();
+      renderTicketOverlay();
     }
   }
 
-  function closeContainerSheet() {
+  function closeContainerSheet({ keepPending = false } = {}) {
     containerSheet.hidden = true;
     // `hidden` loses to the inline display below, so the sheet collapsed to an
     // empty strip instead of disappearing.
     containerSheet.style.display = 'none';
     containerSheet.textContent = '';
+    if (!keepPending) pendingToggle = null;
     renderContainer();
   }
 
@@ -1891,10 +2022,13 @@ export function createQaLauncher({
       try {
         const result = await bindContainer(payload);
         applyContainer((result && result.container) || null);
-        closeContainerSheet();
+        closeContainerSheet({ keepPending: true });
         const pending = pendingToggle;
         pendingToggle = null;
-        if (pending) toggleFindingRow(pending.entry, pending.row);
+        if (pending) {
+          if (Array.isArray(pending.groupRows)) toggleGroupTicket(pending.entry, pending.groupRows);
+          else toggleFindingRow(pending.entry, pending.row);
+        }
       } catch (e) {
         showError((e && e.message) || 'Could not save the container.');
       } finally {
@@ -1918,256 +2052,13 @@ export function createQaLauncher({
     else closeContainerSheet();
   });
 
-  // --- raise as QA group (2c) ---------------------------------------------
-  function viewportCentrePosition() {
-    const width = Math.max(1, document.documentElement.scrollWidth || window.innerWidth);
-    const height = Math.max(1, document.documentElement.scrollHeight || window.innerHeight);
-    const x = window.scrollX + window.innerWidth / 2;
-    const y = window.scrollY + window.innerHeight / 2;
-    return `${((x / width) * 100).toFixed(1)},${((y / height) * 100).toFixed(1)}`;
-  }
-
-  /**
-   * One work item per comparison for copy diff, one per tool otherwise. Each
-   * carries the ticket it updates, when the panel knows one and the reviewer
-   * left "update existing" ticked.
-   */
-  function raisePayload(projectKey) {
-    const updateExisting = updateExistingEl ? updateExistingEl.checked : true;
-    const work = [];
-
-    Array.from(rows.values()).forEach((entry) => {
-      if (IMMEDIATE_TOOLS.has(entry.tool.id)) return;
-      const kept = keptRowsOf(entry);
-      const accepted = (entry.rows || []).filter((row) => kindOf(entry, row) === DECISION.STET).length;
-
-      if (entry.tool.id === 'copy-diff'
-        && entry.input
-        && typeof entry.input.comparisons === 'function') {
-        entry.input.comparisons().forEach((comparison) => {
-          const rowsFor = kept.filter((row) => (
-            row.finding
-            && row.finding.evidence
-            && row.finding.evidence.comparison === comparison.id
-          ));
-          if (rowsFor.length === 0 && !comparison.ticketKey) return;
-          work.push({
-            workRef: comparison.id,
-            tool: entry.tool.id,
-            toolName: entry.tool.name,
-            label: comparison.label,
-            status: rowsFor.length > 0 ? 'raised' : 'clean',
-            raised: rowsFor.length,
-            accepted: 0,
-            updateKey: updateExisting ? (comparison.ticketKey || null) : null,
-            findings: rowsFor.map((row) => row.finding).filter(Boolean),
-          });
-        });
-        return;
-      }
-
-      const ran = entry.kind === 'done' || entry.kind === 'failed';
-      const status = ran
-        ? (entry.kind === 'failed' ? 'failed' : (kept.length > 0 ? 'raised' : 'clean'))
-        : 'not-run';
-      if (kept.length === 0 && !entry.ticketKey) return;
-      work.push({
-        workRef: entry.tool.id,
-        tool: entry.tool.id,
-        toolName: entry.tool.name,
-        label: '',
-        status,
-        raised: kept.length,
-        accepted,
-        updateKey: updateExisting ? (entry.ticketKey || null) : null,
-        findings: kept.map((row) => row.finding).filter(Boolean),
-      });
-    });
-
-    return { projectKey, pinPosition: viewportCentrePosition(), work };
-  }
-
-  async function submitRaise(projectKey) {
-    if (raising || typeof onRaiseGroup !== 'function') return;
-    Array.from(rows.values()).forEach(hidePreview);
-    raising = true;
-    raiseBar.textContent = '';
-
-    const status = document.createElement('div');
-    status.dataset.qaRaiseStatus = 'true';
-    status.textContent = 'Creating the ticket\u2026';
-    status.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-text-muted);';
-    raiseBar.appendChild(status);
-
-    try {
-      const result = await onRaiseGroup(raisePayload(projectKey));
-      const epic = result && result.epic;
-      const tasks = (result && result.tasks) || [];
-      const failed = (result && result.failed) || [];
-
-      // The response is the only place the panel learns the ticket keys.
-      tasks.forEach((task) => {
-        if (!task.key) return;
-        if (task.tool === 'copy-diff' && task.workRef) {
-          const entry = rows.get('copy-diff');
-          if (entry && entry.input && typeof entry.input.setTicket === 'function') {
-            entry.input.setTicket(task.workRef, task.key);
-          }
-          return;
-        }
-        const entry = rows.get(task.tool);
-        if (entry) entry.ticketKey = task.key;
-      });
-      if (epic && epic.key) {
-        epicKey = epic.key;
-        renderEpicLine();
-      }
-      renderTicketLinks();
-
-      const created = tasks.filter((task) => task.created).length;
-      const updated = tasks.filter((task) => task.updated).length;
-      status.dataset.qaRaiseStatus = 'done';
-      status.style.color = '#064';
-      status.textContent = `${created} created · ${updated} updated`;
-      if (epic && epic.key) {
-        status.appendChild(document.createTextNode(' · '));
-        const link = document.createElement('a');
-        link.href = ticketHref(epic.key);
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.textContent = epic.key;
-        link.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-primary);';
-        status.appendChild(link);
-      }
-      if (failed.length > 0) {
-        const warning = document.createElement('div');
-        warning.dataset.qaRaiseFailed = 'true';
-        warning.textContent = `${failed.length} task${failed.length === 1 ? '' : 's'} failed: `
-          + failed.map((item) => item.label || item.tool).join(', ');
-        warning.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-danger-text);';
-        raiseBar.appendChild(warning);
-      }
-    } catch (e) {
-      status.textContent = (e && e.message) || 'Could not raise the QA group.';
-      status.dataset.qaRaiseStatus = 'failed';
-      status.style.color = 'var(--jt-danger-text)';
-    } finally {
-      raising = false;
-    }
-  }
-
-  function openRaiseBar() {
-    raiseBar.textContent = '';
-    raiseBar.hidden = false;
-    raiseBar.style.display = 'flex';
-    if (entryFootButton) entryFootButton.hidden = true;
-
-    const title = document.createElement('div');
-    title.textContent = 'Add the kept findings to Jira';
-    title.style.cssText = 'font-size:var(--jt-text-xs);font-weight:700;color:var(--jt-text);';
-
-    // Update is the default when a work item already has a ticket; unticking
-    // creates a fresh one. Items without a ticket always create.
-    const hasAnyTicket = Array.from(rows.values()).some((entry) => {
-      if (entry.tool.id === 'copy-diff'
-        && entry.input
-        && typeof entry.input.comparisons === 'function') {
-        return entry.input.comparisons().some((comparison) => comparison.ticketKey);
-      }
-      return Boolean(entry.ticketKey);
-    });
-    const updateWrap = document.createElement('label');
-    updateWrap.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:var(--jt-text-xs);color:var(--jt-text-muted);';
-    updateExistingEl = document.createElement('input');
-    updateExistingEl.type = 'checkbox';
-    updateExistingEl.dataset.qaUpdate = 'true';
-    updateExistingEl.checked = hasAnyTicket;
-    updateWrap.appendChild(updateExistingEl);
-    updateWrap.appendChild(document.createTextNode('Update existing tickets where they exist'));
-
-    const field = document.createElement('div');
-    field.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:var(--jt-text-xs);';
-
-    const label = document.createElement('span');
-    label.textContent = 'Project';
-    label.style.cssText = 'color:var(--jt-text-subtle);';
-
-    let input;
-    if (projects.length > 0) {
-      input = document.createElement('select');
-      input.dataset.qaProject = 'true';
-      input.style.cssText = 'flex:1 1 auto;padding:2px 4px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text);font:inherit;font-size:var(--jt-text-xs);';
-      projects.forEach((key) => {
-        const option = document.createElement('option');
-        option.value = key;
-        option.textContent = key;
-        if (key === defaultProject) option.selected = true;
-        input.appendChild(option);
-      });
-    } else {
-      input = document.createElement('input');
-      input.dataset.qaProject = 'true';
-      input.placeholder = 'PROJECT';
-      input.value = defaultProject || '';
-      input.style.cssText = 'flex:1 1 auto;padding:2px 4px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text);font:inherit;font-size:var(--jt-text-xs);';
-    }
-
-    field.appendChild(label);
-    field.appendChild(input);
-
-    // The project list is a snapshot taken when this browser connected. A space
-    // created since then is invisible until the connection is refreshed, and
-    // saying so beats silently omitting it.
-    const projectHint = document.createElement('div');
-    projectHint.dataset.qaProjectHint = 'true';
-    const minted = projectsMintedAt
-      ? new Date(projectsMintedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : 'an earlier session';
-    projectHint.textContent = `Connection lists ${projects.length} project${projects.length === 1 ? '' : 's'} (from ${minted}). Missing one? Reconnect.`;
-    projectHint.title = `Projects this browser can raise into, as resolved when the JiraTack connection was made (${minted}): ${projects.join(', ')}. A space created or shared since then needs a reconnect (dashboard: Connect this browser) or a freshly generated canvas link.`;
-    projectHint.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-text-faint);';
-
-    const actions = document.createElement('div');
-    actions.style.cssText = 'display:flex;gap:6px;';
-
-    const submit = document.createElement('button');
-    submit.type = 'button';
-    submit.dataset.qaRaiseSubmit = 'true';
-    submit.textContent = 'Add to Jira';
-    submit.style.cssText = 'padding:2px 10px;border:1px solid var(--jt-primary);border-radius:3px;background:var(--jt-primary);color:var(--jt-surface);font:inherit;font-size:var(--jt-text-xs);font-weight:600;cursor:pointer;';
-    submit.addEventListener('click', (event) => {
-      event.stopPropagation();
-      const projectKey = String(input.value || '').trim().toUpperCase();
-      if (!projectKey) return;
-      submitRaise(projectKey);
-    });
-
-    const cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.dataset.qaRaiseCancel = 'true';
-    cancel.textContent = 'Cancel';
-    cancel.style.cssText = 'padding:2px 10px;border:1px solid var(--jt-border);border-radius:3px;background:var(--jt-surface);color:var(--jt-text-muted);font:inherit;font-size:var(--jt-text-xs);cursor:pointer;';
-    cancel.addEventListener('click', (event) => {
-      event.stopPropagation();
-      raiseBar.hidden = true;
-      raiseBar.style.display = 'none';
-      updateFoot();
-    });
-
-    actions.appendChild(submit);
-    actions.appendChild(cancel);
-    raiseBar.appendChild(title);
-    raiseBar.appendChild(updateWrap);
-    raiseBar.appendChild(field);
-    if (projects.length > 0 && !projectsLive) raiseBar.appendChild(projectHint);
-    raiseBar.appendChild(actions);
+  function isOnTicket(entry, row) {
+    return Boolean(entry && row && entry.onTicket && entry.onTicket.has(row.key));
   }
 
   function kindOf(entry, row) {
-    if (IMMEDIATE_TOOLS.has(entry.tool.id)) {
-      return entry.onTicket && entry.onTicket.has(row.key) ? DECISION.KEPT : DECISION.OPEN;
-    }
-    return decisionFor(entry.decisions, row.key);
+    if (isOnTicket(entry, row)) return DECISION.KEPT;
+    return decisionFor(entry.decisions, row.key) === DECISION.STET ? DECISION.STET : DECISION.OPEN;
   }
 
   function setDictionaries(info) {
@@ -2869,6 +2760,78 @@ export function createQaLauncher({
    * The state comes back from the server (which key, how many are on it), so a
    * failed write leaves the row exactly as it was rather than pretending.
    */
+  function noteWarning(entry, message) {
+    entry.note = message || '';
+    entry.noteTone = 'warning';
+    entry.noteEl.style.color = 'var(--jt-warning-text)';
+    entry.noteEl.textContent = entry.note;
+    entry.noteEl.hidden = !entry.note;
+  }
+
+  function comparisonOfRow(entry, row) {
+    if (entry.tool.id !== 'copy-diff' || !entry.input || typeof entry.input.comparisons !== 'function') return null;
+    const id = row && row.finding && row.finding.evidence && row.finding.evidence.comparison;
+    return entry.input.comparisons().find((item) => item.id === id) || null;
+  }
+
+  /**
+   * One server write: add this finding to the tool's ticket or remove it.
+   * `onTicket` on the entry is always the server's set, never a local guess.
+   */
+  async function applyTicketMembership(entry, row, next, { clearStet = false } = {}) {
+    if (!row || typeof onToggleFinding !== 'function') return false;
+    const comparison = comparisonOfRow(entry, row);
+    const label = comparison ? comparison.label : '';
+    try {
+      const result = await onToggleFinding({
+        tool: entry.tool.id,
+        toolName: entry.tool.name,
+        label,
+        roundId: container ? container.roundId : undefined,
+        finding: row.finding,
+        onTicket: next,
+        skippedWords: (entry.skipped || [])
+          .filter((item) => item.source === 'dictionary')
+          .map((item) => item.term)
+          .filter((term, index, all) => all.indexOf(term) === index),
+      });
+      if (result && result.key) {
+        if (comparison) {
+          if (entry.input && typeof entry.input.setTicket === 'function') {
+            entry.input.setTicket(comparison.id, result.key);
+          }
+        } else {
+          entry.ticketKey = result.key;
+        }
+      }
+      if (!entry.onTicket) entry.onTicket = new Set();
+      if (next) entry.onTicket.add(row.key);
+      else entry.onTicket.delete(row.key);
+      if (next && clearStet) {
+        entry.decisions = setDecision(entry.decisions, row.key, DECISION.OPEN, {
+          by: entry.accountId || null,
+        });
+        scheduleSave(entry);
+      }
+      noteWarning(entry, (result && result.warning) || '');
+      return true;
+    } catch (e) {
+      noteWarning(entry, `Could not update the ticket: ${(e && e.message) || 'the server refused it'}`);
+      return false;
+    }
+  }
+
+  function renderAfterTicketChange(entry) {
+    renderChips(entry);
+    renderRows(entry);
+    renderDecisionLine(entry);
+    renderDetailBar();
+    renderTicketLinks();
+    renderEpicLine();
+    updateFoot();
+    renderTicketOverlay();
+  }
+
   async function toggleFindingRow(entry, row) {
     if (!row || row.updating || typeof onToggleFinding !== 'function') return;
     if (!container) {
@@ -2878,58 +2841,99 @@ export function createQaLauncher({
       openContainerSheet();
       return;
     }
-    const wasOn = Boolean(entry.onTicket && entry.onTicket.has(row.key));
-    const next = !wasOn;
+    const next = !isOnTicket(entry, row);
     row.updating = true;
     renderRows(entry);
-    try {
-      const result = await onToggleFinding({
-        tool: entry.tool.id,
-        toolName: entry.tool.name,
-        label: '',
-        roundId: container ? container.roundId : undefined,
-        finding: row.finding,
-        onTicket: next,
-        // The ticket says what the dictionary excluded, so a wrong entry is
-        // visible to whoever reads the request.
-        skippedWords: (entry.skipped || [])
-          .filter((item) => item.source === 'dictionary')
-          .map((item) => item.term)
-          .filter((term, index, all) => all.indexOf(term) === index),
+    await applyTicketMembership(entry, row, next, { clearStet: next });
+    row.updating = false;
+    renderAfterTicketChange(entry);
+    if (entry.reviewing) advanceQueue(entry);
+  }
+
+  /** Leave as is is the opposite review state: it removes from the ticket. */
+  async function toggleStetRow(entry, row) {
+    if (!row || row.updating) return;
+    if (kindOf(entry, row) === DECISION.STET) {
+      entry.decisions = setDecision(entry.decisions, row.key, DECISION.OPEN, {
+        by: entry.accountId || null,
       });
-      if (result && result.key) entry.ticketKey = result.key;
-      if (!entry.onTicket) entry.onTicket = new Set();
-      if (next) entry.onTicket.add(row.key);
-      else entry.onTicket.delete(row.key);
-      entry.note = (result && result.warning) || '';
-      entry.noteTone = 'warning';
-      entry.noteEl.style.color = 'var(--jt-warning-text)';
-      entry.noteEl.textContent = entry.note;
-      entry.noteEl.hidden = !entry.note;
-    } catch (e) {
-      // The row did not move, because the ticket did not.
-      entry.note = `Could not update the ticket: ${(e && e.message) || 'the server refused it'}`;
-      entry.noteTone = 'warning';
-      entry.noteEl.style.color = 'var(--jt-warning-text)';
-      entry.noteEl.textContent = entry.note;
-      entry.noteEl.hidden = false;
-    } finally {
-      row.updating = false;
-      renderRows(entry);
-      renderDecisionLine(entry);
-      renderTicketLinks();
-      renderEpicLine();
-      updateFoot();
+      scheduleSave(entry);
+      renderAfterTicketChange(entry);
+      if (entry.reviewing) advanceQueue(entry);
+      return;
     }
+    if (isOnTicket(entry, row)) {
+      row.updating = true;
+      renderRows(entry);
+      const removed = await applyTicketMembership(entry, row, false, { clearStet: false });
+      row.updating = false;
+      if (!removed) {
+        renderAfterTicketChange(entry);
+        return;
+      }
+    }
+    entry.decisions = setDecision(entry.decisions, row.key, DECISION.STET, {
+      by: entry.accountId || null,
+    });
+    scheduleSave(entry);
+    // Q17: the same term stetted twice is a candidate for the shared ignore
+    // list; promotion is offered, never automatic.
+    const term = ignoredTermOf(row.finding);
+    if (term && !ignoredSet.has(term) && !entry.dismissedIgnore.has(term)) {
+      const count = (entry.stetCounts.get(term) || 0) + 1;
+      entry.stetCounts.set(term, count);
+      if (count >= 2) entry.promptTerm = term;
+    }
+    renderAfterTicketChange(entry);
+    if (entry.reviewing) advanceQueue(entry);
+  }
+
+  async function toggleGroupTicket(entry, groupRows) {
+    const list = (Array.isArray(groupRows) ? groupRows : []).filter(Boolean);
+    if (list.length === 0) return;
+    const openish = list.filter((row) => !isOnTicket(entry, row) && kindOf(entry, row) !== DECISION.STET);
+    const kept = list.filter((row) => isOnTicket(entry, row));
+    const target = openish.length > 0;
+    const targets = target ? openish : kept;
+    if (targets.length === 0) return;
+    if (!container) {
+      pendingToggle = { entry, groupRows: list };
+      openContainerSheet();
+      return;
+    }
+    entry.groupUpdating = true;
+    renderRows(entry);
+    for (const row of targets) {
+      if (row.updating) continue;
+      row.updating = true;
+      await applyTicketMembership(entry, row, target, { clearStet: target });
+      row.updating = false;
+      if (target) {
+        // A group add moves previously stetted rows back to open too.
+        entry.decisions = setDecision(entry.decisions, row.key, DECISION.OPEN, {
+          by: entry.accountId || null,
+        });
+      }
+    }
+    if (target) scheduleSave(entry);
+    entry.groupUpdating = false;
+    renderAfterTicketChange(entry);
   }
 
   function renderDecisionLine(entry) {
     if (IMMEDIATE_TOOLS.has(entry.tool.id)) {
-      const count = entry.onTicket ? entry.onTicket.size : 0;
+      const items = entry.rows || [];
+      const count = items.filter((row) => isOnTicket(entry, row)).length;
+      const stetCount = items.filter((row) => kindOf(entry, row) === DECISION.STET).length;
+      const keys = ticketKeysOfEntry(entry);
       const noun = count === 1 ? 'finding' : 'findings';
-      entry.decisionText.textContent = entry.ticketKey
-        ? `${count} ${noun} on ${entry.ticketKey}`
-        : (count > 0 ? `${count} ${noun} to add` : 'Not on a ticket yet');
+      let line = '';
+      if (keys.length === 1) line = `${count} ${noun} on ${keys[0].key}`;
+      else if (keys.length > 1) line = `${count} ${noun} across ${keys.length} tickets`;
+      else if (count > 0) line = `${count} ${noun} to add`;
+      else line = 'Not on a ticket yet';
+      if (stetCount > 0) line += ` \u00b7 ${stetCount} left as is`;
+      entry.decisionText.textContent = line;
       entry.decisionLine.style.color = 'var(--jt-text-faint)';
       // Every one of these is rebuilt on each render; without this the line
       // grows a duplicate per re-render (the Review button did, then Language).
@@ -3022,18 +3026,20 @@ export function createQaLauncher({
       updateFoot();
       return;
     }
-    const counts = tally((entry.rows || []).map((row) => ({ key: row.key, rule: row.rule })), entry.decisions);
+    const rows = entry.rows || [];
+    const onCount = rows.filter((row) => isOnTicket(entry, row)).length;
+    const stetCount = rows.filter((row) => kindOf(entry, row) === DECISION.STET).length;
+    const suppressedCount = rows.filter((row) => isRuleSuppressed(entry.decisions, row.rule)).length;
     const parts = [];
-    // The headline already carries the total; "5 open" beside it is noise
-    // until a decision (or a muted rule) changes the state.
-    if (counts.kept > 0 || counts.stet > 0 || counts.suppressed > 0 || counts.open < entry.rows.length) {
-      parts.push(`${counts.open} open`);
-    }
-    if (counts.kept > 0) parts.push(`${counts.kept} to add`);
-    if (counts.stet > 0) parts.push(`${counts.stet} left as is`);
-    if (counts.suppressed > 0) parts.push(`${counts.suppressed} hidden by rule`);
+    const keys = ticketKeysOfEntry(entry);
+    if (keys.length === 1) parts.push(`${onCount} ${onCount === 1 ? 'finding' : 'findings'} on ${keys[0].key}`);
+    else if (keys.length > 1) parts.push(`${onCount} ${onCount === 1 ? 'finding' : 'findings'} across ${keys.length} tickets`);
+    else if (onCount > 0) parts.push(`${onCount} on ticket`);
+    else if (rows.length > 0) parts.push('Not on a ticket yet');
+    if (stetCount > 0) parts.push(`${stetCount} left as is`);
+    if (suppressedCount > 0) parts.push(`${suppressedCount} hidden by rule`);
     if (entry.saveError) parts.push('not saved');
-    entry.decisionText.textContent = entry.rows.length > 0 ? parts.join(' \u00b7 ') : '';
+    entry.decisionText.textContent = rows.length > 0 ? parts.join(' \u00b7 ') : '';
     entry.decisionLine.style.color = entry.saveError ? 'var(--jt-danger-text)' : 'var(--jt-text-faint)';
     if (entry.saveNote) {
       entry.saveNote.textContent = entry.saveError
@@ -3042,11 +3048,12 @@ export function createQaLauncher({
     }
     entry.decisionText.title = entry.saveError ? entry.saveErrorMessage : '';
     if (entry.reviewButton) {
+      const openCount = openRows(entry).length;
       entry.reviewButton.textContent = entry.reviewing ? 'Stop' : 'Review';
       entry.reviewButton.title = entry.reviewing
         ? 'Stop reviewing'
-        : `Review ${counts.open} open ${counts.open === 1 ? 'finding' : 'findings'} one at a time`;
-      entry.reviewButton.hidden = entry.rows.length === 0 || (!entry.reviewing && counts.open === 0);
+        : `Review ${openCount} open ${openCount === 1 ? 'finding' : 'findings'} one at a time`;
+      entry.reviewButton.hidden = rows.length === 0 || (!entry.reviewing && openCount === 0);
     }
     renderMuted(entry);
     renderPrompt(entry);
@@ -3186,7 +3193,7 @@ export function createQaLauncher({
           id: status,
           label: `${status === 'info' ? 'Unverified' : `${status[0].toUpperCase()}${status.slice(1)}s`} (${statuses[status]})`,
         })))
-      .concat(decisions.kept > 0 ? [{ id: 'kept', label: `To add (${decisions.kept})` }] : [])
+      .concat(decisions.kept > 0 ? [{ id: 'kept', label: `On ticket (${decisions.kept})` }] : [])
       .concat(decisions.stet > 0 ? [{ id: 'stet', label: `Left as is (${decisions.stet})` }] : [])
       .concat(decisions.open > 0 && decisions.open < rowsTotal
         ? [{ id: 'open', label: `Open (${decisions.open})` }]
@@ -3220,60 +3227,6 @@ export function createQaLauncher({
       return all.filter((row) => kindOf(entry, row) === filter);
     }
     return all.filter((row) => row.status === filter);
-  }
-
-  function decide(entry, row, value) {
-    const current = kindOf(entry, row);
-    const next = current === value ? DECISION.OPEN : value;
-    entry.decisions = setDecision(entry.decisions, row.key, next, {
-      by: entry.accountId || null,
-    });
-    scheduleSave(entry);
-    renderChips(entry);
-    renderRows(entry);
-
-    // Q17: the same term stetted twice is a candidate for the shared ignore
-    // list, because repeating a stet is the sign that it is a fact, not an
-    // opinion. Promotion is offered, never automatic.
-    if (next === DECISION.STET) {
-      const term = ignoredTermOf(row.finding);
-      if (term && !ignoredSet.has(term) && !entry.dismissedIgnore.has(term)) {
-        const count = (entry.stetCounts.get(term) || 0) + 1;
-        entry.stetCounts.set(term, count);
-        if (count >= 2) entry.promptTerm = term;
-      }
-    }
-
-    renderDecisionLine(entry);
-    if (entry.reviewing) advanceQueue(entry);
-    else if (entry.previewOn) showPreview(entry);
-    renderDetailBar();
-  }
-
-  /**
-   * The rule-level counterpart of "Add to ticket": one CSS token fix can
-   * affect several nodes, so a group action keeps every open row in the rule.
-   * When the rule is already kept, the same control takes them back off.
-   */
-  function decideGroup(entry, groupRows) {
-    const list = (Array.isArray(groupRows) ? groupRows : []).filter(Boolean);
-    if (list.length === 0) return;
-    const open = list.filter((row) => kindOf(entry, row) === DECISION.OPEN);
-    const kept = list.filter((row) => kindOf(entry, row) === DECISION.KEPT);
-    const targetRows = open.length > 0 ? open : kept;
-    if (targetRows.length === 0) return;
-    const next = open.length > 0 ? DECISION.KEPT : DECISION.OPEN;
-    let state = entry.decisions;
-    targetRows.forEach((row) => {
-      state = setDecision(state, row.key, next, { by: entry.accountId || null });
-    });
-    entry.decisions = state;
-    scheduleSave(entry);
-    renderChips(entry);
-    renderRows(entry);
-    renderDecisionLine(entry);
-    renderDetailBar();
-    if (entry.previewOn) showPreview(entry);
   }
 
   /** Locate an accessibility finding's element on the page, always on click. */
@@ -3502,10 +3455,8 @@ export function createQaLauncher({
 
   function rowElement(entry, row) {
     const immediate = IMMEDIATE_TOOLS.has(entry.tool.id);
-    const onTicket = immediate && entry.onTicket ? entry.onTicket.has(row.key) : false;
-    const decision = immediate
-      ? (onTicket ? DECISION.KEPT : DECISION.OPEN)
-      : kindOf(entry, row);
+    const onTicket = isOnTicket(entry, row);
+    const decision = kindOf(entry, row);
     const rawLabel = String(row.text || (row.finding && row.finding.message) || 'finding');
     const baseName = row.wrap ? rawLabel : shortLabel(rawLabel);
     const rowName = row.selector
@@ -3600,9 +3551,9 @@ export function createQaLauncher({
       return node;
     };
 
-    if (!immediate && entry.tool.id === 'accessibility') {
+    if (entry.tool.id === 'accessibility') {
       const locate = rowButton({
-        label: 'Locate',
+        label: 'Locate on Page',
         variant: 'ghost',
         title: 'Scroll to and outline this element on the page',
         dataset: { qaLocate: row.key },
@@ -3611,36 +3562,35 @@ export function createQaLauncher({
           locateAccessibilityRow(entry, row);
         },
       });
-      locate.setAttribute('aria-label', `Locate on page: ${rowName}`);
+      locate.setAttribute('aria-label', `Locate on Page: ${rowName}`);
       locate.classList.add('jt-finding-action', 'jt-finding-action--visible');
       tools.appendChild(locate);
     }
 
-    if (immediate) {
-      if (canKeep()) {
-        // The primary action never hides (D86): the finding can always be
-        // added without hunting for the row's hover state.
-        const toggle = rowButton({
-          label: row.updating
-            ? 'Saving\u2026'
-            : (onTicket ? 'On ticket \u2713' : 'Add to ticket'),
-          title: onTicket
-            ? 'Remove this finding from the ticket'
-            : (entry.ticketKey
-              ? `Add this finding to ${entry.ticketKey}`
-              : 'Add this finding to a ticket'),
-          dataset: { qaToggle: row.key },
-          disabled: Boolean(row.updating),
-          onClick: () => toggleFindingRow(entry, row),
-        });
-        toggle.setAttribute('aria-pressed', onTicket ? 'true' : 'false');
-        toggle.setAttribute('aria-label', `${toggle.textContent}: ${rowName}`);
-        toggle.classList.add('jt-finding-action', 'jt-finding-action--primary');
-        if (onTicket) toggle.classList.add('jt-row-btn--on');
-        tools.appendChild(toggle);
+    if (canKeep()) {
+      // Add to ticket is the immediate ticket-membership toggle: flipping it
+      // off removes just this finding from the ticket.
+      const toggle = rowButton({
+        label: row.updating
+          ? 'Saving\u2026'
+          : (onTicket ? 'Remove from ticket' : 'Add to ticket'),
+        title: onTicket
+          ? 'Remove this finding from the ticket'
+          : (entry.ticketKey
+            ? `Add this finding to ${entry.ticketKey}`
+            : 'Add this finding to a ticket'),
+        dataset: { qaToggle: row.key },
+        disabled: Boolean(row.updating),
+        onClick: () => toggleFindingRow(entry, row),
+      });
+      toggle.setAttribute('aria-pressed', onTicket ? 'true' : 'false');
+      toggle.setAttribute('aria-label', `${toggle.textContent}: ${rowName}`);
+      toggle.classList.add('jt-finding-action', 'jt-finding-action--primary', 'jt-finding-action--visible');
+      if (onTicket) toggle.classList.add('jt-row-btn--on');
+      tools.appendChild(toggle);
 
-        // One named decision with two outcomes, rather than an ellipsis that
-        // hides them (D86).
+      if (immediate) {
+        // Spelling keeps its ignore/dictionary menu beside the review state.
         const more = rowButton({
           label: 'Not a problem \u25be',
           variant: 'ghost',
@@ -3653,44 +3603,23 @@ export function createQaLauncher({
         more.classList.add('jt-finding-action');
         tools.appendChild(more);
       }
-    } else if (canKeep()) {
-      const keep = rowButton({
-        label: 'Add to ticket',
-        title: 'Add this finding to the ticket',
-        dataset: { qaKeep: row.key },
-        onClick: () => decide(entry, row, DECISION.KEPT),
-      });
-      keep.setAttribute('aria-pressed', decision === 'kept' ? 'true' : 'false');
-      keep.setAttribute('aria-label', `Add to ticket: ${rowName}`);
-      keep.classList.add('jt-finding-action', 'jt-finding-action--primary');
-      if (decision === 'kept') keep.classList.add('jt-row-btn--on');
-      tools.appendChild(keep);
 
+      // Leave as is is the opposite review state: accepted, not on the ticket.
       const stet = rowButton({
-        label: 'Leave as is',
+        label: decision === 'stet' ? 'Left as is \u2713' : 'Leave as is',
         variant: 'ghost',
-        title: 'Leave the page as it is; do not add this to the ticket',
+        title: decision === 'stet'
+          ? 'Reopen this finding; it is not on the ticket'
+          : 'Mark this finding accepted and remove it from the ticket',
         dataset: { qaStet: row.key },
-        onClick: () => decide(entry, row, DECISION.STET),
+        disabled: Boolean(row.updating),
+        onClick: () => toggleStetRow(entry, row),
       });
       stet.setAttribute('aria-pressed', decision === 'stet' ? 'true' : 'false');
-      stet.setAttribute('aria-label', `Leave as is: ${rowName}`);
-      stet.classList.add('jt-finding-action');
+      stet.setAttribute('aria-label', `${decision === 'stet' ? 'Left as is' : 'Leave as is'}: ${rowName}`);
+      stet.classList.add('jt-finding-action', 'jt-finding-action--visible');
       if (decision === 'stet') stet.classList.add('jt-row-btn--on');
       tools.appendChild(stet);
-    }
-
-    if (!immediate && row.finding && typeof onRaise === 'function') {
-      const raise = rowButton({
-        label: 'Create ticket',
-        variant: 'ghost',
-        title: 'Create one ticket from this finding with the full form',
-        dataset: { qaRaise: entry.tool.id },
-        onClick: () => onRaise({ tool: entry.tool, finding: row.finding }),
-      });
-      raise.setAttribute('aria-label', `Create ticket: ${rowName}`);
-      raise.classList.add('jt-finding-action');
-      tools.appendChild(raise);
     }
 
     rowEl.appendChild(tools);
@@ -3756,20 +3685,23 @@ export function createQaLauncher({
     }
 
     if (row.groupBulk && canKeep()) {
-      const open = groupRows.filter((item) => kindOf(entry, item) === DECISION.OPEN).length;
-      const kept = groupRows.filter((item) => kindOf(entry, item) === DECISION.KEPT).length;
-      if (open > 0 || kept > 0) {
-        const label = open > 0 ? `Add ${open} to ticket` : `On ticket \u2713 (${kept})`;
+      const openish = groupRows.filter((item) => (
+        !isOnTicket(entry, item) && kindOf(entry, item) !== DECISION.STET
+      )).length;
+      const kept = groupRows.filter((item) => isOnTicket(entry, item)).length;
+      if (openish > 0 || kept > 0) {
+        const label = openish > 0 ? `Add ${openish} to ticket` : `Remove ${kept} from ticket`;
         const action = qaButton({
           label,
-          title: open > 0
-            ? `Add ${open} ${open === 1 ? 'element' : 'elements'} from this rule to the ticket`
+          title: openish > 0
+            ? `Add ${openish} ${openish === 1 ? 'element' : 'elements'} from this rule to the ticket`
             : 'Remove this rule\u2019s findings from the ticket',
           dataset: { qaGroupKeep: row.groupKey || row.group },
-          onClick: () => decideGroup(entry, groupRows),
+          disabled: Boolean(entry.groupUpdating),
+          onClick: () => toggleGroupTicket(entry, groupRows),
         });
         action.classList.add('jt-rule-action');
-        if (open === 0) action.classList.add('jt-rule-action--on');
+        if (openish === 0) action.classList.add('jt-rule-action--on');
         action.setAttribute('aria-label', `${label}: ${row.group}`);
         top.appendChild(action);
       }
@@ -4002,7 +3934,8 @@ export function createQaLauncher({
       muteRule(entry, row.rule);
       return;
     }
-    decide(entry, row, key === 'k' ? DECISION.KEPT : DECISION.STET);
+    if (key === 'k') toggleFindingRow(entry, row);
+    else toggleStetRow(entry, row);
   });
 
   // --- persistence ---------------------------------------------------------
@@ -4564,12 +4497,12 @@ export function createQaLauncher({
   panel.appendChild(head);
   panel.appendChild(workspaceBar);
   panel.appendChild(list);
-  panel.appendChild(raiseBar);
   panel.appendChild(reviewBar);
   // Where tickets go belongs with the raise action at the foot, not above the
   // run's findings. The sheet still opens from the spelling click that needs it.
   panel.appendChild(containerBar);
   panel.appendChild(foot);
+  panel.appendChild(ticketOverlay);
   panel.appendChild(grip);
   host.appendChild(panel);
 
@@ -4594,6 +4527,7 @@ export function createQaLauncher({
       peekReturnFocus = null;
     }
     open = Boolean(value);
+    if (!open) closeTicketOverlay();
     panel.style.display = open ? 'flex' : 'none';
     if (open) {
       if (Number(panel.dataset.qaWidth) > maxWidth()) setWidth(maxWidth(), false);
@@ -4677,16 +4611,23 @@ export function createQaLauncher({
       tickets.forEach((ticket) => {
         if (!ticket.label) byTool.set(ticket.tool, ticket.key);
       });
-      const workByTool = new Map(work.map((item) => [item.tool, item]));
+      const workByTool = new Map();
+      work.forEach((item) => {
+        if (!item || !item.tool) return;
+        if (!workByTool.has(item.tool)) workByTool.set(item.tool, []);
+        workByTool.get(item.tool).push(item);
+      });
 
       Array.from(rows.values()).forEach((entry) => {
-        if (entry.tool.id === 'copy-diff') return;
-        const item = workByTool.get(entry.tool.id);
+        const items = workByTool.get(entry.tool.id) || [];
         entry.roundId = nextContainer ? nextContainer.roundId : null;
         // The record is the authority on which findings are already on the
-        // ticket; the page listing only says which key belongs to this tool.
-        entry.ticketKey = item ? item.key : (byTool.get(entry.tool.id) || null);
-        entry.onTicket = new Set(item ? item.findings : []);
+        // ticket; copy diff has one work item per comparison, so union them
+        // and let its composer hold each comparison's key.
+        entry.ticketKey = entry.tool.id === 'copy-diff'
+          ? null
+          : (items.length > 0 ? items[0].key : (byTool.get(entry.tool.id) || null));
+        entry.onTicket = new Set(items.flatMap((item) => item.findings || []));
         renderRows(entry);
         renderDecisionLine(entry);
       });
@@ -4696,6 +4637,7 @@ export function createQaLauncher({
       }
       renderTicketLinks();
       updateFoot();
+      renderTicketOverlay();
     },
     setProjects(list, selected, mintedAt) {
       projectsSnapshot = Array.isArray(list)
@@ -4720,6 +4662,7 @@ export function createQaLauncher({
       });
       preview.hide();
       elementPreview.hide();
+      closeTicketOverlay();
       clearPeekRestore();
       peeked = false;
       peekReturnFocus = null;

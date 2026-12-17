@@ -1,6 +1,6 @@
 # QA pack — working plan
 
-**Status:** working notes, 2026-11-08; accessibility/UI passes reconciled 2026-12-16/17 (D115–D117). **Nothing here is binding.**
+**Status:** working notes, 2026-11-08; accessibility/UI passes reconciled 2026-12-16/17 (D115–D118). **Nothing here is binding.**
 
 This is the scratch pad for the next phase of the QA pack: the questions still open, the
 decisions we have leaned toward but not formalised, and the order we intend to build in.
@@ -157,9 +157,11 @@ Three decision levels, because instance-only triage is exhausting:
 | Rule suppression | this rule is noise on this page | passive voice on legal copy |
 | Ignore list | this value is legitimate | brand name, brand hex |
 
-**Screen labels are not the state names.** The two decisions read **Add to ticket** and **Leave as
-is**; the stored states stay `kept` / `stet` because they are the wire and storage contract
-(CONTRACTS §3.13). Renaming the label is a wording change, not a migration.
+**Screen labels are not the state names.** The two decisions read **Add to ticket** (which
+toggles to **Remove from ticket**) and **Leave as is**; ticket membership is read from the
+server work item (`entry.onTicket`), while a stored `stet` is the reviewer's private review
+state. The wire and storage states stay `kept` / `stet` because they are the contract
+(CONTRACTS §3.13/§3.17). Renaming the label is a wording change, not a migration.
 
 Storage (Q7): **per reviewer account, synced across their browsers, never shared with another
 reviewer.** The key is `(accountId, canvasKey, canonicalPageUrl, toolId)`.
@@ -212,6 +214,9 @@ Rules that follow:
 - **The container is the round.** Its id (`epic:ET-1` or `project:ET`) scopes every work item
   record, so choosing a different epic starts a new round with no association to the old one, and
   no ticket is moved, commented on or deleted.
+- **Copy diff has one work item per comparison label.** The work-item key includes an optional
+  label digest for copy diff, and existing round tickets are matched by tool + label, so two
+  comparisons stay separately ticketable while the result set stays merged (D118).
 - A work item with nothing kept and no ticket **creates nothing**.
 - Summaries carry **no counts**; a count only means anything inside the session that produced
   it, so it lives in the body where the next update archives it.
@@ -221,13 +226,14 @@ Rules that follow:
 
 ### 2.5 Updating a ticket (amended 2026-11-12)
 
-1. A work item's record is keyed by **(canvas, round, page, tool)**, so "does this have a ticket?"
-   is one deterministic read. The record holds the **finding set**; a click adds or removes one
-   finding, and the server renders the body from what it stored. Clicks commute, and two
-   reviewers cannot overwrite each other's view of the set.
+1. A work item's record is keyed by **(canvas, round, page, tool[, comparison label])**, so
+   "does this have a ticket?" is one deterministic read. The record holds the **finding set**; a
+   click adds or removes one finding, and the server renders the body from what it stored. Clicks
+   commute, and two reviewers cannot overwrite each other's view of the set.
 2. The first click creates the ticket, inheriting the container's assignee and epic. Later clicks
    update the same key. If the identity record is missing but the page listing has a ticket from
-   this round for the same tool, that ticket is adopted rather than a second one filed.
+   this round for the same tool (and the same comparison label for copy diff), that ticket is
+   adopted rather than a second one filed.
 3. If the work item's contents hash the same, nothing is written: no GET, no update.
 4. Removing the last finding **keeps the ticket** and rewrites the body — for spelling, "No
    spelling suggestions at this time." Deleting would break the key on the row, the link in the
@@ -237,7 +243,11 @@ Rules that follow:
 6. A click carrying a `roundId` that is not the canvas's current round is refused
    (`CONTAINER_MISMATCH`), so a tab opened before the epic changed cannot update the old ticket.
 7. After a reload the panel renders the rows from `work` in `qaGetTickets`: on-ticket findings are
-   ticked because the record says so, not because the panel remembered.
+   ticked because the record says so (including each work item's comparison label), not because
+   the panel remembered.
+8. The dock's static **View Ticket** control opens an in-panel overlay over the current tool's
+   findings: ticket status/links, on-ticket findings grouped by rule or section, and the container
+   destination controls. There is no per-row/per-rule Create ticket or footer raise bar (D118).
 
 ### 2.6 Run modes
 
@@ -472,6 +482,8 @@ Ordered so the risky global edits happen once, early, and behind a kill switch.
       filtered from later scans.
 - [x] **Tranche 2c — raise.** Raise as QA group, master + subtasks, `qa` metadata, labels,
       project picker, partial-failure reporting, degrade when the project has no subtask type.
+      The dock now uses immediate ticket membership via `qaToggleFinding` and the static
+      **View Ticket** overlay (D118); the old footer raise bar was removed.
 - [ ] **Tranche 3 — tools 1–15.** Keys, decisions, payload, config, inputs and own UI, one
       tool at a time. **Tools 1–3 done:** selection mode, sentence-based identity, evidence; text extraction
       shared through `qaText.js`.

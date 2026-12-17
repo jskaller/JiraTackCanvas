@@ -3407,6 +3407,107 @@ body.jiratack-qa-docked #jiratack-sidebar {
   box-shadow: var(--jt-shadow);
 }
 
+/* View Ticket: an in-panel overlay over the current findings. */
+#jiratack-overlay .jt-ticket-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  background: var(--jt-surface);
+  color: var(--jt-text);
+  font: var(--jt-text-sm)/1.45 var(--jt-font);
+}
+
+#jiratack-overlay .jt-ticket-overlay[hidden] {
+  display: none;
+}
+
+#jiratack-overlay .jt-ticket-head {
+  display: flex;
+  align-items: center;
+  gap: var(--jt-space-2);
+  padding: var(--jt-space-3);
+  border-bottom: 1px solid var(--jt-border);
+}
+
+#jiratack-overlay .jt-ticket-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: 600 var(--jt-text-md)/1.4 var(--jt-font);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#jiratack-overlay .jt-ticket-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--jt-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--jt-space-2);
+}
+
+#jiratack-overlay .jt-ticket-status {
+  color: var(--jt-text-muted);
+  overflow-wrap: anywhere;
+}
+
+#jiratack-overlay .jt-ticket-status a {
+  color: var(--jt-primary);
+  font-weight: 600;
+}
+
+#jiratack-overlay .jt-ticket-section {
+  margin-top: var(--jt-space-2);
+  font: 700 var(--jt-text-xs)/1.4 var(--jt-font);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--jt-text-subtle);
+}
+
+#jiratack-overlay .jt-ticket-group {
+  margin-top: var(--jt-space-1);
+  font: 600 var(--jt-text-xs)/1.4 var(--jt-font);
+  color: var(--jt-text-muted);
+}
+
+#jiratack-overlay .jt-ticket-finding {
+  padding: var(--jt-space-2) 0;
+  border-bottom: 1px solid var(--jt-border-subtle);
+}
+
+#jiratack-overlay .jt-ticket-finding-text {
+  color: var(--jt-text);
+  overflow-wrap: anywhere;
+}
+
+#jiratack-overlay .jt-ticket-finding-sub {
+  margin-top: 2px;
+  font: var(--jt-text-xs)/1.4 var(--jt-font);
+  color: var(--jt-text-subtle);
+  overflow-wrap: anywhere;
+}
+
+#jiratack-overlay .jt-ticket-empty {
+  color: var(--jt-text-subtle);
+}
+
+#jiratack-overlay .jt-ticket-overlay [data-qa-container] {
+  padding: 0 !important;
+  border-top: 0 !important;
+  background: transparent !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+#jiratack-overlay .jt-ticket-done {
+  align-self: flex-start;
+  margin-top: var(--jt-space-2);
+}
+
 /* The detail bar: the one place a finding is shown in full. */
 #jiratack-overlay .jt-detail-bar {
   flex: 0 0 auto;
