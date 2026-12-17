@@ -113,10 +113,10 @@ export function createElementPreview() {
    * Returns the number of matched and visible elements so the caller can say
    * "could not locate" rather than fail silently.
    */
-  function highlight(selector, { scroll = true, text = '' } = {}) {
+  function highlight(selector, { scroll = true, text = '', avoidRight = 0 } = {}) {
     clear();
     const matches = resolve(selector);
-    if (matches.length === 0) return { matched: 0, shown: 0 };
+    if (matches.length === 0) return { matched: 0, shown: 0, covered: false };
 
     layer = document.createElement('div');
     layer.className = 'jiratack-qa-element-layer';
@@ -150,7 +150,18 @@ export function createElementPreview() {
       }
       scheduleDraw();
     }
-    return { matched: matches.length, shown };
+
+    let covered = false;
+    const avoid = Math.max(0, Number(avoidRight) || 0);
+    if (avoid > 0 && matches[0] && matches[0].getBoundingClientRect) {
+      const rect = matches[0].getBoundingClientRect();
+      const edge = window.innerWidth - avoid;
+      const area = Math.max(1, rect.width) * Math.max(1, rect.height);
+      const visibleWidth = Math.max(0, Math.min(rect.right, edge) - Math.max(rect.left, 0));
+      const visibleHeight = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
+      covered = (visibleWidth * visibleHeight) < area * 0.5;
+    }
+    return { matched: matches.length, shown, covered };
   }
 
   function hide() {

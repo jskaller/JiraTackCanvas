@@ -145,6 +145,44 @@ test('element labels lead with visible text and fall back to the role and select
   assert.equal(elementLabel('<button></button>', 'button#save'), 'Button button#save');
   assert.equal(elementLabel('<html lang="en"><body>x</body></html>', 'html'), 'Page');
   assert.equal(elementLabel('<div>&amp; <span>More</span></div>', 'div.card'), 'Element \u201c& More\u201d');
+  assert.equal(
+    elementLabel('<button class="mf-select__button"></button>', 'button.mf-select__button', {
+      rule: 'button-name',
+      nameRequired: true,
+    }),
+    'Button without an accessible name',
+  );
+  assert.equal(
+    elementLabel('<img src="x">', 'img.logo', { rule: 'image-alt', nameRequired: true }),
+    'Image without alt text',
+  );
+});
+
+test('label-in-name findings carry the visible text and accessible name comparison', () => {
+  const [finding] = buildAccessibilityFindings({
+    ok: true,
+    violations: [{
+      id: 'label-content-name-mismatch',
+      impact: 'serious',
+      help: 'Elements must have their visible text as part of their accessible name',
+      tags: ['wcag21a', 'wcag253'],
+      nodes: [{
+        target: 'button.mf-select__button',
+        html: '<button class="mf-select__button" aria-label="Choose">Select service</button>',
+        text: 'Select service',
+        accessibleName: 'Choose',
+        any: [],
+        all: [],
+        none: [],
+      }],
+    }],
+  });
+  assert.equal(finding.evidence.visibleText, 'Select service');
+  assert.equal(finding.evidence.accessibleName, 'Choose');
+  assert.equal(
+    finding.evidence.reason,
+    'Visible text \u201cSelect service\u201d \u00b7 Accessible name \u201cChoose\u201d',
+  );
 });
 
 test('WCAG tags become success criteria and a level', () => {
@@ -190,11 +228,12 @@ test('details and notes state coverage, manual review and truncation', () => {
   };
   assert.equal(
     accessibilityDetail(result),
-    'axe-core 4.14.0 \u00b7 70 rules run \u00b7 WCAG 2.0/2.1/2.2 A+AA \u00b7 2 elements need manual review',
+    'axe-core 4.14.0 \u00b7 70 rules run \u00b7 WCAG 2.0/2.1/2.2 A+AA \u00b7 Manual review: 2 elements (not counted above)',
   );
   const note = accessibilityNote(result);
-  assert.match(note, /2 elements need manual review/);
+  assert.match(note, /Coverage: 2 elements need manual review \(not counted above\)/);
   assert.match(note, /Showing the first 150 of 160 findings/);
+  assert.ok(!/ARIA roles used/.test(note), 'the warning note must not repeat rule descriptions');
   assert.match(
     accessibilityNote({ ok: true, totalFindings: 0, findings: [], incompleteNodes: 0 }),
     /Automated checks cover only part of WCAG/,

@@ -1506,26 +1506,33 @@ The body is the bundle with `__JIRATACK_SDK_VERSION__` already replaced (D13). C
               → page: axe-result, { requestId, result }
 ```
 
-**Accessibility transport (D115).** `axe-result.result` carries the raw engine facts the
+**Accessibility transport (D115/D117).** `axe-result.result` carries the raw engine facts the
 accessibility tool needs (the page world never sees axe itself): `target` is the flattened
-selector path; `html` is capped at 300 characters; `any`/`all`/`none` keep at most 8 checks
-per node, each with `id`, `impact`, `message` (≤300 chars) and `data` reduced to primitive
-values (keys ≤40 chars, strings ≤200 chars, arrays ≤8 items) so contrast ratios and colours
-reach the page without shipping axe's full node graph. The worker caps each violation at 20
-nodes and reports the uncapped count as `totalNodes`; `incomplete` rules carry their node
-counts only. `axe-request`/`axe-result` remain on the D112 `*` follow-up list (page content
-and ids, no credentials).
+selector path; `html` is capped at 300 characters; each node also carries `text` (visible text
+from the live element, ≤200 chars) and `accessibleName` (aria-labelledby/aria-label/computed
+accessible text, ≤200 chars) so name-related rules can show the comparison; `any`/`all`/`none`
+keep at most 8 checks per node, each with `id`, `impact`, `message` (≤300 chars) and `data`
+reduced to primitive values (keys ≤40 chars, strings ≤200 chars, arrays ≤8 items) so contrast
+ratios and colours reach the page without shipping axe's full node graph. The worker caps each
+violation at 20 nodes and reports the uncapped count as `totalNodes`; `incomplete` rules carry
+their node counts only. `axe-request`/`axe-result` remain on the D112 `*` follow-up list (page
+content and ids, no credentials).
 
-**Accessibility findings (D115).** The page normalises axe results into findings with
+**Accessibility findings (D115/D117).** The page normalises axe results into findings with
 `rule`, `severity` (`critical`/`serious` → `error`; `moderate`/`minor` → `warning`),
 plain-language `message` (rule title) and `fix`, `target` (selector), and
 `keyParts: [rule, selector, occurrence]`. `evidence` holds `selector`, `label`, `help`,
-`description`, `impact`, `wcag` (`1.4.3 AA` style), `helpUrl`, `reason`, `fix`, contrast
-facts `{ ratio, expected, foreground, background, fontSize, fontWeight }` and the trimmed
-`html` snippet. The result envelope is `{ ok, axeVersion, rulesRun, tags, violations,
-rules, totalNodes, totalFindings, truncated, findings, incomplete, incompleteNodes }`;
-`findings` is capped at 150 while `totalFindings`/`truncated` keep the count honest, and
-`incomplete` items are `{ id, help, impact, wcag, totalNodes }` for manual review.
+`description`, `impact`, `wcag` (`1.4.3 AA` style), `helpUrl`, `reason`, `fix`,
+`visibleText`, `accessibleName`, contrast facts
+`{ ratio, expected, foreground, background, fontSize, fontWeight }` and the trimmed `html`
+snippet. A name-required rule with no visible or accessible identity labels the row
+`Button without an accessible name` (and variants) instead of dressing the selector as a
+label; `label-content-name-mismatch` puts
+`Visible text “…” · Accessible name “…”` in `reason`. The result envelope is `{ ok,
+axeVersion, rulesRun, tags, violations, rules, totalNodes, totalFindings, truncated,
+findings, incomplete, incompleteNodes }`; `findings` is capped at 150 while
+`totalFindings`/`truncated` keep the count honest, and `incomplete` items are `{ id, help,
+impact, wcag, totalNodes }` for manual review.
 
 **Addressing and request ids (D112).** A page that sets `document.domain` has a relaxed effective origin that a URL target does not match, so both sides fall back to `*` there (the receiver is still the same window and the `event.source` guard remains). The dashboard's extension-connect message — the one-time login code — is addressed to the Jira site's origin (`jiraBaseUrl`) and never `*` (RD-10). The bridge's own traffic is addressed in both directions
 to this document's own origin (`window.location.origin`), not `*`: `api-request`/`api-result`,

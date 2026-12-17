@@ -306,6 +306,19 @@ them apart would have meant two front ends over one engine.
 - **Borrow Sa11y's register for the fix copy** — plain words, who is affected, what to
   change — rather than axe's developer-facing phrasing. `qaAccessibility.js` owns the
   rule-title/fix map, with axe `help` and failure summary as fallback.
+- **Evidence stays readable (D117).** Visible context and selectors wrap in full; no native
+  `title` tooltips on accessibility rows or rule headers. Name-required rules with no usable
+  name say so in plain words rather than using the selector as the label, and
+  `label-content-name-mismatch` shows `Visible text “…” · Accessible name “…”`.
+- **Locate and Peek (D117).** Every element row has a visible *Locate* control alongside
+  row-click; locating scrolls and outlines the element, and auto-enters **Peek** when the
+  dock covers more than half of the target, showing a temporary *Back to …* control without
+  losing the workspace or run. The workspace bar also offers Peek directly.
+- **Hierarchy and density (D117).** Severity appears once per rule (text-only marker, not a
+  button look-alike); the rule meta carries only WCAG + *Learn more ↗*; counts are not
+  repeated in the header meta. The manual-review line is a single muted coverage sentence,
+  with the rule list no longer dumped into the warning note. A `More below ↓` cue appears
+  when the findings list overflows; row buttons are 28 px tall (minimum target 24 px).
 - **The ticket body** groups kept findings by rule title with rule id, WCAG criterion,
   impact, help and fix, then lists each element's label, selector and reason.
 - **The QA dock is scanned too.** The harness runs the tool with the dock open and asserts

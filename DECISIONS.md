@@ -1941,6 +1941,23 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6; `docs/QA-PACK.md`.
 
+### D117 — Accessibility findings put evidence first and make locate visible
+
+**Status:** Resolved (2026-12-17)
+
+**Question:** the first D115/D116 pass still left the Accessibility workspace confusing: a warning paragraph shouted `91 elements need manual review` with a semicolon list of rule descriptions, row facts were ellipsized behind native `title` tooltips that could cover the card, locate was only an undiscoverable row click and could outline an element under the dock, header chips looked like actions and repeated severity/counts, label-in-name rows lacked the visible-vs-accessible text comparison, and row buttons were 22 px tall.
+
+**Resolution:**
+- **One state, one hierarchy.** The headline remains `N elements across M rules`; the warning note becomes one muted coverage sentence (`Coverage: M elements need manual review (not counted above).`) with no rule list. Details owns the engine evidence and `Manual review: M elements (not counted above)`.
+- **Facts wrap, tooltips go.** Accessibility rows carry a wrap mode: reason and selector wrap in full and native `title` attributes are omitted on the rule header, row context and selector. Name-required rules without a usable name say `Button without an accessible name` (or rule-specific variants) rather than presenting the selector as the label; `label-content-name-mismatch` shows `Visible text “…” · Accessible name “…”`. The axe payload now includes the live node's `text` and `accessibleName` (CONTRACTS), with markup fallbacks on the page side.
+- **Locate is explicit and can peek.** Every element row gets a visible *Locate* action next to row-click. `qaElementPreview` reports whether the dock would cover more than half of the target; locating then enters **Peek**, which hides the dock temporarily and shows a floating *Back to <tool>* control without discarding the workspace or run. Peek is also a workspace-bar control.
+- **Less header noise.** Severity is stated once as a text-only uppercase marker, not a bordered pill that competes with the bulk button; rule meta carries WCAG + *Learn more ↗* (with an aria-label saying it opens axe documentation in a new tab); rule meta no longer repeats the element count. Row buttons are 28 px tall (above the 24 px AA minimum), chips are 24 px, and row actions wrap below the text on accessibility rows so the facts get the width. When the findings list overflows, a `More below ↓` cue appears; the footer/container strip is tighter.
+- **Accessible names and self-audit.** Row actions use the full element label + selector for their accessible names so repeated “Add to ticket” controls are distinguishable; the harness checks uniqueness, 28 px height, absent row/group `title` attributes, locate/peek, and that the dock is not reported by its own scan. Contrast token math was re-measured for the warning/faint/subtle text on white, hover and sunken surfaces (all ≥4.5:1), so no further colour token change was needed.
+
+**Rejected alternatives:** leaving the semicolon manual-review wall (it competes with the count the reviewer came for); keeping native title tooltips (they cover the row and repeat the card title); relying on row-click locate alone (undiscoverable, and its outline is hidden under the dock); making the impact marker a bordered pill (looks like a button beside the real bulk action); truncating the selector (it hides the developer locator the ticket needs).
+
+**Applies to:** `src/extension/background.js`, `src/bookmarklet/qaAccessibility.js`, `src/bookmarklet/qaElementPreview.js`, `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; CONTRACTS bridge shapes and accessibility findings; SPEC §10.6; `docs/QA-PACK.md` §8.
+
 ## How to update this file
 
 When a decision is resolved:

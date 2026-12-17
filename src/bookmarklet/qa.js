@@ -598,6 +598,7 @@ const VIEWS = {
     return {
       summary: summariseAccessibility(result),
       note: accessibilityNote(result),
+      noteTone: 'muted',
       detail: accessibilityDetail(result),
       rows: findings.map((finding, index) => {
         const evidence = (finding && finding.evidence) || {};
@@ -617,12 +618,13 @@ const VIEWS = {
           selector,
           status: severityOf(finding),
           finding,
+          // Accessibility rows have facts worth reading in full; let them
+          // wrap rather than hiding them behind ellipsis/tooltips.
+          wrap: true,
           group: title,
           groupKey: finding.rule,
           groupRule: finding.rule,
-          groupMeta: [impact ? impactLabel(impact) : '', wcag ? `WCAG ${wcag}` : '']
-            .filter(Boolean)
-            .join(' \u00b7 '),
+          groupMeta: wcag ? `WCAG ${wcag}` : '',
           groupChip: impact ? impactLabel(impact) : '',
           groupChipStatus: severityOf(finding),
           groupHelpUrl: evidence.helpUrl || '',
@@ -856,7 +858,7 @@ export function createQaLauncher({
   // raise, and shown here so the target is never a mystery.
   const containerBar = document.createElement('div');
   containerBar.dataset.qaContainer = 'true';
-  containerBar.style.cssText = 'padding:6px 12px;border-top:1px solid var(--jt-surface-hover);background:var(--jt-surface-sunken);font-size:var(--jt-text-xs);color:var(--jt-text-muted);max-height:60vh;overflow-y:auto;';
+  containerBar.style.cssText = 'padding:4px 12px;border-top:1px solid var(--jt-surface-hover);background:var(--jt-surface-sunken);font-size:var(--jt-text-xs);color:var(--jt-text-muted);max-height:60vh;overflow-y:auto;';
 
   const containerRowEl = document.createElement('div');
   containerRowEl.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;';
@@ -900,10 +902,77 @@ export function createQaLauncher({
   workspaceTitle.className = 'jt-workspace-title';
   workspaceTitle.dataset.qaWorkspaceTitle = 'true';
 
+  const peekButton = qaButton({ label: 'Peek', dataset: { qaPeek: 'true' } });
+  peekButton.title = 'Hide the dock to see the page; your findings stay here';
+  peekButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    enterPeek();
+  });
+
   workspaceBar.appendChild(backButton);
   workspaceBar.appendChild(workspaceTitle);
+  workspaceBar.appendChild(peekButton);
 
   let activeToolId = null;
+  let peeked = false;
+  let peekRestoreButton = null;
+  let peekReturnFocus = null;
+
+  function clearPeekRestore() {
+    if (!peekRestoreButton) return;
+    try { peekRestoreButton.remove(); } catch (e) { /* already gone */ }
+    peekRestoreButton = null;
+  }
+
+  /**
+   * Temporarily hide the dock without discarding the workspace or the run, so
+   * the reviewer can see an element the dock happens to sit over (D117). A
+   * floating restore control brings the same workspace back.
+   */
+  function enterPeek() {
+    if (peeked || !open) return;
+    peeked = true;
+    peekReturnFocus = document.activeElement && typeof document.activeElement.focus === 'function'
+      ? document.activeElement
+      : null;
+    panel.style.display = 'none';
+    const active = activeToolId ? rows.get(activeToolId) : null;
+    const restore = document.createElement('button');
+    restore.type = 'button';
+    restore.dataset.qaPeekRestore = 'true';
+    restore.className = 'jt-btn jt-btn--primary jt-peek-restore';
+    restore.textContent = active ? `Back to ${active.tool.name}` : 'Back to QA tools';
+    restore.title = 'Show the QA dock again';
+    restore.addEventListener('click', (event) => {
+      event.stopPropagation();
+      exitPeek();
+    });
+    host.appendChild(restore);
+    peekRestoreButton = restore;
+    try {
+      restore.focus({ preventScroll: true });
+    } catch (e) {
+      restore.focus();
+    }
+  }
+
+  function exitPeek() {
+    if (!peeked) return;
+    peeked = false;
+    clearPeekRestore();
+    panel.style.display = open ? 'flex' : 'none';
+    const target = peekReturnFocus;
+    peekReturnFocus = null;
+    if (target && target.isConnected && typeof target.focus === 'function') {
+      try {
+        target.focus({ preventScroll: true });
+      } catch (e) {
+        target.focus();
+      }
+    } else if (peekButton && typeof peekButton.focus === 'function') {
+      try { peekButton.focus({ preventScroll: true }); } catch (e) { peekButton.focus(); }
+    }
+  }
 
   /** One tool at a time, with the rest of the list out of the way. */
   function openWorkspace(entry) {
@@ -925,6 +994,7 @@ export function createQaLauncher({
     } catch (e) {
       // Scrolling is an improvement, not a requirement.
     }
+    window.requestAnimationFrame(() => updateScrollCue(entry));
   }
 
   function closeWorkspace() {
@@ -966,7 +1036,7 @@ export function createQaLauncher({
 
   const foot = document.createElement('div');
   foot.dataset.qaFoot = 'true';
-  foot.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--jt-surface-hover);color:var(--jt-text-faint);font-size:var(--jt-text-sm);';
+  foot.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 12px;border-top:1px solid var(--jt-surface-hover);color:var(--jt-text-faint);font-size:var(--jt-text-xs);';
 
   const footText = document.createElement('span');
   footText.textContent = 'Nothing runs until you start it.';
@@ -1310,6 +1380,14 @@ export function createQaLauncher({
       .filter((row) => kindOf(entry, row) === DECISION.STET).length, 0);
     const tools = entries.filter((entry) => (entry.rows || []).length > 0 || entry.kind !== 'not-run');
     return { kept, accepted, tools: tools.length };
+  }
+
+  /** A visible cue when the findings list has more content below the fold. */
+  function updateScrollCue(entry) {
+    if (!entry || !entry.rowsEl || !entry.scrollCue) return;
+    const el = entry.rowsEl;
+    const hasMore = !el.hidden && el.scrollHeight - el.scrollTop - el.clientHeight > 6;
+    entry.scrollCue.hidden = !hasMore;
   }
 
   function updateFoot() {
@@ -2430,6 +2508,8 @@ export function createQaLauncher({
 
   function noteError(entry, message) {
     entry.note = message;
+    entry.noteTone = 'warning';
+    entry.noteEl.style.color = 'var(--jt-warning-text)';
     entry.noteEl.textContent = message;
     entry.noteEl.hidden = !message;
   }
@@ -2821,11 +2901,15 @@ export function createQaLauncher({
       if (next) entry.onTicket.add(row.key);
       else entry.onTicket.delete(row.key);
       entry.note = (result && result.warning) || '';
+      entry.noteTone = 'warning';
+      entry.noteEl.style.color = 'var(--jt-warning-text)';
       entry.noteEl.textContent = entry.note;
       entry.noteEl.hidden = !entry.note;
     } catch (e) {
       // The row did not move, because the ticket did not.
       entry.note = `Could not update the ticket: ${(e && e.message) || 'the server refused it'}`;
+      entry.noteTone = 'warning';
+      entry.noteEl.style.color = 'var(--jt-warning-text)';
       entry.noteEl.textContent = entry.note;
       entry.noteEl.hidden = false;
     } finally {
@@ -3203,7 +3287,11 @@ export function createQaLauncher({
     }
     let result = null;
     try {
-      result = elementPreview.highlight(selector, { scroll: true, text: String(row.text || '') });
+      result = elementPreview.highlight(selector, {
+        scroll: true,
+        text: String(row.text || ''),
+        avoidRight: open ? Number(panel.dataset.qaWidth) || 0 : 0,
+      });
     } catch (e) {
       result = null;
     }
@@ -3212,6 +3300,7 @@ export function createQaLauncher({
       return false;
     }
     setPreviewNote(entry, result.shown === 0 ? 'The element is on the page but not visible.' : '');
+    if (result.covered && !peeked) enterPeek();
     return true;
   }
 
@@ -3416,12 +3505,14 @@ export function createQaLauncher({
     const decision = immediate
       ? (onTicket ? DECISION.KEPT : DECISION.OPEN)
       : kindOf(entry, row);
-    const baseName = shortLabel(String(row.text || (row.finding && row.finding.message) || 'finding'));
+    const rawLabel = String(row.text || (row.finding && row.finding.message) || 'finding');
+    const baseName = row.wrap ? rawLabel : shortLabel(rawLabel);
     const rowName = row.selector
-      ? `${baseName} (${shortLabel(String(row.selector))})`
+      ? `${baseName} (${row.wrap ? String(row.selector) : shortLabel(String(row.selector))})`
       : baseName;
     const rowEl = document.createElement('div');
     rowEl.className = 'jt-finding-row';
+    if (row.wrap) rowEl.classList.add('jt-finding-row--wrap');
     rowEl.style.borderLeftColor = decision === 'kept'
       ? DECISION_COLOURS.kept
       : decision === 'stet' ? DECISION_COLOURS.stet : (STATUS_COLOURS[row.status] || 'var(--jt-border)');
@@ -3483,8 +3574,9 @@ export function createQaLauncher({
       sub.dataset.qaSubtext = 'true';
       sub.className = 'jt-row-context';
       sub.textContent = row.subtext;
-      // One line here; the detail bar is where the sentence is readable.
-      sub.title = rowFullContext(row) || row.subtext;
+      // Wrapped rows show their facts in full; native title tooltips are
+      // omitted so they cannot cover the card.
+      if (!row.wrap) sub.title = rowFullContext(row) || row.subtext;
       text.appendChild(sub);
     }
     if (typeof row.selector === 'string' && row.selector) {
@@ -3492,7 +3584,7 @@ export function createQaLauncher({
       selector.className = 'jt-row-selector';
       selector.dataset.qaSelector = 'true';
       selector.textContent = row.selector;
-      selector.title = `Selector: ${row.selector}`;
+      if (!row.wrap) selector.title = `Selector: ${row.selector}`;
       text.appendChild(selector);
     }
     rowEl.appendChild(text);
@@ -3506,6 +3598,22 @@ export function createQaLauncher({
       node.classList.add('jt-row-btn');
       return node;
     };
+
+    if (!immediate && entry.tool.id === 'accessibility') {
+      const locate = rowButton({
+        label: 'Locate',
+        variant: 'ghost',
+        title: 'Scroll to and outline this element on the page',
+        dataset: { qaLocate: row.key },
+        onClick: () => {
+          selectRow(entry, row);
+          locateAccessibilityRow(entry, row);
+        },
+      });
+      locate.setAttribute('aria-label', `Locate on page: ${rowName}`);
+      locate.classList.add('jt-finding-action', 'jt-finding-action--visible');
+      tools.appendChild(locate);
+    }
 
     if (immediate) {
       if (canKeep()) {
@@ -3631,14 +3739,12 @@ export function createQaLauncher({
     heading.className = 'jt-rule-head';
     heading.dataset.qaGroup = row.group;
     if (row.groupRule) heading.dataset.qaRule = row.groupRule;
-    heading.title = row.group;
 
     const top = document.createElement('div');
     top.className = 'jt-rule-top';
     const title = document.createElement('span');
     title.className = 'jt-rule-title';
     title.textContent = row.group;
-    title.title = row.group;
     top.appendChild(title);
 
     if (row.groupChip) {
@@ -3669,27 +3775,29 @@ export function createQaLauncher({
     }
     heading.appendChild(top);
 
-    const meta = document.createElement('div');
-    meta.className = 'jt-rule-meta';
-    const count = groupRows.length;
-    const metaText = [`${count} ${count === 1 ? 'element' : 'elements'}`, row.groupMeta]
-      .filter(Boolean)
-      .join(' \u00b7 ');
-    const metaSpan = document.createElement('span');
-    metaSpan.textContent = metaText;
-    meta.appendChild(metaSpan);
+    const metaText = String(row.groupMeta || '');
     const helpUrl = /^https?:\/\//i.test(String(row.groupHelpUrl || '')) ? row.groupHelpUrl : '';
-    if (helpUrl) {
-      const link = document.createElement('a');
-      link.className = 'jt-rule-link';
-      link.href = helpUrl;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.textContent = 'Learn more';
-      link.setAttribute('aria-label', `Learn more about ${row.group}`);
-      meta.appendChild(link);
+    if (metaText || helpUrl) {
+      const meta = document.createElement('div');
+      meta.className = 'jt-rule-meta';
+      if (metaText) {
+        const metaSpan = document.createElement('span');
+        metaSpan.textContent = metaText;
+        meta.appendChild(metaSpan);
+      }
+      if (helpUrl) {
+        const link = document.createElement('a');
+        link.className = 'jt-rule-link';
+        link.href = helpUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'Learn more \u2197';
+        link.title = 'Opens the axe rule documentation in a new tab';
+        link.setAttribute('aria-label', `Learn more about ${row.group} (opens in a new tab)`);
+        meta.appendChild(link);
+      }
+      heading.appendChild(meta);
     }
-    heading.appendChild(meta);
 
     if (row.groupFix) {
       const fix = document.createElement('div');
@@ -3702,6 +3810,7 @@ export function createQaLauncher({
 
   function renderRows(entry) {
     entry.rowsEl.textContent = '';
+    if (entry.scrollCue) entry.scrollCue.hidden = true;
     const all = entry.rows || [];
     const visible = visibleRows(entry)
       .filter((row) => !isRuleSuppressed(entry.decisions, row.rule))
@@ -3796,6 +3905,7 @@ export function createQaLauncher({
     // The filter changes which rows exist, so the numbers on the page must be
     // redrawn to match. requestAnimationFrame keeps this off the click path.
     if (entry.previewOn) showPreview(entry);
+    window.requestAnimationFrame(() => updateScrollCue(entry));
   }
 
   // --- review queue --------------------------------------------------------
@@ -3987,12 +4097,14 @@ export function createQaLauncher({
     entry.skipped = Array.isArray(result.skipped) ? result.skipped : [];
     entry.showSkipped = false;
     entry.note = viewResult.note || '';
+    entry.noteTone = viewResult.noteTone || 'warning';
     entry.detail = viewResult.detail || '';
     entry.resultAt = meta.at ? new Date(meta.at) : new Date();
     entry.resultUrl = meta.url || window.location.href;
 
     setState(entry, 'done', viewResult.summary || 'Done');
     renderMeta(entry);
+    entry.noteEl.style.color = entry.noteTone === 'muted' ? 'var(--jt-text-subtle)' : 'var(--jt-warning-text)';
     entry.noteEl.textContent = entry.note;
     entry.noteEl.hidden = !entry.note;
     renderChips(entry);
@@ -4058,6 +4170,7 @@ export function createQaLauncher({
     renderChips(entry);
     entry.rowsEl.textContent = '';
     entry.rowsEl.hidden = true;
+    if (entry.scrollCue) entry.scrollCue.hidden = true;
     entry.meta.textContent = '';
     entry.detail = '';
     if (entry.reviewButton) entry.reviewButton.hidden = true;
@@ -4252,6 +4365,32 @@ export function createQaLauncher({
       rowsEl.dataset.qaRows = tool.id;
       rowsEl.className = 'jt-findings-rows';
 
+      const scrollCue = qaButton({
+        label: 'More below \u2193',
+        variant: 'ghost',
+        title: 'Scroll to more findings',
+        dataset: { qaScrollCue: tool.id },
+      });
+      scrollCue.classList.add('jt-scroll-cue');
+      scrollCue.hidden = true;
+      scrollCue.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const current = rows.get(tool.id);
+        if (!current || !current.rowsEl) return;
+        try {
+          current.rowsEl.scrollBy({
+            top: Math.max(120, Math.round(current.rowsEl.clientHeight * 0.75)),
+            behavior: 'smooth',
+          });
+        } catch (e) {
+          current.rowsEl.scrollTop += Math.max(120, Math.round(current.rowsEl.clientHeight * 0.75));
+        }
+      });
+      rowsEl.addEventListener('scroll', () => {
+        const current = rows.get(tool.id);
+        if (current) updateScrollCue(current);
+      });
+
       // A section label starts the findings zone; a zone with an edge is what
       // separates status, findings and detail without drawing a box round them.
       const findingsHead = document.createElement('div');
@@ -4268,6 +4407,7 @@ export function createQaLauncher({
       findings.className = 'jt-findings';
       findings.appendChild(findingsTop);
       findings.appendChild(rowsEl);
+      findings.appendChild(scrollCue);
 
       details.appendChild(noteEl);
       details.appendChild(decisionLine);
@@ -4339,6 +4479,7 @@ export function createQaLauncher({
         roundId: null,
         filters,
         rowsEl,
+        scrollCue,
         input: null,
         previewOn: false,
         running: false,
@@ -4446,6 +4587,11 @@ export function createQaLauncher({
 
   let open = false;
   function setOpen(value) {
+    if (peeked) {
+      peeked = false;
+      clearPeekRestore();
+      peekReturnFocus = null;
+    }
     open = Boolean(value);
     panel.style.display = open ? 'flex' : 'none';
     if (open) {
@@ -4467,6 +4613,7 @@ export function createQaLauncher({
 
   function onResize() {
     if (open && Number(panel.dataset.qaWidth) > maxWidth()) setWidth(maxWidth(), false);
+    Array.from(rows.values()).forEach(updateScrollCue);
   }
   window.addEventListener('resize', onResize);
 
@@ -4571,6 +4718,9 @@ export function createQaLauncher({
       });
       preview.hide();
       elementPreview.hide();
+      clearPeekRestore();
+      peeked = false;
+      peekReturnFocus = null;
       if (selectionTracker) selectionTracker.destroy();
       window.removeEventListener('resize', onResize);
       panel.remove();

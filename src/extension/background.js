@@ -465,6 +465,66 @@ function runAxe(tabId, sendResponse) {
             tags: Array.isArray(violation.tags) ? violation.tags : [],
           };
         }
+        function normalizeText(value, max) {
+          var text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+          return text.length <= max ? text : text.slice(0, max - 1).trimEnd() + '\u2026';
+        }
+        function elementForTarget(target) {
+          var selector = '';
+          if (Array.isArray(target)) {
+            if (target.length === 1) {
+              var first = target[0];
+              if (typeof first === 'string') selector = first;
+              else if (Array.isArray(first) && first.length === 1 && typeof first[0] === 'string') selector = first[0];
+            }
+          } else if (typeof target === 'string') {
+            selector = target;
+          }
+          if (!selector) return null;
+          try {
+            return document.querySelector(selector);
+          } catch (e) {
+            return null;
+          }
+        }
+        function nodeText(element, html) {
+          try {
+            if (element) {
+              return normalizeText(
+                element.innerText != null && element.innerText !== '' ? element.innerText : element.textContent,
+                200,
+              );
+            }
+          } catch (e) {
+            // Fall through to the serialized markup.
+          }
+          var raw = String(html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ');
+          return normalizeText(raw, 200);
+        }
+        function nodeAccessibleName(element) {
+          if (!element) return '';
+          try {
+            var labelledby = element.getAttribute('aria-labelledby');
+            if (labelledby) {
+              var named = labelledby.split(/\s+/).map(function (id) {
+                var ref = document.getElementById(id);
+                return ref ? String(ref.textContent || '') : '';
+              }).join(' ');
+              if (named.trim()) return normalizeText(named, 200);
+            }
+            var aria = element.getAttribute('aria-label');
+            if (aria && aria.trim()) return normalizeText(aria, 200);
+            if (axe.commons && axe.commons.text && typeof axe.commons.text.accessibleText === 'function') {
+              var computed = axe.commons.text.accessibleText(element);
+              if (computed && String(computed).trim()) return normalizeText(computed, 200);
+            }
+            var title = element.getAttribute('title');
+            if (title && title.trim()) return normalizeText(title, 200);
+          } catch (e) {
+            // Fall back to markup-derived identity on the page side.
+          }
+          return '';
+        }
         return axe.run(document, {
           runOnly: {
             type: 'tag',
@@ -485,9 +545,12 @@ function runAxe(tabId, sendResponse) {
               var base = ruleSummary(violation);
               base.totalNodes = (violation.nodes || []).length;
               base.nodes = (violation.nodes || []).slice(0, 20).map(function (node) {
+                var element = elementForTarget(node.target);
                 return {
                   target: targetOf(node.target),
                   html: String(node.html || '').slice(0, 300),
+                  text: nodeText(element, node.html),
+                  accessibleName: nodeAccessibleName(element),
                   summary: String(node.failureSummary || ''),
                   any: checks(node.any),
                   all: checks(node.all),

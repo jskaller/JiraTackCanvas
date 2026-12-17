@@ -209,6 +209,34 @@ const RULE_COPY = {
   },
 };
 
+/**
+ * Rules whose whole finding is that the element has no usable name. When the
+ * captured markup gives us no visible identity, the row says so instead of
+ * dressing the selector up as a label.
+ */
+const NAME_REQUIRED_RULES = new Set([
+  'area-alt',
+  'aria-command-name',
+  'aria-input-field-name',
+  'aria-meter-name',
+  'aria-progressbar-name',
+  'aria-tab-name',
+  'aria-toggle-field-name',
+  'aria-tooltip-name',
+  'button-name',
+  'frame-title',
+  'image-alt',
+  'input-button-name',
+  'input-image-alt',
+  'label',
+  'link-name',
+  'object-alt',
+  'role-img-alt',
+  'select-name',
+  'summary-name',
+  'svg-img-alt',
+]);
+
 function plainText(value, max = 180) {
   const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
   return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}\u2026`;
@@ -286,12 +314,17 @@ const ROLE_LABELS = {
   video: 'Video',
 };
 
+function textOfHtml(html) {
+  return decodeEntities(String(html || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
 /**
- * A human name for the element, taken from the markup axe already captured:
- * the visible text where there is one, then aria-label/title/alt/placeholder.
- * The selector stays available separately as the developer locator.
+ * A human name for the element, taken from the live node where axe ran (or
+ * the serialized markup as a fallback): visible text first, then the accessible
+ * name/aria-label/alt/title/value. The selector stays available separately as
+ * the developer locator.
  */
-export function elementLabel(html, fallback = '') {
+export function elementLabel(html, fallback = '', options = {}) {
   const raw = String(html || '').trim();
   const tagMatch = raw.match(/^<\s*([a-zA-Z0-9-]+)/);
   const tag = tagMatch ? tagMatch[1].toLowerCase() : '';
@@ -303,9 +336,16 @@ export function elementLabel(html, fallback = '') {
   const title = attributeOf(raw, 'title');
   const placeholder = attributeOf(raw, 'placeholder');
   const value = tag === 'input' ? attributeOf(raw, 'value') : '';
-  const text = decodeEntities(raw.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
-  const identity = text || ariaLabel || title || alt || placeholder || value;
+  const liveVisibleText = typeof options.visibleText === 'string' ? options.visibleText.trim() : '';
+  const liveAccessibleName = typeof options.accessibleName === 'string' ? options.accessibleName.trim() : '';
+  const text = liveVisibleText || textOfHtml(raw);
+  const accessible = liveAccessibleName || ariaLabel || attributeOf(raw, 'aria-label');
+  const identity = text || accessible || alt || title || placeholder || value;
   if (identity) return `${role} \u201c${plainText(identity, 72)}\u201d`;
+  if (options.rule === 'label-content-name-mismatch') return `${role} with no visible text`;
+  if (options.rule === 'image-alt' || options.rule === 'input-image-alt') return `${role} without alt text`;
+  if (options.rule === 'label' || options.rule === 'select-name') return `${role} without a label`;
+  if (options.nameRequired) return `${role} without an accessible name`;
   const selector = plainText(fallback, 64);
   return selector ? `${role} ${selector}` : `${role} with no visible text`;
 }
@@ -398,9 +438,21 @@ export function buildAccessibilityFindings(result) {
     const nodes = Array.isArray(violation.nodes) ? violation.nodes : [];
     nodes.forEach((node) => {
       const selector = selectorOf(node);
-      const label = elementLabel(node && node.html, selector);
+      const visibleText = plainText(node && node.text, 120);
+      const accessibleName = plainText(node && node.accessibleName, 120);
+      const label = elementLabel(node && node.html, selector, {
+        visibleText,
+        accessibleName,
+        rule,
+        nameRequired: NAME_REQUIRED_RULES.has(rule),
+      });
       const data = checkData(node);
-      const reason = contrastReason(data) || plainText(cleanFailureSummary(node && node.failureSummary), 160);
+      const summaryReason = plainText(cleanFailureSummary(node && node.failureSummary), 160);
+      const mismatchReason = rule === 'label-content-name-mismatch'
+        ? `Visible text \u201c${visibleText || '(none detected)'}\u201d \u00b7 `
+          + `Accessible name \u201c${accessibleName || '(none)'}\u201d`
+        : '';
+      const reason = mismatchReason || contrastReason(data) || summaryReason;
       const fix = copy.fix || plainText(cleanFailureSummary(node && node.failureSummary), 220)
         || `Fix the element so it meets: ${plainText(violation.help || title, 160)}.`;
       const occurrenceKey = `${rule}\u001f${selector}`;
@@ -424,6 +476,8 @@ export function buildAccessibilityFindings(result) {
           helpUrl: violation.helpUrl || '',
           reason,
           fix,
+          visibleText,
+          accessibleName,
           contrast: contrastEvidence(data),
           html: plainText(node && node.html, 300),
         },
@@ -516,7 +570,7 @@ export function accessibilityDetail(result) {
   if (Number(result.rulesRun) > 0) parts.push(`${result.rulesRun} rules run`);
   parts.push('WCAG 2.0/2.1/2.2 A+AA');
   if (Number(result.incompleteNodes) > 0) {
-    parts.push(`${result.incompleteNodes} ${result.incompleteNodes === 1 ? 'element needs' : 'elements need'} manual review`);
+    parts.push(`Manual review: ${plural(Number(result.incompleteNodes), 'element', 'elements')} (not counted above)`);
   }
   return parts.join(' \u00b7 ');
 }
@@ -531,14 +585,8 @@ export function accessibilityNote(result) {
     parts.push('Automated checks cover only part of WCAG \u2014 review the page manually.');
   }
   if (Number(result.incompleteNodes) > 0) {
-    const titles = (Array.isArray(result.incomplete) ? result.incomplete : [])
-      .slice(0, 3)
-      .map((rule) => rule.help)
-      .filter(Boolean);
-    const more = (result.incomplete || []).length > 3 ? ' \u2026' : '';
     parts.push(
-      `${plural(Number(result.incompleteNodes), 'element needs', 'elements need')} manual review`
-      + `${titles.length > 0 ? ` (${titles.join('; ')}${more})` : ''}.`,
+      `Coverage: ${plural(Number(result.incompleteNodes), 'element needs', 'elements need')} manual review (not counted above).`,
     );
   }
   if (result.truncated) {

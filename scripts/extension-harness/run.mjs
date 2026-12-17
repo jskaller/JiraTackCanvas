@@ -1269,9 +1269,17 @@ async function main() {
           link.href = '#a11y-link';
           link.setAttribute('aria-label', 'Go');
           link.textContent = 'Explore Education';
+          const under = document.createElement('span');
+          under.id = 'a11y-under';
+          under.textContent = 'Under the dock';
+          under.style.cssText = 'position:fixed;left:600px;top:120px;width:120px;height:30px;color:#aaaaaa;background:#ffffff;font-size:12px;';
+          // Simulate a page/container where scrolling cannot bring the element
+          // out from under the dock (overflow hidden, fixed chrome, etc.).
+          under.scrollIntoView = function () {};
           fixture.appendChild(low);
           fixture.appendChild(low2);
           fixture.appendChild(link);
+          fixture.appendChild(under);
           document.body.appendChild(fixture);
 
           const button = document.querySelector('[data-qa-run="accessibility"]');
@@ -1301,6 +1309,7 @@ async function main() {
           const linkRow = rows.find((row) => /a11y-link/.test(selectorOfRow(row))) || null;
           const contrastRow = rows.find((row) => /a11y-low/.test(selectorOfRow(row))) || null;
           const keep = contrastRow ? contrastRow.querySelector('[data-qa-keep]') : null;
+          const locate = contrastRow ? contrastRow.querySelector('[data-qa-locate]') : null;
           const groupAction = document.querySelector('[data-qa-rows="accessibility"] [data-qa-group-keep]');
           const detailToggle = document.querySelector('[data-qa-detail-toggle="accessibility"]');
           const detailBody = document.querySelector('[data-qa-detail-body="accessibility"]');
@@ -1323,6 +1332,8 @@ async function main() {
 
           const freshRows = Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-status]'));
           const freshContrastRow = freshRows.find((row) => /a11y-low/.test(selectorOfRow(row))) || null;
+          const freshKeep = freshContrastRow ? freshContrastRow.querySelector('[data-qa-keep]') : null;
+          const keepHeight = freshKeep ? Math.round(freshKeep.getBoundingClientRect().height) : 0;
           if (freshContrastRow) {
             freshContrastRow.click();
             await wait(150);
@@ -1330,17 +1341,70 @@ async function main() {
           const layer = document.querySelector('.jiratack-qa-element-layer');
           const boxes = document.querySelectorAll('.jiratack-qa-element-box');
           const panelDisplay = panel ? getComputedStyle(panel).display : null;
+          const peekRestore = document.querySelector('[data-qa-peek-restore]');
+          if (peekRestore) {
+            peekRestore.click();
+            await wait(80);
+          }
+          const panelAfterRestore = panel ? getComputedStyle(panel).display : null;
+
+          const liveRows = Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-status]'));
+          const underRow = liveRows.find((row) => /a11y-under/.test(selectorOfRow(row))) || null;
+          let underPeeked = false;
+          let underRestored = null;
+          if (underRow) {
+            const underEl = document.getElementById('a11y-under');
+            if (underEl) {
+              window.scrollTo(0, window.scrollY);
+              underEl.style.left = String(Math.round(window.innerWidth + 100)) + 'px';
+            }
+            underRow.click();
+            await wait(120);
+            const underRestore = document.querySelector('[data-qa-peek-restore]');
+            underPeeked = Boolean(panel && getComputedStyle(panel).display === 'none' && underRestore);
+            if (underRestore) {
+              underRestore.click();
+              await wait(80);
+              underRestored = panel ? getComputedStyle(panel).display : null;
+            }
+          }
+
+          const peekButton = document.querySelector('[data-qa-peek]');
+          let peekHidden = false;
+          let peekRestoreButton = false;
+          let peekBackDisplay = null;
+          if (peekButton) {
+            peekButton.click();
+            await wait(80);
+            peekHidden = panel ? getComputedStyle(panel).display === 'none' : false;
+            const restore = document.querySelector('[data-qa-peek-restore]');
+            peekRestoreButton = Boolean(restore);
+            if (restore) {
+              restore.click();
+              await wait(80);
+              peekBackDisplay = panel ? getComputedStyle(panel).display : null;
+            }
+          }
+
           const out = {
             ok: true,
             headline: state ? state.textContent : '',
             rowCount: rows.length,
             groupCount: groups.length,
             groupTexts: groups.map((node) => node.textContent),
+            groupTitleAttrs: groups.filter((node) => node.getAttribute('title')).length,
             linkLabel: linkRow ? linkRow.textContent : '',
             linkSelector: selectorOfRow(linkRow),
             contrastText: contrastRow ? contrastRow.textContent : '',
+            rowContextTitles: rows.filter((row) => {
+              const sub = row.querySelector('[data-qa-subtext]');
+              return sub && sub.getAttribute('title');
+            }).length,
             keepLabel: keep ? keep.getAttribute('aria-label') : '',
             keepText: keep ? keep.textContent : '',
+            keepHeight,
+            locateText: locate ? locate.textContent : '',
+            locateLabel: locate ? locate.getAttribute('aria-label') : '',
             groupActionText: groupAction ? groupAction.textContent : '',
             groupActionLabel: groupAction ? groupAction.getAttribute('aria-label') : '',
             groupActionChanged,
@@ -1348,6 +1412,13 @@ async function main() {
             locateLayer: Boolean(layer),
             locateBoxes: boxes.length,
             panelDisplay,
+            peekRestored: Boolean(peekRestore),
+            panelAfterRestore,
+            peekHidden,
+            peekRestoreButton,
+            peekBackDisplay,
+            underPeeked,
+            underRestored,
             dockTargets: rows
               .map((row) => selectorOfRow(row))
               .filter((selector) => /jiratack-qa-panel|jiratack-overlay/.test(selector)),
@@ -1377,30 +1448,58 @@ async function main() {
             && /rules run/.test(String(qaAxe.detailText))
             && /^Add \d+ to ticket$/.test(String(qaAxe.groupActionText))
             && qaAxe.groupActionChanged === true
+            && qaAxe.groupTitleAttrs === 0
+            && qaAxe.rowContextTitles === 0
             && qaAxe.keepText === 'Add to ticket'
             && /Low contrast/.test(String(qaAxe.keepLabel))
-            && /a11y-low/.test(String(qaAxe.keepLabel)),
+            && /a11y-low/.test(String(qaAxe.keepLabel))
+            && qaAxe.keepHeight >= 24
+            && qaAxe.locateText === 'Locate'
+            && /Locate on page/.test(String(qaAxe.locateLabel))
+            && new Set(qaAxe.headingLabels).size === qaAxe.headingLabels.length,
           JSON.stringify({
             groupTexts: qaAxe.groupTexts,
             linkLabel: qaAxe.linkLabel,
             contrastText: qaAxe.contrastText,
             keepLabel: qaAxe.keepLabel,
+            locateLabel: qaAxe.locateLabel,
+            keepHeight: qaAxe.keepHeight,
             groupActionText: qaAxe.groupActionText,
             detailText: qaAxe.detailText,
             groupActionChanged: qaAxe.groupActionChanged,
           }),
         );
         record(
-          'qa: clicking an accessibility row locates its element and keeps the dock open',
+          'qa: clicking an accessibility row locates its element and shows the page when covered',
           qaAxe.ok === true
             && qaAxe.locateLayer === true
             && qaAxe.locateBoxes > 0
-            && qaAxe.panelDisplay !== 'none',
+            && (qaAxe.panelDisplay !== 'none' || qaAxe.peekRestored === true)
+            && qaAxe.panelAfterRestore === 'flex',
           JSON.stringify({
             locateLayer: qaAxe.locateLayer,
             locateBoxes: qaAxe.locateBoxes,
             panelDisplay: qaAxe.panelDisplay,
+            peekRestored: qaAxe.peekRestored,
+            panelAfterRestore: qaAxe.panelAfterRestore,
           }),
+        );
+        record(
+          'qa: Peek hides the dock without losing the workspace and restores it',
+          qaAxe.ok === true
+            && qaAxe.peekHidden === true
+            && qaAxe.peekRestoreButton === true
+            && qaAxe.peekBackDisplay === 'flex',
+          JSON.stringify({
+            peekHidden: qaAxe.peekHidden,
+            peekRestoreButton: qaAxe.peekRestoreButton,
+            peekBackDisplay: qaAxe.peekBackDisplay,
+          }),
+        );
+        record(
+          'qa: locating an element covered by the dock auto-enters Peek',
+          qaAxe.ok === true && qaAxe.underPeeked === true && qaAxe.underRestored === 'flex',
+          JSON.stringify({ underPeeked: qaAxe.underPeeked, underRestored: qaAxe.underRestored }),
         );
         record(
           'qa: the accessibility scan does not report the QA dock itself',

@@ -3001,7 +3001,10 @@ body.jiratack-qa-docked #jiratack-sidebar {
 
 /* Chips: filters and status pills. */
 #jiratack-overlay .jt-chip {
+  display: inline-flex;
+  align-items: center;
   flex: 0 0 auto;
+  min-height: 24px;
   padding: 1px 7px;
   border: 1px solid var(--jt-border);
   border-radius: 10px;
@@ -3229,9 +3232,37 @@ body.jiratack-qa-docked #jiratack-sidebar {
   opacity: 1;
 }
 
-/* The primary action is the exception: it is always there to be found. */
-#jiratack-overlay .jt-finding-action--primary {
+/* The primary action and the locate control are always there to be found. */
+#jiratack-overlay .jt-finding-action--primary,
+#jiratack-overlay .jt-finding-action--visible {
   opacity: 1;
+}
+
+#jiratack-overlay .jt-finding-row--wrap {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+#jiratack-overlay .jt-finding-row--wrap .jt-finding-actions {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+#jiratack-overlay .jt-finding-row--wrap .jt-row-context {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+#jiratack-overlay .jt-finding-row--wrap .jt-row-selector {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 
 #jiratack-overlay .jt-row-context {
@@ -3283,12 +3314,13 @@ body.jiratack-qa-docked #jiratack-sidebar {
 
 #jiratack-overlay .jt-rule-chip {
   flex: 0 0 auto;
-  padding: 1px 6px;
-  border: 1px solid var(--jt-border);
-  border-radius: 9px;
-  background: var(--jt-surface);
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--jt-text-muted);
-  font: 600 var(--jt-text-xs)/1.5 var(--jt-font);
+  font: 700 var(--jt-text-xs)/1.5 var(--jt-font);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -3304,8 +3336,8 @@ body.jiratack-qa-docked #jiratack-sidebar {
 
 #jiratack-overlay .jt-rule-action {
   flex: 0 0 auto;
-  min-height: 24px;
-  padding: 2px 8px;
+  min-height: 28px;
+  padding: 3px 8px;
   font-size: var(--jt-text-xs);
 }
 
@@ -3342,6 +3374,39 @@ body.jiratack-qa-docked #jiratack-sidebar {
   color: var(--jt-text-muted);
 }
 
+/* A scroll cue only appears when the findings list actually has more below. */
+#jiratack-overlay .jt-scroll-cue {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 26px;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border: 0;
+  border-top: 1px dashed var(--jt-border);
+  border-radius: 0;
+  background: var(--jt-surface-sunken);
+  color: var(--jt-text-muted);
+  font-size: var(--jt-text-xs);
+  justify-content: center;
+}
+
+#jiratack-overlay .jt-scroll-cue[hidden] {
+  display: none;
+}
+
+/* Temporary restore control while the dock is hidden for Peek. */
+#jiratack-overlay .jt-peek-restore {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483647;
+  pointer-events: auto;
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: var(--jt-text-xs);
+  box-shadow: var(--jt-shadow);
+}
+
 /* The detail bar: the one place a finding is shown in full. */
 #jiratack-overlay .jt-detail-bar {
   flex: 0 0 auto;
@@ -3376,8 +3441,8 @@ body.jiratack-qa-docked #jiratack-sidebar {
 
 /* Row buttons: compact, but still buttons. */
 #jiratack-overlay .jt-row-btn {
-  min-height: 22px;
-  padding: 1px 7px;
+  min-height: 28px;
+  padding: 3px 8px;
   border: 1px solid var(--jt-border);
   border-radius: var(--jt-radius-sm);
   background: var(--jt-surface);
