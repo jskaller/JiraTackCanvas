@@ -19,6 +19,7 @@ import { qaToggleFinding } from './actions/qaToggleFinding.js';
 import { qaDictionary } from './actions/qaDictionary.js';
 import { qaWordPacks } from './actions/qaWordPacks.js';
 import { qaGetTickets } from './actions/qaGetTickets.js';
+import { qaGetTicket } from './actions/qaGetTicket.js';
 import { qaDictionaries } from './actions/qaDictionaries.js';
 import { listCanvasesForUser } from './actions/listCanvasesForUser.js';
 import { createCanvas } from './actions/createCanvas.js';
@@ -271,6 +272,12 @@ export const handler = async (req, context) => runWithUsage(async () => {
       const auth = await authed(req, context, ['create', 'view', 'universal'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaGetTickets(payload, auth.claims), { okStatus: true });
+    }
+
+    if (action === 'qaGetTicket') {
+      const auth = await authed(req, context, ['create', 'view', 'universal'], payload);
+      if (!auth.ok) return finish(auth);
+      return finish(await qaGetTicket(payload, auth.claims), { okStatus: true });
     }
 
     if (action === 'listCanvasesForUser') {

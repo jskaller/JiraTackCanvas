@@ -137,6 +137,7 @@ export const JIRA_POINTS = {
   uploadScreenshotChunk: 0,
   qaRaise: 1,
   qaToggleFinding: 1,
+  qaGetTicket: 1,
   qaContainer: 1,
   attachmentLimits: 0,
   exchangeToken: 0,

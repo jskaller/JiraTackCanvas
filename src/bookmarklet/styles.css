@@ -3064,6 +3064,14 @@ body.jiratack-qa-docked #jiratack-sidebar {
   font-size: var(--jt-text-xs);
 }
 
+#jiratack-overlay .jt-workspace-bar .jt-view-ticket {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: var(--jt-text-sm);
+  font-weight: 700;
+}
+
 #jiratack-overlay .jt-row-name {
   flex: 1 1 auto;
   min-width: 0;
@@ -3571,13 +3579,138 @@ body.jiratack-qa-docked #jiratack-sidebar {
   border-bottom: 1px solid var(--jt-border);
 }
 
-#jiratack-overlay .jt-ticket-title {
+#jiratack-overlay .jt-ticket-heading {
   flex: 1 1 auto;
+  min-width: 0;
+}
+
+#jiratack-overlay .jt-ticket-title {
   min-width: 0;
   font: 600 var(--jt-text-md)/1.4 var(--jt-font);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+#jiratack-overlay .jt-ticket-subtitle {
+  margin-top: 1px;
+  font: var(--jt-text-xs)/1.4 var(--jt-font);
+  color: var(--jt-text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#jiratack-overlay .jt-ticket-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jt-space-1);
+}
+
+#jiratack-overlay .jt-ticket-tab {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: var(--jt-text-xs);
+}
+
+#jiratack-overlay .jt-ticket-loading,
+#jiratack-overlay .jt-ticket-error {
+  padding: var(--jt-space-2);
+  border: 1px solid var(--jt-border);
+  border-radius: var(--jt-radius-sm);
+  background: var(--jt-surface-sunken);
+  font: var(--jt-text-xs)/1.45 var(--jt-font);
+  color: var(--jt-text-muted);
+}
+
+#jiratack-overlay .jt-ticket-error {
+  border-color: var(--jt-danger-border);
+  color: var(--jt-danger-text);
+}
+
+#jiratack-overlay .jt-ticket-retry {
+  align-self: flex-start;
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: var(--jt-text-xs);
+}
+
+#jiratack-overlay .jt-jira-ticket {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jt-space-2);
+  padding: var(--jt-space-2) var(--jt-space-3) var(--jt-space-3);
+  border: 1px solid var(--jt-border-strong);
+  border-radius: var(--jt-radius-md);
+  background: var(--jt-surface);
+}
+
+#jiratack-overlay .jt-jira-top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--jt-space-2);
+  flex-wrap: wrap;
+}
+
+#jiratack-overlay .jt-jira-summary {
+  flex: 1 1 180px;
+  min-width: 0;
+  font: 600 var(--jt-text-md)/1.4 var(--jt-font);
+  color: var(--jt-text);
+  overflow-wrap: anywhere;
+}
+
+#jiratack-overlay .jt-jira-open {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 3px 10px;
+  font-size: var(--jt-text-xs);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+#jiratack-overlay .jt-jira-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 12px;
+}
+
+#jiratack-overlay .jt-jira-fact {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+#jiratack-overlay .jt-jira-fact-label {
+  font: 700 var(--jt-text-2xs)/1.4 var(--jt-font);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--jt-text-faint);
+}
+
+#jiratack-overlay .jt-jira-fact-value {
+  font: var(--jt-text-xs)/1.45 var(--jt-font);
+  color: var(--jt-text);
+  overflow-wrap: anywhere;
+}
+
+#jiratack-overlay .jt-jira-labels {
+  font: var(--jt-text-xs)/1.45 var(--jt-font);
+  color: var(--jt-text-muted);
+  overflow-wrap: anywhere;
+}
+
+#jiratack-overlay .jt-jira-description {
+  padding: var(--jt-space-2) var(--jt-space-3);
+  border: 1px solid var(--jt-border);
+  border-radius: var(--jt-radius-sm);
+  background: var(--jt-surface-sunken);
+  font: var(--jt-text-xs)/1.5 var(--jt-font);
+  color: var(--jt-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 30vh;
+  overflow-y: auto;
 }
 
 #jiratack-overlay .jt-ticket-body {

@@ -776,6 +776,7 @@ export function createQaLauncher({
   canDecide,
   ticketUrl,
   loadProjects,
+  loadTicket,
   onToggleFinding,
   onApplyDictionaries,
   onDownloadLanguage,
@@ -906,8 +907,13 @@ export function createQaLauncher({
     enterPeek();
   });
 
-  const viewTicketButton = qaButton({ label: 'View Ticket', dataset: { qaViewTicket: 'true' } });
-  viewTicketButton.title = 'View the current ticket and its creation settings';
+  const viewTicketButton = qaButton({
+    label: 'View Ticket',
+    variant: 'primary',
+    dataset: { qaViewTicket: 'true' },
+  });
+  viewTicketButton.classList.add('jt-view-ticket');
+  viewTicketButton.title = 'View the actual Jira ticket and its creation settings';
   viewTicketButton.addEventListener('click', (event) => {
     event.stopPropagation();
     const active = activeToolId ? rows.get(activeToolId) : null;
@@ -996,8 +1002,10 @@ export function createQaLauncher({
     entry.row.classList.add('jt-row--workspace');
     applyRowTint(entry, true);
     rows.forEach(applyMode);
-    // Workspace controls stay on the right, after the tool's own meta/Rerun.
-    workspaceBar.appendChild(viewTicketButton);
+    // View Ticket is the workspace's primary action: place it beside the
+    // title ahead of metadata/Rerun, with Hide Sidebar after the controls.
+    if (workspaceTitle.nextSibling) workspaceBar.insertBefore(viewTicketButton, workspaceTitle.nextSibling);
+    else workspaceBar.appendChild(viewTicketButton);
     workspaceBar.appendChild(peekButton);
     try {
       entry.row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -1062,6 +1070,11 @@ export function createQaLauncher({
   ticketOverlay.style.display = 'none';
 
   let ticketOverlayEntry = null;
+  let ticketOverlayKey = null;
+  let ticketOverlayTicket = null;
+  let ticketOverlayLoading = false;
+  let ticketOverlayError = '';
+  let ticketOverlayRequest = 0;
 
   const rows = new Map();
 
@@ -1436,22 +1449,157 @@ export function createQaLauncher({
     return keys;
   }
 
+  function formatTicketWhen(iso) {
+    if (!iso) return '';
+    try {
+      const date = new Date(iso);
+      if (!Number.isFinite(date.getTime())) return String(iso);
+      return date.toLocaleString([], {
+        year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+      });
+    } catch (e) {
+      return String(iso);
+    }
+  }
+
+  function loadTicketOverlayDetails(key) {
+    const request = ++ticketOverlayRequest;
+    ticketOverlayLoading = true;
+    ticketOverlayError = '';
+    ticketOverlayTicket = null;
+    renderTicketOverlay();
+    if (typeof loadTicket !== 'function') {
+      ticketOverlayLoading = false;
+      ticketOverlayError = 'Ticket details cannot be read in this mode.';
+      renderTicketOverlay();
+      return;
+    }
+    Promise.resolve()
+      .then(() => loadTicket(key))
+      .then((ticket) => {
+        if (request !== ticketOverlayRequest || !ticketOverlayEntry || ticketOverlayKey !== key) return;
+        ticketOverlayLoading = false;
+        ticketOverlayTicket = ticket && typeof ticket === 'object' ? ticket : null;
+        if (!ticketOverlayTicket) ticketOverlayError = 'Jira did not return ticket details.';
+        renderTicketOverlay();
+      })
+      .catch((e) => {
+        if (request !== ticketOverlayRequest || !ticketOverlayEntry || ticketOverlayKey !== key) return;
+        ticketOverlayLoading = false;
+        ticketOverlayTicket = null;
+        ticketOverlayError = (e && e.message) || 'Could not read the ticket from Jira.';
+        renderTicketOverlay();
+      });
+  }
+
+  function selectTicketOverlayKey(key) {
+    if (!key || key === ticketOverlayKey) return;
+    ticketOverlayKey = key;
+    ticketOverlayTicket = null;
+    ticketOverlayError = '';
+    loadTicketOverlayDetails(key);
+  }
+
   function openTicketOverlay(entry) {
     if (!entry) return;
     ticketOverlayEntry = entry;
+    const keys = ticketKeysOfEntry(entry);
+    ticketOverlayKey = keys.length > 0 ? keys[0].key : null;
+    ticketOverlayTicket = null;
+    ticketOverlayError = '';
+    ticketOverlayLoading = false;
     closeContainerSheet();
     renderTicketOverlay();
     ticketOverlay.hidden = false;
     ticketOverlay.style.display = 'flex';
+    if (ticketOverlayKey) loadTicketOverlayDetails(ticketOverlayKey);
   }
 
   function closeTicketOverlay() {
     if (!ticketOverlayEntry) return;
+    ticketOverlayRequest += 1;
     ticketOverlayEntry = null;
+    ticketOverlayKey = null;
+    ticketOverlayTicket = null;
+    ticketOverlayLoading = false;
+    ticketOverlayError = '';
     ticketOverlay.hidden = true;
     ticketOverlay.style.display = 'none';
     ticketOverlay.textContent = '';
     if (containerBar.parentNode !== panel) panel.insertBefore(containerBar, foot);
+  }
+
+  function renderJiraTicket(ticket) {
+    const card = document.createElement('div');
+    card.className = 'jt-jira-ticket';
+    card.dataset.qaTicketDetail = 'true';
+
+    const top = document.createElement('div');
+    top.className = 'jt-jira-top';
+    const summary = document.createElement('div');
+    summary.className = 'jt-jira-summary';
+    summary.dataset.qaTicketSummary = 'true';
+    summary.textContent = String(ticket.summary || '(no summary)');
+    top.appendChild(summary);
+
+    const open = document.createElement('a');
+    open.className = 'jt-btn jt-btn--primary jt-jira-open';
+    open.href = ticketHref(ticket.key || ticketOverlayKey);
+    open.target = '_blank';
+    open.rel = 'noopener noreferrer';
+    open.textContent = 'Open in Jira \u2197';
+    open.title = 'Open this ticket in Jira';
+    top.appendChild(open);
+    card.appendChild(top);
+
+    const meta = document.createElement('div');
+    meta.className = 'jt-jira-meta';
+    const project = ticket.project && typeof ticket.project === 'object'
+      ? [ticket.project.key, ticket.project.name].filter(Boolean).join(' \u00b7 ')
+      : String(ticket.project || '');
+    const when = formatTicketWhen(ticket.updated);
+    [
+      ['Status', ticket.status && ticket.status.name],
+      ['Assignee', ticket.assignee || 'Unassigned'],
+      ['Reporter', ticket.reporter || '\u2014'],
+      ['Priority', ticket.priority || '\u2014'],
+      ['Type', ticket.issueType || '\u2014'],
+      ['Project', project || '\u2014'],
+      ['Updated', when || '\u2014'],
+    ].forEach(([label, value]) => {
+      if (!value) return;
+      const row = document.createElement('div');
+      row.className = 'jt-jira-fact';
+      const keyEl = document.createElement('span');
+      keyEl.className = 'jt-jira-fact-label';
+      keyEl.textContent = label;
+      const valEl = document.createElement('span');
+      valEl.className = 'jt-jira-fact-value';
+      valEl.dataset.qaTicketFact = String(label).toLowerCase();
+      valEl.textContent = String(value);
+      row.appendChild(keyEl);
+      row.appendChild(valEl);
+      meta.appendChild(row);
+    });
+    card.appendChild(meta);
+
+    if (Array.isArray(ticket.labels) && ticket.labels.length > 0) {
+      const labels = document.createElement('div');
+      labels.className = 'jt-jira-labels';
+      labels.textContent = `Labels: ${ticket.labels.join(', ')}`;
+      card.appendChild(labels);
+    }
+
+    const descLabel = document.createElement('div');
+    descLabel.className = 'jt-ticket-section';
+    descLabel.textContent = 'Description';
+    card.appendChild(descLabel);
+    const description = document.createElement('div');
+    description.className = 'jt-jira-description';
+    description.dataset.qaTicketDescription = 'true';
+    description.textContent = String(ticket.descriptionText || '').trim() || 'No description.';
+    card.appendChild(description);
+    return card;
   }
 
   function renderTicketOverlay() {
@@ -1461,9 +1609,20 @@ export function createQaLauncher({
 
     const head = document.createElement('div');
     head.className = 'jt-ticket-head';
-    const title = document.createElement('span');
+    const heading = document.createElement('div');
+    heading.className = 'jt-ticket-heading';
+    const title = document.createElement('div');
     title.className = 'jt-ticket-title';
-    title.textContent = `Ticket \u00b7 ${entry.tool.name}`;
+    title.textContent = ticketOverlayKey
+      ? `Ticket \u00b7 ${ticketOverlayKey}`
+      : `Ticket \u00b7 ${entry.tool.name}`;
+    heading.appendChild(title);
+    if (ticketOverlayKey) {
+      const sub = document.createElement('div');
+      sub.className = 'jt-ticket-subtitle';
+      sub.textContent = entry.tool.name;
+      heading.appendChild(sub);
+    }
     const close = qaButton({
       label: '\u00d7',
       variant: 'ghost',
@@ -1472,7 +1631,7 @@ export function createQaLauncher({
       onClick: closeTicketOverlay,
     });
     close.setAttribute('aria-label', 'Close ticket view');
-    head.appendChild(title);
+    head.appendChild(heading);
     head.appendChild(close);
     ticketOverlay.appendChild(head);
 
@@ -1481,6 +1640,28 @@ export function createQaLauncher({
 
     const onRows = (entry.rows || []).filter((row) => isOnTicket(entry, row));
     const keys = ticketKeysOfEntry(entry);
+    if (!ticketOverlayKey && keys.length > 0) ticketOverlayKey = keys[0].key;
+
+    if (keys.length > 1) {
+      const tabs = document.createElement('div');
+      tabs.className = 'jt-ticket-tabs';
+      keys.forEach((item) => {
+        const active = item.key === ticketOverlayKey;
+        const button = qaButton({
+          label: item.label ? `${item.key} \u00b7 ${item.label}` : item.key,
+          variant: active ? 'primary' : 'ghost',
+          title: active ? 'Showing this ticket' : 'Show this ticket',
+          dataset: { qaTicketTab: item.key },
+          onClick: () => selectTicketOverlayKey(item.key),
+        });
+        button.classList.add('jt-ticket-tab');
+        if (active) button.classList.add('jt-ticket-tab--active');
+        button.setAttribute('aria-pressed', active ? 'true' : 'false');
+        tabs.appendChild(button);
+      });
+      body.appendChild(tabs);
+    }
+
     const status = document.createElement('div');
     status.className = 'jt-ticket-status';
     if (keys.length > 0) {
@@ -1500,6 +1681,36 @@ export function createQaLauncher({
       status.textContent = 'No ticket yet \u2014 Add to ticket creates it.';
     }
     body.appendChild(status);
+
+    if (ticketOverlayKey) {
+      const jiraHead = document.createElement('div');
+      jiraHead.className = 'jt-ticket-section';
+      jiraHead.textContent = 'Jira ticket';
+      body.appendChild(jiraHead);
+      if (ticketOverlayLoading) {
+        const loading = document.createElement('div');
+        loading.className = 'jt-ticket-loading';
+        loading.dataset.qaTicketLoading = 'true';
+        loading.textContent = `Loading ${ticketOverlayKey} from Jira\u2026`;
+        body.appendChild(loading);
+      } else if (ticketOverlayError) {
+        const err = document.createElement('div');
+        err.className = 'jt-ticket-error';
+        err.dataset.qaTicketError = 'true';
+        err.textContent = `Could not load ${ticketOverlayKey}: ${ticketOverlayError}`;
+        body.appendChild(err);
+        const retry = qaButton({
+          label: 'Try again',
+          variant: 'ghost',
+          dataset: { qaTicketRetry: 'true' },
+          onClick: () => loadTicketOverlayDetails(ticketOverlayKey),
+        });
+        retry.classList.add('jt-ticket-retry');
+        body.appendChild(retry);
+      } else if (ticketOverlayTicket) {
+        body.appendChild(renderJiraTicket(ticketOverlayTicket));
+      }
+    }
 
     const onHead = document.createElement('div');
     onHead.className = 'jt-ticket-section';

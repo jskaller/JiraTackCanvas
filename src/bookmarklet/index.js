@@ -1,6 +1,6 @@
 import { exchangeSession, clearSession } from './auth.js';
 import { postToSelf } from './transport.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, getQaTickets, getQaDictionaries, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, getQaTickets, getQaTicket, getQaDictionaries, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { showCaptureInterstitial } from './captureInterstitial.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
@@ -3072,6 +3072,18 @@ async function init(config) {
         // searchUsers answers { users }, not an array.
         const data = await searchUsers(current.config, current.session, projectKey, query);
         return (data && data.users) || [];
+      },
+      // View Ticket reads the actual Jira ticket fields for the overlay.
+      loadTicket: async (ticketKey) => {
+        if (!current || !current.session || !current.canvasKey) {
+          throw new Error('Open a canvas first.');
+        }
+        const data = await getQaTicket(current.config, current.session, {
+          canvasId: current.canvasKey,
+          pageUrl: window.location.href,
+          ticketKey,
+        });
+        return data && data.ticket ? data.ticket : null;
       },
       onToggleFinding: async (payload) => {
         if (!current || !current.session || !current.canvasKey) {

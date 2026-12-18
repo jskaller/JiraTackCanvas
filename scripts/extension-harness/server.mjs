@@ -705,6 +705,42 @@ function apiServer(state) {
         return;
       }
 
+      if (action === 'qaGetTicket') {
+        const payload = body.payload || {};
+        const key = typeof payload.ticketKey === 'string' ? payload.ticketKey : '';
+        const workEntry = Object.values(state.qaWork || {}).find((item) => item && item.key === key);
+        if (!workEntry) {
+          send({ ok: false, error: { code: 'NOT_FOUND', message: 'That ticket is not part of this page\u2019s QA work.' } });
+          return;
+        }
+        const findings = Array.isArray(workEntry.findings) ? workEntry.findings : [];
+        const toolName = workEntry.tool === 'accessibility' ? 'Accessibility (WCAG 2.2)' : String(workEntry.tool || 'QA');
+        const container = state.qaContainer || {};
+        const lines = findings
+          .map((finding) => (typeof finding === 'string' ? finding : (finding && finding.message) || (finding && finding.key) || ''))
+          .filter(Boolean);
+        send({
+          ok: true,
+          data: {
+            ticket: {
+              key,
+              summary: `[JiraTack] ${toolName}: fixture ticket`,
+              status: { name: 'To Do', category: 'new' },
+              priority: 'High',
+              issueType: 'Task',
+              assignee: container.assigneeName || '',
+              reporter: 'Fixture user',
+              project: { key: container.projectKey || 'TEST', name: 'Test Project' },
+              labels: ['jiratack', 'jiratack-qa'],
+              parentKey: container.epicKey || '',
+              updated: '2026-12-18T12:00:00.000Z',
+              descriptionText: [`Reviewed by Fixture user`, `[JiraTack] QA ticket ${key}`, ...lines.map((line) => `- ${line}`)].join('\n'),
+            },
+          },
+        });
+        return;
+      }
+
       if (action === 'qaGetTickets') {
         const work = Object.entries(state.qaWork || {}).map(([key, item]) => ({
           tool: item.tool || key,

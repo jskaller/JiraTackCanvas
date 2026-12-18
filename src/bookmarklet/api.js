@@ -206,6 +206,11 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'qaGetTickets', payload, true);
   }
 
+  /** One ticket's actual Jira fields for the View Ticket overlay. */
+  async function getQaTicket(config, session, payload) {
+    return postAction(config, session, 'qaGetTicket', payload, true);
+  }
+
   async function getQaDictionaries(config, session) {
     return postAction(config, session, 'qaDictionaries', {}, true);
   }
@@ -324,6 +329,7 @@ export function createApiClient(options = {}) {
     getCachedWordPack,
     getCachedDictionary,
     getQaTickets,
+    getQaTicket,
     getQaDictionaries,
     listCanvasesForUser,
     createCanvas,
@@ -357,6 +363,7 @@ export const getQaWordPacks = browserClient.getQaWordPacks;
 export const getCachedWordPack = browserClient.getCachedWordPack;
 export const getCachedDictionary = browserClient.getCachedDictionary;
 export const getQaTickets = browserClient.getQaTickets;
+export const getQaTicket = browserClient.getQaTicket;
 export const getQaDictionaries = browserClient.getQaDictionaries;
 export const listCanvasesForUser = browserClient.listCanvasesForUser;
 export const createCanvas = browserClient.createCanvas;

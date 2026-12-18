@@ -831,6 +831,31 @@ Success:  { ok: true, data: {
 - A canvas the caller cannot access → `INSUFFICIENT_SCOPE`; a missing `canvasId`/`pageUrl` →
   `BAD_REQUEST`.
 
+### 3.15a `qaGetTicket` (D124)
+
+```text
+Request:  { action: "qaGetTicket", payload: { canvasId, pageUrl, ticketKey } }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success:  { ok: true, data: { ticket: {
+              key, summary,
+              status: { name, category },
+              priority, issueType, assignee, reporter,
+              project: { key, name }, labels: [string], parentKey, updated,
+              descriptionText } } }
+```
+
+- Reads one ticket from Jira for the View Ticket overlay. `ticketKey` must be a Jira
+  issue key AND a ticket recorded on this canvas+page by `listTickets`; any other
+  key → `NOT_FOUND` before Jira is called, so the app's permissions cannot be used
+  to read arbitrary issues.
+- Returns Jira's `summary`, `status` name/category, `priority`, issue type, assignee
+  and reporter display names, project key/name, labels (max 20), parent key,
+  `updated`, and the description rendered to plain text from ADF (max 20,000 chars).
+  Jira 404 → `NOT_FOUND`; other Jira failures → `INTERNAL`.
+- A missing/malformed `canvasId`, `pageUrl` or `ticketKey` → `BAD_REQUEST`; canvas
+  access and the guest/pack gates match §3.15.
+
 ### 3.15b `qaDictionaries` (D94)
 
 ```text

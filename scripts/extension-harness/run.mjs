@@ -2566,15 +2566,41 @@ async function main() {
           const addedLine = line() ? line().textContent : '';
           const view = document.querySelector('[data-qa-view-ticket]');
           if (!view) return JSON.stringify({ ok: false, reason: 'no-view-ticket', addedLine });
+          const viewStyle = getComputedStyle(view);
+          const viewControl = {
+            primary: view.classList.contains('jt-btn--primary'),
+            background: viewStyle.backgroundColor,
+            height: Math.round(view.getBoundingClientRect().height),
+            aheadOfRerun: (() => {
+              const rerun = document.querySelector('[data-qa-workspace] [data-qa-run="readability"]');
+              if (!rerun) return true;
+              return Boolean(view.compareDocumentPosition(rerun) & Node.DOCUMENT_POSITION_FOLLOWING);
+            })(),
+          };
           view.click();
           await wait(150);
           const overlay = document.querySelector('[data-qa-ticket-overlay]');
           if (!overlay || overlay.hidden) return JSON.stringify({ ok: false, reason: 'no-overlay', addedLine });
+          for (let attempt = 0; attempt < 80; attempt += 1) {
+            if (overlay.querySelector('[data-qa-ticket-detail]') || overlay.querySelector('[data-qa-ticket-error]')) break;
+            await wait(50);
+          }
           const status = overlay.querySelector('.jt-ticket-status');
           const link = status ? status.querySelector('a') : null;
           const destination = overlay.querySelector('[data-qa-container]');
           const change = overlay.querySelector('[data-qa-container-open]');
           const findings = overlay.querySelectorAll('[data-qa-ticket-finding]').length;
+          const real = overlay.querySelector('[data-qa-ticket-detail]');
+          const ticketDetail = {
+            present: Boolean(real),
+            summary: (overlay.querySelector('[data-qa-ticket-summary]') || {}).textContent || '',
+            statusText: (overlay.querySelector('[data-qa-ticket-fact="status"]') || {}).textContent || '',
+            assignee: (overlay.querySelector('[data-qa-ticket-fact="assignee"]') || {}).textContent || '',
+            description: (overlay.querySelector('[data-qa-ticket-description]') || {}).textContent || '',
+            openHref: (overlay.querySelector('.jt-jira-open') || {}).getAttribute
+              ? overlay.querySelector('.jt-jira-open').getAttribute('href')
+              : '',
+          };
           const oldControls = document.querySelectorAll('[data-qa-raise], [data-qa-raise-group], [data-qa-raise-submit], [data-qa-raise-bar]').length;
           const destinationInside = Boolean(destination && overlay.contains(destination));
           const close = overlay.querySelector('[data-qa-ticket-done], [data-qa-ticket-close]');
@@ -2583,10 +2609,12 @@ async function main() {
           return JSON.stringify({
             ok: true,
             addedLine,
+            viewControl,
             status: status ? status.textContent : '',
             linkText: link ? link.textContent : '',
             linkHref: link ? link.getAttribute('href') : '',
             findings,
+            ticketDetail,
             destination: destination ? destination.textContent : '',
             destinationInside,
             changeText: change ? change.textContent : '',
@@ -2595,13 +2623,23 @@ async function main() {
           });
         })()`));
         record(
-          'qa: a batch tool writes the ticket on click and View Ticket shows it',
+          'qa: a batch tool writes the ticket on click and View Ticket shows the actual Jira ticket',
           qaBatch.ok === true
             && /1 finding on TEST-QA-READABILITY/.test(String(qaBatch.addedLine))
+            && qaBatch.viewControl.primary === true
+            && qaBatch.viewControl.background !== 'rgba(0, 0, 0, 0)'
+            && qaBatch.viewControl.height >= 30
+            && qaBatch.viewControl.aheadOfRerun === true
             && /1 finding on/.test(String(qaBatch.status))
             && qaBatch.linkText === 'TEST-QA-READABILITY'
             && qaBatch.linkHref.length > 0
             && qaBatch.findings === 1
+            && qaBatch.ticketDetail.present === true
+            && /fixture ticket/.test(String(qaBatch.ticketDetail.summary))
+            && /To Do/.test(String(qaBatch.ticketDetail.statusText))
+            && /Josh Reviewer/.test(String(qaBatch.ticketDetail.assignee))
+            && /JiraTack|Ticket|spelling|readability/i.test(String(qaBatch.ticketDetail.description))
+            && /\/browse\/TEST-QA-READABILITY$/.test(String(qaBatch.ticketDetail.openHref))
             && qaBatch.destinationInside === true
             && /Epic TEST-EPIC/.test(String(qaBatch.destination))
             && /assigned to Josh Reviewer/.test(String(qaBatch.destination))

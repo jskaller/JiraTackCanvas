@@ -2053,6 +2053,22 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/bookmarklet/styles.css`, `src/bookmarklet/fixedShift.js`, `src/bookmarklet/index.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6; `docs/QA-PACK-WORKING.md`; `docs/BASELINE.md` recorded after deploy.
 
+### D124 — View Ticket is primary and shows the actual Jira ticket
+
+**Status:** Resolved (2026-12-18)
+
+**Question:** the static View Ticket button was a neutral 24 px control buried in the workspace metadata row, and opening it showed only JiraTack's internal findings and destination controls — not the Jira ticket it claimed to view.
+
+**Resolution:**
+- **Prominent action.** View Ticket is a primary (`jt-btn--primary`) 32 px 12 px/700 control placed beside the workspace tool title, ahead of the metadata/Rerun controls, with Hide Sidebar after the row's controls. It stays one static workspace control (no per-row/per-rule Create ticket).
+- **Real ticket content.** New `qaGetTicket` (§3.15a) reads one ticket from Jira: summary, status, assignee, reporter, priority, issue type, project, labels, parent, updated and ADF description rendered to plain text (20k cap). The action only reads keys recorded on the canvas+page (`listTickets`), so it cannot be used to read arbitrary issues. The overlay loads it lazily when opened, shows a loading state, error + retry, an *Open in Jira ↗* link, and the ticket fields; copy-diff gets ticket tabs when an entry has multiple work-item tickets.
+- The internal grouped on-ticket findings and ticket destination controls stay below the actual ticket; the overlay title is `Ticket · <key>` with the tool name as subtitle. The overlay closes back to the findings.
+- **Verification:** server action unit tests for happy path, recorded-ticket scoping, gates/validation and Jira 404; harness asserts the primary button placement/height, loading to ticket details (summary, status, assignee, description, browse link), local findings count, destination controls and old Create-ticket controls absent.
+
+**Rejected alternatives:** embedding Jira in an iframe (cross-origin/X-Frame-Options and CSP); just opening Jira in a new tab (the overlay already exists and in-panel context is needed for destination controls); extending `qaGetTickets` to eagerly fetch every ticket (extra Jira reads on page open); reading any supplied ticket key (permission leak); keeping the internal-only summary (the complaint).
+
+**Applies to:** `src/webtrigger/actions/qaGetTicket.js`, `src/webtrigger/api.js`, `src/bookmarklet/{api,index,qa}.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/{run,server}.mjs`; CONTRACTS §3.15a; SPEC §10.6.
+
 ## How to update this file
 
 When a decision is resolved:
