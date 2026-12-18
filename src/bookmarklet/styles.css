@@ -3095,15 +3095,40 @@ body.jiratack-qa-docked #jiratack-sidebar {
    zone takes the height that is left instead of a fixed 220 px box, so the
    list and the detail bar stop floating in blank space.
    ========================================================================== */
+#jiratack-overlay #jiratack-qa-panel {
+  overflow: hidden;
+}
+
 #jiratack-overlay .jt-tool-list {
   display: flex;
   flex-direction: column;
+}
+
+/* Panel chrome keeps its height; only the list/workspace and detail bar
+   shrink in a short window, so the container strip and footer are never
+   painted over or clipped. */
+#jiratack-overlay #jiratack-qa-panel > [data-qa-workspace="true"],
+#jiratack-overlay #jiratack-qa-panel > [data-qa-container="true"],
+#jiratack-overlay #jiratack-qa-panel > [data-qa-foot="true"] {
+  flex: 0 0 auto;
 }
 
 #jiratack-overlay .jt-row--workspace {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* In a workspace the whole result block scrolls as one column: the headline
+   and coverage notes scroll away, while each rule header sticks to the top
+   of the workspace until its group scrolls past. */
+#jiratack-overlay .jt-row--workspace .jt-tool-details {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
   min-height: 0;
 }
 
@@ -3179,6 +3204,18 @@ body.jiratack-qa-docked #jiratack-sidebar {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  padding-right: 2px;
+}
+
+#jiratack-overlay .jt-row--workspace .jt-findings {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+#jiratack-overlay .jt-row--workspace .jt-findings-rows {
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: visible;
   padding-right: 2px;
 }
 
@@ -3613,7 +3650,8 @@ body.jiratack-qa-docked #jiratack-sidebar {
 
 /* The detail bar: the one place a finding is shown in full. */
 #jiratack-overlay .jt-detail-bar {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-height: 0;
   max-height: 40vh;
   overflow-y: auto;
   padding: var(--jt-space-2) var(--jt-space-3);

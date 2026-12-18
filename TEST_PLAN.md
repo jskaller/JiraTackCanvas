@@ -1170,6 +1170,8 @@ All of 5.1–5.11 pass. Commit: `feat(s5): canvas dashboard`.
 - Default mode is Actual size; the "Fit to sidebar" switch in its own row above the ticket filter switches to Fit page and persists across reopen.
 - Fit on a rigid-header page (Montefiore): assert the "Call us today" button is visible beside the sidebar; assert page scrolls normally; assert no horizontal scrollbar.
 - Open the site's menu drawer with the sidebar open (and through a Hide Sidebar / Show Sidebar cycle, in both Actual size and Fit page): assert the full-viewport menu wrapper never gains `jiratack-fixed-shift` and the left-anchored drawer stays at `left: 0`; a right-anchored fixed widget still shifts and stays on-screen.
+- With the ticket sidebar open on a full-width fixed bar site (OneTrust cookie banner): assert the bar gains `jiratack-fixed-shift`, its right edge meets the sidebar's left edge, and Accept All Cookies is inside the visible viewport above the sidebar (D121 amendment).
+- Accessibility workspace on a short window: scroll the workspace row; assert the headline block scrolls out, the current rule header sticks at the top until the group ends and then releases, and the detail bar/container/footer never overlap or clip below the panel (D123).
 - Pin in Fit mode (selector + absolute), toggle to Actual size: assert pins stay on their targets; screenshot crop stays centered on the pin.
 - Narrow the window until zoom would drop below 0.5: assert automatic fallback to Actual size with a toast.
 - Close in each mode: assert exact original layout (no residual margin, zoom, translate, or style tag; `__jiratackLayoutDebug()` confirms).

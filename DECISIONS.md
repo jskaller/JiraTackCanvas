@@ -2018,7 +2018,7 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Resolution:** the fixed-element shifter's overlap test asked only whether a fixed element's right edge reached the sidebar zone. A site menu implemented as a `position: fixed; inset: 0` wrapper with a left-anchored drawer always reaches the right edge, so the wrapper was shifted and dragged its drawer off-screen. `nextShiftState()` now takes `coversViewport` and returns UNSHIFT only for a fixed layer whose box covers the viewport in **both** width and height (`rect.width >= clientWidth - 1` and `rect.height >= clientHeight - 1`): menu wrappers, modal backdrops and overlay drawers are page chrome, not right-anchored widgets. A right-anchored widget nested inside such a wrapper is still evaluated on its own and shifted. D117's Hide Sidebar destroy/reinstall cycle made the false positive repeat on every hide/show because the reinstall runs a full-document scan, which is why it surfaced after that batch.
 
-**Amended 2026-12-18 — fixed bars still shift.** The first cut keyed only on full viewport width, which also exempted full-width but short fixed bars such as the OneTrust cookie banner. Its right-side Cookie Settings / Accept All Cookies controls then sat under the sidebar and the overlay could not be dismissed. Only layers covering viewport width and height are left alone; a full-width fixed bar still shifts clear of the sidebar (harness covers both a full-height menu layer and a short cookie bar).
+**Amended 2026-12-18 — fixed bars shift, and the shifter actually runs on large pages.** The first cut keyed only on full viewport width, which also exempted full-width but short fixed bars such as the OneTrust cookie banner. Its right-side Cookie Settings / Accept All Cookies controls then sat under the sidebar and the overlay could not be dismissed. Only layers covering viewport width and height are left alone; a full-width fixed bar still shifts clear of the sidebar (harness covers both a full-height menu layer and a short cookie bar). Two live defects were also fixed in the shifter: a dangling `report` entry in its returned API threw on install, and `scanSubtree` recreated its walker from the root after every 12 ms slice so a 40k-node page never progressed past the first chunk (the OneTrust bar was never reached). The walker now resumes across slices with continuation timers, and a live check confirms the cookie bar shifts and Accept All Cookies is clickable.
 
 **Rejected alternatives:** special-casing Menu elements by id/class (site-specific and brittle); limiting the shifter to bottom-right corner elements only (drops legitimate fixed side widgets and cookie tabs that overlap the panel); rewriting site transforms (we must never touch a third party's positioning inline or with `!important`); reverting D117's Hide Sidebar layout release (the blank-column fix is required).
 
@@ -2035,6 +2035,23 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 **Rejected alternatives:** narrowing the selector only (would leave stale root classes behind); removing the classes only on `qa.js` close (teardown also runs on re-init and extension close); skipping cleanup of overlay children (leaks).
 
 **Applies to:** `src/bookmarklet/index.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
+
+### D123 — Workspace results scroll as one column with sticky rule headers
+
+**Status:** Resolved (2026-12-18)
+
+**Question:** on a short window the accessibility workspace wasted space on permanently pinned header blocks (`5 elements across 2 rules`, coverage note, decision line, FINDINGS strip) while the inner rows scroller did the scrolling; the detail bar's `max-height: 40vh` did not shrink, so the bottom strip overlapped the container/footer chrome and the last lines were clipped behind it.
+
+**Resolution:**
+- The active workspace row (`.jt-row--workspace`) is the single vertical scroller (`overflow-y: auto`) and its direct children are non-shrinking (`flex: 0 0 auto`); `.jt-findings-rows` is `overflow: visible` in workspace mode. The headline block, Details, coverage note, decision line and FINDINGS/filter strip therefore scroll out of the way as the reviewer moves down the results.
+- Each accessibility `.jt-rule-head` remains `position: sticky; top: 0` inside its `.jt-rule-group` box, so the rule's title, count, severity and aggregated contrast facts stay at the top of the workspace until that group's final issue card has scrolled past; the next group's header then takes over naturally.
+- Panel overflow is hidden; `.jt-detail-bar` is `flex: 0 1 auto; min-height: 0; max-height: 40vh; overflow-y: auto`, while the workspace bar, container strip and footer are `flex: 0 0 auto`. On a short viewport the detail bar shrinks/scrolls and the bottom chrome never overlaps or clips.
+- Harness regression (short 756×469 viewport): asserts the workspace row is the scroller and fills the list height, scrolling it moves the headline out, a first-group header sticks at the workspace top, scrolling past the group releases it, and the visible detail bar, container strip and footer do not overlap or extend past the panel. The old "findings area grows when container hides" assertion was replaced by the workspace-column scroll assertion.
+- Fixed-element shifter: removed the dangling `report` API entry and made the subtree walker resumable across 12 ms slices (see D121 amendment) so live pages actually shift the cookie bar.
+
+**Rejected alternatives:** leaving the rows scroller and collapsing the headline on demand (extra control and hidden state); making the headline also sticky (keeps the space problem); fixing only the detail bar overlap without letting header chrome scroll away (fails the real-estate complaint); shrinking the detail bar to a fixed low height (loses readable context).
+
+**Applies to:** `src/bookmarklet/styles.css`, `src/bookmarklet/fixedShift.js`, `src/bookmarklet/index.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6; `docs/QA-PACK-WORKING.md`; `docs/BASELINE.md` recorded after deploy.
 
 ## How to update this file
 

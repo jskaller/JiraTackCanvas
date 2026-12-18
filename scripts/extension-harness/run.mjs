@@ -1644,6 +1644,93 @@ async function main() {
           JSON.stringify(qaAxe.dockTargets),
         );
 
+        // Workspace scrolling: the headline scrolls away as the one column
+        // scrolls, each rule header sticks to the top until its group ends,
+        // and the detail bar can shrink so the bottom chrome never clips.
+        const qaWorkspaceLayout = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const panel = document.getElementById('jiratack-qa-panel');
+          const row = document.querySelector('[data-qa-row="accessibility"]');
+          if (!panel || !row || !row.classList.contains('jt-row--workspace')) {
+            return JSON.stringify({ ok: false, reason: 'not-workspace' });
+          }
+          const scroller = row;
+          const head = row.querySelector('.jt-workspace-head');
+          const groups = Array.from(row.querySelectorAll('[data-qa-rule-group]'));
+          const first = groups[0] || null;
+          const firstHead = first ? first.querySelector('[data-qa-group]') : null;
+          if (!head || !first || !firstHead) return JSON.stringify({ ok: false, reason: 'no-groups' });
+          scroller.scrollTop = 0;
+          await wait(60);
+          const scrollerRect = scroller.getBoundingClientRect();
+          const headOffset = firstHead.getBoundingClientRect().top - scrollerRect.top + scroller.scrollTop;
+          const groupHeight = first.getBoundingClientRect().height;
+          const scrollMax = scroller.scrollHeight - scroller.clientHeight;
+          const stickTarget = Math.min(scrollMax, headOffset + Math.min(80, Math.max(20, groupHeight * 0.4)));
+          scroller.scrollTop = stickTarget;
+          await wait(120);
+          const stickRect = scroller.getBoundingClientRect();
+          const sticky = {
+            headScrolledOut: head.getBoundingClientRect().bottom <= stickRect.top + 1,
+            firstHeadTop: Math.round(firstHead.getBoundingClientRect().top - stickRect.top),
+            position: getComputedStyle(firstHead).position,
+            scrollTop: Math.round(scroller.scrollTop),
+          };
+          scroller.scrollTop = Math.min(scrollMax, headOffset + groupHeight + 30);
+          await wait(120);
+          const pastRect = scroller.getBoundingClientRect();
+          const past = {
+            firstHeadTop: Math.round(firstHead.getBoundingClientRect().top - pastRect.top),
+            scrollTop: Math.round(scroller.scrollTop),
+            scrollMax,
+          };
+          const reviewBar = document.querySelector('[data-qa-review-bar]');
+          const containerBar = document.querySelector('[data-qa-container]');
+          const foot = document.querySelector('[data-qa-foot]');
+          const rectOf = (el) => {
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height) };
+          };
+          const reviewRect = rectOf(reviewBar && !reviewBar.hidden ? reviewBar : null);
+          const containerRect = rectOf(containerBar);
+          const footRect = rectOf(foot);
+          const panelRect = rectOf(panel);
+          return JSON.stringify({
+            ok: true,
+            overflowY: getComputedStyle(scroller).overflowY,
+            scrollMax,
+            sticky,
+            past,
+            detailVisible: Boolean(reviewBar && !reviewBar.hidden),
+            detailFlex: reviewBar ? getComputedStyle(reviewBar).flexGrow + '/' + getComputedStyle(reviewBar).flexShrink : '',
+            reviewRect,
+            containerRect,
+            footRect,
+            panelRect,
+            viewportHeight: window.innerHeight,
+            noOverlap: Boolean(reviewRect && containerRect && footRect && panelRect
+              && reviewRect.bottom <= containerRect.top + 1
+              && containerRect.bottom <= footRect.top + 1
+              && footRect.bottom <= panelRect.bottom + 1
+              && footRect.bottom <= window.innerHeight + 1),
+          });
+        })()`));
+        record(
+          'qa: the workspace scrolls as one column with sticky rule headers and unclipped bottom chrome',
+          qaWorkspaceLayout.ok === true
+            && qaWorkspaceLayout.overflowY === 'auto'
+            && qaWorkspaceLayout.scrollMax > 0
+            && qaWorkspaceLayout.sticky.position === 'sticky'
+            && qaWorkspaceLayout.sticky.headScrolledOut === true
+            && qaWorkspaceLayout.sticky.firstHeadTop >= -1
+            && qaWorkspaceLayout.sticky.firstHeadTop <= 12
+            && qaWorkspaceLayout.past.firstHeadTop < -1
+            && qaWorkspaceLayout.detailVisible === true
+            && qaWorkspaceLayout.noOverlap === true,
+          JSON.stringify(qaWorkspaceLayout),
+        );
+
         const qaGrammar = await page.evaluate(`(async () => {
           const button = document.querySelector('[data-qa-run="grammar"]');
           if (!button) return 'no-button';
@@ -3614,6 +3701,8 @@ async function main() {
           const toggle = document.querySelector('[data-qa-detail-toggle="spelling"]');
           const meta = document.querySelector('[data-qa-meta="spelling"]');
           const rows = document.querySelector('[data-qa-rows="spelling"]');
+          const workspace = document.querySelector('[data-qa-row="spelling"]');
+          const list = workspace ? workspace.closest('.jt-tool-list') : null;
           return JSON.stringify({
             headline: state ? state.textContent : '',
             headlineSize: state ? parseFloat(getComputedStyle(state).fontSize) : 0,
@@ -3625,18 +3714,10 @@ async function main() {
             runInBar: Boolean(document.querySelector('[data-qa-workspace] [data-qa-run="spelling"]')),
             rowsHeight: rows ? Math.round(rows.getBoundingClientRect().height) : 0,
             maxHeight: rows ? getComputedStyle(rows).maxHeight : '',
-            // "Fills the panel" is about taking the leftover height, so the
-            // proof is that the list grows when something above it goes away.
-            growth: (() => {
-              if (!rows) return null;
-              const before = rows.getBoundingClientRect().height;
-              const containerBar = document.querySelector('[data-qa-container]');
-              const hidden = containerBar ? containerBar.style.display : null;
-              if (containerBar) containerBar.style.display = 'none';
-              const after = rows.getBoundingClientRect().height;
-              if (containerBar) containerBar.style.display = hidden || '';
-              return Math.round(after - before);
-            })(),
+            workspaceHeight: workspace ? Math.round(workspace.getBoundingClientRect().height) : 0,
+            listHeight: list ? Math.round(list.getBoundingClientRect().height) : 0,
+            workspaceOverflow: workspace ? getComputedStyle(workspace).overflowY : '',
+            workspaceScrollable: workspace ? workspace.scrollHeight > workspace.clientHeight : false,
           });
         })()`));
         record(
@@ -3654,14 +3735,23 @@ async function main() {
           JSON.stringify(qaHierarchy),
         );
 
-        // The findings zone takes the height that is left instead of the old
-        // fixed 220 px cap, which left a quarter of the panel blank.
+        // The workspace row itself takes the leftover height and scrolls as
+        // one column (headline scrolls away, rule headers stick).
         record(
-          'qa: the findings area fills the panel',
+          'qa: the workspace column fills the panel height and scrolls as one block',
           qaHierarchy.rowsHeight > 0
             && qaHierarchy.maxHeight === 'none'
-            && qaHierarchy.growth > 20,
-          JSON.stringify({ rowsHeight: qaHierarchy.rowsHeight, maxHeight: qaHierarchy.maxHeight, growth: qaHierarchy.growth }),
+            && qaHierarchy.workspaceOverflow === 'auto'
+            && qaHierarchy.workspaceHeight > 0
+            && Math.abs(qaHierarchy.workspaceHeight - qaHierarchy.listHeight) <= 1
+            && qaHierarchy.workspaceScrollable === true,
+          JSON.stringify({
+            rowsHeight: qaHierarchy.rowsHeight,
+            workspaceHeight: qaHierarchy.workspaceHeight,
+            listHeight: qaHierarchy.listHeight,
+            workspaceOverflow: qaHierarchy.workspaceOverflow,
+            workspaceScrollable: qaHierarchy.workspaceScrollable,
+          }),
         );
 
         const qaDetailsToggle = JSON.parse(await page.evaluate(`(async () => {

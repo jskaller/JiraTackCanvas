@@ -129,6 +129,7 @@ export function installFixedShift(options = {}) {
   let disposed = false;
   let debounce = null;
   let maxWaitTimer = null;
+  let continueTimer = null;
   let pendingRoots = [];
   let pendingTargets = [];
 
@@ -219,7 +220,13 @@ export function installFixedShift(options = {}) {
     // KEEP: no box yet (hidden or mid-animation); keep the last decision.
   }
 
-  function scanSubtree(root, deadline) {
+  /**
+   * Walk a root's subtree in budgeted slices. The walker is kept between
+   * slices: recreating it on the next flush restarted from the same first
+   * 12 ms chunk forever and never reached elements late in a large page.
+   */
+  function scanSubtree(entry, deadline) {
+    const root = entry && entry.el;
     if (disposed || !root || root.nodeType !== 1) return true;
     if (root.id === 'jiratack-overlay') return true;
     try {
@@ -227,31 +234,32 @@ export function installFixedShift(options = {}) {
     } catch (e) {
       // ignore
     }
-    evaluate(root);
-    let walker = null;
-    try {
-      walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
-        acceptNode(node) {
-          if (node.id === 'jiratack-overlay') return NodeFilter.FILTER_REJECT;
-          return NodeFilter.FILTER_ACCEPT;
-        },
-      });
-    } catch (e) {
-      return true;
+    if (!entry.walker) {
+      evaluate(root);
+      try {
+        entry.walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
+          acceptNode(node) {
+            if (node.id === 'jiratack-overlay') return NodeFilter.FILTER_REJECT;
+            return NodeFilter.FILTER_ACCEPT;
+          },
+        });
+      } catch (e) {
+        return true;
+      }
+      entry.count = 0;
     }
-    let count = 0;
-    let node = walker.nextNode();
+    let node = entry.walker.nextNode();
     while (node) {
       evaluate(node);
-      count += 1;
-      if (deadline !== null && count % SCAN_CHECK_EVERY === 0) {
+      entry.count += 1;
+      if (deadline !== null && entry.count % SCAN_CHECK_EVERY === 0) {
         try {
           if (performance.now() > deadline) return false;
         } catch (e) {
           // ignore timing errors, keep scanning
         }
       }
-      node = walker.nextNode();
+      node = entry.walker.nextNode();
     }
     return true;
   }
@@ -292,6 +300,10 @@ export function installFixedShift(options = {}) {
       window.clearTimeout(maxWaitTimer);
       maxWaitTimer = null;
     }
+    if (continueTimer) {
+      window.clearTimeout(continueTimer);
+      continueTimer = null;
+    }
     if (disposed) return;
     // A tab can be hidden while a chat widget loads. Keep the queued work and
     // let `visibilitychange` rescan it when the reviewer comes back, rather
@@ -317,7 +329,10 @@ export function installFixedShift(options = {}) {
     });
     if (remaining.length > 0) {
       pendingRoots.unshift(...remaining);
-      scheduleFlush();
+      // Continue a scan already in progress on the next task. Waiting out the
+      // mutation debounce between every 12 ms slice made a large page (tens
+      // of thousands of nodes) take minutes to reach a late fixed bar.
+      scheduleContinue();
     }
     targets.forEach(evaluate);
     pruneDisconnected();
@@ -329,6 +344,14 @@ export function installFixedShift(options = {}) {
         // ignore
       }
     }
+  }
+
+  function scheduleContinue() {
+    if (disposed || continueTimer) return;
+    continueTimer = window.setTimeout(() => {
+      continueTimer = null;
+      flush();
+    }, 0);
   }
 
   function scheduleFlush() {
@@ -351,7 +374,7 @@ export function installFixedShift(options = {}) {
 
   function fullScan() {
     if (disposed || !document.body) return;
-    pendingRoots.push(document.body);
+    pendingRoots.push({ el: document.body });
     scheduleFlush();
   }
 
@@ -362,7 +385,7 @@ export function installFixedShift(options = {}) {
       records.forEach((record) => {
         if (record.type === 'childList') {
           record.addedNodes.forEach((node) => {
-            if (node && node.nodeType === 1) pendingRoots.push(node);
+            if (node && node.nodeType === 1) pendingRoots.push({ el: node });
           });
         } else if (record.type === 'attributes' && record.target) {
           pendingTargets.push(record.target);
@@ -425,7 +448,6 @@ export function installFixedShift(options = {}) {
     size() {
       return shifted.size;
     },
-    report,
     setShift: applyShift,
     destroy() {
       disposed = true;
@@ -436,6 +458,10 @@ export function installFixedShift(options = {}) {
       if (maxWaitTimer) {
         window.clearTimeout(maxWaitTimer);
         maxWaitTimer = null;
+      }
+      if (continueTimer) {
+        window.clearTimeout(continueTimer);
+        continueTimer = null;
       }
       if (observer) {
         try {

@@ -213,6 +213,7 @@ function applyLayoutMode(mode) {
       current.fixedShift = installFixedShift({ shiftPx: shiftCss, zonePx: panel });
     } catch (e) {
       current.fixedShift = null;
+      jlog(`[JiraTack] layout: fixed shifter failed: ${e && (e.message || e)}`);
     }
   }
   current.layoutMode = effective;
