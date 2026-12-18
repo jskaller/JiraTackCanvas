@@ -2631,9 +2631,23 @@ function teardown(clearStoredSession) {
   const style = document.getElementById('jiratack-styles');
   if (style) style.remove();
 
+  // The QA dock toggles `jiratack-qa-docked` on <html> and <body>, and the
+  // cleanup selector below matches [class^="jiratack-"]. Removing the document
+  // roots erased the whole page, leaving a blank browser screen that
+  // re-injection could not recover. Strip our classes from the roots and
+  // never remove them.
+  [document.documentElement, document.body].forEach((node) => {
+    if (!node) return;
+    Array.from(node.classList).forEach((name) => {
+      if (name.indexOf('jiratack-') === 0) node.classList.remove(name);
+    });
+  });
   document
     .querySelectorAll('[id^="jiratack-"], [class^="jiratack-"], [class*=" jiratack-"]')
-    .forEach((node) => node.remove());
+    .forEach((node) => {
+      if (node === document.documentElement || node === document.body) return;
+      node.remove();
+    });
 
   restoreConsoleProxy();
   clearConsoleBuffer();

@@ -3015,6 +3015,22 @@ async function main() {
           // Leave the workspace open on a spelling result, as a reviewer would
           // before following a link.
           const restoreConfig = { ...pageConfig, canvasId: 'universal', canvasName: 'Fixture canvas' };
+          // Ensure the QA dock is open so jiratack-qa-docked is on <html> and
+          // <body> when the overlay tears down. The cleanup selector used to
+          // match and remove both roots, leaving a blank page (D122).
+          await page.evaluate(`(() => {
+            const panel = document.getElementById('jiratack-qa-panel');
+            if (!panel || getComputedStyle(panel).display === 'none') {
+              const sw = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
+              if (sw) sw.click();
+            }
+            return true;
+          })()`);
+          await sleep(250);
+          const dockedBeforeClose = await page.evaluate(`(
+            document.documentElement.classList.contains('jiratack-qa-docked')
+            && document.body.classList.contains('jiratack-qa-docked')
+          )`);
           // Closing the overlay now revokes the probe capability (RB-5), so a
           // re-init has to be authorised again by the worker, as startOverlay
           // does: the harness mirrors that setup here.
@@ -3025,6 +3041,25 @@ async function main() {
           // Let the worker process the close before re-authorising; otherwise
           // its token clear lands after this setup.
           await sleep(250);
+          const closeSafety = JSON.parse(await page.evaluate(`JSON.stringify({
+            root: Boolean(document.documentElement),
+            body: Boolean(document.body),
+            overlay: Boolean(document.getElementById('jiratack-overlay')),
+            dockedOnRoot: document.documentElement.classList.contains('jiratack-qa-docked'),
+            dockedOnBody: document.body.classList.contains('jiratack-qa-docked'),
+            pageText: (document.body.textContent || '').includes('Strict CSP fixture'),
+          })`));
+          record(
+            'qa: closing the overlay with the dock open leaves the page document intact',
+            dockedBeforeClose === true
+              && closeSafety.root === true
+              && closeSafety.body === true
+              && closeSafety.overlay === false
+              && closeSafety.dockedOnRoot === false
+              && closeSafety.dockedOnBody === false
+              && closeSafety.pageText === true,
+            JSON.stringify({ dockedBeforeClose, closeSafety }),
+          );
           const restoreProbe = `harness-probe-${tabId}-${Date.now()}`;
           await ext.evaluate(`new Promise((resolve) => {
             chrome.storage.session.set({ 'probeToken:${tabId}': ${JSON.stringify(restoreProbe)} }, function () {

@@ -2022,6 +2022,18 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/bookmarklet/fixedShift.js`, `src/bookmarklet/fixedShift.test.js`, `scripts/extension-harness/run.mjs`; SPEC §6.4; TEST_PLAN §7.17.
 
+### D122 — Teardown never removes the document roots
+
+**Status:** Resolved (2026-12-18)
+
+**Question:** interacting with accessibility findings (or any QA tool) then closing or re-initialising the overlay left a completely blank browser tab; re-injecting JiraTack could not recover it. The QA dock adds `jiratack-qa-docked` to `<html>` and `<body>` while open, and `teardown()` cleaned up with `document.querySelectorAll('[id^="jiratack-"], [class^="jiratack-"], [class*=" jiratack-"]').forEach(node => node.remove())` — which matched `<html>` and `<body>` themselves. Removing `<html>` erased the whole page document.
+
+**Resolution:** Before the generic node cleanup, strip every `jiratack-*` class from `document.documentElement` and `document.body` and explicitly skip both roots in the removal pass. Only JiraTack-owned nodes are removed; closing or re-initialising leaves the page document intact. Regression coverage closes the overlay from the strict fixture with the QA dock open (`jiratack-qa-docked` on both roots) and asserts both roots still exist, the class is gone, the overlay is gone, and the page text remains.
+
+**Rejected alternatives:** narrowing the selector only (would leave stale root classes behind); removing the classes only on `qa.js` close (teardown also runs on re-init and extension close); skipping cleanup of overlay children (leaks).
+
+**Applies to:** `src/bookmarklet/index.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6.
+
 ## How to update this file
 
 When a decision is resolved:
