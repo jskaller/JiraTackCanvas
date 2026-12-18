@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.313.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-18T15:35Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.314.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-18T16:09Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `4d5aab809c2e` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `5f14a7d452f3` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `4dfe4e03ab3e` | `src/lib/version.js` |
-| Extension manifest version | **5.313.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Extension manifest version | **5.314.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
 | Bookmarklet bundle (tree) | 620,381 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
@@ -28,7 +28,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-18.** Development runs the current tree as app **5.313.0**, SDK `4d5aab809c2e`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-18.** Development runs the current tree as app **5.314.0**, SDK `5f14a7d452f3`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -233,6 +233,7 @@
 | Fixed-viewport menu fix (D121): fixed layers spanning the full viewport width are never shifted by the fixed-element shifter; right-anchored widgets inside a full-viewport wrapper still shift; unit + harness coverage for a full-width menu layer/drawer. SDK 16ee38a92479; manifests move to 5.311.0. | working tree (uncommitted) | **Deployed** 2026-12-17 as 5.311.0 |
 | Overlay teardown no longer removes html/body (D122): strip jiratack-* classes from document roots and skip them in generic cleanup; keeps the page document intact when closing/re-initialising the overlay with the QA dock open. SDK 6ccc35d828ee; manifests move to 5.312.0. | working tree (uncommitted) | **Deployed** 2026-12-18 as 5.312.0 |
 | Fixed-bar shift refinement (D121 amendment): only fixed layers covering viewport width and height are left unshifted (menu/modal overlays); full-width short fixed bars like cookie banners/headers still shift clear of the sidebar so their right-hand controls remain reachable. Harness covers both. SDK 4d5aab809c2e; manifests move to 5.313.0. | working tree (uncommitted) | **Deployed** 2026-12-18 as 5.313.0 |
+| Workspace scroll and sticky rule headers (D123); fixed shifter live fixes (D121 amendment): removed dangling report API entry, resumable subtree walker across slices, full-width bars still shift; panel detail bar shrinks and bottom chrome never clips. SDK 5f14a7d452f3; manifests move to 5.314.0. | working tree (uncommitted) | **Deployed** 2026-12-18 as 5.314.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
