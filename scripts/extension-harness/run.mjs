@@ -3294,6 +3294,26 @@ async function main() {
             viewport: document.documentElement.clientWidth || window.innerWidth,
           };
           menuLayer.remove();
+          // A full-width fixed bar (cookie banner / fixed header) is not
+          // viewport-covering in height: it must still shift left so its
+          // right-side Accept/Cookie buttons clear the sidebar.
+          const cookieBar = document.createElement('div');
+          cookieBar.id = 'me-cookie-bar';
+          cookieBar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:56px;background:#fff;z-index:999997;';
+          document.body.appendChild(cookieBar);
+          window.dispatchEvent(new Event('resize'));
+          await wait(900);
+          const sidebarLeft = document.getElementById('jiratack-sidebar')
+            ? Math.round(document.getElementById('jiratack-sidebar').getBoundingClientRect().left)
+            : null;
+          const barRect = cookieBar.getBoundingClientRect();
+          const cookieBarState = {
+            shifted: cookieBar.classList.contains('jiratack-fixed-shift'),
+            left: Math.round(barRect.left),
+            right: Math.round(barRect.right),
+            sidebarLeft,
+          };
+          cookieBar.remove();
           window.removeEventListener('resize', onResize);
           const onScreen = (() => {
             const rect = el.getBoundingClientRect();
@@ -3313,6 +3333,7 @@ async function main() {
             jumps: jumps.length,
             nested,
             menu,
+            cookieBar: cookieBarState,
           });
         })()`));
         record(
@@ -3341,6 +3362,11 @@ async function main() {
             && qaWidget.menu.drawerShifted === false
             && Math.abs(qaWidget.menu.drawerLeft) <= 1
             && qaWidget.menu.layerWidth >= qaWidget.menu.viewport - 1
+            // A full-width fixed bar still shifts clear of the sidebar.
+            && qaWidget.cookieBar.shifted === true
+            && qaWidget.cookieBar.sidebarLeft !== null
+            && Math.abs(qaWidget.cookieBar.right - qaWidget.cookieBar.sidebarLeft) <= 2
+            && qaWidget.cookieBar.left < 0
             && qaWidget.jumps === 0
             && qaWidget.nudges >= 2,
           JSON.stringify(qaWidget),

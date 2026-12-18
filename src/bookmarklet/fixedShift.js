@@ -39,14 +39,16 @@ export const SHIFT = 'shift';
 export const UNSHIFT = 'unshift';
 export const KEEP = 'keep';
 
-export function nextShiftState({ fixed, ancestorShifted = false, overlap = null, spansViewport = false } = {}) {
+export function nextShiftState({ fixed, ancestorShifted = false, overlap = null, coversViewport = false } = {}) {
   if (!fixed) return UNSHIFT;
-  // A fixed layer that spans the whole viewport width is page chrome — a
-  // menu wrapper, modal backdrop, fixed header, overlay drawer — not a
+  // A fixed layer covering the whole viewport in both dimensions is page
+  // chrome — a menu wrapper, modal backdrop, overlay drawer — not a
   // right-anchored widget. Shifting it slides its left-anchored contents
   // off-screen (the site's menu drawer disappeared this way), so leave it
-  // where it is even though its box reaches the sidebar zone.
-  if (spansViewport) return UNSHIFT;
+  // where it is even though its box reaches the sidebar zone. A full-width
+  // but short fixed bar (a cookie banner or fixed header) still overlaps the
+  // sidebar and shifts so its right-side controls stay reachable.
+  if (coversViewport) return UNSHIFT;
   // Only the outermost fixed element moves. Chat tools nest fixed layers
   // (container, bubble, badge); shifting each compounds the offset and pushes
   // the widget off-screen altogether.
@@ -91,12 +93,14 @@ function isFixed(el) {
  * overlaps again, and a fixed widget flashes on and off. A hidden element has
  * no box yet — say "unknown" and keep whatever we decided last.
  */
-function spansViewportWidth(el) {
+function coversViewport(el) {
   try {
     const rect = el.getBoundingClientRect();
-    if (!rect || rect.width <= 0) return false;
-    const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
-    return rect.width >= viewportWidth - 1;
+    if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+    const root = document.documentElement;
+    const viewportWidth = (root && root.clientWidth) || window.innerWidth;
+    const viewportHeight = (root && root.clientHeight) || window.innerHeight;
+    return rect.width >= viewportWidth - 1 && rect.height >= viewportHeight - 1;
   } catch (e) {
     return false;
   }
@@ -207,7 +211,7 @@ export function installFixedShift(options = {}) {
     const state = nextShiftState({
       fixed: true,
       ancestorShifted: hasShiftedAncestor(el),
-      spansViewport: spansViewportWidth(el),
+      coversViewport: coversViewport(el),
       overlap: overlapsSidebar(el, shifted),
     });
     if (state === SHIFT) { shift(el); return; }

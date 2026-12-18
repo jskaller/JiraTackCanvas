@@ -11,12 +11,13 @@ test('an element that stops being fixed is unshifted', () => {
   assert.equal(nextShiftState({ fixed: false, overlap: true }), UNSHIFT);
 });
 
-test('a fixed layer spanning the viewport width is never shifted', () => {
-  // A full-viewport fixed wrapper (menu overlay, backdrop, fixed header) is
-  // page chrome, not a right-anchored widget; shifting it slides a left
-  // drawer off-screen.
-  assert.equal(nextShiftState({ fixed: true, spansViewport: true, overlap: true }), UNSHIFT);
-  assert.equal(nextShiftState({ fixed: true, spansViewport: true, overlap: null }), UNSHIFT);
+test('a fixed layer covering the viewport is never shifted', () => {
+  // A full-viewport fixed wrapper (menu overlay, modal backdrop, overlay
+  // drawer) is page chrome, not a right-anchored widget; shifting it slides
+  // a left drawer off-screen. A full-width but short fixed bar still shifts.
+  assert.equal(nextShiftState({ fixed: true, coversViewport: true, overlap: true }), UNSHIFT);
+  assert.equal(nextShiftState({ fixed: true, coversViewport: true, overlap: null }), UNSHIFT);
+  assert.equal(nextShiftState({ fixed: true, coversViewport: false, overlap: true }), SHIFT);
 });
 
 test('a nested fixed layer is never shifted twice', () => {
