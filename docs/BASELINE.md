@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.315.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-18T19:44Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.316.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-19T00:02Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `ce79fb948a62` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `7e69e6b8882d` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `4dfe4e03ab3e` | `src/lib/version.js` |
-| Extension manifest version | **5.315.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Extension manifest version | **5.316.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
 | Bookmarklet bundle (tree) | 620,381 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
@@ -28,7 +28,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-18.** Development runs the current tree as app **5.315.0**, SDK `ce79fb948a62`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-19.** Development runs the current tree as app **5.316.0**, SDK `7e69e6b8882d`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -235,6 +235,7 @@
 | Fixed-bar shift refinement (D121 amendment): only fixed layers covering viewport width and height are left unshifted (menu/modal overlays); full-width short fixed bars like cookie banners/headers still shift clear of the sidebar so their right-hand controls remain reachable. Harness covers both. SDK 4d5aab809c2e; manifests move to 5.313.0. | working tree (uncommitted) | **Deployed** 2026-12-18 as 5.313.0 |
 | Workspace scroll and sticky rule headers (D123); fixed shifter live fixes (D121 amendment): removed dangling report API entry, resumable subtree walker across slices, full-width bars still shift; panel detail bar shrinks and bottom chrome never clips. SDK 5f14a7d452f3; manifests move to 5.314.0. | working tree (uncommitted) | **Deployed** 2026-12-18 as 5.314.0 |
 | View Ticket prominence and actual ticket view (D124): primary View Ticket button beside workspace title; new qaGetTicket action reads Jira summary/status/people/priority/type/project/labels/updated/description limited to recorded page tickets; overlay shows actual ticket + Open in Jira, copy-diff ticket tabs, loading/error/retry, local findings and destination below. SDK ce79fb948a62; manifests move to 5.315.0. | working tree (uncommitted) | **Deployed** 2026-12-18 as 5.315.0 |
+| QA scan wizard (D125): per-tool Create ticket with Ticket and Scan accordions, cached createmeta required fields/assignee picker/parent epic safety, local staging preserving Add/Remove/Leave as is, review form with generated editable description/regenerate guard/attachments, Send/Update ticket and non-blocking retry attachments, server-side per-reviewer drafts and per-tool submitted state, clean Reviewed badge/message, submitted row tint/key, View Ticket Back at top and actual Jira ticket. New qaCreateMeta/qaDraft/qaSubmit/qaAttach actions; legacy container/toggle endpoints retained for existing tests. SDK 7e69e6b8882d; manifests move to 5.316.0. | working tree (uncommitted) | **Deployed** 2026-12-19 as 5.316.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
