@@ -335,10 +335,23 @@ function compactEvidence(evidence) {
   [
     'context', 'sentence', 'actual', 'expected', 'word', 'placement', 'percent',
     'selector', 'label', 'help', 'wcag', 'impact', 'reason', 'fix', 'helpUrl',
-    'comparison',
+    'comparison', 'status', 'url', 'anchor', 'redirect', 'filename', 'src',
+    'property', 'scheme', 'section',
   ].forEach((name) => {
     const value = evidence[name];
     if (typeof value === 'string' && value) out[name] = clean(value, 300);
+  });
+  if (typeof evidence.bytes === 'number' && Number.isFinite(evidence.bytes) && evidence.bytes > 0) {
+    out.bytes = evidence.bytes;
+  }
+  ['intrinsic', 'rendered'].forEach((name) => {
+    const value = evidence[name];
+    if (!value || typeof value !== 'object') return;
+    const width = Number(value.width);
+    const height = Number(value.height);
+    if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
+      out[name] = { width: Math.round(width), height: Math.round(height) };
+    }
   });
   if (Array.isArray(evidence.suggestions)) {
     out.suggestions = evidence.suggestions.slice(0, 6).map((item) => clean(item, 40));
@@ -398,6 +411,8 @@ export function compactFinding(finding) {
   if (!key) return null;
   return {
     key,
+    rule: clean(finding.rule, 80),
+    severity: clean(finding.severity, 20) || 'warning',
     message: clean(finding.message),
     target: clean(finding.target, 200),
     fix: clean(finding.fix),

@@ -1,6 +1,6 @@
 # QA pack — working plan
 
-**Status:** working notes, 2026-11-08; accessibility/UI passes reconciled 2026-12-16/17 (D115–D124). **Nothing here is binding.**
+**Status:** working notes, 2026-11-08; accessibility/UI and scan-wizard passes reconciled 2026-12-16/18 (D115–D125). **Nothing here is binding.**
 
 This is the scratch pad for the next phase of the QA pack: the questions still open, the
 decisions we have leaned toward but not formalised, and the order we intend to build in.
@@ -10,7 +10,7 @@ When something settles, it graduates to its owner and is deleted from here:
 
 | Settles as | Goes to |
 | --- | --- |
-| A choice between options | `DECISIONS.md` (next id: D118) |
+| A choice between options | `DECISIONS.md` (next id: D126) |
 | A request/response, metadata field or manifest change | `CONTRACTS.md` |
 | Product behaviour | `SPEC.md` |
 | A per-tool rule or build note | `docs/QA-PACK.md` |

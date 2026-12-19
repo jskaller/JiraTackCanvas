@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
 import { writeContainer, writeEpic, writeTicket } from '../../lib/qaTickets.js';
+import { writeDraft, writeWizardTicket } from '../../lib/qaWizard.js';
 import { qaGetTickets } from './qaGetTickets.js';
 
 let CANVAS = null;
@@ -79,4 +80,33 @@ test('guests and installations without the pack are refused', async () => {
 test('a missing page is a bad request, not an empty list', async () => {
   const result = await qaGetTickets({ canvasId: CANVAS }, reviewer());
   assert.equal(result.error.code, 'BAD_REQUEST');
+});
+
+test('wizard drafts and submitted ticket states come back for the page', async () => {
+  const finding = { key: 'spelling:dictionary|wrod', rule: 'dictionary', severity: 'warning', message: '"wrod"' };
+  await writeDraft('acc-reviewer-1', CANVAS, PAGE, 'spelling', {
+    ticket: { projectKey: 'TEST', issueTypeId: '10001', summary: 'Draft summary' },
+    staged: [{ label: '', finding }],
+    descriptionText: 'Draft description',
+    descriptionEdited: true,
+    scanAt: '2026-12-18T12:00:00.000Z',
+  });
+  await writeWizardTicket(CANVAS, PAGE, 'spelling', '', {
+    key: 'DEV-9',
+    ticket: { projectKey: 'TEST', issueTypeId: '10001', summary: 'Submitted summary' },
+    staged: [{ label: '', finding }],
+    descriptionText: 'Submitted description',
+    descriptionEdited: false,
+    scanAt: '2026-12-18T11:00:00.000Z',
+  });
+
+  const result = await qaGetTickets(payload(), reviewer());
+  assert.equal(result.ok, true);
+  assert.equal(result.data.wizard.drafts.length, 1);
+  assert.equal(result.data.wizard.drafts[0].tool, 'spelling');
+  assert.equal(result.data.wizard.drafts[0].descriptionEdited, true);
+  assert.equal(result.data.wizard.submitted.length, 1);
+  assert.equal(result.data.wizard.submitted[0].tool, 'spelling');
+  assert.equal(result.data.wizard.submitted[0].key, 'DEV-9');
+  assert.equal(result.data.wizard.submitted[0].staged[0].finding.rule, 'dictionary');
 });

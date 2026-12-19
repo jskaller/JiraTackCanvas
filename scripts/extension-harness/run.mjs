@@ -714,21 +714,25 @@ async function main() {
           JSON.stringify(workspace.after || workspace),
         );
 
-        // Tool names are readable and Run is a real target (D82).
+        // Tool names are readable and the per-tool Create ticket is a real target (D125).
         const scale = JSON.parse(await page.evaluate(`(() => {
           const name = document.querySelector('[data-qa-name]');
-          const run = document.querySelector('[data-qa-run]');
+          const create = document.querySelector('[data-qa-create-ticket]');
           const row = document.querySelector('[data-qa-row]');
           return JSON.stringify({
             nameSize: name ? getComputedStyle(name).fontSize : null,
             nameWeight: name ? getComputedStyle(name).fontWeight : null,
-            runHeight: run ? Math.round(run.getBoundingClientRect().height) : null,
+            createLabel: create ? create.textContent : null,
+            createHeight: create ? Math.round(create.getBoundingClientRect().height) : null,
             rowHeight: row ? Math.round(row.getBoundingClientRect().height) : null,
+            runButtonsInRows: Array.from(document.querySelectorAll('[data-qa-row] > div:first-child [data-qa-run]')).length,
           });
         })()`));
         record(
-          'qa: tool names are 13px and Run is a full-size target',
-          scale.nameSize === '13px' && String(scale.nameWeight) === '600' && scale.runHeight >= 28,
+          'qa: tool names are 13px and Create ticket is a full-size target',
+          scale.nameSize === '13px' && String(scale.nameWeight) === '600'
+            && scale.createLabel === 'Create ticket' && scale.createHeight >= 28
+            && scale.runButtonsInRows === 0,
           JSON.stringify(scale),
         );
 
@@ -1709,9 +1713,8 @@ async function main() {
             footRect,
             panelRect,
             viewportHeight: window.innerHeight,
-            noOverlap: Boolean(reviewRect && containerRect && footRect && panelRect
-              && reviewRect.bottom <= containerRect.top + 1
-              && containerRect.bottom <= footRect.top + 1
+            noOverlap: Boolean(reviewRect && footRect && panelRect
+              && reviewRect.bottom <= footRect.top + 1
               && footRect.bottom <= panelRect.bottom + 1
               && footRect.bottom <= window.innerHeight + 1),
           });
@@ -1808,201 +1811,269 @@ async function main() {
           String(qaSpelling),
         );
 
-        // The decision comes first, then the project; the epic fields exist
-        // only for "join", and completed epics are not offered.
-        const qaForm = JSON.parse(await page.evaluate(`(async () => {
+        // D125: the ticket form defines the ticket before any scan or Jira
+        // write. The project selects types + required fields, assignee is a
+        // Jira picker, parent epic offers open epics, and an unsupported
+        // required field blocks Send with an explanation.
+        const qaTicketSetup = JSON.parse(await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
-          const toggle = document.querySelector('[data-qa-rows="spelling"] [data-qa-toggle]');
-          if (!toggle) return JSON.stringify({ ok: false, reason: 'no-toggle' });
-          toggle.click();
-          await wait(150);
-          const sheet = document.querySelector('[data-qa-container-sheet]');
-          if (!sheet || sheet.hidden) return JSON.stringify({ ok: false, reason: 'no-sheet' });
-          const epic = sheet.querySelector('[data-qa-container-epic]');
-          const epicWrap = epic ? epic.parentElement : null;
-          const project = sheet.querySelector('[data-qa-container-project]');
-          const projectWrap = project ? project.parentElement : null;
-          const order = Array.from(sheet.children)
-            .map((node) => (node.querySelector('[data-qa-container-segments]')
-              ? 'mode'
-              : (node === projectWrap ? 'project' : (node === epicWrap ? 'epic' : 'other'))));
-          const createHidden = epicWrap ? getComputedStyle(epicWrap).display === 'none' : null;
-
-          const projectOnly = sheet.querySelector('[data-qa-container-project-only]');
-          projectOnly.click();
-          await wait(80);
-          const disabled = Array.from(sheet.querySelectorAll('[data-qa-container-mode]')).every((b) => b.disabled);
-          const projectHidden = epicWrap ? getComputedStyle(epicWrap).display === 'none' : null;
-          projectOnly.click();
-          await wait(80);
-
-          const join = sheet.querySelector('[data-qa-container-mode="epic-join"]');
-          join.click();
-          let options = [];
-          for (let attempt = 0; attempt < 60; attempt += 1) {
+          const root = document.querySelector('[data-qa-row="copy-diff"]');
+          const create = root ? root.querySelector('[data-qa-create-ticket="copy-diff"]') : null;
+          if (!create) return JSON.stringify({ ok: false, reason: 'no-copy-diff-create' });
+          create.click();
+          let form = null;
+          for (let attempt = 0; attempt < 90; attempt += 1) {
+            form = root.querySelector('[data-qa-ticket-form="copy-diff"]');
+            if (form
+              && form.querySelector('[data-qa-wizard-type="copy-diff"]')
+              && form.querySelector('[data-qa-wizard-type="copy-diff"]').value
+              && form.querySelector('[data-qa-field="priority"]')) break;
             await wait(100);
-            options = Array.from(epic.options).map((option) => option.value).filter(Boolean);
-            if (options.length > 0) break;
           }
-          return JSON.stringify({
-            ok: true,
-            order,
-            createHidden,
-            disabled,
-            projectHidden,
-            options,
-            joinVisible: getComputedStyle(epicWrap).display !== 'none',
-          });
-        })()`));
-        record(
-          'qa: the container form asks the decision before the project, and only shows epic fields for join',
-          qaForm.ok === true
-            && qaForm.order[0] === 'mode'
-            && qaForm.order[1] === 'project'
-            && qaForm.createHidden === true
-            && qaForm.disabled === true
-            && qaForm.projectHidden === true
-            && qaForm.joinVisible === true,
-          JSON.stringify(qaForm),
-        );
-        record(
-          'qa: completed epics are not offered',
-          qaForm.ok === true
-            && qaForm.options.includes('TEST-EPIC')
-            && !qaForm.options.includes('TEST-OLD'),
-          JSON.stringify(qaForm.options),
-        );
+          if (!form) return JSON.stringify({ ok: false, reason: 'no-ticket-form' });
+          const project = form.querySelector('[data-qa-wizard-project="copy-diff"]');
+          const type = form.querySelector('[data-qa-wizard-type="copy-diff"]');
+          const projectValue = project ? project.value : '';
+          const typeValue = type ? type.value : '';
+          const labels = Array.from(form.querySelectorAll('.jt-field-label'))
+            .map((node) => node.textContent.replace(/\\s+/g, ' ').trim());
+          const scanBody = root.querySelector('[data-qa-accordion-body="scan"]');
+          const ticketBody = root.querySelector('[data-qa-accordion-body="ticket"]');
+          const scanClosedInitially = Boolean(scanBody && scanBody.hidden);
+          const ticketOpenInitially = Boolean(ticketBody && !ticketBody.hidden);
 
-        // D52: a container is chosen before a ticket is filed. With none, the
-        // click asks where the ticket goes instead of inventing an epic.
-        const qaNoContainer = JSON.parse(await page.evaluate(`(async () => {
-          const toggle = document.querySelector('[data-qa-rows="spelling"] [data-qa-toggle]');
-          if (!toggle) return JSON.stringify({ ok: false, reason: 'no-toggle' });
-          toggle.click();
-          await new Promise((r) => window.setTimeout(r, 80));
-          const sheet = document.querySelector('[data-qa-container-sheet]');
-          return JSON.stringify({ ok: Boolean(sheet) && !sheet.hidden });
-        })()`));
-        record(
-          'qa: a ticket click with no container asks where it goes',
-          qaNoContainer.ok === true,
-          JSON.stringify(qaNoContainer),
-        );
+          const priority = form.querySelector('[data-qa-field="priority"]');
+          priority.value = '3';
+          priority.dispatchEvent(new Event('change', { bubbles: true }));
+          const summary = form.querySelector('[data-qa-wizard-summary="copy-diff"]');
+          summary.value = '[fixture] Copy diff ticket';
+          summary.dispatchEvent(new Event('input', { bubbles: true }));
 
-        // Choosing the epic finishes the click that asked, so it stays one
-        // interaction: no "choose a container, then find the row again".
-        const qaBind = JSON.parse(await page.evaluate(`(async () => {
-          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
-          // The assignee field is a picker: typing asks Jira for assignable
-          // users, and the name you click is the one that is saved.
-          const assignee = document.querySelector('[data-qa-container-assignee]');
-          if (!assignee) return JSON.stringify({ ok: false, reason: 'no-assignee-field' });
+          const assignee = form.querySelector('[data-qa-assignee-input]');
           assignee.value = 'josh';
           assignee.dispatchEvent(new Event('input', { bubbles: true }));
           let option = null;
           for (let attempt = 0; attempt < 60 && !option; attempt += 1) {
             await wait(100);
-            option = document.querySelector('[data-qa-assignee-option]');
+            option = form.querySelector('[data-qa-assignee-option]');
           }
-          if (!option) return JSON.stringify({ ok: false, reason: 'no-assignee-option' });
-          const optionText = option.textContent;
-          option.click();
-          await wait(60);
+          const assigneeText = option ? option.textContent : '';
+          if (option) option.click();
+          await wait(100);
 
-          const save = document.querySelector('[data-qa-container-save]');
-          if (!save) return JSON.stringify({ ok: false, reason: 'no-sheet' });
-          save.click();
-          for (let attempt = 0; attempt < 80; attempt += 1) {
-            const text = document.querySelector('[data-qa-container-text]');
-            const line = document.querySelector('[data-qa-decisions="spelling"]');
-            if (text && /assigned to Josh Reviewer/.test(text.textContent)
-              && line && /1 finding on TEST-QA-SPELLING/.test(line.textContent)) {
-              return JSON.stringify({
-                ok: true,
-                optionText,
-                text: text.textContent,
-                line: line.textContent,
-                sheetHidden: document.querySelector('[data-qa-container-sheet]').hidden,
-                sheetDisplay: getComputedStyle(document.querySelector('[data-qa-container-sheet]')).display,
-              });
+          const parentMode = form.querySelector('[data-qa-wizard-parent-mode="copy-diff"]');
+          parentMode.value = 'existing';
+          parentMode.dispatchEvent(new Event('change', { bubbles: true }));
+          let epics = [];
+          for (let attempt = 0; attempt < 60; attempt += 1) {
+            await wait(100);
+            const epic = root.querySelector('[data-qa-wizard-epic="copy-diff"]');
+            if (epic && epic.options.length > 1) {
+              epics = Array.from(epic.options).map((node) => node.value).filter(Boolean);
+              break;
             }
-            await wait(100);
           }
-          const text = document.querySelector('[data-qa-container-text]');
-          const line = document.querySelector('[data-qa-decisions="spelling"]');
-          return JSON.stringify({ ok: false, text: text ? text.textContent : '', line: line ? line.textContent : '' });
-        })()`));
-        record(
-          'qa: the assignee picker lists Jira users and saves the chosen one',
-          qaBind.ok === true && /Josh Reviewer/.test(String(qaBind.optionText)),
-          JSON.stringify(qaBind),
-        );
-        record(
-          'qa: choosing the epic finishes the click that asked, and folds the form',
-          qaBind.ok === true
-            && /Epic TEST-EPIC/.test(String(qaBind.text))
-            && qaBind.sheetHidden === true
-            // No empty strip: the sheet must be gone, not just marked hidden.
-            && qaBind.sheetDisplay === 'none',
-          JSON.stringify(qaBind),
-        );
+          const epicSelect = root.querySelector('[data-qa-wizard-epic="copy-diff"]');
+          if (epicSelect && epics.includes('TEST-EPIC')) {
+            epicSelect.value = 'TEST-EPIC';
+            epicSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          const summaryHeader = root.querySelector('[data-qa-accordion-summary="ticket"]');
 
-        // One click adds a finding; a click on an on-ticket row takes just that
-        // finding off. No bottom bar, no "update existing" checkbox.
-        const qaToggle = JSON.parse(await page.evaluate(`(async () => {
-          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
-          const line = () => document.querySelector('[data-qa-decisions="spelling"]');
-          const toggleFor = (pattern) => Array.from(document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-toggle]'))
-            .find((node) => pattern.test(node.textContent));
-          const add = toggleFor(/Add to ticket/);
-          if (!add) return JSON.stringify({ ok: false, reason: 'no-add-row' });
-          add.click();
-          for (let attempt = 0; attempt < 80; attempt += 1) {
-            if (line() && /2 findings on TEST-QA-SPELLING/.test(line().textContent)) break;
+          // A type whose required field JiraTack cannot set must name it and
+          // block Send, while Continue to scan still hands off to Scan.
+          form = root.querySelector('[data-qa-ticket-form="copy-diff"]');
+          const type2 = form.querySelector('[data-qa-wizard-type="copy-diff"]');
+          type2.value = '10002';
+          type2.dispatchEvent(new Event('change', { bubbles: true }));
+          let bugForm = null;
+          let unsupportedText = '';
+          for (let attempt = 0; attempt < 90; attempt += 1) {
             await wait(100);
-          }
-          const added = line() ? line().textContent : '';
-          const remove = toggleFor(/Remove from ticket/);
-          if (!remove) return JSON.stringify({ ok: false, reason: 'no-on-ticket-row', added });
-          remove.click();
-          for (let attempt = 0; attempt < 80; attempt += 1) {
-            if (line() && /1 finding on TEST-QA-SPELLING/.test(line().textContent)) break;
-            await wait(100);
-          }
-          return JSON.stringify({ ok: true, added, removed: line() ? line().textContent : '' });
-        })()`));
-        record(
-          'qa: a second click adds to the same ticket, and a third takes one off',
-          qaToggle.ok === true
-            && /2 findings on TEST-QA-SPELLING/.test(String(qaToggle.added))
-            && /1 finding on TEST-QA-SPELLING/.test(String(qaToggle.removed)),
-          JSON.stringify(qaToggle),
-        );
-
-        // Removing the last finding empties the ticket and keeps it: deleting
-        // would break the key on the row and the link in the epic.
-        const qaEmpty = JSON.parse(await page.evaluate(`(async () => {
-          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
-          const line = () => document.querySelector('[data-qa-decisions="spelling"]');
-          const remove = Array.from(document.querySelectorAll('[data-qa-rows="spelling"] [data-qa-toggle]'))
-            .find((node) => /Remove from ticket/.test(node.textContent));
-          if (!remove) return JSON.stringify({ ok: false, reason: 'nothing-on-ticket' });
-          remove.click();
-          for (let attempt = 0; attempt < 80; attempt += 1) {
-            if (line() && /0 findings on TEST-QA-SPELLING/.test(line().textContent)) {
-              return JSON.stringify({ ok: true, line: line().textContent });
+            bugForm = root.querySelector('[data-qa-ticket-form="copy-diff"]');
+            const wrap = bugForm ? bugForm.querySelector('[data-qa-field-wrap="customfield_10011"]') : null;
+            if (wrap) {
+              unsupportedText = wrap.textContent;
+              break;
             }
-            await wait(100);
           }
-          return JSON.stringify({ ok: false, line: line() ? line().textContent : '' });
+          const areaField = bugForm ? bugForm.querySelector('[data-qa-field="customfield_10010"]') : null;
+          const hasAreaField = Boolean(areaField);
+          if (areaField) {
+            areaField.value = 'area-a';
+            areaField.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          const bugTypeValue = bugForm && bugForm.querySelector('[data-qa-wizard-type="copy-diff"]')
+            ? bugForm.querySelector('[data-qa-wizard-type="copy-diff"]').value : '';
+          const cont = root.querySelector('[data-qa-ticket-continue="copy-diff"]');
+          if (cont) cont.click();
+          await wait(200);
+          const scanBodyAfter = root.querySelector('[data-qa-accordion-body="scan"]');
+          const ticketBodyAfter = root.querySelector('[data-qa-accordion-body="ticket"]');
+          const scanOpenedOnContinue = Boolean(scanBodyAfter && !scanBodyAfter.hidden);
+          const ticketClosedOnContinue = Boolean(ticketBodyAfter && ticketBodyAfter.hidden);
+          const ticketHead = root.querySelector('[data-qa-accordion-head="ticket"]');
+          if (ticketHead) ticketHead.click();
+          await wait(300);
+          const reviewForm = root.querySelector('[data-qa-ticket-form="copy-diff"]');
+          const reviewAssignee = reviewForm ? reviewForm.querySelector('[data-qa-assignee-input]') : null;
+          if (reviewAssignee) {
+            reviewAssignee.value = 'josh';
+            reviewAssignee.dispatchEvent(new Event('input', { bubbles: true }));
+            let reviewOption = null;
+            for (let attempt = 0; attempt < 60 && !reviewOption; attempt += 1) {
+              await wait(100);
+              reviewOption = reviewForm.querySelector('[data-qa-assignee-option]');
+            }
+            if (reviewOption) reviewOption.click();
+            await wait(120);
+          }
+          const submitBtn = root.querySelector('[data-qa-submit-ticket="copy-diff"]');
+          const submitBlock = root.querySelector('[data-qa-submit-blocked="copy-diff"]');
+          const reviewBlocked = submitBtn ? submitBtn.disabled : null;
+          const blockText = submitBlock ? submitBlock.textContent : '';
+          await wait(900);
+          const back = document.querySelector('[data-qa-back]');
+          if (back) back.click();
+          await wait(150);
+          return JSON.stringify({
+            ok: true,
+            projectValue,
+            typeValue,
+            labels,
+            assigneeText,
+            assigneeSummary: summaryHeader ? summaryHeader.textContent : '',
+            epics,
+            scanClosedInitially,
+            ticketOpenInitially,
+            bugTypeValue,
+            hasAreaField,
+            unsupportedText,
+            scanOpenedOnContinue,
+            ticketClosedOnContinue,
+            reviewBlocked,
+            blockText,
+          });
         })()`));
         record(
-          'qa: removing the last finding empties the ticket and keeps it',
-          qaEmpty.ok === true
-            && servers.state.qaWork
-            && servers.state.qaWork.spelling
-            && servers.state.qaWork.spelling.findings.length === 0,
-          JSON.stringify(qaEmpty),
+          'qa: Create ticket opens the ticket form with the project ticket types and required fields',
+          qaTicketSetup.ok === true
+            && qaTicketSetup.projectValue === 'TEST'
+            && qaTicketSetup.typeValue === '10001'
+            && qaTicketSetup.labels.includes('Project *')
+            && qaTicketSetup.labels.includes('Ticket type *')
+            && qaTicketSetup.labels.includes('Summary *')
+            && qaTicketSetup.labels.some((label) => /^Priority/.test(label))
+            && qaTicketSetup.labels.includes('Assign to')
+            && qaTicketSetup.labels.some((label) => /Labels/.test(label))
+            && qaTicketSetup.labels.some((label) => /Due date/.test(label))
+            && qaTicketSetup.scanClosedInitially === true
+            && qaTicketSetup.ticketOpenInitially === true,
+          JSON.stringify(qaTicketSetup),
+        );
+        record(
+          'qa: the assignee picker reads Jira users and the parent epic lists only open epics',
+          qaTicketSetup.ok === true
+            && /Josh Reviewer/.test(String(qaTicketSetup.assigneeText))
+            && /Josh Reviewer/.test(String(qaTicketSetup.assigneeSummary))
+            && qaTicketSetup.epics.includes('TEST-EPIC')
+            && !qaTicketSetup.epics.includes('TEST-OLD'),
+          JSON.stringify({
+            assigneeText: qaTicketSetup.assigneeText,
+            summary: qaTicketSetup.assigneeSummary,
+            epics: qaTicketSetup.epics,
+          }),
+        );
+        record(
+          'qa: an unsupported required field is named and blocks Send, not the scan hand-off',
+          qaTicketSetup.ok === true
+            && qaTicketSetup.bugTypeValue === '10002'
+            && qaTicketSetup.hasAreaField === true
+            && /Release train/.test(String(qaTicketSetup.unsupportedText))
+            && qaTicketSetup.scanOpenedOnContinue === true
+            && qaTicketSetup.ticketClosedOnContinue === true
+            && qaTicketSetup.reviewBlocked === true
+            && /Release train/.test(String(qaTicketSetup.blockText)),
+          JSON.stringify({
+            bugTypeValue: qaTicketSetup.bugTypeValue,
+            hasAreaField: qaTicketSetup.hasAreaField,
+            unsupportedText: qaTicketSetup.unsupportedText,
+            scanOpened: qaTicketSetup.scanOpenedOnContinue,
+            ticketClosed: qaTicketSetup.ticketClosedOnContinue,
+            reviewBlocked: qaTicketSetup.reviewBlocked,
+            blockText: qaTicketSetup.blockText,
+          }),
+        );
+        const setupDraft = servers.state.qaDrafts && servers.state.qaDrafts['copy-diff'];
+        record(
+          'qa: the ticket definition is saved as a server draft without creating a Jira ticket',
+          Boolean(setupDraft)
+            && setupDraft.ticket
+            && setupDraft.ticket.projectKey === 'TEST'
+            && setupDraft.ticket.issueTypeId === '10002'
+            && setupDraft.ticket.values
+            && setupDraft.ticket.values.assignee
+            && setupDraft.ticket.values.assignee.accountId === 'acc-josh'
+            && setupDraft.ticket.summary === '[fixture] Copy diff ticket'
+            && setupDraft.ticket.parent
+            && setupDraft.ticket.parent.mode === 'existing'
+            && setupDraft.ticket.parent.epicKey === 'TEST-EPIC'
+            && (servers.state.qaSubmitCalls || 0) === 0
+            && Object.keys(servers.state.qaSubmitted || {}).length === 0,
+          JSON.stringify({
+            draft: setupDraft && {
+              projectKey: setupDraft.ticket && setupDraft.ticket.projectKey,
+              issueTypeId: setupDraft.ticket && setupDraft.ticket.issueTypeId,
+              values: setupDraft.ticket && setupDraft.ticket.values,
+            },
+            submits: servers.state.qaSubmitCalls || 0,
+            submitted: Object.keys(servers.state.qaSubmitted || {}).length,
+          }),
+        );
+        const metaCallsAfterSetup = servers.state.qaMetaCalls.length;
+
+        // Triage stages findings locally: Add/Remove never writes to Jira.
+        const qaStage = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const root = document.querySelector('[data-qa-row="spelling"]');
+          const create = root ? root.querySelector('[data-qa-create-ticket="spelling"]') : null;
+          if (!create) return JSON.stringify({ ok: false, reason: 'no-spelling-create' });
+          create.click();
+          await wait(250);
+          const body = root.querySelector('[data-qa-accordion-body="scan"]');
+          const line = () => document.querySelector('[data-qa-decisions="spelling"]');
+          const toggle = document.querySelector('[data-qa-rows="spelling"] [data-qa-toggle]');
+          if (!toggle) return JSON.stringify({ ok: false, reason: 'no-toggle' });
+          toggle.click();
+          await wait(120);
+          const afterAdd = line() ? line().textContent : '';
+          const toggleNow = document.querySelector('[data-qa-rows="spelling"] [data-qa-toggle]');
+          const labelAfter = toggleNow ? toggleNow.textContent : '';
+          if (toggleNow) toggleNow.click();
+          await wait(120);
+          const afterRemove = line() ? line().textContent : '';
+          return JSON.stringify({
+            ok: true,
+            scanOpen: Boolean(body && !body.hidden),
+            afterAdd,
+            labelAfter,
+            afterRemove,
+          });
+        })()`));
+        record(
+          'qa: staging adds and removes a finding without writing to Jira',
+          qaStage.ok === true
+            && qaStage.scanOpen === true
+            && /1 finding staged for this ticket/.test(String(qaStage.afterAdd))
+            && qaStage.labelAfter === 'Remove from ticket'
+            && /No findings staged/.test(String(qaStage.afterRemove))
+            && (servers.state.qaSubmitCalls || 0) === 0
+            && !(servers.state.lastQaToggle),
+          JSON.stringify({
+            stage: qaStage,
+            submits: servers.state.qaSubmitCalls || 0,
+            legacyToggle: Boolean(servers.state.lastQaToggle),
+          }),
         );
 
         // Every finding is marked on the page and numbered to match the row.
@@ -2276,7 +2347,7 @@ async function main() {
           const toggle = document.querySelector('[data-qa-rows="spelling"] [data-qa-toggle]');
           if (toggle) {
             toggle.click();
-            await wait(500);
+            await wait(900);
           }
           removeControl.click();
           await wait(500);
@@ -2312,9 +2383,8 @@ async function main() {
           JSON.stringify(qaTermsLabel),
         );
 
-        const auditSkipped = servers.state.lastQaToggle
-          ? servers.state.lastQaToggle.skippedWords
-          : null;
+        const auditDraft = servers.state.qaDrafts && servers.state.qaDrafts.spelling;
+        const auditSkipped = auditDraft ? auditDraft.skippedWords : null;
         record(
           'qa: the audit lists what the dictionary hid, and removing it brings the finding back',
           qaAudit.ok === true
@@ -2542,129 +2612,540 @@ async function main() {
           JSON.stringify({ listMode: qaBadge.listMode, title: qaBadge.workspaceTitle, detailsOpen: qaBadge.detailsOpen }),
         );
 
-        // A batch tool writes membership immediately and has one static
-        // View Ticket control instead of per-row or footer Create ticket.
-        const qaBatch = JSON.parse(await page.evaluate(`(async () => {
+        // D125: the full scan wizard — stage findings, review a generated
+        // editable description, add attachments, then Send creates the ticket
+        // once. Nothing reaches Jira before Submit.
+        const submitsBeforeWizard = servers.state.qaSubmitCalls || 0;
+        const metaCallsBeforeReadability = servers.state.qaMetaCalls.length;
+        const qaWizardDraft = JSON.parse(await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
-          const run = document.querySelector('[data-qa-run="readability"]');
-          if (!run) return JSON.stringify({ ok: false, reason: 'no-run' });
-          run.click();
-          for (let attempt = 0; attempt < 200; attempt += 1) {
-            const state = document.querySelector('[data-qa-state="readability"]');
-            if (state && state.textContent && state.textContent !== 'Not run'
-              && state.textContent.indexOf('Running') !== 0) break;
-            await wait(100);
+          const root = document.querySelector('[data-qa-row="readability"]');
+          if (!root) return JSON.stringify({ ok: false, reason: 'no-readability-row' });
+          const create = root.querySelector('[data-qa-create-ticket="readability"]');
+          if (!create) return JSON.stringify({ ok: false, reason: 'no-readability-create' });
+          create.click();
+          await wait(300);
+          const line = () => root.querySelector('[data-qa-decisions="readability"]');
+          let toggle = null;
+          for (let attempt = 0; attempt < 60 && !toggle; attempt += 1) {
+            toggle = root.querySelector('[data-qa-rows="readability"] [data-qa-toggle]');
+            if (!toggle) await wait(100);
           }
-          const toggle = document.querySelector('[data-qa-rows="readability"] [data-qa-toggle]');
-          if (!toggle) return JSON.stringify({ ok: false, reason: 'no-toggle' });
+          if (!toggle) return JSON.stringify({ ok: false, reason: 'no-readability-toggle' });
           toggle.click();
-          const line = () => document.querySelector('[data-qa-decisions="readability"]');
-          for (let attempt = 0; attempt < 80; attempt += 1) {
-            if (line() && /1 finding on TEST-QA-READABILITY/.test(line().textContent)) break;
+          await wait(150);
+          const stagedLine = line() ? line().textContent : '';
+          const reviewBtn = root.querySelector('[data-qa-review-ticket="readability"]');
+          if (!reviewBtn) return JSON.stringify({ ok: false, reason: 'no-review-button', stagedLine });
+          reviewBtn.click();
+          let form = null;
+          for (let attempt = 0; attempt < 100; attempt += 1) {
+            await wait(100);
+            form = root.querySelector('[data-qa-ticket-form="readability"]');
+            if (form
+              && form.querySelector('[data-qa-wizard-description="readability"]')
+              && form.querySelector('[data-qa-wizard-summary="readability"]')
+              && form.querySelector('[data-qa-field="priority"]')) break;
+          }
+          if (!form) return JSON.stringify({ ok: false, reason: 'no-review-form' });
+          const desc0 = form.querySelector('[data-qa-wizard-description="readability"]');
+          const summary0 = form.querySelector('[data-qa-wizard-summary="readability"]');
+          const description0 = desc0 ? desc0.value : '';
+          await wait(80);
+          const focusedSummary = document.activeElement === summary0;
+          const focusDebug = {
+            activeDataset: document.activeElement && document.activeElement.dataset
+              ? document.activeElement.dataset.qaWizardSummary || document.activeElement.dataset.qaField || ''
+              : '',
+            summaryIsActive: document.activeElement === summary0,
+          };
+          const scanClosedOnReview = root.querySelector('[data-qa-accordion-body="scan"]').hidden;
+          const ticketOpenOnReview = !root.querySelector('[data-qa-accordion-body="ticket"]').hidden;
+          const edited = form.querySelector('[data-qa-desc-edited]');
+
+          desc0.value = 'Manual reviewed description for readability ticket.';
+          desc0.dispatchEvent(new Event('input', { bubbles: true }));
+          await wait(150);
+          const editedVisible = Boolean(edited && !edited.hidden);
+
+          const fileInput = root.querySelector('[data-qa-attachment-input="readability"]');
+          if (fileInput) {
+            try {
+              const file = new File(['evidence'], 'evidence.txt', { type: 'text/plain' });
+              const dt = new DataTransfer();
+              dt.items.add(file);
+              fileInput.files = dt.files;
+              fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+            } catch (e) { /* File API may be restricted */ }
+          }
+          let statuses = [];
+          for (let attempt = 0; attempt < 180; attempt += 1) {
+            statuses = Array.from(root.querySelectorAll('[data-qa-attachment-status]'))
+              .map((node) => node.dataset.qaAttachmentStatus);
+            if (statuses.length >= 2 && statuses.every((s) => s === 'ready' || s === 'failed')) break;
             await wait(100);
           }
-          const addedLine = line() ? line().textContent : '';
-          const view = document.querySelector('[data-qa-view-ticket]');
-          if (!view) return JSON.stringify({ ok: false, reason: 'no-view-ticket', addedLine });
-          const viewStyle = getComputedStyle(view);
-          const viewControl = {
-            primary: view.classList.contains('jt-btn--primary'),
-            background: viewStyle.backgroundColor,
-            height: Math.round(view.getBoundingClientRect().height),
-            aheadOfRerun: (() => {
-              const rerun = document.querySelector('[data-qa-workspace] [data-qa-run="readability"]');
-              if (!rerun) return true;
-              return Boolean(view.compareDocumentPosition(rerun) & Node.DOCUMENT_POSITION_FOLLOWING);
-            })(),
-          };
-          view.click();
+
+          const back = root.querySelector('[data-qa-wizard-back]');
+          if (back) back.click();
+          await wait(220);
+          const ticketHiddenOnBack = root.querySelector('[data-qa-accordion-body="ticket"]').hidden;
+          const scanVisibleOnBack = !root.querySelector('[data-qa-accordion-body="scan"]').hidden;
+          const removeToggle = Array.from(root.querySelectorAll('[data-qa-rows="readability"] [data-qa-toggle]'))
+            .find((node) => /Remove from ticket/.test(node.textContent));
+          if (removeToggle) removeToggle.click();
           await wait(150);
-          const overlay = document.querySelector('[data-qa-ticket-overlay]');
-          if (!overlay || overlay.hidden) return JSON.stringify({ ok: false, reason: 'no-overlay', addedLine });
-          for (let attempt = 0; attempt < 80; attempt += 1) {
-            if (overlay.querySelector('[data-qa-ticket-detail]') || overlay.querySelector('[data-qa-ticket-error]')) break;
-            await wait(50);
+          const afterRemoveLine = line() ? line().textContent : '';
+          const addAgain = Array.from(root.querySelectorAll('[data-qa-rows="readability"] [data-qa-toggle]'))
+            .find((node) => /Add to ticket/.test(node.textContent));
+          if (addAgain) addAgain.click();
+          await wait(150);
+          const stagedLine2 = line() ? line().textContent : '';
+          const reviewBtn2 = root.querySelector('[data-qa-review-ticket="readability"]');
+          if (reviewBtn2) reviewBtn2.click();
+          await wait(350);
+          const desc2 = root.querySelector('[data-qa-wizard-description="readability"]');
+          const stale = root.querySelector('[data-qa-desc-stale="true"]');
+          const staleVisible = Boolean(stale && !stale.hidden);
+          const staleText = stale ? stale.textContent : '';
+          const keptEdit = desc2 ? desc2.value : '';
+          const regen = root.querySelector('[data-qa-regenerate="readability"]');
+          if (regen) regen.click();
+          await wait(220);
+          const descAfterRegen = root.querySelector('[data-qa-wizard-description="readability"]');
+          const afterRegenVal = descAfterRegen ? descAfterRegen.value : '';
+          const editedAfterRegen = root.querySelector('[data-qa-desc-edited]');
+          const editedAfterRegenHidden = editedAfterRegen ? editedAfterRegen.hidden : null;
+
+          descAfterRegen.value = 'Manual reviewed description for readability ticket.';
+          descAfterRegen.dispatchEvent(new Event('input', { bubbles: true }));
+          await wait(150);
+          const editedFinal = root.querySelector('[data-qa-desc-edited]');
+          const editedFinalVisible = Boolean(editedFinal && !editedFinal.hidden);
+
+          const reviewForm = root.querySelector('[data-qa-ticket-form="readability"]');
+          const priority = reviewForm.querySelector('[data-qa-field="priority"]');
+          priority.value = '3';
+          priority.dispatchEvent(new Event('change', { bubbles: true }));
+          const summary = reviewForm.querySelector('[data-qa-wizard-summary="readability"]');
+          summary.value = '[JiraTack] Readability reviewed';
+          summary.dispatchEvent(new Event('input', { bubbles: true }));
+          const assignee = reviewForm.querySelector('[data-qa-assignee-input]');
+          assignee.value = 'josh';
+          assignee.dispatchEvent(new Event('input', { bubbles: true }));
+          let option = null;
+          for (let attempt = 0; attempt < 60 && !option; attempt += 1) {
+            await wait(100);
+            option = reviewForm.querySelector('[data-qa-assignee-option]');
           }
-          const status = overlay.querySelector('.jt-ticket-status');
-          const link = status ? status.querySelector('a') : null;
-          const destination = overlay.querySelector('[data-qa-container]');
-          const change = overlay.querySelector('[data-qa-container-open]');
-          const findings = overlay.querySelectorAll('[data-qa-ticket-finding]').length;
-          const real = overlay.querySelector('[data-qa-ticket-detail]');
-          const ticketDetail = {
-            present: Boolean(real),
-            summary: (overlay.querySelector('[data-qa-ticket-summary]') || {}).textContent || '',
-            statusText: (overlay.querySelector('[data-qa-ticket-fact="status"]') || {}).textContent || '',
-            assignee: (overlay.querySelector('[data-qa-ticket-fact="assignee"]') || {}).textContent || '',
-            description: (overlay.querySelector('[data-qa-ticket-description]') || {}).textContent || '',
-            openHref: (overlay.querySelector('.jt-jira-open') || {}).getAttribute
-              ? overlay.querySelector('.jt-jira-open').getAttribute('href')
-              : '',
-          };
-          const oldControls = document.querySelectorAll('[data-qa-raise], [data-qa-raise-group], [data-qa-raise-submit], [data-qa-raise-bar]').length;
-          const destinationInside = Boolean(destination && overlay.contains(destination));
-          const close = overlay.querySelector('[data-qa-ticket-done], [data-qa-ticket-close]');
-          if (close) close.click();
-          await wait(80);
+          if (option) option.click();
+          await wait(200);
+          const submitBtn = root.querySelector('[data-qa-submit-ticket="readability"]');
+          const submitText = submitBtn ? submitBtn.textContent : '';
+          const submitDisabled = submitBtn ? submitBtn.disabled : null;
+          const blocked = root.querySelector('[data-qa-submit-blocked="readability"]');
+          const blockVisible = Boolean(blocked && !blocked.hidden);
+          await wait(900);
           return JSON.stringify({
             ok: true,
-            addedLine,
-            viewControl,
-            status: status ? status.textContent : '',
+            stagedLine,
+            stagedLine2,
+            afterRemoveLine,
+            description0,
+            focusedSummary,
+            focusDebug,
+            scanClosedOnReview,
+            ticketOpenOnReview,
+            editedVisible,
+            attachmentStatuses: statuses,
+            attachmentCount: root.querySelectorAll('[data-qa-attachment]').length,
+            ticketHiddenOnBack,
+            scanVisibleOnBack,
+            staleVisible,
+            staleText,
+            keptEdit,
+            afterRegenVal,
+            editedAfterRegenHidden,
+            editedFinalVisible,
+            submitText,
+            submitDisabled,
+            blockVisible,
+          });
+        })()`));
+        const readabilityDraft = servers.state.qaDrafts && servers.state.qaDrafts.readability;
+        record(
+          'qa: the wizard stages findings, opens review with focus and a generated editable description',
+          qaWizardDraft.ok === true
+            && /1 finding staged for this ticket/.test(String(qaWizardDraft.stagedLine))
+            && qaWizardDraft.stagedLine2.includes('1 finding staged for this ticket')
+            && /No findings staged/.test(String(qaWizardDraft.afterRemoveLine))
+            && qaWizardDraft.scanClosedOnReview === true
+            && qaWizardDraft.ticketOpenOnReview === true
+            && qaWizardDraft.focusedSummary === true
+            && /Readability|Fixture user/i.test(String(qaWizardDraft.description0))
+            && qaWizardDraft.editedVisible === true
+            && qaWizardDraft.attachmentStatuses.length >= 2
+            && qaWizardDraft.attachmentStatuses.every((status) => status === 'ready')
+            && qaWizardDraft.ticketHiddenOnBack === true
+            && qaWizardDraft.scanVisibleOnBack === true
+            && qaWizardDraft.staleVisible === true
+            && /Regenerate/.test(String(qaWizardDraft.staleText))
+            && qaWizardDraft.keptEdit === 'Manual reviewed description for readability ticket.'
+            && qaWizardDraft.afterRegenVal !== qaWizardDraft.keptEdit
+            && qaWizardDraft.editedAfterRegenHidden === true
+            && qaWizardDraft.editedFinalVisible === true
+            && qaWizardDraft.submitText === 'Send to Jira'
+            && qaWizardDraft.submitDisabled === false
+            && qaWizardDraft.blockVisible === false,
+          JSON.stringify(qaWizardDraft),
+        );
+        record(
+          'qa: editing the description is marked, preserved across Back, and only regenerated on request',
+          qaWizardDraft.ok === true
+            && qaWizardDraft.editedVisible === true
+            && qaWizardDraft.keptEdit === 'Manual reviewed description for readability ticket.'
+            && qaWizardDraft.staleVisible === true
+            && qaWizardDraft.afterRegenVal !== qaWizardDraft.keptEdit
+            && qaWizardDraft.editedAfterRegenHidden === true
+            && qaWizardDraft.editedFinalVisible === true,
+          JSON.stringify({
+            editedVisible: qaWizardDraft.editedVisible,
+            keptEdit: qaWizardDraft.keptEdit,
+            staleVisible: qaWizardDraft.staleVisible,
+            afterRegen: qaWizardDraft.afterRegenVal,
+            editedAfterRegenHidden: qaWizardDraft.editedAfterRegenHidden,
+          }),
+        );
+        record(
+          'qa: draft persistence keeps the ticket definition, staged set and edited description without submitting',
+          Boolean(readabilityDraft)
+            && readabilityDraft.ticket
+            && readabilityDraft.ticket.projectKey === 'TEST'
+            && readabilityDraft.ticket.values
+            && readabilityDraft.ticket.values.priority === '3'
+            && readabilityDraft.ticket.values.assignee
+            && readabilityDraft.ticket.values.assignee.accountId === 'acc-josh'
+            && readabilityDraft.staged.length === 1
+            && readabilityDraft.descriptionEdited === true
+            && readabilityDraft.descriptionText === 'Manual reviewed description for readability ticket.'
+            && (servers.state.qaSubmitCalls || 0) === submitsBeforeWizard
+            && Object.keys(servers.state.qaSubmitted || {}).every((key) => !key.startsWith('readability')),
+          JSON.stringify({
+            draft: readabilityDraft && {
+              projectKey: readabilityDraft.ticket && readabilityDraft.ticket.projectKey,
+              values: readabilityDraft.ticket && readabilityDraft.ticket.values,
+              staged: (readabilityDraft.staged || []).length,
+              edited: readabilityDraft.descriptionEdited,
+              text: readabilityDraft.descriptionText,
+            },
+            submits: servers.state.qaSubmitCalls || 0,
+          }),
+        );
+        record(
+          'qa: project/type schema is cached once per session, not re-requested per tool',
+          servers.state.qaMetaCalls.length === metaCallsBeforeReadability
+            && servers.state.qaMetaCalls.some((call) => call.projectKey === 'TEST' && !call.issueTypeId)
+            && servers.state.qaMetaCalls.some((call) => call.projectKey === 'TEST' && call.issueTypeId === '10001')
+            && servers.state.qaMetaCalls.some((call) => call.projectKey === 'TEST' && call.issueTypeId === '10002'),
+          JSON.stringify({
+            before: metaCallsBeforeReadability,
+            after: servers.state.qaMetaCalls.length,
+            calls: servers.state.qaMetaCalls,
+          }),
+        );
+
+        // Submit creates the ticket once, with the reviewed fields and edited
+        // description; attachments upload after the ticket exists and a failed
+        // upload warns with Retry rather than blocking submission.
+        servers.state.qaAttachFailuresLeft = 1;
+        const qaWizardSubmit = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const root = document.querySelector('[data-qa-row="readability"]');
+          const submit = root.querySelector('[data-qa-submit-ticket="readability"]');
+          if (!submit) return JSON.stringify({ ok: false, reason: 'no-submit' });
+          submit.click();
+          let submitted = false;
+          for (let attempt = 0; attempt < 160; attempt += 1) {
+            await wait(100);
+            const lineEl = root.querySelector('[data-qa-submitted-line]');
+            const link = document.querySelector('[data-qa-ticket="readability"]');
+            if (lineEl && !lineEl.hidden && link && link.textContent) { submitted = true; break; }
+          }
+          const rowStyle = getComputedStyle(root);
+          const wizardBadge = root.querySelector('[data-qa-wizard-badge="readability"]');
+          const create = root.querySelector('[data-qa-create-ticket="readability"]');
+          const link = document.querySelector('[data-qa-ticket="readability"]');
+          const submitNow = root.querySelector('[data-qa-submit-ticket="readability"]');
+          const submittedLine = root.querySelector('[data-qa-submitted-line]');
+
+          let failedBeforeRetry = false;
+          let retrySeen = 0;
+          for (let attempt = 0; attempt < 160; attempt += 1) {
+            await wait(100);
+            const failed = root.querySelectorAll('[data-qa-attachment-status="failed"]');
+            retrySeen = root.querySelectorAll('[data-qa-attachment-retry]').length;
+            if (failed.length > 0 && retrySeen > 0) { failedBeforeRetry = true; break; }
+            const statuses = Array.from(root.querySelectorAll('[data-qa-attachment-status]'))
+              .map((node) => node.dataset.qaAttachmentStatus);
+            if (statuses.length > 0 && statuses.every((s) => s === 'attached')) break;
+          }
+          for (let tries = 0; tries < 20; tries += 1) {
+            const retries = Array.from(root.querySelectorAll('[data-qa-attachment-retry]'));
+            if (retries.length === 0) break;
+            retries[0].click();
+            await wait(600);
+          }
+          let finalStatuses = [];
+          for (let attempt = 0; attempt < 120; attempt += 1) {
+            await wait(100);
+            finalStatuses = Array.from(root.querySelectorAll('[data-qa-attachment-status]'))
+              .map((node) => node.dataset.qaAttachmentStatus);
+            if (finalStatuses.length > 0 && finalStatuses.every((s) => s === 'attached')) break;
+          }
+
+          const view = document.querySelector('[data-qa-view-ticket]');
+          if (view) view.click();
+          await wait(250);
+          const overlay = document.querySelector('[data-qa-ticket-overlay]');
+          let detailPresent = false;
+          for (let attempt = 0; attempt < 80; attempt += 1) {
+            await wait(50);
+            if (overlay && overlay.querySelector('[data-qa-ticket-detail]')) { detailPresent = true; break; }
+            if (overlay && overlay.querySelector('[data-qa-ticket-error]')) break;
+          }
+          const fact = (name) => {
+            const el = overlay ? overlay.querySelector('[data-qa-ticket-fact="' + name + '"]') : null;
+            return el ? el.textContent : '';
+          };
+          const backControl = overlay ? overlay.querySelector('[data-qa-ticket-close]') : null;
+          const bodyEl = overlay ? overlay.querySelector('.jt-ticket-body') : null;
+          const headEl = overlay ? overlay.querySelector('.jt-ticket-head') : null;
+          const detail = {
+            present: detailPresent,
+            summary: overlay && overlay.querySelector('[data-qa-ticket-summary]') ? overlay.querySelector('[data-qa-ticket-summary]').textContent : '',
+            assignee: fact('assignee'),
+            priority: fact('priority'),
+            description: overlay && overlay.querySelector('[data-qa-ticket-description]') ? overlay.querySelector('[data-qa-ticket-description]').textContent : '',
+            backText: backControl ? backControl.textContent : '',
+            backInHead: Boolean(headEl && backControl && headEl.contains(backControl) && bodyEl && (backControl.compareDocumentPosition(bodyEl) & Node.DOCUMENT_POSITION_FOLLOWING)),
+            doneButtons: overlay ? overlay.querySelectorAll('[data-qa-ticket-done], .jt-ticket-done').length : 0,
+            factorList: overlay ? Array.from(overlay.querySelectorAll('[data-qa-ticket-fact]')).map((node) => node.dataset.qaTicketFact) : [],
+          };
+          if (backControl) backControl.click();
+          await wait(100);
+          return JSON.stringify({
+            ok: true,
+            submitted,
+            rowBackground: rowStyle.backgroundColor,
+            badgeText: wizardBadge ? wizardBadge.textContent : '',
+            badgeState: wizardBadge ? wizardBadge.dataset.qaWizardState : '',
+            createLabel: create ? create.textContent : '',
             linkText: link ? link.textContent : '',
             linkHref: link ? link.getAttribute('href') : '',
-            findings,
-            ticketDetail,
-            destination: destination ? destination.textContent : '',
-            destinationInside,
-            changeText: change ? change.textContent : '',
-            oldControls,
-            hiddenAfter: overlay.hidden,
+            submitText: submitNow ? submitNow.textContent : '',
+            submittedLine: submittedLine ? submittedLine.textContent : '',
+            failedBeforeRetry,
+            retrySeen,
+            finalStatuses,
+            attachmentCount: root.querySelectorAll('[data-qa-attachment]').length,
+            detail,
+            overlayClosed: overlay ? overlay.hidden : null,
+          });
+        })()`));
+        const submittedReadability = servers.state.qaSubmitted && servers.state.qaSubmitted['readability|'];
+        record(
+          'qa: Send creates the ticket once with reviewed fields and clears the draft',
+          qaWizardSubmit.ok === true
+            && qaWizardSubmit.submitted === true
+            && (servers.state.qaSubmitCalls || 0) === submitsBeforeWizard + 1
+            && Boolean(submittedReadability)
+            && submittedReadability.key === 'TEST-QA-READABILITY'
+            && submittedReadability.ticket.summary === '[JiraTack] Readability reviewed'
+            && submittedReadability.ticket.values.priority === '3'
+            && submittedReadability.ticket.values.assignee.accountId === 'acc-josh'
+            && submittedReadability.descriptionEdited === true
+            && submittedReadability.descriptionText === 'Manual reviewed description for readability ticket.'
+            && submittedReadability.staged.length === 1
+            && !(servers.state.qaDrafts && servers.state.qaDrafts.readability)
+            && servers.state.lastQaSubmit
+            && servers.state.lastQaSubmit.ticket.values.priority === '3'
+            && servers.state.lastQaSubmit.description.edited === true,
+          JSON.stringify({
+            submit: qaWizardSubmit.ok ? { submitted: qaWizardSubmit.submitted, submitText: qaWizardSubmit.submitText } : qaWizardSubmit,
+            submitted: submittedReadability && {
+              key: submittedReadability.key,
+              summary: submittedReadability.ticket.summary,
+              values: submittedReadability.ticket.values,
+              staged: submittedReadability.staged.length,
+              edited: submittedReadability.descriptionEdited,
+              text: submittedReadability.descriptionText,
+            },
+            submitCalls: servers.state.qaSubmitCalls || 0,
+            draftLeft: Boolean(servers.state.qaDrafts && servers.state.qaDrafts.readability),
+          }),
+        );
+        record(
+          'qa: submitting tints the tool row and shows its ticket key and Submitted badge',
+          qaWizardSubmit.ok === true
+            && qaWizardSubmit.rowBackground === 'rgb(227, 252, 239)'
+            && qaWizardSubmit.badgeText === 'Submitted'
+            && qaWizardSubmit.badgeState === 'submitted'
+            && qaWizardSubmit.createLabel === 'Open ticket'
+            && qaWizardSubmit.linkText === 'TEST-QA-READABILITY'
+            && /\/browse\/TEST-QA-READABILITY$/.test(String(qaWizardSubmit.linkHref))
+            && qaWizardSubmit.submitText === 'Update ticket',
+          JSON.stringify({
+            background: qaWizardSubmit.rowBackground,
+            badge: qaWizardSubmit.badgeText,
+            createLabel: qaWizardSubmit.createLabel,
+            link: qaWizardSubmit.linkText,
+            submitText: qaWizardSubmit.submitText,
+          }),
+        );
+        record(
+          'qa: attachments never block submission; a failed upload warns with Retry and attaches',
+          qaWizardSubmit.ok === true
+            && qaWizardSubmit.submitted === true
+            && qaWizardSubmit.failedBeforeRetry === true
+            && qaWizardSubmit.retrySeen > 0
+            && qaWizardSubmit.finalStatuses.length >= 2
+            && qaWizardSubmit.finalStatuses.every((status) => status === 'attached')
+            && Array.isArray(servers.state.qaAttachCalls)
+            && servers.state.qaAttachCalls.length >= 2
+            && servers.state.qaAttachCalls.every((call) => call.ticketKey === 'TEST-QA-READABILITY'),
+          JSON.stringify({
+            failedBeforeRetry: qaWizardSubmit.failedBeforeRetry,
+            retrySeen: qaWizardSubmit.retrySeen,
+            finalStatuses: qaWizardSubmit.finalStatuses,
+            calls: servers.state.qaAttachCalls,
+          }),
+        );
+        record(
+          'qa: View Ticket shows the submitted Jira ticket with Back at the top and no bottom Done',
+          qaWizardSubmit.ok === true
+            && qaWizardSubmit.detail.present === true
+            && qaWizardSubmit.detail.summary === '[JiraTack] Readability reviewed'
+            && qaWizardSubmit.detail.assignee === 'Josh Reviewer'
+            && qaWizardSubmit.detail.priority === 'Medium'
+            && /Manual reviewed description for readability ticket/.test(String(qaWizardSubmit.detail.description))
+            && /Back/.test(String(qaWizardSubmit.detail.backText))
+            && qaWizardSubmit.detail.backInHead === true
+            && qaWizardSubmit.detail.doneButtons === 0
+            && qaWizardSubmit.overlayClosed === true,
+          JSON.stringify(qaWizardSubmit.detail),
+        );
+
+        // Reopening/editing a submitted ticket updates the same key instead of
+        // filing a second ticket; the row badge stays visible in the list.
+        const qaWizardUpdate = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const root = document.querySelector('[data-qa-row="readability"]');
+          const summary = root.querySelector('[data-qa-wizard-summary="readability"]');
+          const loadedSummary = summary ? summary.value : '';
+          if (summary) {
+            summary.value = '[JiraTack] Readability reviewed update';
+            summary.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          await wait(150);
+          const updateBtn = root.querySelector('[data-qa-submit-ticket="readability"]');
+          const updateLabel = updateBtn ? updateBtn.textContent : '';
+          if (updateBtn) updateBtn.click();
+          let updated = false;
+          for (let attempt = 0; attempt < 120; attempt += 1) {
+            await wait(100);
+            const lineEl = root.querySelector('[data-qa-submitted-line]');
+            if (lineEl && /Updated/.test(lineEl.textContent)) { updated = true; break; }
+          }
+          const lineText = root.querySelector('[data-qa-submitted-line]')
+            ? root.querySelector('[data-qa-submitted-line]').textContent : '';
+          const allTools = document.querySelector('[data-qa-back]');
+          if (allTools) allTools.click();
+          await wait(150);
+          const badge = root.querySelector('[data-qa-wizard-badge="readability"]');
+          const create = root.querySelector('[data-qa-create-ticket="readability"]');
+          const link = root.querySelector('[data-qa-ticket="readability"]');
+          return JSON.stringify({
+            ok: true,
+            loadedSummary,
+            updateLabel,
+            updated,
+            lineText,
+            badgeText: badge ? badge.textContent : '',
+            badgeHidden: badge ? badge.hidden : null,
+            badgeState: badge ? badge.dataset.qaWizardState : '',
+            createLabel: create ? create.textContent : '',
+            linkText: link ? link.textContent : '',
           });
         })()`));
         record(
-          'qa: a batch tool writes the ticket on click and View Ticket shows the actual Jira ticket',
-          qaBatch.ok === true
-            && /1 finding on TEST-QA-READABILITY/.test(String(qaBatch.addedLine))
-            && qaBatch.viewControl.primary === true
-            && qaBatch.viewControl.background !== 'rgba(0, 0, 0, 0)'
-            && qaBatch.viewControl.height >= 30
-            && qaBatch.viewControl.aheadOfRerun === true
-            && /1 finding on/.test(String(qaBatch.status))
-            && qaBatch.linkText === 'TEST-QA-READABILITY'
-            && qaBatch.linkHref.length > 0
-            && qaBatch.findings === 1
-            && qaBatch.ticketDetail.present === true
-            && /fixture ticket/.test(String(qaBatch.ticketDetail.summary))
-            && /To Do/.test(String(qaBatch.ticketDetail.statusText))
-            && /Josh Reviewer/.test(String(qaBatch.ticketDetail.assignee))
-            && /JiraTack|Ticket|spelling|readability/i.test(String(qaBatch.ticketDetail.description))
-            && /\/browse\/TEST-QA-READABILITY$/.test(String(qaBatch.ticketDetail.openHref))
-            && qaBatch.destinationInside === true
-            && /Epic TEST-EPIC/.test(String(qaBatch.destination))
-            && /assigned to Josh Reviewer/.test(String(qaBatch.destination))
-            && /Change/.test(String(qaBatch.changeText))
-            && qaBatch.oldControls === 0
-            && qaBatch.hiddenAfter === true,
-          JSON.stringify(qaBatch),
-        );
-
-        const batchWork = Object.values(servers.state.qaWork || {})
-          .find((item) => item && item.tool === 'readability');
-        record(
-          'qa: the batch ticket toggle sends the finding to the server',
-          Boolean(batchWork)
-            && batchWork.findings.length === 1
-            && servers.state.lastQaToggle
-            && servers.state.lastQaToggle.tool === 'readability'
-            && servers.state.lastQaToggle.onTicket === true,
+          'qa: reopening a submitted ticket loads its fields and Update keeps the same ticket key',
+          qaWizardUpdate.ok === true
+            && qaWizardUpdate.loadedSummary === '[JiraTack] Readability reviewed'
+            && qaWizardUpdate.updateLabel === 'Update ticket'
+            && qaWizardUpdate.updated === true
+            && /Updated/.test(String(qaWizardUpdate.lineText))
+            && (servers.state.qaSubmitCalls || 0) === submitsBeforeWizard + 2
+            && servers.state.qaSubmitted['readability|']
+            && servers.state.qaSubmitted['readability|'].key === 'TEST-QA-READABILITY'
+            && servers.state.qaSubmitted['readability|'].ticket.summary === '[JiraTack] Readability reviewed update'
+            && Object.values(servers.state.qaSubmitted || {})
+              .filter((item) => item && item.tool === 'readability' && item.key === 'TEST-QA-READABILITY').length === 1
+            && qaWizardUpdate.badgeText === 'Submitted'
+            && qaWizardUpdate.badgeHidden === false
+            && qaWizardUpdate.badgeState === 'submitted'
+            && qaWizardUpdate.createLabel === 'Open ticket'
+            && qaWizardUpdate.linkText === 'TEST-QA-READABILITY',
           JSON.stringify({
-            work: batchWork && { tool: batchWork.tool, findings: batchWork.findings.length },
-            toggle: servers.state.lastQaToggle && {
-              tool: servers.state.lastQaToggle.tool,
-              onTicket: servers.state.lastQaToggle.onTicket,
+            update: qaWizardUpdate,
+            submitCalls: servers.state.qaSubmitCalls || 0,
+            record: servers.state.qaSubmitted['readability|'] && {
+              key: servers.state.qaSubmitted['readability|'].key,
+              summary: servers.state.qaSubmitted['readability|'].ticket.summary,
             },
           }),
+        );
+
+        // A scan with nothing to send is Reviewed, not Submitted: a simple
+        // message, an optional review-ticket link, and a small badge with no
+        // submitted tint.
+        const qaCleanReviewed = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const root = document.querySelector('[data-qa-row="missing-assets"]');
+          const create = root ? root.querySelector('[data-qa-create-ticket="missing-assets"]') : null;
+          if (!create) return JSON.stringify({ ok: false, reason: 'no-missing-assets' });
+          create.click();
+          await wait(300);
+          const msg = root.querySelector('[data-qa-reviewed-message="missing-assets"]');
+          const textEl = root.querySelector('[data-qa-reviewed-text="missing-assets"]');
+          const link = root.querySelector('[data-qa-review-empty="missing-assets"]');
+          const messageVisible = Boolean(msg && !msg.hidden);
+          const messageText = textEl ? textEl.textContent : '';
+          const linkText = link ? link.textContent : '';
+          const allTools = document.querySelector('[data-qa-back]');
+          if (allTools) allTools.click();
+          await wait(150);
+          const badge = root.querySelector('[data-qa-wizard-badge="missing-assets"]');
+          const rowStyle = getComputedStyle(root);
+          return JSON.stringify({
+            ok: true,
+            messageVisible,
+            messageText,
+            linkText,
+            badgeText: badge ? badge.textContent : '',
+            badgeHidden: badge ? badge.hidden : null,
+            backgroundColor: rowStyle.backgroundColor,
+          });
+        })()`));
+        record(
+          'qa: a clean scan is Reviewed with a simple message and optional review-ticket link, without tinting',
+          qaCleanReviewed.ok === true
+            && qaCleanReviewed.messageVisible === true
+            && /^Reviewed for Missing assets \u2014 no findings/.test(String(qaCleanReviewed.messageText))
+            && qaCleanReviewed.linkText === 'Create a review ticket'
+            && qaCleanReviewed.badgeText === 'Reviewed'
+            && qaCleanReviewed.badgeHidden === false
+            && qaCleanReviewed.backgroundColor !== 'rgb(227, 252, 239)',
+          JSON.stringify(qaCleanReviewed),
         );
 
         // Tool 4 (merged): running with no reference asks for one rather than
@@ -2949,7 +3430,7 @@ async function main() {
               await wait(100);
             }
           }
-          await wait(160);
+          await wait(900);
           const line = document.querySelector('[data-qa-decisions="copy-diff"]');
           return JSON.stringify({
             ok: true,
@@ -2957,29 +3438,27 @@ async function main() {
             line: line ? line.textContent : '',
           });
         })()`));
-        const diffWork = Object.values(servers.state.qaWork || {})
-          .filter((item) => item && item.tool === 'copy-diff');
-        const diffFinding = diffWork
-          .flatMap((item) => item.findings || [])
-          .find((finding) => finding.evidence
+        const diffDraft = servers.state.qaDrafts && servers.state.qaDrafts['copy-diff'];
+        const diffStaged = diffDraft && Array.isArray(diffDraft.staged) ? diffDraft.staged : [];
+        const diffFinding = diffStaged
+          .map((item) => item && item.finding)
+          .find((finding) => finding && finding.evidence
             && finding.evidence.actual
             && finding.evidence.expected
             && Array.isArray(finding.evidence.segments));
         record(
-          'qa: a diff finding carries the actual and expected sentences',
+          'qa: a diff finding carries the actual and expected sentences and keeps its comparison label',
           qaDiffRaise.ok === true
             && qaDiffRaise.clicked >= 1
-            && diffWork.length >= 2
-            && new Set(diffWork.map((item) => item.label)).size >= 2
-            && new Set(diffWork.map((item) => item.key)).size >= 2
+            && diffStaged.length >= 1
+            && new Set(diffStaged.map((item) => item.label).filter(Boolean)).size >= 2
             && Boolean(diffFinding)
-            && /across \d+ tickets/.test(String(qaDiffRaise.line)),
+            && /staged for this ticket/.test(String(qaDiffRaise.line)),
           JSON.stringify({
             diff: qaDiffRaise,
-            work: diffWork.map((item) => ({
-              key: item.key,
+            staged: diffStaged.map((item) => ({
               label: item.label,
-              findings: item.findings.length,
+              key: item.finding && item.finding.key,
             })),
             hasEvidence: Boolean(diffFinding),
           }),
@@ -3749,7 +4228,7 @@ async function main() {
             toggleHidden: toggle ? toggle.hidden : null,
             meta: meta ? meta.textContent : '',
             metaInBar: Boolean(meta && meta.closest('[data-qa-workspace]')),
-            runInBar: Boolean(document.querySelector('[data-qa-workspace] [data-qa-run="spelling"]')),
+            runInScan: Boolean(document.querySelector('[data-qa-row="spelling"] [data-qa-accordion-body="scan"] [data-qa-run="spelling"]')),
             rowsHeight: rows ? Math.round(rows.getBoundingClientRect().height) : 0,
             maxHeight: rows ? getComputedStyle(rows).maxHeight : '',
             workspaceHeight: workspace ? Math.round(workspace.getBoundingClientRect().height) : 0,
@@ -3768,7 +4247,7 @@ async function main() {
             && qaHierarchy.toggleHidden === false
             && /^\d{2}:\d{2} on /.test(String(qaHierarchy.meta))
             && qaHierarchy.metaInBar === true
-            && qaHierarchy.runInBar === true
+            && qaHierarchy.runInScan === true
             && !/blocks|words/.test(String(qaHierarchy.meta)),
           JSON.stringify(qaHierarchy),
         );
@@ -3910,8 +4389,8 @@ async function main() {
           return run ? run.textContent : null;
         })()`);
         record(
-          'qa: the Run button reads Rerun after a completed pass',
-          rerunLabel === 'Rerun',
+          'qa: the scan button reads Rerun scan after a completed pass',
+          rerunLabel === 'Rerun scan',
           String(rerunLabel),
         );
 
@@ -4611,6 +5090,7 @@ async function main() {
         );
 
         // --- pin move: long-press, ghost, confirm, supersede (D33) -----------
+        const moveCallsBaseline = servers.state.calls.length;
         const geom = JSON.parse(await page.evaluate(`(() => {
           const pin = document.querySelector('.jiratack-pin[data-key="TEST-1"]');
           const copy = document.getElementById('copy');
@@ -4832,7 +5312,7 @@ async function main() {
           // Deferred writes: give the capture time to finish, then prove the
           // move is still only in memory.
           await sleep(1500);
-          const deferred = servers.state.calls.filter(
+          const deferred = servers.state.calls.slice(moveCallsBaseline).filter(
             (c) => c === 'beginScreenshotUpload' || c === 'uploadScreenshotChunk' || c === 'updatePinPosition',
           );
           record('move: nothing is written before confirmation', deferred.length === 0, deferred.join(',') || 'none');

@@ -4,6 +4,7 @@ import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js
 import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { listTickets, listWorkItems, readContainer } from '../../lib/qaTickets.js';
 import { readCanvasQaConfig } from '../../lib/qaCanvasConfig.js';
+import { listDrafts, listWizardTickets } from '../../lib/qaWizard.js';
 
 /**
  * What this page has already been raised to.
@@ -33,7 +34,7 @@ function validate(payload, claims) {
   const pageUrl = normalizeUrl(typeof (payload && payload.pageUrl) === 'string' ? payload.pageUrl : '');
   if (!pageUrl) return { error: errorResult('BAD_REQUEST', 'pageUrl is required.') };
 
-  return { canvasId, pageUrl };
+  return { accountId: claims.sub, canvasId, pageUrl };
 }
 
 export async function qaGetTickets(payload, claims) {
@@ -46,9 +47,11 @@ export async function qaGetTickets(payload, claims) {
 
   const container = await readContainer(canvasKey);
   const qaConfig = await readCanvasQaConfig(canvasKey);
-  const [tickets, work] = await Promise.all([
+  const [tickets, work, drafts, submitted] = await Promise.all([
     listTickets(canvasKey, request.pageUrl),
     container ? listWorkItems(canvasKey, container.roundId, request.pageUrl) : Promise.resolve([]),
+    listDrafts(request.accountId, canvasKey, request.pageUrl),
+    listWizardTickets(canvasKey, request.pageUrl),
   ]);
 
   // Tickets from an earlier round are still on the page and still worth
@@ -73,6 +76,9 @@ export async function qaGetTickets(payload, claims) {
       // Which findings are on each work item's ticket, so a reload can render
       // the rows as they are rather than as if nothing had been filed.
       work,
+      // D125: the wizard's drafts and submitted ticket states per tool, so a
+      // reload restores Draft/Reviewed/Submitted rows and the form itself.
+      wizard: { drafts, submitted },
     },
   };
 }

@@ -1,6 +1,6 @@
 import { exchangeSession, clearSession } from './auth.js';
 import { postToSelf } from './transport.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, getQaTickets, getQaTicket, getQaDictionaries, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, getQaTickets, getQaTicket, getQaDictionaries, getQaCreateMeta, saveQaDraft, submitQaTicket, attachQaTicket, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { showCaptureInterstitial } from './captureInterstitial.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
@@ -42,7 +42,7 @@ import { captureVisibleTab, supportsTabScreenshot } from './tabScreenshot.js';
 import { getBufferSnapshot } from './consoleProxy.js';
 import { createMoveConfirm } from './moveConfirm.js';
 import { createTextPreview } from './textPreview.js';
-import { captureScreenshot, captureCanvasThumbnail, lastScreenshotFailure } from './screenshot.js';
+import { captureScreenshot, captureCanvasThumbnail, captureViewportScreenshot, lastScreenshotFailure } from './screenshot.js';
 import { renderTicketForm } from './form.js';
 import { installFixedShift } from './fixedShift.js';
 import { installFitScale } from './fitScale.js';
@@ -2948,6 +2948,7 @@ async function init(config) {
 
     current.qaLauncher = createQaLauncher({
       host: overlay.qaHostEl,
+      reviewerName: current.session ? current.session.displayName || '' : '',
       onDownloadLanguage: async (code) => {
         const entry = dictionaryEntryFor(code);
         const result = await loadDictionaryForPage(code);
@@ -3072,6 +3073,62 @@ async function init(config) {
         // searchUsers answers { users }, not an array.
         const data = await searchUsers(current.config, current.session, projectKey, query);
         return (data && data.users) || [];
+      },
+      // D125: scan wizard — create schema, server-side draft, reviewed submit
+      // and non-blocking attachments uploaded after the ticket exists.
+      qaCreateMeta: async ({ projectKey, issueTypeId }) => {
+        if (!current || !current.session || !current.canvasKey) {
+          throw new Error('Open a canvas first.');
+        }
+        return getQaCreateMeta(current.config, current.session, {
+          canvasId: current.canvasKey,
+          projectKey,
+          ...(issueTypeId ? { issueTypeId } : {}),
+        });
+      },
+      saveDraft: async (tool, payload) => {
+        if (!current || !current.session || !current.canvasKey) {
+          throw new Error('Open a canvas first.');
+        }
+        return saveQaDraft(current.config, current.session, {
+          canvasId: current.canvasKey,
+          pageUrl: window.location.href,
+          tool,
+          draft: payload,
+        });
+      },
+      submitTicket: async (payload) => {
+        if (!current || !current.session || !current.canvasKey) {
+          throw new Error('Open a canvas first.');
+        }
+        return submitQaTicket(current.config, current.session, {
+          ...payload,
+          canvasId: current.canvasKey,
+          pageUrl: window.location.href,
+          reviewerName: current.session.displayName || '',
+        });
+      },
+      attachFile: async ({ ticketKey, dataUrl, filename, mimeType }) => {
+        if (!current || !current.session || !current.canvasKey) {
+          throw new Error('Open a canvas first.');
+        }
+        const uploadId = await uploadAttachment(current.config, current.session, {
+          dataUrl,
+          filename,
+          mimeType,
+        });
+        if (!uploadId) throw new Error('The upload could not be started.');
+        return attachQaTicket(current.config, current.session, {
+          canvasId: current.canvasKey,
+          pageUrl: window.location.href,
+          ticketKey,
+          uploadId,
+        });
+      },
+      capturePageScreenshot: async () => {
+        if (!current) return null;
+        const tabCapture = supportsTabScreenshot(current.config) ? captureVisibleTab : null;
+        return captureViewportScreenshot(tabCapture ? { captureTab: tabCapture } : {});
       },
       // View Ticket reads the actual Jira ticket fields for the overlay.
       loadTicket: async (ticketKey) => {

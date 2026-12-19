@@ -810,7 +810,13 @@ Success:  { ok: true, data: {
               language: "auto" | "en" | "es",
               tickets: [{ key, url, tool, label, roundId, updatedAt }],
               earlier: [ same shape ],
-              work: [{ tool, label, key, findings: [findingKey], updatedAt }] } }
+              work: [{ tool, label, key, findings: [findingKey], updatedAt }],
+              wizard: {
+                drafts: [{ tool, ticket, staged, skippedWords, descriptionText,
+                           descriptionEdited, scanAt, cycleAt, updatedAt }],
+                submitted: [{ tool, label, key, ticket, staged, skippedWords,
+                              descriptionText, descriptionEdited, scanAt, cycleAt,
+                              submittedAt, updatedAt }] } } }
 ```
 
 - Returns what this **canvas+page** has already been raised to, so the panel can put a link on
@@ -822,12 +828,13 @@ Success:  { ok: true, data: {
   reload renders the rows as they are rather than as if nothing had been filed.
 - `tickets` is ordered **highest key number first**, then most recently updated: the selector
   should offer the ticket you made a moment ago, not the oldest in the project.
-- Backed by `qaEpic:<sha(canvasKey):12>` (the container),
-  `qaWork:<sha(canvasKey):12>:<sha(page):16>:<ticketKey>` (the page listing) and
-  `qaWorkItem:<sha(canvasKey):12>:<sha(roundId):12>:<sha(page):16>:<tool>[:<sha(label):12>]` (the work item's
-  identity and finding set; the label digest is present only for copy-diff comparisons, so each
-  comparison remains separately ticketable). One record per ticket and one per work item, so
-  concurrent raises cannot overwrite each other's map.
+- Backed by `qaEpic:<sha(canvasKey):12>` (the legacy container),
+  `qaWork:<sha(canvasKey):12>:<sha(page):16>:<ticketKey>` (the page listing),
+  `qaWorkItem:<sha(canvasKey):12>:<sha(roundId):12>:<sha(page):16>:<tool>[:<sha(label):12>]` (legacy
+  work item identity), and the D125 wizard records: `qaDraft:<sha(account):12>:<sha(canvasKey):12>:<sha(page):16>:<tool>`
+  (the reviewer's draft) and `qaWizard:<sha(canvasKey):12>:<sha(page):16>:<tool>:<base|sha(label):12>`
+  (a submitted ticket's recorded definition, findings and key). The wizard UI reads `wizard`;
+  the legacy container/work fields remain for the existing endpoints and tests.
 - A canvas the caller cannot access → `INSUFFICIENT_SCOPE`; a missing `canvasId`/`pageUrl` →
   `BAD_REQUEST`.
 
@@ -964,6 +971,135 @@ Success:  { ok: true, data: {
   dropped before the actual/expected sentences if the cap bites).
 - A storage failure after a successful write returns `ok` with a `warning`, rather than pretending
   the link was kept.
+
+### 3.17b `qaCreateMeta` (D125)
+
+```text
+Request:  { action: "qaCreateMeta", payload: { canvasId, projectKey, issueTypeId? } }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success (no issueTypeId):
+          { ok: true, data: { projectKey,
+              issueTypes: [{ id, name, subtask, hierarchyLevel, isEpic }],
+              epicType: { id, name, safe, blockedFields: [string] } | null } }
+Success (issueTypeId):
+          { ok: true, data: { projectKey, issueTypeId, fields: [{
+              id, name, required, kind, schemaType, system,
+              allowedValues: [{ id, value, name }], hasDefault }] } }
+```
+
+- Reads Jira createmeta for the wizard ticket form. `canAccessProject` gates the
+  project key (`INSUFFICIENT_SCOPE`). The client caches both responses per session
+  per project/type; the server does not cache.
+- `fields` contains `summary` (synthetic if Jira omits it), the common optional
+  fields when Jira lists them (`priority`, `assignee`, `labels`, `duedate`), every
+  required field for the type, and any common/required unsupported field with
+  `kind: "unsupported"` so the panel can name it and block Send. `description` and
+  reporter are `description`/`auto` (satisfied by the server). Supported kinds:
+  `text`, `number`, `date`, `select`, `multiselect`, `user`, `labels`, `description`,
+  `auto`, `unsupported`.
+- `epicType.safe` is false when the epic issue type requires any field beyond
+  summary/assignee (description/reporter are filled by the server); `blockedFields`
+  names the required fields. The wizard only offers Create new epic when safe.
+- Fields are read with createmeta pagination (up to 5 pages). Missing project/type
+  → `NOT_FOUND`; Jira failures → `INTERNAL`; malformed `canvasId`/`projectKey`/
+  `issueTypeId` → `BAD_REQUEST`.
+
+### 3.17c `qaDraft` (D125)
+
+```text
+Request:  { action: "qaDraft", payload: {
+              canvasId, pageUrl, tool, op?: "save" | "get" | "clear",
+              draft?: { ticket, staged: [{ label, finding }], skippedWords,
+                        descriptionText, descriptionEdited, scanAt?, cycleAt? } } }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success:  save  → { ok: true, data: { saved: true, updatedAt, draft } }
+          get   → { ok: true, data: { draft: draftBody | null } }
+          clear → { ok: true, data: { cleared: boolean } }
+```
+
+- Stores the reviewer's wizard draft per account+canvas+page+tool (key above), so
+  the ticket definition, staged finding set, checked description and scan time
+  survive closing the panel or reloading. `qaSubmit` clears it; another account
+  never sees it.
+- `ticket` is sanitized: uppercase `projectKey`, `issueTypeId`, `summary` (250),
+  `parent { mode, epicKey, newEpicSummary }`, and bounded `values` (≤80 fields,
+  ≤64 KB JSON; strings ≤3000). `staged` uses `compactFinding` (≤100 findings, 300
+  chars per field, ≤700 chars evidence, retaining rule/severity/placement and
+  ticket-rendering evidence) and `label` (≤120). Description text is capped at
+  20,000 chars; timestamps must be parseable ISO or null.
+- Payloads exceeding 180 KB serialized → `CAPACITY_EXCEEDED`; invalid ticket
+  definition → `VALIDATION_ERROR`; storage failure → `INTERNAL`.
+
+### 3.17d `qaSubmit` (D125)
+
+```text
+Request:  { action: "qaSubmit", payload: {
+              canvasId, pageUrl, tool, toolName?, label?, ticketKey?,
+              ticket: { projectKey, issueTypeId, issueTypeName?, summary,
+                        parent: { mode: "none" | "existing" | "create",
+                                  epicKey?, newEpicSummary? },
+                        values: { [fieldId]: value } },
+              staged: [{ label, finding }], skippedWords?,
+              description: { text, edited }, cycleAt?, scanAt?, reviewerName? } }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success:  { ok: true, data: {
+              key, tickets: [{ key, label, url, created, updated }],
+              created, updated, count, ticket } }
+```
+
+- The single Jira write of the wizard. Rebuilds the create field payload from
+  createmeta using only supported field ids; `projectIsAllowed` gates the project
+  (live `CREATE_ISSUES` fallback for snapshot misses as §3.14). Always sends
+  `labels: ["jiratack","jiratack-qa","jiratack-qa-<tool>"]` plus user labels,
+  reporter = caller (dropped on a 400 retry as `createQaIssue`), and summary.
+- Required fields are validated before any Jira call; missing ones → `VALIDATION_ERROR`
+  naming them. Any required field with `kind: "unsupported"` → `VALIDATION_ERROR`
+  naming it and creating nothing. Priority/select/multiselect values are matched
+  against allowed values; date must be `YYYY-MM-DD`; user values use `{ accountId }`.
+- Parent epic: `none` standalone; `existing` validates the key is an epic in the
+  same project (`VALIDATION_ERROR`/`NOT_FOUND`); `create` reads the epic type's
+  schema and refuses with `VALIDATION_ERROR` naming blocked fields unless it needs
+  nothing beyond summary/assignee (description/reporter filled by server). A safe
+  epic is created once (summary = `newEpicSummary` or `qaEpicSummary`, labels,
+  reporter, assignee), its metadata/storage recorded, and linked to the task via
+  the Epic Link custom field when present or `parent` otherwise. The response
+  `ticket.parent` and stored definition resolve to `mode: "existing"` with the new
+  epic key.
+- Description: when `description.edited` is false the server generates the body
+  from `staged` with `qaTaskBody` (or `qaEmptyBody` for zero findings, message
+  `Reviewed for <toolName> — no findings.`); when edited it sends `description.text`
+  verbatim as body paragraphs via `buildIssueDescription`. `cycleAt`/`reviewerName`/
+  `skippedWords` feed the generated context and `Skipped by Custom Terms` line.
+- Lookup for update is the existing `qaWizard` record for canvas+page+tool+label, or
+  a recorded `ticketKey` for the same tool/label; updates PUT the existing key
+  (excluding project/issuetype/reporter) and never create a duplicate. Normal tools
+  have one label (payload label); **copy-diff groups staged findings by label and
+  creates/updates one ticket per comparison label**, appending the label to the
+  summary/description per ticket. Each submit writes `qaWork` page ticket listing,
+  metadata on create, and the `qaWizard` record; it succeeds only if all groups
+  succeed, and clears the caller's draft for the tool.
+- `key` is the first ticket key; `count` is the total staged findings submitted.
+
+### 3.17e `qaAttach` (D125)
+
+```text
+Request:  { action: "qaAttach", payload: { canvasId, pageUrl, ticketKey, uploadId } }
+Auth:     Bearer, scope create | view | universal (guests excluded)
+Gate:     claims.qaAvailable must be true → else UPGRADE_REQUIRED
+Success:  { ok: true, data: { ticketKey, attached: true, filename } }
+```
+
+- Attaches a file uploaded through the existing `beginScreenshotUpload` /
+  `uploadScreenshotChunk` pipeline to an **already-created** QA ticket. `ticketKey`
+  must be recorded on this canvas+page (`listTickets`) or → `NOT_FOUND` before Jira
+  is called (same guard as §3.15a). `uploadId` must be a valid 32-hex id owned by the
+  caller and readable; missing/expired → `VALIDATION_ERROR`. The upload is deleted
+  after the attempt. Jira attachment failure → `INTERNAL`. Attachments never block
+  `qaSubmit`; the client uploads after the ticket exists and warns with Retry on
+  failure.
 
 ### 3.17a Language catalogue — `selectableLanguages()` (D79, D88)
 

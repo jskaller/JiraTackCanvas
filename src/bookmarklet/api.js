@@ -215,6 +215,26 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'qaDictionaries', {}, true);
   }
 
+  /** D125: create schema for a project / ticket type (cached by the caller). */
+  async function getQaCreateMeta(config, session, payload) {
+    return postAction(config, session, 'qaCreateMeta', payload, true);
+  }
+
+  /** D125: per-reviewer wizard draft (ticket definition, staged set, description). */
+  async function saveQaDraft(config, session, payload) {
+    return postAction(config, session, 'qaDraft', payload, true);
+  }
+
+  /** D125: create or update the reviewed ticket; clears the draft server-side. */
+  async function submitQaTicket(config, session, payload) {
+    return postAction(config, session, 'qaSubmit', payload, true);
+  }
+
+  /** D125: attach an uploaded file to an already-created QA ticket. */
+  async function attachQaTicket(config, session, payload) {
+    return postAction(config, session, 'qaAttach', payload, true);
+  }
+
   async function listCanvasesForUser(config, session) {
     return postAction(config, session, 'listCanvasesForUser', {}, true);
   }
@@ -331,6 +351,10 @@ export function createApiClient(options = {}) {
     getQaTickets,
     getQaTicket,
     getQaDictionaries,
+    getQaCreateMeta,
+    saveQaDraft,
+    submitQaTicket,
+    attachQaTicket,
     listCanvasesForUser,
     createCanvas,
     searchUsers,
@@ -365,6 +389,10 @@ export const getCachedDictionary = browserClient.getCachedDictionary;
 export const getQaTickets = browserClient.getQaTickets;
 export const getQaTicket = browserClient.getQaTicket;
 export const getQaDictionaries = browserClient.getQaDictionaries;
+export const getQaCreateMeta = browserClient.getQaCreateMeta;
+export const saveQaDraft = browserClient.saveQaDraft;
+export const submitQaTicket = browserClient.submitQaTicket;
+export const attachQaTicket = browserClient.attachQaTicket;
 export const listCanvasesForUser = browserClient.listCanvasesForUser;
 export const createCanvas = browserClient.createCanvas;
 export const searchUsers = browserClient.searchUsers;

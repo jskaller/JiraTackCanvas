@@ -55,7 +55,7 @@ blob. Three states are always distinct in the UI:
 
 | State | UI |
 | --- | --- |
-| Not run | "Not scanned yet" + Run |
+| Not run | quiet row + Create ticket |
 | Running | progress, cancellable |
 | Done | findings + timestamp + the URL they belong to |
 
@@ -301,8 +301,7 @@ them apart would have meant two front ends over one engine.
   *Locate on Page*, *Add to ticket* (or *Remove from ticket*) and *Leave as is* actions. The
   full selector stays in the detail bar, accessible name and ticket. Per-node decisions remain
   (Q15), keyed by rule + selector + occurrence; clicking a row outlines and scrolls to the
-  element on the page and keeps the dock open. There is no per-node *Create ticket*; the
-  workspace's static *View Ticket* control opens the ticket overlay.
+  element on the page and keeps the dock open. There is no per-node *Create ticket*; each tool's **Create ticket** opens its scan wizard (D125): the Ticket accordion defines the ticket, Scan stages findings, **Review ticket** opens the editable form and **Send to Jira** creates it. The workspace's static **View Ticket** control opens the read-only actual-ticket overlay.
 - **Summary and honesty:** the headline counts elements across rules (`5 elements across 2
   rules`); clean is `No automated accessibility issues found` with the manual-review
   caveat. `incomplete` results are reported as elements needing manual review, never as

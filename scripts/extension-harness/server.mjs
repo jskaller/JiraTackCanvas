@@ -383,6 +383,199 @@ function apiServer(state) {
         return;
       }
 
+      if (action === 'qaCreateMeta') {
+        const payload = body.payload || {};
+        const projectKey = String(payload.projectKey || 'TEST').toUpperCase();
+        state.qaMetaCalls.push({ projectKey, issueTypeId: payload.issueTypeId || null });
+        const issueTypes = [
+          { id: '10000', name: 'Epic', subtask: false, hierarchyLevel: 1, isEpic: true },
+          { id: '10001', name: 'Task', subtask: false, hierarchyLevel: 0, isEpic: false },
+          { id: '10002', name: 'Bug', subtask: false, hierarchyLevel: 0, isEpic: false },
+          { id: '10003', name: 'Sub-task', subtask: true, hierarchyLevel: -1, isEpic: false },
+        ];
+        const fieldsFor = (typeId) => {
+          if (typeId === '10000') {
+            return [
+              { id: 'summary', name: 'Summary', required: true, kind: 'text', schemaType: 'string', system: 'summary', allowedValues: [] },
+              { id: 'description', name: 'Description', required: true, kind: 'description', schemaType: 'string', system: 'description', allowedValues: [] },
+              { id: 'assignee', name: 'Assignee', required: false, kind: 'user', schemaType: 'user', system: 'assignee', allowedValues: [] },
+            ];
+          }
+          if (typeId === '10002') {
+            return [
+              { id: 'summary', name: 'Summary', required: true, kind: 'text', schemaType: 'string', system: 'summary', allowedValues: [] },
+              { id: 'description', name: 'Description', required: true, kind: 'description', schemaType: 'string', system: 'description', allowedValues: [] },
+              { id: 'customfield_10010', name: 'QA area', required: true, kind: 'select', schemaType: 'option', system: '', allowedValues: [
+                { id: 'area-a', value: 'Area A', name: 'Area A' },
+                { id: 'area-b', value: 'Area B', name: 'Area B' },
+              ] },
+              { id: 'customfield_10011', name: 'Release train', required: true, kind: 'unsupported', schemaType: 'option-with-child', system: '', allowedValues: [] },
+              { id: 'assignee', name: 'Assignee', required: false, kind: 'user', schemaType: 'user', system: 'assignee', allowedValues: [] },
+            ];
+          }
+          return [
+            { id: 'summary', name: 'Summary', required: true, kind: 'text', schemaType: 'string', system: 'summary', allowedValues: [] },
+            { id: 'description', name: 'Description', required: true, kind: 'description', schemaType: 'string', system: 'description', allowedValues: [] },
+            { id: 'priority', name: 'Priority', required: true, kind: 'select', schemaType: 'priority', system: 'priority', allowedValues: [
+              { id: '2', value: 'High', name: 'High' },
+              { id: '3', value: 'Medium', name: 'Medium' },
+              { id: '4', value: 'Low', name: 'Low' },
+            ] },
+            { id: 'assignee', name: 'Assignee', required: false, kind: 'user', schemaType: 'user', system: 'assignee', allowedValues: [] },
+            { id: 'labels', name: 'Labels', required: false, kind: 'labels', schemaType: 'array', system: 'labels', allowedValues: [] },
+            { id: 'duedate', name: 'Due date', required: false, kind: 'date', schemaType: 'date', system: 'duedate', allowedValues: [] },
+          ];
+        };
+        if (payload.issueTypeId) {
+          send({
+            ok: true,
+            data: {
+              projectKey,
+              issueTypeId: String(payload.issueTypeId),
+              fields: fieldsFor(String(payload.issueTypeId)),
+            },
+          });
+          return;
+        }
+        send({
+          ok: true,
+          data: {
+            projectKey,
+            issueTypes,
+            epicType: { id: '10000', name: 'Epic', safe: true, blockedFields: [] },
+          },
+        });
+        return;
+      }
+
+      if (action === 'qaDraft') {
+        const payload = body.payload || {};
+        state.qaDraftCalls += 1;
+        const tool = String(payload.tool || '');
+        const op = payload.op === 'get' ? 'get' : (payload.op === 'clear' ? 'clear' : 'save');
+        if (op === 'get') {
+          send({ ok: true, data: { draft: state.qaDrafts[tool] || null } });
+          return;
+        }
+        if (op === 'clear') {
+          delete state.qaDrafts[tool];
+          send({ ok: true, data: { cleared: true } });
+          return;
+        }
+        const incoming = payload.draft || {};
+        const stored = {
+          tool,
+          ticket: incoming.ticket || null,
+          staged: Array.isArray(incoming.staged) ? incoming.staged : [],
+          skippedWords: Array.isArray(incoming.skippedWords) ? incoming.skippedWords : [],
+          descriptionText: typeof incoming.descriptionText === 'string' ? incoming.descriptionText : '',
+          descriptionEdited: incoming.descriptionEdited === true,
+          scanAt: incoming.scanAt || null,
+          cycleAt: incoming.cycleAt || null,
+          updatedAt: new Date().toISOString(),
+        };
+        state.qaDrafts[tool] = stored;
+        state.lastQaDraft = stored;
+        send({ ok: true, data: { saved: true, updatedAt: stored.updatedAt, draft: stored } });
+        return;
+      }
+
+      if (action === 'qaSubmit') {
+        const payload = body.payload || {};
+        state.qaSubmitCalls += 1;
+        state.lastQaSubmit = payload;
+        const tool = String(payload.tool || 'qa');
+        const toolKey = tool.toUpperCase().replace(/[^A-Z0-9]/g, '-');
+        const staged = Array.isArray(payload.staged) ? payload.staged : [];
+        const groups = new Map();
+        if (tool === 'copy-diff') {
+          staged.forEach((item) => {
+            const label = (item && item.label) || '';
+            if (!groups.has(label)) groups.set(label, []);
+            groups.get(label).push(item);
+          });
+        }
+        if (groups.size === 0) groups.set('', tool === 'copy-diff' ? [] : staged);
+        const results = [];
+        const now = new Date().toISOString();
+        groups.forEach((entries, label) => {
+          const slot = `${tool}|${label}`;
+          const existing = state.qaSubmitted[slot];
+          let key = existing && existing.key;
+          let created = false;
+          if (!key) {
+            if (label && tool === 'copy-diff') {
+              state.qaTicketSeq = (state.qaTicketSeq || 0) + 1;
+              key = `TEST-QA-${toolKey}-${state.qaTicketSeq}`;
+            } else {
+              key = `TEST-QA-${toolKey}`;
+            }
+            created = true;
+          }
+          const record = {
+            key,
+            tool,
+            label,
+            ticket: payload.ticket || {},
+            staged: entries.map((item) => ({ label, finding: item && item.finding })),
+            skippedWords: Array.isArray(payload.skippedWords) ? payload.skippedWords : [],
+            descriptionText: payload.description && typeof payload.description.text === 'string'
+              ? payload.description.text
+              : '',
+            descriptionEdited: Boolean(payload.description && payload.description.edited),
+            scanAt: payload.scanAt || null,
+            cycleAt: payload.cycleAt || null,
+            submittedAt: existing && existing.submittedAt ? existing.submittedAt : now,
+            updatedAt: now,
+          };
+          state.qaSubmitted[slot] = record;
+          delete state.qaDrafts[tool];
+          results.push({
+            key,
+            label,
+            url: `https://example.atlassian.net/browse/${key}`,
+            created,
+            updated: !created,
+          });
+        });
+        send({
+          ok: true,
+          data: {
+            key: results[0] ? results[0].key : null,
+            tickets: results,
+            created: results.some((item) => item.created),
+            updated: results.some((item) => item.updated),
+            count: staged.length,
+            ticket: payload.ticket || null,
+          },
+        });
+        return;
+      }
+
+      if (action === 'qaAttach') {
+        const payload = body.payload || {};
+        if (state.qaAttachFailuresLeft > 0) {
+          state.qaAttachFailuresLeft -= 1;
+          send({ ok: false, error: { code: 'INTERNAL', message: 'Simulated attachment failure' } });
+          return;
+        }
+        const key = String(payload.ticketKey || '');
+        const record = Object.values(state.qaSubmitted || {}).find((item) => item && item.key === key);
+        if (!record) {
+          send({ ok: false, error: { code: 'NOT_FOUND', message: 'That ticket is not part of this page\u2019s QA work.' } });
+          return;
+        }
+        const upload = state.uploads.get(payload.uploadId);
+        state.qaAttachCalls.push({
+          ticketKey: key,
+          uploadId: payload.uploadId,
+          filename: upload && upload.filename ? upload.filename : '',
+          mimeType: upload && upload.mimeType ? upload.mimeType : '',
+        });
+        send({ ok: true, data: { ticketKey: key, attached: true, filename: upload && upload.filename } });
+        return;
+      }
+
       if (action === 'qaGetDecisions') {
         const payload = body.payload || {};
         const key = `${payload.canvasId}:${payload.pageUrl}:${payload.tool}`;
@@ -708,33 +901,50 @@ function apiServer(state) {
       if (action === 'qaGetTicket') {
         const payload = body.payload || {};
         const key = typeof payload.ticketKey === 'string' ? payload.ticketKey : '';
+        const submitted = Object.values(state.qaSubmitted || {}).find((item) => item && item.key === key);
         const workEntry = Object.values(state.qaWork || {}).find((item) => item && item.key === key);
-        if (!workEntry) {
+        if (!submitted && !workEntry) {
           send({ ok: false, error: { code: 'NOT_FOUND', message: 'That ticket is not part of this page\u2019s QA work.' } });
           return;
         }
-        const findings = Array.isArray(workEntry.findings) ? workEntry.findings : [];
-        const toolName = workEntry.tool === 'accessibility' ? 'Accessibility (WCAG 2.2)' : String(workEntry.tool || 'QA');
-        const container = state.qaContainer || {};
+        const record = submitted || null;
+        const ticketDef = record ? record.ticket || {} : {};
+        const values = ticketDef.values && typeof ticketDef.values === 'object' ? ticketDef.values : {};
+        const priorityNames = { '2': 'High', '3': 'Medium', '4': 'Low' };
+        const priorityValue = values.priority != null ? String(values.priority) : '';
+        const priorityName = priorityNames[priorityValue] || priorityValue || (record ? 'Medium' : 'High');
+        const assigneeName = values.assignee && typeof values.assignee === 'object'
+          ? values.assignee.displayName || values.assignee.accountId || ''
+          : (typeof values.assignee === 'string' ? values.assignee : '');
+        const toolName = record
+          ? ({ accessibility: 'Accessibility (WCAG 2.2)', 'style-guide': 'Style guide', spelling: 'Spelling' }[record.tool] || String(record.tool || 'QA'))
+          : (workEntry.tool === 'accessibility' ? 'Accessibility (WCAG 2.2)' : String(workEntry.tool || 'QA'));
+        const findings = record
+          ? (record.staged || []).map((item) => item && item.finding).filter(Boolean)
+          : (Array.isArray(workEntry.findings) ? workEntry.findings : []);
         const lines = findings
           .map((finding) => (typeof finding === 'string' ? finding : (finding && finding.message) || (finding && finding.key) || ''))
           .filter(Boolean);
+        const container = state.qaContainer || {};
+        const descriptionText = record && record.descriptionText
+          ? record.descriptionText
+          : [`Reviewed by Fixture user`, `[JiraTack] QA ticket ${key}`, ...lines.map((line) => `- ${line}`)].join('\n');
         send({
           ok: true,
           data: {
             ticket: {
               key,
-              summary: `[JiraTack] ${toolName}: fixture ticket`,
+              summary: (record && ticketDef.summary) || `[JiraTack] ${toolName}: fixture ticket`,
               status: { name: 'To Do', category: 'new' },
-              priority: 'High',
-              issueType: 'Task',
-              assignee: container.assigneeName || '',
+              priority: priorityName,
+              issueType: (record && ticketDef.issueTypeName) || 'Task',
+              assignee: assigneeName || container.assigneeName || '',
               reporter: 'Fixture user',
-              project: { key: container.projectKey || 'TEST', name: 'Test Project' },
+              project: { key: (record && ticketDef.projectKey) || container.projectKey || 'TEST', name: 'Test Project' },
               labels: ['jiratack', 'jiratack-qa'],
-              parentKey: container.epicKey || '',
-              updated: '2026-12-18T12:00:00.000Z',
-              descriptionText: [`Reviewed by Fixture user`, `[JiraTack] QA ticket ${key}`, ...lines.map((line) => `- ${line}`)].join('\n'),
+              parentKey: (record && ticketDef.parent && ticketDef.parent.epicKey) || container.epicKey || '',
+              updated: (record && record.updatedAt) || '2026-12-18T12:00:00.000Z',
+              descriptionText,
             },
           },
         });
@@ -770,6 +980,10 @@ function apiServer(state) {
             tickets,
             earlier: [],
             work,
+            wizard: {
+              drafts: Object.values(state.qaDrafts || {}),
+              submitted: Object.values(state.qaSubmitted || {}),
+            },
           },
         });
         return;
@@ -818,7 +1032,11 @@ function apiServer(state) {
       if (action === 'beginScreenshotUpload') {
         state.uploadSeq += 1;
         const uploadId = state.uploadSeq.toString(16).padStart(32, '0');
-        state.uploads.set(uploadId, { chunks: [], mimeType: body.payload && body.payload.mimeType });
+        state.uploads.set(uploadId, {
+          chunks: [],
+          mimeType: body.payload && body.payload.mimeType,
+          filename: body.payload && body.payload.filename ? body.payload.filename : '',
+        });
         send({ ok: true, data: { uploadId, chunkSize: 200 * 1024 } });
         return;
       }
@@ -895,6 +1113,17 @@ export async function startServers({ sdkVersion, sdkUrl }) {
     qaKeysSeen: [],
     lastQaSave: null,
     lastQaRaise: null,
+    // D125 wizard state: drafts per tool, submitted tickets per tool/label.
+    qaDrafts: {},
+    qaSubmitted: {},
+    lastQaDraft: null,
+    lastQaSubmit: null,
+    qaMetaCalls: [],
+    qaDraftCalls: 0,
+    qaSubmitCalls: 0,
+    qaAttachCalls: [],
+    qaAttachFailuresLeft: 0,
+    qaTicketSeq: 0,
     // The QA fixture has the Medical pack on, so a pack word is suppressed.
     qaPacks: ['medical'],
   };

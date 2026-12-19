@@ -48,6 +48,8 @@ import { createQaSwitch } from './qaSwitch.js';
 import { createSelectionTracker } from './selectionTracker.js';
 import { button as qaButton, chip as qaChip, badge as qaBadge } from './qaUi.js';
 import { normalizeUrl } from '../shared/urlNormalize.js';
+import { buildQaDescriptionText } from '../shared/qaDescriptionText.js';
+import { MAX_ATTACHMENTS_PER_TICKET } from '../shared/attachmentLimits.js';
 
 export const QA_TOOLS = [
   { id: 'style-guide', name: 'Style guide', implemented: true },
@@ -787,6 +789,12 @@ export function createQaLauncher({
   onResult,
   listEpics,
   findUsers,
+  reviewerName,
+  qaCreateMeta,
+  saveDraft,
+  submitTicket,
+  attachFile,
+  capturePageScreenshot,
 } = {}) {
   if (!host) return null;
 
@@ -991,6 +999,7 @@ export function createQaLauncher({
   function openWorkspace(entry) {
     if (!entry) return;
     activeToolId = entry.tool.id;
+    if (entry.wizard) entry.wizard.active = true;
     workspaceBar.hidden = false;
     workspaceBar.style.display = 'flex';
     workspaceTitle.textContent = entry.tool.name;
@@ -1002,11 +1011,15 @@ export function createQaLauncher({
     entry.row.classList.add('jt-row--workspace');
     applyRowTint(entry, true);
     rows.forEach(applyMode);
-    // View Ticket is the workspace's primary action: place it beside the
-    // title ahead of metadata/Rerun, with Hide Sidebar after the controls.
+    // View Ticket is the workspace's primary read-only control: place it
+    // beside the title ahead of metadata/Rerun, with Hide Sidebar after it.
     if (workspaceTitle.nextSibling) workspaceBar.insertBefore(viewTicketButton, workspaceTitle.nextSibling);
     else workspaceBar.appendChild(viewTicketButton);
     workspaceBar.appendChild(peekButton);
+    if (entry.wizard) {
+      renderWizardChrome(entry);
+      renderWizardLayout(entry);
+    }
     try {
       entry.row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     } catch (e) {
@@ -1024,6 +1037,12 @@ export function createQaLauncher({
     rows.forEach((entry) => {
       entry.paintedKey = null;
       paintCurrent(entry);
+      if (entry.wizard) {
+        entry.wizard.active = false;
+        if (entry.wizard.wizardRefs && entry.wizard.wizardRefs.back) {
+          entry.wizard.wizardRefs.back.hidden = true;
+        }
+      }
     });
     workspaceBar.hidden = true;
     workspaceBar.style.display = 'none';
@@ -1104,6 +1123,10 @@ export function createQaLauncher({
   let pendingToggle = null;
   let epicKey = null;
   let container = null;
+  // D125: wizard schema caches last for the page session, per project/type.
+  const projectMetaCache = new Map();
+  const fieldMetaCache = new Map();
+  const epicListCache = new Map();
   let dictionaryWords = [];
   let dictionaryEntries = new Map();
   let dictionaryEnabled = true;
@@ -1217,8 +1240,14 @@ export function createQaLauncher({
    */
   function applyRowTint(entry, open) {
     if (!entry || !entry.row) return;
-    entry.row.style.background = open ? '#f7f8f9' : '';
-    entry.row.style.boxShadow = open ? 'inset 2px 0 0 #0c66e4' : '';
+    const submitted = Boolean(entry.wizard && entry.wizard.submitted && entry.ticketKey);
+    if (submitted) {
+      entry.row.style.background = 'var(--jt-success-wash)';
+      entry.row.style.boxShadow = open ? 'inset 2px 0 0 var(--jt-primary)' : '';
+      return;
+    }
+    entry.row.style.background = open ? 'var(--jt-surface-hover)' : '';
+    entry.row.style.boxShadow = open ? 'inset 2px 0 0 var(--jt-primary)' : '';
   }
 
   function setState(entry, kind, text) {
@@ -1233,7 +1262,7 @@ export function createQaLauncher({
       entry.runButton.hidden = kind === 'running';
       // One label that flips (D82): no second button, no dead space before the
       // first run, and no "which one do I press".
-      entry.runButton.textContent = (kind === 'done' || kind === 'failed') ? 'Rerun' : 'Run';
+      entry.runButton.textContent = (kind === 'done' || kind === 'failed') ? 'Rerun scan' : 'Run scan';
     }
     applyMode(entry);
   }
@@ -1265,6 +1294,10 @@ export function createQaLauncher({
     entry.nameEl.hidden = inWorkspace;
     if (inWorkspace) renderHeadline(entry);
     mountWorkspaceExtras(entry, inWorkspace);
+    if (entry.wizard) {
+      renderWizardChrome(entry);
+      renderWizardLayout(entry);
+    }
   }
 
   /**
@@ -1278,8 +1311,6 @@ export function createQaLauncher({
       entry.line.hidden = true;
       if (entry.workspaceMounted === true) return;
       workspaceBar.appendChild(entry.meta);
-      if (entry.runButton) workspaceBar.appendChild(entry.runButton);
-      if (entry.cancelButton) workspaceBar.appendChild(entry.cancelButton);
       if (entry.ticketLink) workspaceBar.appendChild(entry.ticketLink);
       entry.workspaceMounted = true;
       return;
@@ -1289,10 +1320,7 @@ export function createQaLauncher({
       return;
     }
     entry.headBlock.insertBefore(entry.meta, entry.detailToggle);
-    entry.right.appendChild(entry.ticketLink);
-    entry.right.appendChild(entry.badge);
-    if (entry.runButton) entry.right.appendChild(entry.runButton);
-    if (entry.cancelButton) entry.right.appendChild(entry.cancelButton);
+    if (entry.ticketLink) entry.right.insertBefore(entry.ticketLink, entry.right.firstChild);
     entry.workspaceMounted = false;
     entry.line.hidden = false;
   }
@@ -1443,6 +1471,14 @@ export function createQaLauncher({
         }
       });
     }
+    if (entry.wizard && Array.isArray(entry.wizard.submittedRecords)) {
+      entry.wizard.submittedRecords.forEach((record) => {
+        if (!record || !record.key) return;
+        if (!keys.some((item) => item.key === record.key)) {
+          keys.push({ key: record.key, label: record.label || '' });
+        }
+      });
+    }
     if (entry.ticketKey && !keys.some((item) => item.key === entry.ticketKey)) {
       keys.unshift({ key: entry.ticketKey, label: '' });
     }
@@ -1526,7 +1562,6 @@ export function createQaLauncher({
     ticketOverlay.hidden = true;
     ticketOverlay.style.display = 'none';
     ticketOverlay.textContent = '';
-    if (containerBar.parentNode !== panel) panel.insertBefore(containerBar, foot);
   }
 
   function renderJiraTicket(ticket) {
@@ -1623,16 +1658,17 @@ export function createQaLauncher({
       sub.textContent = entry.tool.name;
       heading.appendChild(sub);
     }
-    const close = qaButton({
-      label: '\u00d7',
+    const backControl = qaButton({
+      label: '\u2190 Back',
       variant: 'ghost',
-      title: 'Close ticket view',
+      title: 'Back to the workspace',
       dataset: { qaTicketClose: 'true' },
       onClick: closeTicketOverlay,
     });
-    close.setAttribute('aria-label', 'Close ticket view');
+    backControl.classList.add('jt-ticket-back');
+    backControl.setAttribute('aria-label', 'Back to the workspace');
+    head.appendChild(backControl);
     head.appendChild(heading);
-    head.appendChild(close);
     ticketOverlay.appendChild(head);
 
     const body = document.createElement('div');
@@ -1678,7 +1714,7 @@ export function createQaLauncher({
         status.appendChild(link);
       });
     } else {
-      status.textContent = 'No ticket yet \u2014 Add to ticket creates it.';
+      status.textContent = 'No ticket yet \u2014 review the scan and send it to create one.';
     }
     body.appendChild(status);
 
@@ -1714,13 +1750,15 @@ export function createQaLauncher({
 
     const onHead = document.createElement('div');
     onHead.className = 'jt-ticket-section';
-    onHead.textContent = `On this ticket \u00b7 ${onRows.length}`;
+    onHead.textContent = keys.length > 0 ? `On this ticket \u00b7 ${onRows.length}` : `Staged findings \u00b7 ${onRows.length}`;
     body.appendChild(onHead);
 
     if (onRows.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'jt-ticket-empty';
-      empty.textContent = 'No findings have been added to the ticket yet.';
+      empty.textContent = keys.length > 0
+        ? 'No findings have been added to the ticket yet.'
+        : 'No findings are staged yet.';
       body.appendChild(empty);
     } else {
       const groups = new Map();
@@ -1755,21 +1793,6 @@ export function createQaLauncher({
       });
     }
 
-    const destinationHead = document.createElement('div');
-    destinationHead.className = 'jt-ticket-section';
-    destinationHead.textContent = 'Ticket destination';
-    body.appendChild(destinationHead);
-    body.appendChild(containerBar);
-
-    const done = qaButton({
-      label: 'Done',
-      variant: 'primary',
-      dataset: { qaTicketDone: 'true' },
-      onClick: closeTicketOverlay,
-    });
-    done.classList.add('jt-ticket-done');
-    body.appendChild(done);
-
     ticketOverlay.appendChild(body);
   }
 
@@ -1788,6 +1811,10 @@ export function createQaLauncher({
 
   function renderEpicLine() {
     epicLine.textContent = '';
+    epicLine.hidden = true;
+    return;
+    // Legacy container line is intentionally not rendered (D125).
+    // eslint-disable-next-line no-unreachable
     epicLine.hidden = !epicKey;
     if (!epicKey) return;
     const link = document.createElement('a');
@@ -2258,6 +2285,2260 @@ export function createQaLauncher({
     if (containerSheet.hidden) openContainerSheet();
     else closeContainerSheet();
   });
+
+  // --- D125: per-tool scan wizard -------------------------------------------
+  // Two accordions (Ticket + Scan) inside each tool's workspace. The ticket
+  // form defines the ticket without creating anything; the scan stages
+  // findings; the ticket accordion reopens in review mode with an editable
+  // generated description and attachments; Submit is the only Jira write.
+  // Language stays plain: Project, Assign to, Parent epic, Staged, Reviewed,
+  // Submitted. No container/round/bind vocabulary reaches the UI.
+
+  function pagePathOf(url) {
+    try {
+      const parsed = new URL(url || window.location.href);
+      const path = `${parsed.pathname || '/'}${parsed.search || ''}`;
+      return path || '/';
+    } catch (e) {
+      return '/';
+    }
+  }
+
+  function defaultSummaryFor(tool) {
+    const head = `[${pagePathOf(window.location.href)}] [${tool ? tool.name : 'QA'}]`;
+    return head.length <= 250 ? head : `${head.slice(0, 249)}\u2026`;
+  }
+
+  function defaultTicketFor(tool) {
+    return {
+      projectKey: '',
+      issueTypeId: '',
+      issueTypeName: '',
+      summary: defaultSummaryFor(tool),
+      parent: { mode: 'none', epicKey: '', newEpicSummary: '' },
+      values: {},
+    };
+  }
+
+  function createWizardState(tool) {
+    return {
+      active: false,
+      opened: false,
+      open: null,
+      ticketMode: 'setup',
+      ticket: defaultTicketFor(tool),
+      stagedFindings: new Map(),
+      skippedWords: [],
+      scanAt: null,
+      cycleAt: null,
+      scanCompleted: false,
+      descriptionText: '',
+      descriptionEdited: false,
+      descriptionStale: false,
+      lastGeneratedText: '',
+      attachments: [],
+      attachmentCaptureStarted: false,
+      screenshotFailed: false,
+      submitting: false,
+      submitError: '',
+      setupError: '',
+      savedError: '',
+      focusSummaryPending: false,
+      meta: null,
+      metaLoading: false,
+      metaError: '',
+      metaToken: 0,
+      schema: null,
+      schemaLoading: false,
+      schemaError: '',
+      fieldsToken: 0,
+      epicList: null,
+      epicLoading: false,
+      epicError: '',
+      epicToken: 0,
+      submitted: false,
+      submittedRecords: [],
+      submittedFindingKeys: new Set(),
+      submittedBaseline: '',
+      submittedLabel: 'Submitted',
+      dirty: false,
+      initialized: false,
+      saveTimer: null,
+      saveSeq: 0,
+      justSubmitted: false,
+    };
+  }
+
+  function normalizeTicketFromServer(input, tool) {
+    const base = defaultTicketFor(tool);
+    if (!input || typeof input !== 'object') return base;
+    const parent = input.parent && typeof input.parent === 'object' ? input.parent : {};
+    return {
+      projectKey: typeof input.projectKey === 'string' ? input.projectKey.toUpperCase() : '',
+      issueTypeId: typeof input.issueTypeId === 'string' ? input.issueTypeId : '',
+      issueTypeName: typeof input.issueTypeName === 'string' ? input.issueTypeName : '',
+      summary: typeof input.summary === 'string' ? input.summary : base.summary,
+      parent: {
+        mode: parent.mode === 'existing' || parent.mode === 'create' ? parent.mode : 'none',
+        epicKey: typeof parent.epicKey === 'string' ? parent.epicKey : '',
+        newEpicSummary: typeof parent.newEpicSummary === 'string' ? parent.newEpicSummary : '',
+      },
+      values: input.values && typeof input.values === 'object' ? { ...input.values } : {},
+    };
+  }
+
+  function assigneeDisplayOf(value) {
+    if (!value) return '';
+    if (typeof value === 'string') return value;
+    if (typeof value === 'object') return value.displayName || value.accountId || '';
+    return '';
+  }
+
+  function assigneeAccountOf(value) {
+    if (!value) return '';
+    if (typeof value === 'string') return value.trim();
+    if (typeof value === 'object') {
+      const id = value.accountId != null ? value.accountId : value.id;
+      return id == null ? '' : String(id).trim();
+    }
+    return '';
+  }
+
+  function valueIsBlank(value) {
+    if (value == null) return true;
+    if (typeof value === 'string') return value.trim().length === 0;
+    if (Array.isArray(value)) return value.length === 0;
+    if (typeof value === 'object') return Object.keys(value).length === 0;
+    return false;
+  }
+
+  function stableJson(value) {
+    if (value == null || typeof value !== 'object') return JSON.stringify(value);
+    if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
+  }
+
+  function labelForRow(entry, row) {
+    if (!entry || entry.tool.id !== 'copy-diff' || !row || !row.finding) return '';
+    const id = row.finding.evidence && row.finding.evidence.comparison;
+    if (!id || !entry.input || typeof entry.input.comparisons !== 'function') return '';
+    const hit = entry.input.comparisons().find((comparison) => comparison.id === id);
+    return hit ? String(hit.label || '') : '';
+  }
+
+  function stagedEntriesOf(entry) {
+    const out = [];
+    const w = entry.wizard;
+    const seen = new Set();
+    (entry.rows || []).forEach((row) => {
+      if (!row || !row.finding || !entry.onTicket.has(row.key) || seen.has(row.key)) return;
+      seen.add(row.key);
+      out.push({ label: labelForRow(entry, row), finding: row.finding });
+    });
+    w.stagedFindings.forEach((saved, key) => {
+      if (!entry.onTicket.has(key) || seen.has(key) || !saved || !saved.finding) return;
+      seen.add(key);
+      out.push({ label: saved.label || '', finding: saved.finding });
+    });
+    return out;
+  }
+
+  function wizardStateOf(entry) {
+    if (!entry || !entry.wizard) return 'not-started';
+    const w = entry.wizard;
+    if (w.submitted && entry.ticketKey) return 'submitted';
+    if (w.scanCompleted || w.scanAt) return 'reviewed';
+    if (w.dirty || w.stagedFindings.size > 0 || w.descriptionEdited) return 'draft';
+    return 'not-started';
+  }
+
+  function baselineString(entry) {
+    const w = entry.wizard;
+    const staged = stagedEntriesOf(entry)
+      .map((item) => `${item.label || ''}|${item.finding && item.finding.key}`)
+      .sort();
+    return stableJson({
+      ticket: {
+        projectKey: w.ticket.projectKey,
+        issueTypeId: w.ticket.issueTypeId,
+        issueTypeName: w.ticket.issueTypeName,
+        summary: w.ticket.summary,
+        parent: w.ticket.parent,
+        values: w.ticket.values,
+      },
+      staged,
+      descriptionText: w.descriptionText,
+      descriptionEdited: w.descriptionEdited,
+    });
+  }
+
+  function isDirtySinceSubmit(entry) {
+    const w = entry && entry.wizard;
+    if (!w || !w.submitted) return false;
+    if (!w.submittedBaseline) return true;
+    return baselineString(entry) !== w.submittedBaseline;
+  }
+
+  function markWizardDirty(entry, { save = true } = {}) {
+    const w = entry && entry.wizard;
+    if (!w) return;
+    w.dirty = true;
+    if (save) scheduleWizardDraftSave(entry);
+    renderWizardChrome(entry);
+    if (w.ticketMode === 'review' && w.wizardRefs && w.wizardRefs.submitButton) {
+      renderReviewMeta(entry);
+    }
+  }
+
+  function scheduleWizardDraftSave(entry) {
+    const w = entry && entry.wizard;
+    if (!w || typeof saveDraft !== 'function') return;
+    if (w.saveTimer) window.clearTimeout(w.saveTimer);
+    w.saveTimer = window.setTimeout(() => {
+      w.saveTimer = null;
+      void saveWizardDraftNow(entry);
+    }, 550);
+  }
+
+  function draftSnapshotOf(entry) {
+    const w = entry.wizard;
+    return {
+      ticket: {
+        projectKey: w.ticket.projectKey,
+        issueTypeId: w.ticket.issueTypeId,
+        issueTypeName: w.ticket.issueTypeName,
+        summary: w.ticket.summary,
+        parent: { ...w.ticket.parent },
+        values: { ...w.ticket.values },
+      },
+      staged: stagedEntriesOf(entry).map((item) => ({ label: item.label || '', finding: item.finding })),
+      skippedWords: w.skippedWords.slice(),
+      descriptionText: w.descriptionText,
+      descriptionEdited: w.descriptionEdited,
+      scanAt: w.scanAt,
+      cycleAt: w.cycleAt,
+    };
+  }
+
+  async function saveWizardDraftNow(entry) {
+    const w = entry && entry.wizard;
+    if (!w || typeof saveDraft !== 'function') return;
+    if (w.saveTimer) {
+      window.clearTimeout(w.saveTimer);
+      w.saveTimer = null;
+    }
+    const seq = ++w.saveSeq;
+    try {
+      await saveDraft(entry.tool.id, draftSnapshotOf(entry));
+      if (seq === w.saveSeq) {
+        w.savedError = '';
+      }
+    } catch (e) {
+      if (seq !== w.saveSeq) return;
+      w.savedError = (e && e.message) || 'Could not save draft';
+    }
+    renderWizardChrome(entry);
+  }
+
+  function applyDraftToEntry(entry, draft) {
+    if (!draft || typeof draft !== 'object') return;
+    const w = entry.wizard;
+    if (draft.ticket) {
+      w.ticket = normalizeTicketFromServer(draft.ticket, entry.tool);
+      if (!w.ticket.summary) w.ticket.summary = defaultSummaryFor(entry.tool);
+    }
+    w.skippedWords = Array.isArray(draft.skippedWords)
+      ? draft.skippedWords.map((word) => String(word || '').slice(0, 40)).filter(Boolean).slice(0, 20)
+      : [];
+    w.stagedFindings = new Map();
+    entry.onTicket = new Set();
+    (Array.isArray(draft.staged) ? draft.staged : []).forEach((item) => {
+      const finding = item && item.finding;
+      if (!finding || !finding.key) return;
+      entry.onTicket.add(finding.key);
+      w.stagedFindings.set(finding.key, { finding, label: typeof item.label === 'string' ? item.label : '' });
+    });
+    w.scanAt = typeof draft.scanAt === 'string' ? draft.scanAt : null;
+    w.cycleAt = typeof draft.cycleAt === 'string' ? draft.cycleAt : null;
+    w.scanCompleted = Boolean(w.scanAt);
+    w.descriptionText = typeof draft.descriptionText === 'string' ? draft.descriptionText : '';
+    w.descriptionEdited = draft.descriptionEdited === true;
+    w.descriptionStale = false;
+    w.lastGeneratedText = '';
+    w.dirty = true;
+    w.draftUpdatedAt = draft.updatedAt || null;
+    if (!w.submitted) w.ticketMode = w.scanCompleted ? 'review' : 'setup';
+    w.initialized = false;
+  }
+
+  function applySubmittedToEntry(entry, records) {
+    if (!Array.isArray(records) || records.length === 0) return;
+    const w = entry.wizard;
+    const sorted = records.slice().sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    const primary = sorted[0];
+    w.submittedRecords = sorted;
+    entry.ticketKey = primary.key || null;
+    w.submitted = Boolean(entry.ticketKey);
+    w.ticket = normalizeTicketFromServer(primary.ticket, entry.tool);
+    w.stagedFindings = new Map();
+    entry.onTicket = new Set();
+    sorted.forEach((record) => {
+      (Array.isArray(record.staged) ? record.staged : []).forEach((item) => {
+        const finding = item && item.finding;
+        if (!finding || !finding.key) return;
+        entry.onTicket.add(finding.key);
+        if (!w.stagedFindings.has(finding.key)) {
+          w.stagedFindings.set(finding.key, { finding, label: typeof item.label === 'string' ? item.label : '' });
+        }
+      });
+    });
+    w.skippedWords = Array.isArray(primary.skippedWords) ? primary.skippedWords.slice() : [];
+    w.descriptionText = typeof primary.descriptionText === 'string' ? primary.descriptionText : '';
+    w.descriptionEdited = primary.descriptionEdited === true;
+    w.scanAt = typeof primary.scanAt === 'string' ? primary.scanAt : null;
+    w.cycleAt = typeof primary.cycleAt === 'string' ? primary.cycleAt : null;
+    w.scanCompleted = true;
+    w.submittedFindingKeys = new Set(entry.onTicket);
+    w.submittedBaseline = baselineString(entry);
+    w.submittedLabel = 'Submitted';
+    w.ticketMode = 'review';
+    w.initialized = false;
+    if (entry.tool.id === 'copy-diff' && entry.input && typeof entry.input.setTickets === 'function') {
+      const comps = typeof entry.input.comparisons === 'function' ? entry.input.comparisons() : [];
+      const tickets = sorted.map((record) => ({ key: record.key, tool: entry.tool.id, label: record.label || '' }));
+      comps.forEach((comp) => {
+        const hit = tickets.find((ticket) => ticket.label === comp.label);
+        if (hit && typeof entry.input.setTicket === 'function') entry.input.setTicket(comp.id, hit.key);
+      });
+    }
+  }
+
+  function wizardCachedProjectMeta(projectKey) {
+    const key = String(projectKey || '').trim().toUpperCase();
+    return key ? projectMetaCache.get(key) || null : null;
+  }
+
+  async function loadProjectMeta(entry, projectKey) {
+    const key = String(projectKey || '').trim().toUpperCase();
+    const w = entry.wizard;
+    if (!key) return null;
+    const cached = projectMetaCache.get(key);
+    if (cached) return cached;
+    if (typeof qaCreateMeta !== 'function') {
+      throw new Error('Ticket fields cannot be read in this mode.');
+    }
+    const data = await qaCreateMeta({ projectKey: key });
+    const meta = {
+      projectKey: key,
+      issueTypes: Array.isArray(data && data.issueTypes) ? data.issueTypes : [],
+      epicType: data && data.epicType ? data.epicType : null,
+    };
+    projectMetaCache.set(key, meta);
+    return meta;
+  }
+
+  async function loadTypeFields(entry, projectKey, issueTypeId) {
+    const key = `${String(projectKey || '').toUpperCase()}:${String(issueTypeId || '')}`;
+    const cached = fieldMetaCache.get(key);
+    if (cached) return cached;
+    if (typeof qaCreateMeta !== 'function') {
+      throw new Error('Ticket fields cannot be read in this mode.');
+    }
+    const data = await qaCreateMeta({ projectKey, issueTypeId });
+    const schema = { fields: Array.isArray(data && data.fields) ? data.fields : [] };
+    fieldMetaCache.set(key, schema);
+    return schema;
+  }
+
+  function refreshProjectMeta(entry, projectKey, { autoType = false } = {}) {
+    const w = entry.wizard;
+    const key = String(projectKey || '').trim().toUpperCase();
+    if (!key) return;
+    const token = ++w.metaToken;
+    w.metaLoading = true;
+    w.metaError = '';
+    w.meta = projectMetaCache.get(key) || null;
+    renderWizardChrome(entry);
+    if (w.open === 'ticket') renderTicketBody(entry);
+    Promise.resolve()
+      .then(() => loadProjectMeta(entry, key))
+      .then(async (meta) => {
+        if (token !== w.metaToken || w.ticket.projectKey !== key) return;
+        w.meta = meta;
+        w.metaLoading = false;
+        if (w.ticket.parent.mode === 'create' && (!meta.epicType || !meta.epicType.safe)) {
+          w.ticket.parent.mode = 'none';
+          w.ticket.parent.epicKey = '';
+        }
+        if (w.ticket.parent.mode === 'existing' && !meta.epicType) {
+          w.ticket.parent.mode = 'none';
+          w.ticket.parent.epicKey = '';
+        }
+        let typeId = w.ticket.issueTypeId;
+        if (!meta.issueTypes.some((type) => type.id === typeId)) {
+          typeId = '';
+          if (autoType && meta.issueTypes.length > 0) {
+            const preferred = meta.issueTypes.find((type) => !type.isEpic && !type.subtask && /^task$/i.test(type.name))
+              || meta.issueTypes.find((type) => !type.isEpic && !type.subtask)
+              || meta.issueTypes[0];
+            typeId = preferred.id;
+          }
+        }
+        if (typeId) {
+          const type = meta.issueTypes.find((item) => item.id === typeId);
+          w.ticket.issueTypeId = typeId;
+          w.ticket.issueTypeName = type ? type.name : (w.ticket.issueTypeName || '');
+          await refreshTypeFieldsFor(entry, key, typeId);
+        } else {
+          w.schema = null;
+          w.schemaLoading = false;
+          renderWizardChrome(entry);
+          if (w.open === 'ticket') renderTicketBody(entry);
+        }
+      })
+      .catch((e) => {
+        if (token !== w.metaToken) return;
+        w.metaLoading = false;
+        w.metaError = (e && e.message) || 'Could not read the project ticket types.';
+        renderWizardChrome(entry);
+        if (w.open === 'ticket') renderTicketBody(entry);
+      });
+  }
+
+  function refreshTypeFieldsFor(entry, projectKey, typeId) {
+    const w = entry.wizard;
+    const token = ++w.fieldsToken;
+    w.schemaLoading = true;
+    w.schemaError = '';
+    w.schema = fieldMetaCache.get(`${String(projectKey || '').toUpperCase()}:${String(typeId || '')}`) || null;
+    renderWizardChrome(entry);
+    if (w.open === 'ticket') renderTicketBody(entry);
+    return Promise.resolve()
+      .then(() => loadTypeFields(entry, projectKey, typeId))
+      .then((schema) => {
+        if (token !== w.fieldsToken || w.ticket.projectKey !== projectKey || w.ticket.issueTypeId !== typeId) return;
+        w.schema = schema;
+        w.schemaLoading = false;
+        renderWizardChrome(entry);
+        if (w.open === 'ticket') renderTicketBody(entry);
+      })
+      .catch((e) => {
+        if (token !== w.fieldsToken) return;
+        w.schemaLoading = false;
+        w.schemaError = (e && e.message) || 'Could not read the required fields for this ticket type.';
+        renderWizardChrome(entry);
+        if (w.open === 'ticket') renderTicketBody(entry);
+      });
+  }
+
+  function refreshEpicList(entry) {
+    const w = entry.wizard;
+    const projectKey = w.ticket.projectKey;
+    if (!projectKey) return;
+    if (epicListCache.has(projectKey)) {
+      w.epicList = epicListCache.get(projectKey);
+      w.epicLoading = false;
+      w.epicError = '';
+      return;
+    }
+    if (typeof listEpics !== 'function') {
+      w.epicList = [];
+      return;
+    }
+    const token = ++w.epicToken;
+    w.epicLoading = true;
+    w.epicError = '';
+    renderWizardChrome(entry);
+    if (w.open === 'ticket') renderTicketBody(entry);
+    Promise.resolve()
+      .then(() => listEpics(projectKey))
+      .then((list) => {
+        if (token !== w.epicToken) return;
+        const open = (Array.isArray(list) ? list : []).filter((epic) => !/^done$/i.test(String(epic.statusCategory || '')));
+        epicListCache.set(projectKey, open);
+        w.epicList = open;
+        w.epicLoading = false;
+        w.epicError = '';
+        renderWizardChrome(entry);
+        if (w.open === 'ticket') renderTicketBody(entry);
+      })
+      .catch((e) => {
+        if (token !== w.epicToken) return;
+        w.epicLoading = false;
+        w.epicError = (e && e.message) || 'Could not read the epics for this project.';
+        renderWizardChrome(entry);
+        if (w.open === 'ticket') renderTicketBody(entry);
+      });
+  }
+
+  function ensureWizardDefaults(entry) {
+    const w = entry.wizard;
+    if (!w.opened) w.opened = true;
+    if (!w.ticket.projectKey) {
+      const fallback = defaultProject || projects[0] || '';
+      if (fallback) {
+        w.ticket.projectKey = fallback;
+        if (!w.meta && !w.metaLoading && !w.metaError) refreshProjectMeta(entry, fallback, { autoType: true });
+      }
+    } else if (!w.meta && !w.metaLoading && !w.metaError) {
+      refreshProjectMeta(entry, w.ticket.projectKey, { autoType: !w.ticket.issueTypeId });
+    } else if (w.ticket.issueTypeId && !w.schema && !w.schemaLoading && !w.schemaError) {
+      refreshTypeFieldsFor(entry, w.ticket.projectKey, w.ticket.issueTypeId);
+    }
+    if (w.ticket.parent.mode === 'existing' && !w.epicList && !w.epicLoading && !w.epicError) {
+      refreshEpicList(entry);
+    }
+  }
+
+  function selectProjectByUser(entry, rawKey) {
+    const w = entry.wizard;
+    const key = String(rawKey || '').trim().toUpperCase();
+    if (key === w.ticket.projectKey && (w.meta || !key)) return;
+    w.ticket.projectKey = key;
+    w.ticket.issueTypeId = '';
+    w.ticket.issueTypeName = '';
+    w.ticket.parent = { mode: 'none', epicKey: '', newEpicSummary: '' };
+    const summary = w.ticket.summary;
+    w.ticket.values = {};
+    w.ticket.summary = summary;
+    w.schema = null;
+    w.schemaError = '';
+    w.meta = projectMetaCache.get(key) || null;
+    w.metaError = '';
+    w.epicList = null;
+    w.epicError = '';
+    markWizardDirty(entry);
+    if (!key) {
+      renderWizardChrome(entry);
+      if (w.open === 'ticket') renderTicketBody(entry);
+      return;
+    }
+    refreshProjectMeta(entry, key, { autoType: true });
+  }
+
+  function selectIssueTypeByUser(entry, typeId) {
+    const w = entry.wizard;
+    const id = String(typeId || '');
+    w.ticket.issueTypeId = id;
+    const type = w.meta && w.meta.issueTypes.find((item) => item.id === id);
+    w.ticket.issueTypeName = type ? type.name : '';
+    if (type && type.isEpic && w.ticket.parent.mode !== 'none') {
+      w.ticket.parent = { mode: 'none', epicKey: '', newEpicSummary: '' };
+    }
+    const summary = w.ticket.summary;
+    const labels = w.ticket.values && w.ticket.values.labels;
+    w.ticket.values = {};
+    if (labels !== undefined) w.ticket.values.labels = labels;
+    w.ticket.summary = summary;
+    w.schema = null;
+    w.schemaError = '';
+    markWizardDirty(entry);
+    if (!id || !w.ticket.projectKey) {
+      renderWizardChrome(entry);
+      if (w.open === 'ticket') renderTicketBody(entry);
+      return;
+    }
+    refreshTypeFieldsFor(entry, w.ticket.projectKey, id);
+  }
+
+  function toggleWizardAccordion(entry, section) {
+    const w = entry.wizard;
+    const next = w.open === section ? null : section;
+    w.open = next;
+    if (next === 'ticket') {
+      ensureWizardDefaults(entry);
+      if (w.ticketMode === 'setup') renderTicketBody(entry);
+      else if (w.ticketMode === 'review') prepareReviewBody(entry);
+    }
+    renderWizardChrome(entry);
+    renderWizardLayout(entry);
+  }
+
+  function openWizardSection(entry, section) {
+    const w = entry.wizard;
+    if (!w) return;
+    w.active = true;
+    w.opened = true;
+    w.open = section;
+    if (section === 'ticket') {
+      ensureWizardDefaults(entry);
+      if (w.ticketMode === 'setup') renderTicketBody(entry);
+      else prepareReviewBody(entry);
+    }
+    renderWizardChrome(entry);
+    renderWizardLayout(entry);
+  }
+
+  function openWizardForEntry(entry) {
+    if (!entry) return;
+    if (activeToolId !== entry.tool.id || entry.details.hidden) openWorkspace(entry);
+    const w = entry.wizard;
+    const state = wizardStateOf(entry);
+    w.active = true;
+    w.opened = true;
+    if (state === 'submitted') {
+      w.ticketMode = 'review';
+      openWizardSection(entry, 'ticket');
+      prepareReviewBody(entry);
+    } else if (state === 'reviewed') {
+      w.ticketMode = 'review';
+      openWizardSection(entry, 'scan');
+    } else {
+      w.ticketMode = 'setup';
+      openWizardSection(entry, 'ticket');
+    }
+  }
+
+  function openTicketSetup(entry) {
+    const w = entry.wizard;
+    w.ticketMode = 'setup';
+    openWizardSection(entry, 'ticket');
+    if (w.wizardRefs && w.wizardRefs.summaryInput) {
+      try { w.wizardRefs.summaryInput.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function openScanSection(entry) {
+    openWizardSection(entry, 'scan');
+  }
+
+  function wizardGeneratedDescription(entry) {
+    const w = entry.wizard;
+    const entries = stagedEntriesOf(entry);
+    const cycleAt = w.cycleAt || w.scanAt || new Date().toISOString();
+    return buildQaDescriptionText({
+      toolId: entry.tool.id,
+      toolName: entry.tool.name,
+      label: '',
+      findings: entries.map((item) => item.finding),
+      cycleAt,
+      reviewerName: reviewerName || '',
+      skippedWords: w.skippedWords,
+    });
+  }
+
+  function syncGeneratedDescription(entry, { force = false } = {}) {
+    const w = entry.wizard;
+    const generated = wizardGeneratedDescription(entry);
+    if (w.descriptionEdited && !force) {
+      if (w.lastGeneratedText && generated !== w.lastGeneratedText) {
+        w.descriptionStale = true;
+      }
+      return generated;
+    }
+    w.descriptionText = generated;
+    w.lastGeneratedText = generated;
+    w.descriptionStale = false;
+    const refs = w.wizardRefs;
+    if (refs && refs.descInput && refs.descInput.value !== generated) refs.descInput.value = generated;
+    return generated;
+  }
+
+  function regenerateDescription(entry) {
+    const w = entry.wizard;
+    const generated = wizardGeneratedDescription(entry);
+    w.descriptionText = generated;
+    w.lastGeneratedText = generated;
+    w.descriptionEdited = false;
+    w.descriptionStale = false;
+    if (w.wizardRefs && w.wizardRefs.descInput) w.wizardRefs.descInput.value = generated;
+    markWizardDirty(entry);
+    refreshReviewMeta(entry);
+  }
+
+  function attemptSummaryFocus(entry) {
+    const w = entry ? entry.wizard : null;
+    if (!w || !w.focusSummaryPending || w.open !== 'ticket' || w.ticketMode !== 'review') return false;
+    if (w.metaLoading || w.schemaLoading) return false;
+    const refs = w.wizardRefs;
+    const target = refs && refs.summaryInput;
+    if (!target || !target.isConnected) return false;
+    if (refs.ticketBody && refs.ticketBody.hidden) return false;
+    let style = null;
+    try { style = window.getComputedStyle(target); } catch (e) { style = null; }
+    if (style && (style.visibility === 'hidden' || style.display === 'none')) return false;
+    try { target.focus({ preventScroll: true }); } catch (e) { try { target.focus(); } catch (err) { /* ignore */ } }
+    if (document.activeElement === target) {
+      w.focusSummaryPending = false;
+      return true;
+    }
+    return false;
+  }
+
+  function scheduleSummaryFocusRetry(entry) {
+    const w = entry ? entry.wizard : null;
+    if (!w || w.focusRetryTimer) return;
+    let tries = 0;
+    w.focusRetryTimer = window.setTimeout(function retry() {
+      w.focusRetryTimer = null;
+      if (!w.focusSummaryPending) return;
+      if (attemptSummaryFocus(entry)) return;
+      tries += 1;
+      if (tries < 30) scheduleSummaryFocusRetry(entry);
+    }, 80);
+  }
+
+  function prepareReviewBody(entry) {
+    const w = entry.wizard;
+    w.ticketMode = 'review';
+    if (!w.descriptionEdited) syncGeneratedDescription(entry);
+    else {
+      const generated = wizardGeneratedDescription(entry);
+      if (w.lastGeneratedText && generated !== w.lastGeneratedText) w.descriptionStale = true;
+      if (!w.lastGeneratedText) w.lastGeneratedText = generated;
+    }
+    if (!w.attachmentCaptureStarted && w.attachments.length === 0) {
+      w.attachmentCaptureStarted = true;
+      startScreenshotCapture(entry);
+    }
+    w.focusSummaryPending = true;
+    renderTicketBody(entry);
+    renderWizardChrome(entry);
+    renderWizardLayout(entry);
+    if (!attemptSummaryFocus(entry)) scheduleSummaryFocusRetry(entry);
+  }
+
+  function openReviewSection(entry) {
+    const w = entry.wizard;
+    w.ticketMode = 'review';
+    openWizardSection(entry, 'ticket');
+  }
+
+  function wizardBackStep(entry) {
+    const w = entry.wizard;
+    if (!w) return;
+    if (w.open === 'ticket' && w.ticketMode === 'review') {
+      openWizardSection(entry, 'scan');
+      return;
+    }
+    if (w.open === 'scan') {
+      openTicketSetup(entry);
+      return;
+    }
+    if (w.open === 'ticket' && w.ticketMode === 'setup') {
+      closeWorkspace();
+      return;
+    }
+    if (w.open === 'ticket') {
+      openWizardSection(entry, 'scan');
+      return;
+    }
+    closeWorkspace();
+  }
+
+  function renderWizardChrome(entry) {
+    const w = entry && entry.wizard;
+    if (!w) return;
+    const refs = w.wizardRefs;
+    if (refs) {
+      const open = w.open;
+      if (refs.ticketBody) refs.ticketBody.hidden = open !== 'ticket';
+      if (refs.scanBody) refs.scanBody.hidden = open !== 'scan';
+      if (refs.back) refs.back.hidden = !open || activeToolId !== entry.tool.id;
+      if (refs.ticketHead) {
+        refs.ticketHead.setAttribute('aria-expanded', open === 'ticket' ? 'true' : 'false');
+        const caret = refs.ticketHead.querySelector('.jt-accordion-caret');
+        if (caret) caret.textContent = open === 'ticket' ? '\u25be' : '\u25b8';
+      }
+      if (refs.scanHead) {
+        refs.scanHead.setAttribute('aria-expanded', open === 'scan' ? 'true' : 'false');
+        const caret = refs.scanHead.querySelector('.jt-accordion-caret');
+        if (caret) caret.textContent = open === 'scan' ? '\u25be' : '\u25b8';
+      }
+      if (refs.ticketTitle) {
+        refs.ticketTitle.textContent = w.ticketMode === 'review'
+          ? (w.submitted ? 'Ticket' : 'Review ticket')
+          : '1. Ticket';
+      }
+      if (refs.scanTitle) refs.scanTitle.textContent = '2. Scan';
+      if (refs.ticketSummary) {
+        const parts = [];
+        if (w.submitted && entry.ticketKey) parts.push(entry.ticketKey);
+        parts.push(w.ticket.projectKey || 'No project');
+        parts.push(w.ticket.issueTypeName || 'Ticket type');
+        const assignee = assigneeDisplayOf(w.ticket.values && w.ticket.values.assignee);
+        parts.push(assignee || 'Unassigned');
+        if (w.ticket.parent.mode === 'existing' && w.ticket.parent.epicKey) parts.push(`Epic ${w.ticket.parent.epicKey}`);
+        else if (w.ticket.parent.mode === 'create') parts.push('New epic');
+        refs.ticketSummary.textContent = parts.join(' \u00b7 ');
+      }
+      if (refs.scanSummary) {
+        const rows = entry.rows || [];
+        let text;
+        if (entry.running) text = 'Running\u2026';
+        else if (entry.kind === 'failed') text = 'Failed';
+        else if (w.scanCompleted) {
+          if (rows.length === 0) text = 'Reviewed \u2014 no findings';
+          else {
+            const staged = entry.onTicket.size;
+            text = `${rows.length} ${rows.length === 1 ? 'finding' : 'findings'}${staged > 0 ? ` \u00b7 ${staged} staged` : ''}`;
+          }
+        } else if (entry.kind === 'done') {
+          text = `${rows.length} ${rows.length === 1 ? 'finding' : 'findings'}`;
+        } else text = 'Not run';
+        refs.scanSummary.textContent = text;
+      }
+      if (refs.message) {
+        const rows = entry.rows || [];
+        const scanDone = w.scanCompleted && !entry.running;
+        const showMessage = scanDone && entry.onTicket.size === 0;
+        refs.message.hidden = !showMessage;
+        if (showMessage && refs.messageText) {
+          refs.messageText.textContent = rows.length === 0
+            ? `Reviewed for ${entry.tool.name} \u2014 no findings`
+            : `Reviewed for ${entry.tool.name} \u2014 no findings to send`;
+        }
+      }
+      if (refs.reviewBar) {
+        const rows = entry.rows || [];
+        const scanDone = w.scanCompleted && !entry.running;
+        const staged = entry.onTicket.size;
+        const showBar = scanDone && staged > 0 && rows.length > 0;
+        refs.reviewBar.hidden = !showBar;
+        if (showBar && refs.reviewButton) {
+          refs.reviewButton.textContent = (w.submitted && isDirtySinceSubmit(entry))
+            ? `Review changes (${staged} staged)`
+            : `Review ticket (${staged} staged)`;
+        }
+      }
+    }
+    paintWizardChrome(entry);
+  }
+
+  function renderWizardLayout(entry) {
+    const w = entry ? entry.wizard : null;
+    if (!w) return;
+    renderWizardChrome(entry);
+    const refs = w.wizardRefs;
+    if (!refs) return;
+    const inWorkspace = activeToolId === entry.tool.id;
+    const open = inWorkspace ? w.open : null;
+    if (refs.ticketBody) refs.ticketBody.hidden = open !== 'ticket';
+    if (refs.scanBody) refs.scanBody.hidden = open !== 'scan';
+    if (refs.back) refs.back.hidden = !open;
+    if (refs.el) refs.el.hidden = !inWorkspace;
+    if (entry.headBlock) {
+      entry.headBlock.hidden = !(inWorkspace && open === 'scan');
+    }
+    if (open === 'ticket' && w.focusSummaryPending) {
+      if (!attemptSummaryFocus(entry) && !w.metaLoading && !w.schemaLoading) scheduleSummaryFocusRetry(entry);
+    }
+  }
+
+  function paintWizardChrome(entry) {
+    if (!entry) return;
+    const state = wizardStateOf(entry);
+    entry.wizardState = state;
+    if (entry.wizardBadge) {
+      entry.wizardBadge.hidden = (!entry.wizard || state === 'not-started' || activeToolId === entry.tool.id);
+      entry.wizardBadge.textContent = state === 'draft' ? 'Draft'
+        : state === 'reviewed' ? 'Reviewed'
+          : state === 'submitted' ? 'Submitted' : '';
+      entry.wizardBadge.dataset.qaWizardState = state;
+    }
+    if (entry.createButton) {
+      const label = entry.ticketKey ? 'Open ticket' : 'Create ticket';
+      if (entry.createButton.textContent !== label) entry.createButton.textContent = label;
+      entry.createButton.title = entry.ticketKey
+        ? 'Open this ticket form and its submitted ticket'
+        : 'Open the ticket form for this scan';
+    }
+    applyRowTint(entry, activeToolId === entry.tool.id);
+  }
+
+  function ticketValidation(entry, { includeUnsupported = true } = {}) {
+    const w = entry.wizard;
+    const t = w.ticket;
+    const errors = [];
+    const unsupported = [];
+    if (!t.projectKey) errors.push('Choose a project.');
+    if (!t.issueTypeId) errors.push('Choose a ticket type.');
+    if (!String(t.summary || '').trim()) errors.push('Enter a summary.');
+    if (t.parent.mode === 'existing' && !t.parent.epicKey) errors.push('Choose an existing epic.');
+    if (t.parent.mode === 'create') {
+      const epicType = w.meta && w.meta.epicType;
+      if (!epicType) errors.push('This project has no epic type.');
+      else if (!epicType.safe) {
+        const names = Array.isArray(epicType.blockedFields) ? epicType.blockedFields : [];
+        errors.push(names.length > 0
+          ? `This project's epic type requires ${names.join(', ')}. Create the epic in Jira first, then choose it here.`
+          : 'Create the epic in Jira first, then choose it here.');
+      }
+    }
+    const fields = w.schema && Array.isArray(w.schema.fields) ? w.schema.fields : [];
+    fields.forEach((field) => {
+      if (!field) return;
+      if (field.id === 'summary' || field.id === 'project' || field.id === 'issuetype' || field.id === 'parent'
+        || field.id === 'reporter' || field.id === 'description' || field.kind === 'auto' || field.kind === 'description') return;
+      if (field.id === 'labels') return;
+      if (field.kind === 'unsupported') {
+        if (field.required) unsupported.push(field.name || field.id);
+        return;
+      }
+      if (!field.required) return;
+      if (field.id === 'assignee') {
+        if (!assigneeAccountOf(t.values.assignee)) errors.push('Choose an assignee.');
+        return;
+      }
+      if (field.id === 'priority') {
+        if (valueIsBlank(t.values.priority)) errors.push(`Choose ${field.name || 'Priority'}.`);
+        return;
+      }
+      if (valueIsBlank(t.values[field.id])) errors.push(`Fill in ${field.name || field.id}.`);
+    });
+    let blockReason = '';
+    if (includeUnsupported && unsupported.length > 0) {
+      blockReason = `Jira requires ${unsupported.join(', ')} for this ticket type, and JiraTack cannot set ${unsupported.length === 1 ? 'it' : 'them'} yet. Create the ticket in Jira, or choose another ticket type.`;
+    }
+    return { errors, unsupported, blockReason };
+  }
+
+  function submitBlockReason(entry) {
+    const w = entry.wizard;
+    if (w.metaLoading || w.schemaLoading) return 'Loading ticket fields\u2026';
+    const check = ticketValidation(entry, { includeUnsupported: true });
+    if (check.blockReason) return check.blockReason;
+    if (check.errors.length > 0) return check.errors[0];
+    return '';
+  }
+
+  function submitTicketButton(entry, label) {
+    const button = qaButton({
+      label,
+      variant: 'primary',
+      dataset: { qaSubmitTicket: entry.tool.id },
+      disabled: label !== 'Send to Jira' && label !== 'Update ticket',
+    });
+    button.style.fontWeight = '600';
+    return button;
+  }
+
+  function createUserPicker(entry, field) {
+    const w = entry.wizard;
+    const wrap = document.createElement('div');
+    wrap.className = 'jt-field jt-wizard-picker';
+    const label = document.createElement('span');
+    label.className = 'jt-field-label';
+    label.textContent = field.id === 'assignee' ? 'Assign to' : (field.name || field.id);
+    if (field.required) {
+      const mark = document.createElement('span');
+      mark.className = 'jt-wizard-required';
+      mark.textContent = ' *';
+      label.appendChild(mark);
+    }
+    wrap.appendChild(label);
+
+    const box = document.createElement('div');
+    box.className = 'jt-wizard-picker-box';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'jt-field-input';
+    input.autocomplete = 'off';
+    input.placeholder = 'Start typing a name (optional)';
+    input.dataset.qaField = field.id;
+    if (field.id === 'assignee') input.dataset.qaAssigneeInput = 'true';
+    input.setAttribute('aria-label', label.textContent.replace(' *', ''));
+    const clear = qaButton({ label: 'Clear', variant: 'ghost', dataset: { qaAssigneeClear: field.id } });
+    clear.hidden = true;
+    const list = document.createElement('div');
+    list.className = 'jt-wizard-picker-list';
+    list.dataset.qaAssigneeList = field.id;
+    list.setAttribute('role', 'listbox');
+    list.hidden = true;
+
+    let chosen = w.ticket.values[field.id] || null;
+    let timer = null;
+    if (chosen) input.value = assigneeDisplayOf(chosen);
+
+    function hideList() {
+      list.hidden = true;
+      list.textContent = '';
+    }
+
+    function renderList(users) {
+      list.textContent = '';
+      if (!users || users.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'jt-wizard-note';
+        empty.textContent = `No assignable users match "${String(input.value || '').trim()}".`;
+        list.appendChild(empty);
+        list.hidden = false;
+        return;
+      }
+      users.forEach((user) => {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.className = 'jt-wizard-picker-option';
+        option.dataset.qaAssigneeOption = user.accountId;
+        option.textContent = user.displayName || user.accountId;
+        option.addEventListener('mousedown', (event) => event.preventDefault());
+        option.addEventListener('click', (event) => {
+          event.stopPropagation();
+          chosen = { accountId: user.accountId, displayName: user.displayName || user.accountId };
+          input.value = chosen.displayName;
+          clear.hidden = false;
+          hideList();
+          w.ticket.values[field.id] = chosen;
+          markWizardDirty(entry);
+        });
+        list.appendChild(option);
+      });
+      list.hidden = false;
+    }
+
+    function searchUsersList() {
+      const projectKey = String(w.ticket.projectKey || '').trim().toUpperCase();
+      const query = String(input.value || '').trim();
+      if (typeof findUsers !== 'function' || !projectKey || query.length < 2) {
+        hideList();
+        return;
+      }
+      findUsers(projectKey, query)
+        .then((users) => {
+          if (String(input.value || '').trim() !== query) return;
+          renderList(Array.isArray(users) ? users : []);
+        })
+        .catch(() => hideList());
+    }
+
+    input.addEventListener('input', () => {
+      chosen = null;
+      w.ticket.values[field.id] = null;
+      clear.hidden = !input.value;
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(searchUsersList, 220);
+      markWizardDirty(entry);
+    });
+    input.addEventListener('blur', () => {
+      window.setTimeout(hideList, 120);
+    });
+    clear.addEventListener('click', (event) => {
+      event.stopPropagation();
+      chosen = null;
+      w.ticket.values[field.id] = null;
+      input.value = '';
+      clear.hidden = true;
+      hideList();
+      markWizardDirty(entry);
+    });
+
+    box.appendChild(input);
+    box.appendChild(clear);
+    box.appendChild(list);
+    wrap.appendChild(box);
+    return wrap;
+  }
+
+  function createFieldWidget(entry, field) {
+    const w = entry.wizard;
+    if (!field || !field.id) return null;
+    if (field.kind === 'description' || field.kind === 'auto') return null;
+    if (field.kind === 'user') return createUserPicker(entry, field);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'jt-field';
+    wrap.dataset.qaFieldWrap = field.id;
+    const label = document.createElement('span');
+    label.className = 'jt-field-label';
+    label.textContent = field.id === 'assignee' ? 'Assign to' : (field.name || field.id);
+    if (field.required) {
+      const mark = document.createElement('span');
+      mark.className = 'jt-wizard-required';
+      mark.textContent = ' *';
+      label.appendChild(mark);
+    }
+    wrap.appendChild(label);
+
+    if (field.kind === 'unsupported') {
+      const note = document.createElement('div');
+      note.className = 'jt-wizard-error';
+      note.dataset.qaUnsupportedField = field.id;
+      note.textContent = 'Jira requires this field for this ticket type, but JiraTack cannot set it yet.';
+      wrap.appendChild(note);
+      return wrap;
+    }
+
+    const current = w.ticket.values[field.id];
+
+    if (field.kind === 'select') {
+      const select = document.createElement('select');
+      select.className = 'jt-field-input';
+      select.dataset.qaField = field.id;
+      select.required = Boolean(field.required);
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = field.required ? 'Choose\u2026' : 'None';
+      select.appendChild(placeholder);
+      (field.allowedValues || []).forEach((option) => {
+        const node = document.createElement('option');
+        node.value = option.id || option.value || option.name;
+        node.textContent = option.name || option.value || option.id;
+        if (current != null && (String(current) === node.value
+          || String(current) === option.id
+          || String(current) === option.value
+          || String(current) === option.name)) {
+          node.selected = true;
+        }
+        select.appendChild(node);
+      });
+      select.addEventListener('change', () => {
+        w.ticket.values[field.id] = select.value || '';
+        markWizardDirty(entry);
+      });
+      wrap.appendChild(select);
+      return wrap;
+    }
+
+    if (field.kind === 'multiselect') {
+      const select = document.createElement('select');
+      select.className = 'jt-field-input';
+      select.dataset.qaField = field.id;
+      select.multiple = true;
+      select.size = Math.min(4, Math.max(2, (field.allowedValues || []).length));
+      select.required = Boolean(field.required);
+      const selected = new Set((Array.isArray(current) ? current : (current ? [current] : [])).map(String));
+      (field.allowedValues || []).forEach((option) => {
+        const node = document.createElement('option');
+        node.value = option.id || option.value || option.name;
+        node.textContent = option.name || option.value || option.id;
+        if (selected.has(node.value) || selected.has(option.id) || selected.has(option.value)) node.selected = true;
+        select.appendChild(node);
+      });
+      select.addEventListener('change', () => {
+        w.ticket.values[field.id] = Array.from(select.selectedOptions).map((option) => option.value);
+        markWizardDirty(entry);
+      });
+      wrap.appendChild(select);
+      return wrap;
+    }
+
+    if (field.kind === 'labels') {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'jt-field-input';
+      input.dataset.qaField = field.id;
+      input.placeholder = 'comma, separated';
+      input.value = Array.isArray(current) ? current.join(', ') : (typeof current === 'string' ? current : '');
+      input.addEventListener('input', () => {
+        w.ticket.values[field.id] = input.value;
+        markWizardDirty(entry);
+      });
+      wrap.appendChild(input);
+      return wrap;
+    }
+
+    if (field.kind === 'date') {
+      const input = document.createElement('input');
+      input.type = 'date';
+      input.className = 'jt-field-input';
+      input.dataset.qaField = field.id;
+      input.value = typeof current === 'string' ? current : '';
+      input.addEventListener('input', () => {
+        w.ticket.values[field.id] = input.value;
+        markWizardDirty(entry);
+      });
+      wrap.appendChild(input);
+      return wrap;
+    }
+
+    const input = document.createElement('input');
+    input.type = field.kind === 'number' ? 'number' : 'text';
+    input.className = 'jt-field-input';
+    input.dataset.qaField = field.id;
+    if (field.required) input.required = true;
+    input.value = current == null ? '' : String(current);
+    input.addEventListener('input', () => {
+      w.ticket.values[field.id] = input.value;
+      markWizardDirty(entry);
+    });
+    wrap.appendChild(input);
+    return wrap;
+  }
+
+  function buildTicketField(entry, field) {
+    return createFieldWidget(entry, field);
+  }
+
+  function renderReviewMeta(entry) {
+    const w = entry.wizard;
+    const refs = w.wizardRefs;
+    if (!refs) return;
+    if (refs.descEdited) {
+      refs.descEdited.hidden = !w.descriptionEdited;
+    }
+    if (refs.descStale) {
+      refs.descStale.hidden = !w.descriptionStale;
+      refs.descStale.textContent = w.descriptionStale
+        ? 'Findings changed after you edited this description. Regenerate from findings?'
+        : '';
+    }
+    if (refs.regenButton) {
+      refs.regenButton.hidden = !w.descriptionEdited;
+    }
+    if (refs.submitError) {
+      const reason = w.submitError || '';
+      refs.submitError.hidden = !reason;
+      refs.submitError.textContent = reason;
+    }
+    if (refs.submitBlock) {
+      const reason = submitBlockReason(entry);
+      refs.submitBlock.hidden = !reason || Boolean(w.submitError);
+      refs.submitBlock.textContent = reason ? `Send is blocked: ${reason}` : '';
+    }
+    if (refs.submitButton) {
+      const reason = submitBlockReason(entry);
+      refs.submitButton.disabled = Boolean(w.submitting || reason);
+      refs.submitButton.textContent = w.submitting
+        ? (w.submitted ? 'Updating\u2026' : 'Sending\u2026')
+        : (w.submitted ? 'Update ticket' : 'Send to Jira');
+      refs.submitButton.title = reason || '';
+    }
+    if (refs.savedError) {
+      refs.savedError.hidden = !w.savedError;
+      refs.savedError.textContent = w.savedError ? `Draft not saved: ${w.savedError}` : '';
+    }
+    if (refs.submittedLine) {
+      refs.submittedLine.hidden = !(w.submitted && entry.ticketKey);
+      if (w.submitted && entry.ticketKey) {
+        refs.submittedLine.textContent = '';
+        const strong = document.createElement('strong');
+        strong.textContent = `${w.submittedLabel || 'Submitted'} \u00b7 `;
+        refs.submittedLine.appendChild(strong);
+        const link = document.createElement('a');
+        link.href = ticketHref(entry.ticketKey);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = entry.ticketKey;
+        refs.submittedLine.appendChild(link);
+      }
+    }
+  }
+
+  function refreshReviewMeta(entry) {
+    renderReviewMeta(entry);
+    renderWizardChrome(entry);
+  }
+
+  function buildDescriptionSection(entry) {
+    const w = entry.wizard;
+    const wrap = document.createElement('div');
+    wrap.className = 'jt-wizard-description';
+    const label = document.createElement('div');
+    label.className = 'jt-field-label';
+    label.textContent = 'Description';
+    const edited = document.createElement('span');
+    edited.className = 'jt-wizard-edited';
+    edited.dataset.qaDescEdited = 'true';
+    edited.textContent = 'Edited by you';
+    edited.hidden = !w.descriptionEdited;
+    label.appendChild(edited);
+    wrap.appendChild(label);
+
+    const stale = document.createElement('div');
+    stale.className = 'jt-wizard-note jt-wizard-warning';
+    stale.dataset.qaDescStale = 'true';
+    stale.hidden = !w.descriptionStale;
+    const staleText = document.createElement('span');
+    staleText.textContent = w.descriptionStale
+      ? 'Findings changed after you edited this description. Regenerate from findings?'
+      : '';
+    stale.appendChild(staleText);
+    wrap.appendChild(stale);
+
+    const regen = qaButton({
+      label: 'Regenerate from findings',
+      variant: 'ghost',
+      dataset: { qaRegenerate: entry.tool.id },
+      onClick: () => regenerateDescription(entry),
+    });
+    regen.hidden = !w.descriptionEdited;
+    wrap.appendChild(regen);
+
+    const textarea = document.createElement('textarea');
+    textarea.className = 'jt-field-input jt-wizard-textarea';
+    textarea.dataset.qaWizardDescription = entry.tool.id;
+    textarea.rows = 10;
+    textarea.value = w.descriptionText || '';
+    textarea.addEventListener('input', () => {
+      w.descriptionText = textarea.value;
+      const generated = wizardGeneratedDescription(entry);
+      if (textarea.value !== generated) {
+        w.descriptionEdited = true;
+        w.descriptionStale = false;
+        w.lastGeneratedText = generated;
+      } else {
+        w.descriptionEdited = false;
+        w.descriptionStale = false;
+      }
+      markWizardDirty(entry);
+      renderReviewMeta(entry);
+      renderWizardChrome(entry);
+    });
+    wrap.appendChild(textarea);
+    w.wizardRefs.descInput = textarea;
+    w.wizardRefs.descEdited = edited;
+    w.wizardRefs.descStale = stale;
+    w.wizardRefs.regenButton = regen;
+    return wrap;
+  }
+
+  function formatAttachmentName(fileName) {
+    return String(fileName || 'attachment').slice(0, 120);
+  }
+
+  function renderAttachments(entry) {
+    const w = entry.wizard;
+    const refs = w.wizardRefs;
+    if (!refs || !refs.attachmentsList) return;
+    const list = refs.attachmentsList;
+    list.textContent = '';
+    (w.attachments || []).forEach((att) => {
+      const item = document.createElement('div');
+      item.className = 'jt-attachment-item';
+      item.dataset.qaAttachment = att.id;
+      const name = document.createElement('span');
+      name.className = 'jt-attachment-name';
+      name.textContent = att.name || 'Attachment';
+      item.appendChild(name);
+      const status = document.createElement('span');
+      status.className = 'jt-attachment-status';
+      status.dataset.qaAttachmentStatus = att.status || 'ready';
+      if (att.status === 'capturing') status.textContent = 'Capturing\u2026';
+      else if (att.status === 'reading') status.textContent = 'Reading\u2026';
+      else if (att.status === 'uploading') status.textContent = 'Uploading\u2026';
+      else if (att.status === 'attached') status.textContent = 'Attached';
+      else if (att.status === 'failed') {
+        status.textContent = `Failed${att.error ? ` \u2014 ${att.error}` : ''}`;
+        status.setAttribute('role', 'alert');
+        status.classList.add('jt-attachment-failed');
+      } else if (att.status === 'pending') status.textContent = 'Ready';
+      else status.textContent = 'Ready';
+      item.appendChild(status);
+      if (att.status === 'failed' && entry.ticketKey) {
+        const retry = qaButton({
+          label: 'Retry',
+          variant: 'ghost',
+          dataset: { qaAttachmentRetry: att.id },
+          onClick: () => {
+            if (att.kind === 'screenshot' && !att.dataUrl) {
+              retryScreenshotCapture(entry, att);
+            } else {
+              uploadAttachmentItem(entry, att, entry.ticketKey);
+            }
+          },
+        });
+        item.appendChild(retry);
+      }
+      if (att.status !== 'uploading' && att.status !== 'attached' && att.status !== 'capturing') {
+        const remove = qaButton({
+          label: 'Remove',
+          variant: 'ghost',
+          dataset: { qaAttachmentRemove: att.id },
+          onClick: () => {
+            w.attachments = w.attachments.filter((item) => item.id !== att.id);
+            renderAttachments(entry);
+          },
+        });
+        item.appendChild(remove);
+      }
+      list.appendChild(item);
+    });
+    if (w.screenshotFailed && !w.attachments.some((att) => att.kind === 'screenshot')) {
+      const note = document.createElement('div');
+      note.className = 'jt-wizard-note jt-wizard-warning';
+      note.dataset.qaScreenshotFailed = 'true';
+      note.textContent = 'Page screenshot could not be captured. You can still submit and attach files.';
+      list.appendChild(note);
+    }
+    if (refs.attachmentsCount) {
+      refs.attachmentsCount.textContent = `${w.attachments.length} of ${MAX_ATTACHMENTS_PER_TICKET} files`;
+    }
+  }
+
+  function nextAttachmentId(prefix) {
+    return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function startScreenshotCapture(entry) {
+    const w = entry.wizard;
+    if (typeof capturePageScreenshot !== 'function') return;
+    const item = {
+      id: 'screenshot',
+      kind: 'screenshot',
+      name: 'Page screenshot',
+      filename: 'jiratack-page.png',
+      mimeType: 'image/png',
+      dataUrl: null,
+      status: 'capturing',
+    };
+    w.attachments = w.attachments.filter((att) => att.kind !== 'screenshot');
+    w.attachments.unshift(item);
+    w.screenshotFailed = false;
+    renderAttachments(entry);
+    Promise.resolve()
+      .then(() => capturePageScreenshot())
+      .then((dataUrl) => {
+        if (!dataUrl) {
+          item.status = 'failed';
+          item.error = 'Could not capture this page.';
+          w.screenshotFailed = true;
+        } else {
+          item.dataUrl = dataUrl;
+          const mime = /^data:([^;]+)/.exec(dataUrl);
+          item.mimeType = mime ? mime[1] : 'image/png';
+          const ext = item.mimeType === 'image/jpeg' ? 'jpg' : (item.mimeType === 'image/webp' ? 'webp' : 'png');
+          item.filename = `jiratack-page.${ext}`;
+          item.status = 'ready';
+          item.error = '';
+        }
+        renderAttachments(entry);
+        renderReviewMeta(entry);
+        attemptSummaryFocus(entry);
+      })
+      .catch(() => {
+        item.status = 'failed';
+        item.error = 'Could not capture this page.';
+        w.screenshotFailed = true;
+        renderAttachments(entry);
+        attemptSummaryFocus(entry);
+      });
+  }
+
+  function retryScreenshotCapture(entry, att) {
+    att.status = 'capturing';
+    att.error = '';
+    renderAttachments(entry);
+    Promise.resolve()
+      .then(() => (typeof capturePageScreenshot === 'function' ? capturePageScreenshot() : null))
+      .then((dataUrl) => {
+        if (!dataUrl) {
+          att.status = 'failed';
+          att.error = 'Could not capture this page.';
+          entry.wizard.screenshotFailed = true;
+        } else {
+          att.dataUrl = dataUrl;
+          const mime = /^data:([^;]+)/.exec(dataUrl);
+          att.mimeType = mime ? mime[1] : 'image/png';
+          att.filename = `jiratack-page.${att.mimeType === 'image/jpeg' ? 'jpg' : 'png'}`;
+          att.status = 'ready';
+          att.error = '';
+          entry.wizard.screenshotFailed = false;
+        }
+        renderAttachments(entry);
+      })
+      .catch(() => {
+        att.status = 'failed';
+        att.error = 'Could not capture this page.';
+        renderAttachments(entry);
+      });
+  }
+
+  function readFileDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error || new Error('Could not read the file.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function addAttachmentFiles(entry, files) {
+    const w = entry.wizard;
+    const incoming = Array.from(files || []);
+    let remaining = MAX_ATTACHMENTS_PER_TICKET - w.attachments.length;
+    for (const file of incoming) {
+      if (remaining <= 0) break;
+      remaining -= 1;
+      const item = {
+        id: nextAttachmentId('file'),
+        kind: 'file',
+        name: formatAttachmentName(file.name),
+        filename: formatAttachmentName(file.name),
+        mimeType: file.type || 'application/octet-stream',
+        dataUrl: null,
+        status: 'reading',
+      };
+      w.attachments.push(item);
+      renderAttachments(entry);
+      try {
+        item.dataUrl = await readFileDataUrl(file);
+        item.status = 'ready';
+      } catch (e) {
+        item.status = 'failed';
+        item.error = (e && e.message) || 'Could not read the file.';
+      }
+      renderAttachments(entry);
+    }
+  }
+
+  function uploadAttachmentItem(entry, att, ticketKey) {
+    if (!att || !ticketKey) return;
+    if (typeof attachFile !== 'function') {
+      att.status = 'failed';
+      att.error = 'Attachments are not available in this mode.';
+      renderAttachments(entry);
+      return;
+    }
+    if (!att.dataUrl) {
+      att.status = 'failed';
+      att.error = 'The file has no data to upload.';
+      renderAttachments(entry);
+      return;
+    }
+    att.status = 'uploading';
+    att.error = '';
+    renderAttachments(entry);
+    Promise.resolve()
+      .then(() => attachFile({
+        ticketKey,
+        dataUrl: att.dataUrl,
+        filename: att.filename || att.name,
+        mimeType: att.mimeType || 'application/octet-stream',
+      }))
+      .then(() => {
+        att.status = 'attached';
+        att.error = '';
+      })
+      .catch((e) => {
+        att.status = 'failed';
+        att.error = (e && e.message) || 'Upload failed.';
+      })
+      .finally(() => {
+        renderAttachments(entry);
+        renderReviewMeta(entry);
+        renderWizardChrome(entry);
+      });
+  }
+
+  function startAttachmentUploads(entry, ticketKey) {
+    const w = entry.wizard;
+    (w.attachments || []).forEach((att) => {
+      if (!att.dataUrl || att.status === 'attached' || att.status === 'uploading') return;
+      uploadAttachmentItem(entry, att, ticketKey);
+    });
+  }
+
+  function buildAttachmentsSection(entry) {
+    const w = entry.wizard;
+    const wrap = document.createElement('div');
+    wrap.className = 'jt-wizard-attachments';
+    const head = document.createElement('div');
+    head.className = 'jt-field-label';
+    head.textContent = 'Attachments';
+    const count = document.createElement('span');
+    count.className = 'jt-wizard-note';
+    count.dataset.qaAttachmentCount = 'true';
+    count.textContent = `${w.attachments.length} of ${MAX_ATTACHMENTS_PER_TICKET} files`;
+    head.appendChild(document.createTextNode(' \u00b7 '));
+    head.appendChild(count);
+    wrap.appendChild(head);
+
+    const note = document.createElement('div');
+    note.className = 'jt-wizard-note';
+    note.textContent = 'Uploaded after the ticket exists. A failed upload never blocks the ticket \u2014 retry it here.';
+    wrap.appendChild(note);
+
+    const list = document.createElement('div');
+    list.className = 'jt-attachment-list';
+    list.dataset.qaAttachmentList = true;
+    wrap.appendChild(list);
+
+    const attachRow = document.createElement('div');
+    attachRow.className = 'jt-wizard-actions';
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.dataset.qaAttachmentInput = entry.tool.id;
+    input.hidden = true;
+    input.addEventListener('change', () => {
+      const files = Array.from(input.files || []);
+      input.value = '';
+      void addAttachmentFiles(entry, files);
+    });
+    const attach = qaButton({
+      label: 'Attach files',
+      dataset: { qaAttachFiles: entry.tool.id },
+      onClick: () => {
+        if (w.attachments.length >= MAX_ATTACHMENTS_PER_TICKET) return;
+        input.click();
+      },
+    });
+    attach.disabled = w.attachments.length >= MAX_ATTACHMENTS_PER_TICKET;
+    attachRow.appendChild(attach);
+    attachRow.appendChild(input);
+    wrap.appendChild(attachRow);
+
+    w.wizardRefs.attachmentsList = list;
+    w.wizardRefs.attachmentsCount = count;
+    w.wizardRefs.attachButton = attach;
+    w.wizardRefs.attachmentInput = input;
+    renderAttachments(entry);
+    return wrap;
+  }
+
+  function renderTicketBody(entry) {
+    const w = entry.wizard;
+    const refs = w.wizardRefs;
+    if (!refs || !refs.ticketBody) return;
+    const body = refs.ticketBody;
+    body.textContent = '';
+    w.wizardRefs.descInput = null;
+    w.wizardRefs.descEdited = null;
+    w.wizardRefs.descStale = null;
+    w.wizardRefs.regenButton = null;
+    w.wizardRefs.attachmentsList = null;
+    w.wizardRefs.attachmentsCount = null;
+    w.wizardRefs.submitButton = null;
+    w.wizardRefs.submitBlock = null;
+    w.wizardRefs.submitError = null;
+    w.wizardRefs.savedError = null;
+    w.wizardRefs.submittedLine = null;
+
+    if (!w.initialized) {
+      w.initialized = true;
+      window.setTimeout(() => {
+        if (!entry.wizard.meta && !entry.wizard.metaLoading && !entry.wizard.metaError) {
+          ensureWizardDefaults(entry);
+        }
+      }, 0);
+    }
+    const review = w.ticketMode === 'review';
+    const t = w.ticket;
+
+    const form = document.createElement('div');
+    form.className = 'jt-wizard-form';
+    form.dataset.qaTicketForm = entry.tool.id;
+
+    if (review && w.submitted) {
+      const submittedLine = document.createElement('div');
+      submittedLine.className = 'jt-wizard-submitted';
+      submittedLine.dataset.qaSubmittedLine = true;
+      form.appendChild(submittedLine);
+      w.wizardRefs.submittedLine = submittedLine;
+    }
+
+    const row1 = document.createElement('div');
+    row1.className = 'jt-field-row';
+
+    const projectField = document.createElement('label');
+    projectField.className = 'jt-field';
+    const projectLabel = document.createElement('span');
+    projectLabel.className = 'jt-field-label';
+    projectLabel.textContent = 'Project';
+    const mark = document.createElement('span');
+    mark.className = 'jt-wizard-required';
+    mark.textContent = ' *';
+    projectLabel.appendChild(mark);
+    projectField.appendChild(projectLabel);
+    if (review) {
+      const readonly = document.createElement('input');
+      readonly.type = 'text';
+      readonly.className = 'jt-field-input';
+      readonly.value = t.projectKey || '';
+      readonly.disabled = true;
+      readonly.title = 'Go back to Ticket setup to change project or type';
+      projectField.appendChild(readonly);
+    } else if (projects.length > 0) {
+      const select = document.createElement('select');
+      select.className = 'jt-field-input';
+      select.dataset.qaWizardProject = entry.tool.id;
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = 'Choose a project';
+      select.appendChild(placeholder);
+      const keys = projects.slice();
+      if (t.projectKey && !keys.includes(t.projectKey)) keys.unshift(t.projectKey);
+      keys.forEach((key) => {
+        const option = document.createElement('option');
+        option.value = key;
+        option.textContent = key;
+        if (key === t.projectKey) option.selected = true;
+        select.appendChild(option);
+      });
+      select.addEventListener('change', () => selectProjectByUser(entry, select.value));
+      projectField.appendChild(select);
+    } else {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'jt-field-input';
+      input.dataset.qaWizardProject = entry.tool.id;
+      input.placeholder = 'PROJECT';
+      input.value = t.projectKey || '';
+      input.addEventListener('change', () => selectProjectByUser(entry, input.value));
+      projectField.appendChild(input);
+    }
+    row1.appendChild(projectField);
+
+    const typeField = document.createElement('label');
+    typeField.className = 'jt-field';
+    const typeLabel = document.createElement('span');
+    typeLabel.className = 'jt-field-label';
+    typeLabel.textContent = 'Ticket type';
+    const typeMark = document.createElement('span');
+    typeMark.className = 'jt-wizard-required';
+    typeMark.textContent = ' *';
+    typeLabel.appendChild(typeMark);
+    typeField.appendChild(typeLabel);
+    const typeSelect = document.createElement('select');
+    typeSelect.className = 'jt-field-input';
+    typeSelect.dataset.qaWizardType = entry.tool.id;
+    typeSelect.disabled = review || w.metaLoading || !w.meta;
+    if (!w.meta || w.metaLoading) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = w.metaLoading ? 'Loading\u2026' : 'Choose a project first';
+      typeSelect.appendChild(option);
+    } else {
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = 'Choose a ticket type';
+      typeSelect.appendChild(placeholder);
+      w.meta.issueTypes.forEach((type) => {
+        const option = document.createElement('option');
+        option.value = type.id;
+        option.textContent = type.name + (type.subtask ? ' (sub-task)' : '');
+        if (type.id === t.issueTypeId) option.selected = true;
+        typeSelect.appendChild(option);
+      });
+    }
+    typeSelect.addEventListener('change', () => selectIssueTypeByUser(entry, typeSelect.value));
+    typeField.appendChild(typeSelect);
+    row1.appendChild(typeField);
+    form.appendChild(row1);
+
+    if (w.metaError) {
+      const error = document.createElement('div');
+      error.className = 'jt-wizard-error';
+      error.textContent = w.metaError;
+      form.appendChild(error);
+    }
+    if (w.schemaError) {
+      const error = document.createElement('div');
+      error.className = 'jt-wizard-error';
+      error.textContent = w.schemaError;
+      form.appendChild(error);
+    }
+
+    const selectedType = w.meta && w.meta.issueTypes.find((type) => type.id === t.issueTypeId);
+    const isEpicTicket = Boolean(selectedType && selectedType.isEpic);
+    if (!isEpicTicket) {
+      const parentWrap = document.createElement('div');
+      parentWrap.className = 'jt-field';
+      const parentLabel = document.createElement('span');
+      parentLabel.className = 'jt-field-label';
+      parentLabel.textContent = 'Parent epic';
+      parentWrap.appendChild(parentLabel);
+      const epicType = w.meta && w.meta.epicType;
+      if (review) {
+        const summary = document.createElement('div');
+        summary.className = 'jt-wizard-note';
+        summary.textContent = t.parent.mode === 'existing' && t.parent.epicKey
+          ? `Epic ${t.parent.epicKey}`
+          : (t.parent.mode === 'create' ? 'Create a new epic' : 'None \u2014 standalone ticket');
+        parentWrap.appendChild(summary);
+      } else if (!w.meta || !epicType) {
+        const note = document.createElement('div');
+        note.className = 'jt-wizard-note';
+        note.textContent = w.metaLoading ? 'Loading\u2026' : 'This project has no epic type \u2014 tickets are standalone.';
+        parentWrap.appendChild(note);
+      } else {
+        const parentSelect = document.createElement('select');
+        parentSelect.className = 'jt-field-input';
+        parentSelect.dataset.qaWizardParentMode = entry.tool.id;
+        const options = [
+          ['none', 'None'],
+          ['existing', 'Existing epic'],
+          ['create', 'Create new epic'],
+        ];
+        options.forEach(([value, text]) => {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = text;
+          if (value === 'create' && !epicType.safe) {
+            option.disabled = true;
+            option.textContent = 'Create new epic (create it in Jira first)';
+          }
+          if (value === t.parent.mode) option.selected = true;
+          parentSelect.appendChild(option);
+        });
+        parentSelect.addEventListener('change', () => {
+          t.parent.mode = parentSelect.value;
+          if (t.parent.mode !== 'existing') t.parent.epicKey = '';
+          if (t.parent.mode !== 'create') t.parent.newEpicSummary = '';
+          if (t.parent.mode === 'existing') refreshEpicList(entry);
+          markWizardDirty(entry);
+          renderTicketBody(entry);
+        });
+        parentWrap.appendChild(parentSelect);
+        if (t.parent.mode === 'existing') {
+          if (w.epicLoading) {
+            const loading = document.createElement('div');
+            loading.className = 'jt-wizard-note';
+            loading.textContent = 'Loading epics\u2026';
+            parentWrap.appendChild(loading);
+          } else if (w.epicError) {
+            const error = document.createElement('div');
+            error.className = 'jt-wizard-error';
+            error.textContent = w.epicError;
+            parentWrap.appendChild(error);
+          }
+          const epicSelect = document.createElement('select');
+          epicSelect.className = 'jt-field-input';
+          epicSelect.dataset.qaWizardEpic = entry.tool.id;
+          const placeholder = document.createElement('option');
+          placeholder.value = '';
+          placeholder.textContent = !w.epicList || w.epicList.length === 0
+            ? `No open epics in ${t.projectKey}`
+            : 'Choose an epic';
+          epicSelect.appendChild(placeholder);
+          (w.epicList || []).forEach((epic) => {
+            const option = document.createElement('option');
+            option.value = epic.key;
+            option.textContent = `${epic.key} \u00b7 ${epic.summary || 'Epic'}`;
+            if (epic.key === t.parent.epicKey) option.selected = true;
+            epicSelect.appendChild(option);
+          });
+          epicSelect.addEventListener('change', () => {
+            t.parent.epicKey = epicSelect.value || '';
+            markWizardDirty(entry);
+            renderWizardChrome(entry);
+          });
+          parentWrap.appendChild(epicSelect);
+          const epicInput = document.createElement('input');
+          epicInput.type = 'text';
+          epicInput.className = 'jt-field-input';
+          epicInput.dataset.qaWizardEpicKey = entry.tool.id;
+          epicInput.placeholder = 'Or paste an epic key (e.g. TEST-1)';
+          epicInput.value = t.parent.epicKey || '';
+          epicInput.addEventListener('input', () => {
+            const value = epicInput.value.trim().toUpperCase();
+            if (epicInput.value !== value) epicInput.value = value;
+            t.parent.epicKey = value;
+            markWizardDirty(entry);
+            renderWizardChrome(entry);
+          });
+          parentWrap.appendChild(epicInput);
+        }
+        if (t.parent.mode === 'create') {
+          const epicSummary = document.createElement('input');
+          epicSummary.type = 'text';
+          epicSummary.className = 'jt-field-input';
+          epicSummary.dataset.qaWizardEpicSummary = entry.tool.id;
+          epicSummary.placeholder = 'New epic summary (optional)';
+          epicSummary.value = t.parent.newEpicSummary || '';
+          epicSummary.addEventListener('input', () => {
+            t.parent.newEpicSummary = epicSummary.value;
+            markWizardDirty(entry);
+          });
+          parentWrap.appendChild(epicSummary);
+        }
+        if (!epicType.safe) {
+          const note = document.createElement('div');
+          note.className = 'jt-wizard-note';
+          const names = Array.isArray(epicType.blockedFields) ? epicType.blockedFields : [];
+          note.textContent = names.length > 0
+            ? `This project's epic type requires ${names.join(', ')} \u2014 create the epic in Jira first, then choose it here.`
+            : 'Create the epic in Jira first, then choose it here.';
+          parentWrap.appendChild(note);
+        }
+      }
+      form.appendChild(parentWrap);
+    }
+
+    const summaryField = document.createElement('label');
+    summaryField.className = 'jt-field';
+    const summaryLabel = document.createElement('span');
+    summaryLabel.className = 'jt-field-label';
+    summaryLabel.textContent = 'Summary';
+    const summaryMark = document.createElement('span');
+    summaryMark.className = 'jt-wizard-required';
+    summaryMark.textContent = ' *';
+    summaryLabel.appendChild(summaryMark);
+    summaryField.appendChild(summaryLabel);
+    const summaryInput = document.createElement('input');
+    summaryInput.type = 'text';
+    summaryInput.className = 'jt-field-input';
+    summaryInput.dataset.qaWizardSummary = entry.tool.id;
+    summaryInput.value = t.summary || '';
+    summaryInput.addEventListener('input', () => {
+      t.summary = summaryInput.value;
+      markWizardDirty(entry);
+    });
+    summaryField.appendChild(summaryInput);
+    form.appendChild(summaryField);
+    w.wizardRefs.summaryInput = summaryInput;
+
+    const fieldsWrap = document.createElement('div');
+    fieldsWrap.className = 'jt-wizard-fields';
+    if (w.schemaLoading) {
+      const loading = document.createElement('div');
+      loading.className = 'jt-wizard-note';
+      loading.textContent = 'Loading required fields\u2026';
+      fieldsWrap.appendChild(loading);
+    } else if (w.schema) {
+      let hasAssignee = false;
+      w.schema.fields.forEach((field) => {
+        if (!field || !field.id) return;
+        if (field.id === 'summary' || field.id === 'description' || field.id === 'project'
+          || field.id === 'issuetype' || field.id === 'parent' || field.id === 'reporter'
+          || field.kind === 'auto' || field.kind === 'description') return;
+        if (field.id === 'assignee') hasAssignee = true;
+        const widget = buildTicketField(entry, field);
+        if (widget) fieldsWrap.appendChild(widget);
+      });
+      if (!hasAssignee) {
+        const widget = createUserPicker(entry, {
+          id: 'assignee',
+          name: 'Assignee',
+          required: false,
+          kind: 'user',
+        });
+        fieldsWrap.insertBefore(widget, fieldsWrap.firstChild);
+      }
+    } else if (w.ticket.issueTypeId && !w.schemaError) {
+      const note = document.createElement('div');
+      note.className = 'jt-wizard-note';
+      note.textContent = 'Ticket fields follow the project ticket type.';
+      fieldsWrap.appendChild(note);
+    }
+    form.appendChild(fieldsWrap);
+
+    if (review) {
+      form.appendChild(buildDescriptionSection(entry));
+      form.appendChild(buildAttachmentsSection(entry));
+      const submittedLineCheck = form.querySelector('[data-qa-submitted-line]');
+      if (submittedLineCheck) w.wizardRefs.submittedLine = submittedLineCheck;
+      else if (w.wizardRefs.submittedLine && !form.contains(w.wizardRefs.submittedLine)) {
+        w.wizardRefs.submittedLine = null;
+      }
+    }
+
+    const errorBox = document.createElement('div');
+    errorBox.className = 'jt-wizard-error';
+    errorBox.dataset.qaTicketError = entry.tool.id;
+    errorBox.hidden = true;
+    errorBox.setAttribute('role', 'alert');
+    form.appendChild(errorBox);
+    w.wizardRefs.setupErrorBox = errorBox;
+
+    if (review) {
+      const submitError = document.createElement('div');
+      submitError.className = 'jt-wizard-error';
+      submitError.dataset.qaSubmitError = entry.tool.id;
+      submitError.hidden = true;
+      form.appendChild(submitError);
+      w.wizardRefs.submitError = submitError;
+
+      const submitBlock = document.createElement('div');
+      submitBlock.className = 'jt-wizard-note jt-wizard-warning';
+      submitBlock.dataset.qaSubmitBlocked = entry.tool.id;
+      submitBlock.hidden = true;
+      form.appendChild(submitBlock);
+      w.wizardRefs.submitBlock = submitBlock;
+
+      const savedError = document.createElement('div');
+      savedError.className = 'jt-wizard-error';
+      savedError.hidden = true;
+      form.appendChild(savedError);
+      w.wizardRefs.savedError = savedError;
+
+      const actions = document.createElement('div');
+      actions.className = 'jt-wizard-actions';
+      const submitButton = qaButton({
+        label: w.submitted ? 'Update ticket' : 'Send to Jira',
+        variant: 'primary',
+        dataset: { qaSubmitTicket: entry.tool.id },
+        onClick: () => submitWizardTicket(entry),
+      });
+      submitButton.style.fontWeight = '600';
+      actions.appendChild(submitButton);
+      form.appendChild(actions);
+      w.wizardRefs.submitButton = submitButton;
+    } else {
+      const actions = document.createElement('div');
+      actions.className = 'jt-wizard-actions';
+      const setupError = document.createElement('div');
+      setupError.className = 'jt-wizard-error';
+      setupError.hidden = true;
+      actions.appendChild(setupError);
+      const cont = qaButton({
+        label: 'Continue to scan',
+        variant: 'primary',
+        dataset: { qaTicketContinue: entry.tool.id },
+        onClick: () => continueToScan(entry),
+      });
+      cont.style.fontWeight = '600';
+      actions.appendChild(cont);
+      form.appendChild(actions);
+      w.wizardRefs.setupErrorBox = setupError;
+      if (w.setupError) {
+        setupError.hidden = false;
+        setupError.textContent = w.setupError;
+      }
+    }
+
+    body.appendChild(form);
+    if (review) {
+      renderReviewMeta(entry);
+      if (w.focusSummaryPending && !attemptSummaryFocus(entry)) scheduleSummaryFocusRetry(entry);
+    }
+  }
+
+  function continueToScan(entry) {
+    const w = entry.wizard;
+    const check = ticketValidation(entry, { includeUnsupported: false });
+    if (w.metaLoading || w.schemaLoading) {
+      w.setupError = 'Loading ticket fields\u2026';
+      renderTicketBody(entry);
+      return;
+    }
+    if (check.errors.length > 0) {
+      w.setupError = check.errors[0];
+      const refs = w.wizardRefs;
+      if (refs && refs.setupErrorBox) {
+        refs.setupErrorBox.hidden = false;
+        refs.setupErrorBox.textContent = w.setupError;
+      }
+      return;
+    }
+    w.setupError = '';
+    markWizardDirty(entry);
+    w.ticketMode = 'review';
+    openWizardSection(entry, 'scan');
+    if (w.wizardRefs && w.wizardRefs.scanHead) {
+      try { w.wizardRefs.scanHead.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+    }
+  }
+
+  async function submitWizardTicket(entry) {
+    const w = entry.wizard;
+    if (w.submitting) return;
+    const check = ticketValidation(entry, { includeUnsupported: true });
+    const reason = check.blockReason || (check.errors.length > 0 ? check.errors[0] : '');
+    if (reason) {
+      w.submitError = reason;
+      refreshReviewMeta(entry);
+      return;
+    }
+    if (typeof submitTicket !== 'function') {
+      w.submitError = 'Submitting is not available in this mode.';
+      refreshReviewMeta(entry);
+      return;
+    }
+    if (!w.descriptionText) syncGeneratedDescription(entry);
+    w.submitting = true;
+    w.submitError = '';
+    refreshReviewMeta(entry);
+    const payload = {
+      tool: entry.tool.id,
+      toolName: entry.tool.name,
+      ticketKey: entry.ticketKey || undefined,
+      ticket: {
+        projectKey: w.ticket.projectKey,
+        issueTypeId: w.ticket.issueTypeId,
+        issueTypeName: w.ticket.issueTypeName,
+        summary: w.ticket.summary,
+        parent: { ...w.ticket.parent },
+        values: { ...w.ticket.values },
+      },
+      staged: stagedEntriesOf(entry).map((item) => ({ label: item.label || '', finding: item.finding })),
+      skippedWords: w.skippedWords.slice(),
+      description: { text: w.descriptionText, edited: w.descriptionEdited },
+      cycleAt: w.cycleAt || w.scanAt || new Date().toISOString(),
+      scanAt: w.scanAt,
+    };
+    try {
+      const result = await submitTicket(payload);
+      const data = result || {};
+      entry.ticketKey = data.key || entry.ticketKey;
+      if (data.ticket) w.ticket = normalizeTicketFromServer(data.ticket, entry.tool);
+      w.submitted = Boolean(entry.ticketKey);
+      w.submittedRecords = Array.isArray(data.tickets) && data.tickets.length > 0
+        ? data.tickets
+        : (entry.ticketKey ? [{ key: entry.ticketKey, label: '' }] : []);
+      w.submittedFindingKeys = new Set(entry.onTicket);
+      w.submittedBaseline = baselineString(entry);
+      w.submittedLabel = data.updated && !data.created ? 'Updated' : 'Submitted';
+      w.descriptionEdited = w.descriptionEdited;
+      w.justSubmitted = true;
+      w.dirty = false;
+      w.submitting = false;
+      if (w.saveTimer) {
+        window.clearTimeout(w.saveTimer);
+        w.saveTimer = null;
+      }
+      w.saveSeq += 1;
+      if (entry.tool.id === 'copy-diff' && entry.input
+        && typeof entry.input.comparisons === 'function'
+        && typeof entry.input.setTicket === 'function') {
+        const tickets = Array.isArray(data.tickets) ? data.tickets : [];
+        entry.input.comparisons().forEach((comparison) => {
+          const hit = tickets.find((ticket) => (ticket.label || '') === (comparison.label || ''));
+          if (hit) entry.input.setTicket(comparison.id, hit.key);
+        });
+      }
+      w.ticketMode = 'review';
+      w.open = 'ticket';
+      renderWizardChrome(entry);
+      renderWizardLayout(entry);
+      renderTicketBody(entry);
+      renderTicketLinks();
+      updateFoot();
+      if (ticketOverlayEntry) renderTicketOverlay();
+      startAttachmentUploads(entry, entry.ticketKey);
+    } catch (e) {
+      w.submitting = false;
+      w.submitError = (e && e.message) || 'Could not submit the ticket.';
+      refreshReviewMeta(entry);
+      const refs = w.wizardRefs;
+      if (refs && refs.submitError) {
+        refs.submitError.hidden = false;
+        refs.submitError.textContent = w.submitError;
+      }
+      if (refs && refs.submitButton) {
+        refs.submitButton.disabled = false;
+        refs.submitButton.textContent = w.submitted ? 'Update ticket' : 'Send to Jira';
+      }
+    }
+  }
+
+  function mountWizard(entry) {
+    const w = entry.wizard;
+    const el = document.createElement('div');
+    el.className = 'jt-wizard';
+    el.dataset.qaWizard = entry.tool.id;
+
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'jt-wizard-back';
+    back.dataset.qaWizardBack = 'true';
+    back.textContent = '\u2190 Back';
+    back.hidden = true;
+    back.addEventListener('click', (event) => {
+      event.stopPropagation();
+      wizardBackStep(entry);
+    });
+
+    function section(kind, titleText) {
+      const sectionEl = document.createElement('section');
+      sectionEl.className = 'jt-accordion';
+      sectionEl.dataset.qaAccordion = kind;
+      const head = document.createElement('button');
+      head.type = 'button';
+      head.className = 'jt-accordion-head';
+      head.dataset.qaAccordionHead = kind;
+      head.setAttribute('aria-expanded', 'false');
+      const title = document.createElement('span');
+      title.className = 'jt-accordion-title';
+      title.textContent = titleText;
+      const summary = document.createElement('span');
+      summary.className = 'jt-accordion-summary';
+      summary.dataset.qaAccordionSummary = kind;
+      const caret = document.createElement('span');
+      caret.className = 'jt-accordion-caret';
+      caret.textContent = '\u25b8';
+      head.appendChild(title);
+      head.appendChild(summary);
+      head.appendChild(caret);
+      head.addEventListener('click', (event) => {
+        event.stopPropagation();
+        toggleWizardAccordion(entry, kind);
+      });
+      const body = document.createElement('div');
+      body.className = 'jt-accordion-body';
+      body.dataset.qaAccordionBody = kind;
+      body.hidden = true;
+      sectionEl.appendChild(head);
+      sectionEl.appendChild(body);
+      return { sectionEl, head, title, summary, body };
+    }
+
+    const ticketSec = section('ticket', '1. Ticket');
+    const scanSec = section('scan', '2. Scan');
+
+    const message = document.createElement('div');
+    message.className = 'jt-wizard-message';
+    message.dataset.qaReviewedMessage = entry.tool.id;
+    message.hidden = true;
+    const messageText = document.createElement('span');
+    messageText.dataset.qaReviewedText = entry.tool.id;
+    const messageAction = qaButton({
+      label: 'Create a review ticket',
+      variant: 'ghost',
+      dataset: { qaReviewEmpty: entry.tool.id },
+      onClick: () => openReviewSection(entry),
+    });
+    message.appendChild(messageText);
+    message.appendChild(messageAction);
+
+    const reviewBar = document.createElement('div');
+    reviewBar.className = 'jt-wizard-review-bar';
+    reviewBar.dataset.qaWizardReviewBar = entry.tool.id;
+    reviewBar.hidden = true;
+    const reviewButton = qaButton({
+      label: 'Review ticket',
+      variant: 'primary',
+      dataset: { qaReviewTicket: entry.tool.id },
+      onClick: () => openReviewSection(entry),
+    });
+    reviewButton.style.fontWeight = '600';
+    reviewBar.appendChild(reviewButton);
+
+    const scanToolbar = document.createElement('div');
+    scanToolbar.className = 'jt-wizard-scan-actions';
+    if (entry.input && entry.input.element) scanSec.body.appendChild(entry.input.element);
+    if (entry.runButton) scanToolbar.appendChild(entry.runButton);
+    if (entry.cancelButton) scanToolbar.appendChild(entry.cancelButton);
+    scanSec.body.appendChild(scanToolbar);
+    scanSec.body.appendChild(entry.headBlock);
+    scanSec.body.appendChild(entry.noteEl);
+    scanSec.body.appendChild(entry.decisionLine);
+    scanSec.body.appendChild(message);
+    scanSec.body.appendChild(entry.findingsEl);
+    scanSec.body.appendChild(reviewBar);
+
+    el.appendChild(back);
+    el.appendChild(ticketSec.sectionEl);
+    el.appendChild(scanSec.sectionEl);
+    entry.details.insertBefore(el, entry.details.firstChild);
+
+    w.wizardRefs = {
+      el,
+      back,
+      ticketHead: ticketSec.head,
+      ticketTitle: ticketSec.title,
+      ticketSummary: ticketSec.summary,
+      ticketBody: ticketSec.body,
+      scanHead: scanSec.head,
+      scanTitle: scanSec.title,
+      scanSummary: scanSec.summary,
+      scanBody: scanSec.body,
+      message,
+      messageText,
+      messageAction,
+      reviewBar,
+      reviewButton,
+    };
+    renderWizardChrome(entry);
+  }
+
+  function refreshWizardAfterStageChange(entry) {
+    const w = entry.wizard;
+    if (!w.descriptionEdited) {
+      syncGeneratedDescription(entry);
+      if (w.wizardRefs && w.wizardRefs.descInput) {
+        w.wizardRefs.descInput.value = w.descriptionText || '';
+      }
+    } else {
+      const generated = wizardGeneratedDescription(entry);
+      if (w.lastGeneratedText && generated !== w.lastGeneratedText) w.descriptionStale = true;
+    }
+    renderWizardChrome(entry);
+    if (w.wizardRefs && w.wizardRefs.el) renderWizardLayout(entry);
+    if (w.wizardRefs && w.wizardRefs.ticketBody && w.ticketMode === 'review') renderReviewMeta(entry);
+    renderAttachments(entry);
+  }
 
   function isOnTicket(entry, row) {
     return Boolean(entry && row && entry.onTicket && entry.onTicket.has(row.key));
@@ -2992,49 +5273,6 @@ export function createQaLauncher({
    * One server write: add this finding to the tool's ticket or remove it.
    * `onTicket` on the entry is always the server's set, never a local guess.
    */
-  async function applyTicketMembership(entry, row, next, { clearStet = false } = {}) {
-    if (!row || typeof onToggleFinding !== 'function') return false;
-    const comparison = comparisonOfRow(entry, row);
-    const label = comparison ? comparison.label : '';
-    try {
-      const result = await onToggleFinding({
-        tool: entry.tool.id,
-        toolName: entry.tool.name,
-        label,
-        roundId: container ? container.roundId : undefined,
-        finding: row.finding,
-        onTicket: next,
-        skippedWords: (entry.skipped || [])
-          .filter((item) => item.source === 'dictionary')
-          .map((item) => item.term)
-          .filter((term, index, all) => all.indexOf(term) === index),
-      });
-      if (result && result.key) {
-        if (comparison) {
-          if (entry.input && typeof entry.input.setTicket === 'function') {
-            entry.input.setTicket(comparison.id, result.key);
-          }
-        } else {
-          entry.ticketKey = result.key;
-        }
-      }
-      if (!entry.onTicket) entry.onTicket = new Set();
-      if (next) entry.onTicket.add(row.key);
-      else entry.onTicket.delete(row.key);
-      if (next && clearStet) {
-        entry.decisions = setDecision(entry.decisions, row.key, DECISION.OPEN, {
-          by: entry.accountId || null,
-        });
-        scheduleSave(entry);
-      }
-      noteWarning(entry, (result && result.warning) || '');
-      return true;
-    } catch (e) {
-      noteWarning(entry, `Could not update the ticket: ${(e && e.message) || 'the server refused it'}`);
-      return false;
-    }
-  }
-
   function renderAfterTicketChange(entry) {
     renderChips(entry);
     renderRows(entry);
@@ -3044,47 +5282,58 @@ export function createQaLauncher({
     renderEpicLine();
     updateFoot();
     renderTicketOverlay();
+    renderWizardChrome(entry);
+    renderWizardLayout(entry);
   }
 
-  async function toggleFindingRow(entry, row) {
-    if (!row || row.updating || typeof onToggleFinding !== 'function') return;
-    if (!container) {
-      // One extra step the first time, then one click every time after. The
-      // click is remembered so the reviewer does not have to find the row again.
-      pendingToggle = { entry, row };
-      openContainerSheet();
-      return;
-    }
+  /** D125: Add/Remove stages the finding into the draft; Jira is untouched. */
+  function toggleFindingRow(entry, row) {
+    if (!row || row.updating) return;
+    const w = entry.wizard;
+    if (!entry.onTicket) entry.onTicket = new Set();
     const next = !isOnTicket(entry, row);
-    row.updating = true;
-    renderRows(entry);
-    await applyTicketMembership(entry, row, next, { clearStet: next });
-    row.updating = false;
+    if (next) {
+      entry.onTicket.add(row.key);
+      if (row.finding) {
+        w.stagedFindings.set(row.key, {
+          finding: row.finding,
+          label: labelForRow(entry, row),
+        });
+      }
+      if (decisionFor(entry.decisions, row.key) === DECISION.STET) {
+        entry.decisions = setDecision(entry.decisions, row.key, DECISION.OPEN, {
+          by: entry.accountId || null,
+        });
+        scheduleSave(entry);
+      }
+    } else {
+      entry.onTicket.delete(row.key);
+      w.stagedFindings.delete(row.key);
+    }
+    markWizardDirty(entry);
     renderAfterTicketChange(entry);
+    refreshWizardAfterStageChange(entry);
     if (entry.reviewing) advanceQueue(entry);
   }
 
-  /** Leave as is is the opposite review state: it removes from the ticket. */
-  async function toggleStetRow(entry, row) {
+  /** Leave as is is the opposite review state: it removes from the staged set. */
+  function toggleStetRow(entry, row) {
     if (!row || row.updating) return;
+    const w = entry.wizard;
     if (kindOf(entry, row) === DECISION.STET) {
       entry.decisions = setDecision(entry.decisions, row.key, DECISION.OPEN, {
         by: entry.accountId || null,
       });
       scheduleSave(entry);
+      markWizardDirty(entry);
       renderAfterTicketChange(entry);
+      refreshWizardAfterStageChange(entry);
       if (entry.reviewing) advanceQueue(entry);
       return;
     }
     if (isOnTicket(entry, row)) {
-      row.updating = true;
-      renderRows(entry);
-      const removed = await applyTicketMembership(entry, row, false, { clearStet: false });
-      row.updating = false;
-      if (!removed) {
-        renderAfterTicketChange(entry);
-        return;
-      }
+      entry.onTicket.delete(row.key);
+      w.stagedFindings.delete(row.key);
     }
     entry.decisions = setDecision(entry.decisions, row.key, DECISION.STET, {
       by: entry.accountId || null,
@@ -3098,24 +5347,36 @@ export function createQaLauncher({
       entry.stetCounts.set(term, count);
       if (count >= 2) entry.promptTerm = term;
     }
+    markWizardDirty(entry);
     renderAfterTicketChange(entry);
+    refreshWizardAfterStageChange(entry);
     if (entry.reviewing) advanceQueue(entry);
+  }
+
+  function ticketDecisionLineText(entry) {
+    const w = entry.wizard || {};
+    const rows = entry.rows || [];
+    const count = rows.filter((row) => isOnTicket(entry, row)).length;
+    const stetCount = rows.filter((row) => kindOf(entry, row) === DECISION.STET).length;
+    const keys = ticketKeysOfEntry(entry);
+    const noun = count === 1 ? 'finding' : 'findings';
+    let line = '';
+    if (w.submitted && entry.ticketKey) {
+      if (isDirtySinceSubmit(entry)) line = `${count} ${noun} staged for update on ${entry.ticketKey}`;
+      else if (keys.length > 1) line = `${count} ${noun} across ${keys.length} tickets`;
+      else line = `${count} ${noun} on ${entry.ticketKey}`;
+    } else if (count > 0) {
+      line = `${count} ${noun} staged for this ticket`;
+    } else {
+      line = w.scanCompleted ? 'No findings staged' : 'Not staged yet';
+    }
+    if (stetCount > 0) line += ` \u00b7 ${stetCount} left as is`;
+    return line;
   }
 
   function renderDecisionLine(entry) {
     if (IMMEDIATE_TOOLS.has(entry.tool.id)) {
-      const items = entry.rows || [];
-      const count = items.filter((row) => isOnTicket(entry, row)).length;
-      const stetCount = items.filter((row) => kindOf(entry, row) === DECISION.STET).length;
-      const keys = ticketKeysOfEntry(entry);
-      const noun = count === 1 ? 'finding' : 'findings';
-      let line = '';
-      if (keys.length === 1) line = `${count} ${noun} on ${keys[0].key}`;
-      else if (keys.length > 1) line = `${count} ${noun} across ${keys.length} tickets`;
-      else if (count > 0) line = `${count} ${noun} to add`;
-      else line = 'Not on a ticket yet';
-      if (stetCount > 0) line += ` \u00b7 ${stetCount} left as is`;
-      entry.decisionText.textContent = line;
+      entry.decisionText.textContent = ticketDecisionLineText(entry);
       entry.decisionLine.style.color = 'var(--jt-text-faint)';
       // Every one of these is rebuilt on each render; without this the line
       // grows a duplicate per re-render (the Review button did, then Language).
@@ -3209,16 +5470,9 @@ export function createQaLauncher({
       return;
     }
     const rows = entry.rows || [];
-    const onCount = rows.filter((row) => isOnTicket(entry, row)).length;
-    const stetCount = rows.filter((row) => kindOf(entry, row) === DECISION.STET).length;
     const suppressedCount = rows.filter((row) => isRuleSuppressed(entry.decisions, row.rule)).length;
     const parts = [];
-    const keys = ticketKeysOfEntry(entry);
-    if (keys.length === 1) parts.push(`${onCount} ${onCount === 1 ? 'finding' : 'findings'} on ${keys[0].key}`);
-    else if (keys.length > 1) parts.push(`${onCount} ${onCount === 1 ? 'finding' : 'findings'} across ${keys.length} tickets`);
-    else if (onCount > 0) parts.push(`${onCount} on ticket`);
-    else if (rows.length > 0) parts.push('Not on a ticket yet');
-    if (stetCount > 0) parts.push(`${stetCount} left as is`);
+    if (rows.length > 0) parts.push(ticketDecisionLineText(entry));
     if (suppressedCount > 0) parts.push(`${suppressedCount} hidden by rule`);
     if (entry.saveError) parts.push('not saved');
     entry.decisionText.textContent = rows.length > 0 ? parts.join(' \u00b7 ') : '';
@@ -4243,6 +6497,11 @@ export function createQaLauncher({
       entry.rows = [];
       entry.resultAt = null;
       entry.resultUrl = null;
+      if (entry.wizard) {
+        entry.wizard.scanning = false;
+        renderWizardChrome(entry);
+        renderWizardLayout(entry);
+      }
       renderChips(entry);
       renderRows(entry);
       renderMeta(entry);
@@ -4277,6 +6536,47 @@ export function createQaLauncher({
     entry.resultAt = meta.at ? new Date(meta.at) : new Date();
     entry.resultUrl = meta.url || window.location.href;
 
+    if (entry.wizard) {
+      const w = entry.wizard;
+      w.scanning = false;
+      w.scanAt = entry.resultAt.toISOString();
+      w.cycleAt = w.scanAt;
+      w.scanCompleted = true;
+      w.skippedWords = (entry.skipped || [])
+        .filter((item) => item && item.source === 'dictionary' && item.term)
+        .map((item) => String(item.term).slice(0, 40))
+        .slice(0, 20);
+      const liveKeys = new Set(entry.rows.map((row) => row.key));
+      Array.from(entry.onTicket).forEach((key) => {
+        if (liveKeys.has(key)) return;
+        entry.onTicket.delete(key);
+        w.stagedFindings.delete(key);
+      });
+      entry.rows.forEach((row) => {
+        if (!entry.onTicket.has(row.key) || !row.finding) return;
+        w.stagedFindings.set(row.key, {
+          finding: row.finding,
+          label: labelForRow(entry, row),
+        });
+      });
+      if (!w.submitted) w.ticketMode = 'review';
+      w.dirty = true;
+      if (!w.descriptionEdited) syncGeneratedDescription(entry);
+      else {
+        const generated = wizardGeneratedDescription(entry);
+        if (w.lastGeneratedText && generated !== w.lastGeneratedText) w.descriptionStale = true;
+      }
+      scheduleWizardDraftSave(entry);
+      renderWizardChrome(entry);
+      renderWizardLayout(entry);
+      if (w.wizardRefs && w.wizardRefs.ticketBody && w.ticketMode === 'review' && w.open === 'ticket') {
+        renderTicketBody(entry);
+      }
+      if (activeToolId === entry.tool.id && w.open === 'scan' && w.wizardRefs && w.wizardRefs.scanHead) {
+        try { w.wizardRefs.scanHead.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+      }
+    }
+
     setState(entry, 'done', viewResult.summary || 'Done');
     renderMeta(entry);
     entry.noteEl.style.color = entry.noteTone === 'muted' ? 'var(--jt-text-subtle)' : 'var(--jt-warning-text)';
@@ -4301,6 +6601,13 @@ export function createQaLauncher({
     // Running always lands in the workspace (D82): progress, then findings,
     // in the space the tool needs, with the back bar for the list.
     openWorkspace(entry);
+    if (entry.wizard) {
+      entry.wizard.active = true;
+      entry.wizard.opened = true;
+      entry.wizard.open = 'scan';
+      renderWizardChrome(entry);
+      renderWizardLayout(entry);
+    }
     if (!entry.input || typeof entry.input.collect !== 'function') {
       start(entry);
       return;
@@ -4350,6 +6657,11 @@ export function createQaLauncher({
     entry.detail = '';
     if (entry.reviewButton) entry.reviewButton.hidden = true;
 
+    if (entry.wizard) {
+      entry.wizard.scanning = true;
+      renderWizardChrome(entry);
+      renderWizardLayout(entry);
+    }
     setState(entry, 'running', 'Running\u2026 0s');
     entry.phase = '';
     entry.timer = window.setInterval(() => {
@@ -4420,6 +6732,21 @@ export function createQaLauncher({
       const right = document.createElement('span');
       right.style.cssText = 'display:flex;align-items:center;gap:6px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end;margin-left:auto;';
 
+      // D125: the tool's wizard state at a glance — Draft / Reviewed /
+      // Submitted — before the finding count and ticket key.
+      const wizardBadge = qaBadge('', {});
+      wizardBadge.dataset.qaWizardBadge = tool.id;
+      wizardBadge.classList.add('jt-wizard-badge');
+      wizardBadge.hidden = true;
+      right.appendChild(wizardBadge);
+
+      // A count, not a sentence (D84): the index answers "anything here?".
+      const badge = qaBadge('', {});
+      badge.dataset.qaBadge = tool.id;
+      badge.dataset.qaKind = 'not-run';
+      badge.hidden = true;
+      right.appendChild(badge);
+
       // The ticket this tool updates, once it has one.
       const ticketLink = document.createElement('a');
       ticketLink.dataset.qaTicket = tool.id;
@@ -4429,25 +6756,31 @@ export function createQaLauncher({
       ticketLink.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-primary);text-decoration:none;font-weight:600;';
       right.appendChild(ticketLink);
 
-      // A count, not a sentence (D84): the index answers "anything here?".
-      const badge = qaBadge('', {});
-      badge.dataset.qaBadge = tool.id;
-      badge.dataset.qaKind = 'not-run';
-      badge.hidden = true;
-      right.appendChild(badge);
+      let createButton = null;
+      if (tool.implemented) {
+        createButton = qaButton({
+          label: 'Create ticket',
+          variant: 'primary',
+          dataset: { qaCreateTicket: tool.id },
+          title: 'Open the ticket form for this scan',
+        });
+        createButton.style.fontWeight = '600';
+        createButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          openWizardForEntry(entry);
+        });
+        right.appendChild(createButton);
+      }
 
       let runButton = null;
       if (tool.implemented) {
-        runButton = qaButton({ label: 'Run', dataset: { qaRun: tool.id } });
+        runButton = qaButton({ label: 'Run scan', dataset: { qaRun: tool.id } });
         runButton.style.fontWeight = '600';
-        runButton.style.color = 'var(--jt-text)';
-        right.appendChild(runButton);
       }
 
       let cancelButton = null;
       if (tool.implemented) {
         cancelButton = qaButton({ label: 'Cancel', dataset: { qaCancel: tool.id }, hidden: true });
-        right.appendChild(cancelButton);
       }
 
       line.appendChild(name);
@@ -4649,8 +6982,12 @@ export function createQaLauncher({
         previewToggle,
         previewNote,
         ticketLink,
+        wizardBadge,
+        createButton,
+        findingsEl: findings,
         ticketKey: null,
         onTicket: new Set(),
+        wizard: createWizardState(tool),
         roundId: null,
         filters,
         rowsEl,
@@ -4697,6 +7034,7 @@ export function createQaLauncher({
       }
 
       row.appendChild(details);
+      mountWizard(entry);
 
       detailToggle.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -4722,13 +7060,7 @@ export function createQaLauncher({
       row.addEventListener('click', (event) => {
         if (event.target && event.target.closest
           && event.target.closest('button, textarea, input, select')) return;
-        if (activeToolId !== tool.id && details.hidden && entry.rows.length === 0 && !entry.note && !entry.input) {
-          // Nothing to show yet: make it active anyway, so its options and Run
-          // are reachable without running it from the index.
-          openWorkspace(entry);
-          return;
-        }
-        openWorkspace(entry);
+        openWizardForEntry(entry);
       });
 
       list.appendChild(row);
@@ -4741,7 +7073,6 @@ export function createQaLauncher({
   panel.appendChild(reviewBar);
   // Where tickets go belongs with the raise action at the foot, not above the
   // run's findings. The sheet still opens from the spelling click that needs it.
-  panel.appendChild(containerBar);
   panel.appendChild(foot);
   panel.appendChild(ticketOverlay);
   panel.appendChild(grip);
@@ -4841,40 +7172,88 @@ export function createQaLauncher({
     setPacks,
     setLanguage,
     setDictionaries,
-    // Links and the per-comparison ticket selector, from qaGetTickets.
+    // Wizard drafts and submitted ticket states, from qaGetTickets (D125).
     setTickets(data) {
       const nextContainer = (data && data.container) || null;
-      const tickets = Array.isArray(data && data.tickets) ? data.tickets : [];
-      const work = Array.isArray(data && data.work) ? data.work : [];
       applyContainer(nextContainer);
-
-      const byTool = new Map();
-      tickets.forEach((ticket) => {
-        if (!ticket.label) byTool.set(ticket.tool, ticket.key);
-      });
-      const workByTool = new Map();
-      work.forEach((item) => {
-        if (!item || !item.tool) return;
-        if (!workByTool.has(item.tool)) workByTool.set(item.tool, []);
-        workByTool.get(item.tool).push(item);
-      });
+      const wizardData = (data && data.wizard) || {};
+      const drafts = Array.isArray(wizardData.drafts) ? wizardData.drafts : [];
+      const submitted = Array.isArray(wizardData.submitted) ? wizardData.submitted : [];
+      const legacyTickets = Array.isArray(data && data.tickets) ? data.tickets : [];
 
       Array.from(rows.values()).forEach((entry) => {
-        const items = workByTool.get(entry.tool.id) || [];
+        const w = entry.wizard;
+        if (!w) return;
+        if (w.saveTimer) {
+          window.clearTimeout(w.saveTimer);
+          w.saveTimer = null;
+        }
         entry.roundId = nextContainer ? nextContainer.roundId : null;
-        // The record is the authority on which findings are already on the
-        // ticket; copy diff has one work item per comparison, so union them
-        // and let its composer hold each comparison's key.
-        entry.ticketKey = entry.tool.id === 'copy-diff'
-          ? null
-          : (items.length > 0 ? items[0].key : (byTool.get(entry.tool.id) || null));
-        entry.onTicket = new Set(items.flatMap((item) => item.findings || []));
+        entry.ticketKey = null;
+        entry.onTicket = new Set();
+        w.submitted = false;
+        w.submittedRecords = [];
+        w.submittedFindingKeys = new Set();
+        w.submittedBaseline = '';
+        w.submittedLabel = 'Submitted';
+        w.stagedFindings = new Map();
+        w.ticket = defaultTicketFor(entry.tool);
+        w.descriptionText = '';
+        w.descriptionEdited = false;
+        w.descriptionStale = false;
+        w.lastGeneratedText = '';
+        w.scanAt = null;
+        w.cycleAt = null;
+        w.scanCompleted = false;
+        w.scanning = false;
+        w.dirty = false;
+        w.ticketMode = 'setup';
+        w.initialized = false;
+        w.meta = null;
+        w.metaLoading = false;
+        w.metaError = '';
+        w.schema = null;
+        w.schemaLoading = false;
+        w.schemaError = '';
+        w.epicList = null;
+        w.epicLoading = false;
+        w.epicError = '';
+        w.attachments = [];
+        w.attachmentCaptureStarted = false;
+        w.screenshotFailed = false;
+        w.submitting = false;
+        w.submitError = '';
+        w.setupError = '';
+        w.savedError = '';
+        w.justSubmitted = false;
+
+        const toolSubmitted = submitted
+          .filter((record) => record && record.tool === entry.tool.id)
+          .slice()
+          .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+        if (toolSubmitted.length > 0) applySubmittedToEntry(entry, toolSubmitted);
+        const toolDrafts = drafts
+          .filter((draft) => draft && draft.tool === entry.tool.id)
+          .slice()
+          .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+        if (toolDrafts.length > 0) {
+          const latest = toolSubmitted[0];
+          const draft = toolDrafts[0];
+          const draftIsPending = !w.submitted
+            || !latest
+            || !latest.updatedAt
+            || !draft.updatedAt
+            || draft.updatedAt >= latest.updatedAt;
+          if (draftIsPending) applyDraftToEntry(entry, draft);
+        }
         renderRows(entry);
         renderDecisionLine(entry);
+        renderWizardChrome(entry);
+        renderWizardLayout(entry);
       });
       const diff = rows.get('copy-diff');
       if (diff && diff.input && typeof diff.input.setTickets === 'function') {
-        diff.input.setTickets(tickets.filter((ticket) => ticket.tool === 'copy-diff'));
+        diff.input.setTickets(legacyTickets.filter((ticket) => ticket.tool === 'copy-diff'));
       }
       renderTicketLinks();
       updateFoot();
@@ -4898,6 +7277,7 @@ export function createQaLauncher({
       Array.from(rows.values()).forEach((entry) => {
         if (entry.timer) window.clearInterval(entry.timer);
         if (entry.saveTimer) window.clearTimeout(entry.saveTimer);
+        if (entry.wizard && entry.wizard.saveTimer) window.clearTimeout(entry.wizard.saveTimer);
         hidePreview(entry);
         if (entry.input && typeof entry.input.destroy === 'function') entry.input.destroy();
       });

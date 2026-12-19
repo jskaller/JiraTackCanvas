@@ -21,6 +21,10 @@ import { qaWordPacks } from './actions/qaWordPacks.js';
 import { qaGetTickets } from './actions/qaGetTickets.js';
 import { qaGetTicket } from './actions/qaGetTicket.js';
 import { qaDictionaries } from './actions/qaDictionaries.js';
+import { qaCreateMeta } from './actions/qaCreateMeta.js';
+import { qaDraft } from './actions/qaDraft.js';
+import { qaSubmit } from './actions/qaSubmit.js';
+import { qaAttach } from './actions/qaAttach.js';
 import { listCanvasesForUser } from './actions/listCanvasesForUser.js';
 import { createCanvas } from './actions/createCanvas.js';
 import { beginScreenshotUpload, uploadScreenshotChunk } from './actions/screenshotUpload.js';
@@ -278,6 +282,31 @@ export const handler = async (req, context) => runWithUsage(async () => {
       const auth = await authed(req, context, ['create', 'view', 'universal'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaGetTicket(payload, auth.claims), { okStatus: true });
+    }
+
+    // D125: the scan wizard — create schema, drafts, reviewed submit, attach.
+    if (action === 'qaCreateMeta') {
+      const auth = await authed(req, context, ['create', 'view', 'universal'], payload);
+      if (!auth.ok) return finish(auth);
+      return finish(await qaCreateMeta(payload, auth.claims), { okStatus: true });
+    }
+
+    if (action === 'qaDraft') {
+      const auth = await authed(req, context, ['create', 'view', 'universal'], payload);
+      if (!auth.ok) return finish(auth);
+      return finish(await qaDraft(payload, auth.claims), { okStatus: true });
+    }
+
+    if (action === 'qaSubmit') {
+      const auth = await authed(req, context, ['create', 'view', 'universal'], payload);
+      if (!auth.ok) return finish(auth);
+      return finish(await qaSubmit(payload, auth.claims), { okStatus: true });
+    }
+
+    if (action === 'qaAttach') {
+      const auth = await authed(req, context, ['create', 'view', 'universal'], payload);
+      if (!auth.ok) return finish(auth);
+      return finish(await qaAttach(payload, auth.claims), { okStatus: true });
     }
 
     if (action === 'listCanvasesForUser') {

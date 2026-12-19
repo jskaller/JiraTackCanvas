@@ -3896,3 +3896,358 @@ body.jiratack-qa-docked #jiratack-sidebar {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ==========================================================================
+   QA scan wizard (D125)
+   --------------------------------------------------------------------------
+   Two compact accordions above the scan results. The selected step uses the
+   form vocabulary from the pin ticket tool; no internal container/round copy
+   appears anywhere in the surface.
+   ========================================================================== */
+#jiratack-overlay .jt-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jt-space-2);
+  padding: var(--jt-space-3) var(--jt-space-3) var(--jt-space-2);
+  border-bottom: 1px solid var(--jt-border);
+  background: var(--jt-surface);
+}
+
+#jiratack-overlay .jt-wizard[hidden],
+#jiratack-overlay .jt-wizard-back[hidden],
+#jiratack-overlay .jt-accordion-body[hidden],
+#jiratack-overlay .jt-wizard-message[hidden],
+#jiratack-overlay .jt-wizard-review-bar[hidden],
+#jiratack-overlay .jt-wizard-submitted[hidden] {
+  display: none;
+}
+
+#jiratack-overlay .jt-wizard-back {
+  align-self: flex-start;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--jt-radius-sm);
+  background: transparent;
+  color: var(--jt-primary-text);
+  font: var(--jt-text-xs)/1.4 var(--jt-font);
+  cursor: pointer;
+}
+
+#jiratack-overlay .jt-wizard-back:hover {
+  text-decoration: underline;
+}
+
+#jiratack-overlay .jt-accordion {
+  border: 1px solid var(--jt-border);
+  border-radius: var(--jt-radius-sm);
+  background: var(--jt-surface);
+}
+
+#jiratack-overlay .jt-accordion-head {
+  display: flex;
+  align-items: center;
+  gap: var(--jt-space-2);
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: none;
+  background: var(--jt-surface-sunken);
+  color: var(--jt-text);
+  font: 600 var(--jt-text-sm)/1.4 var(--jt-font);
+  text-align: left;
+  cursor: pointer;
+}
+
+#jiratack-overlay .jt-accordion-head:focus-visible {
+  outline: 2px solid var(--jt-primary);
+  outline-offset: -2px;
+}
+
+#jiratack-overlay .jt-accordion-title {
+  flex: 0 0 auto;
+}
+
+#jiratack-overlay .jt-accordion-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--jt-text-subtle);
+  font: var(--jt-text-xs)/1.4 var(--jt-font);
+}
+
+#jiratack-overlay .jt-accordion-caret {
+  flex: 0 0 auto;
+  color: var(--jt-text-subtle);
+  font-size: var(--jt-text-xs);
+}
+
+#jiratack-overlay .jt-accordion-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jt-space-2);
+  padding: var(--jt-space-2);
+  border-top: 1px solid var(--jt-border);
+}
+
+#jiratack-overlay .jt-wizard-scan-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--jt-space-2);
+  flex-wrap: wrap;
+}
+
+#jiratack-overlay .jt-wizard-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jt-space-2);
+  min-width: 0;
+}
+
+#jiratack-overlay .jt-wizard-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--jt-space-2);
+  align-items: start;
+}
+
+#jiratack-overlay .jt-field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--jt-space-2);
+}
+
+#jiratack-overlay .jt-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+#jiratack-overlay .jt-field-label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--jt-text-subtle);
+  font: 600 var(--jt-text-xs)/1.4 var(--jt-font);
+}
+
+#jiratack-overlay .jt-field-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--jt-border);
+  border-radius: var(--jt-radius-sm);
+  background: var(--jt-surface);
+  color: var(--jt-text);
+  font: var(--jt-text-sm)/1.4 var(--jt-font);
+}
+
+#jiratack-overlay .jt-field-input:focus-visible {
+  outline: 2px solid var(--jt-primary);
+  outline-offset: -1px;
+}
+
+#jiratack-overlay .jt-field-input:disabled {
+  background: var(--jt-surface-sunken);
+  color: var(--jt-text-subtle);
+}
+
+#jiratack-overlay .jt-wizard-required {
+  color: var(--jt-danger-text);
+}
+
+#jiratack-overlay .jt-wizard-note {
+  color: var(--jt-text-subtle);
+  font: var(--jt-text-xs)/1.45 var(--jt-font);
+  overflow-wrap: anywhere;
+}
+
+#jiratack-overlay .jt-wizard-warning {
+  color: var(--jt-warning-text);
+}
+
+#jiratack-overlay .jt-wizard-error {
+  color: var(--jt-danger-text);
+  font: var(--jt-text-xs)/1.45 var(--jt-font);
+  overflow-wrap: anywhere;
+}
+
+#jiratack-overlay .jt-wizard-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--jt-space-2);
+  flex-wrap: wrap;
+}
+
+#jiratack-overlay .jt-wizard-picker {
+  position: relative;
+}
+
+#jiratack-overlay .jt-wizard-picker-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#jiratack-overlay .jt-wizard-picker-list {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--jt-border);
+  border-radius: var(--jt-radius-sm);
+  background: var(--jt-surface);
+  box-shadow: var(--jt-shadow);
+}
+
+#jiratack-overlay .jt-wizard-picker-list[hidden] {
+  display: none;
+}
+
+#jiratack-overlay .jt-wizard-picker-option {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-bottom: 1px solid var(--jt-surface-hover);
+  background: var(--jt-surface);
+  color: var(--jt-text);
+  font: var(--jt-text-xs)/1.4 var(--jt-font);
+  text-align: left;
+  cursor: pointer;
+}
+
+#jiratack-overlay .jt-wizard-picker-option:hover {
+  background: var(--jt-surface-hover);
+}
+
+#jiratack-overlay .jt-wizard-description {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jt-space-1);
+}
+
+#jiratack-overlay .jt-wizard-textarea {
+  min-height: 120px;
+  max-height: 42vh;
+  resize: vertical;
+  font: var(--jt-text-xs)/1.5 var(--jt-font);
+  white-space: pre-wrap;
+}
+
+#jiratack-overlay .jt-wizard-edited {
+  margin-left: var(--jt-space-1);
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--jt-warning-wash);
+  color: var(--jt-warning-text);
+  font: 600 var(--jt-text-2xs)/1.5 var(--jt-font);
+}
+
+#jiratack-overlay .jt-wizard-edited[hidden] {
+  display: none;
+}
+
+#jiratack-overlay .jt-wizard-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jt-space-1);
+}
+
+#jiratack-overlay .jt-attachment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#jiratack-overlay .jt-attachment-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jt-space-1);
+  padding: 4px 6px;
+  border: 1px solid var(--jt-border);
+  border-radius: var(--jt-radius-sm);
+  background: var(--jt-surface-sunken);
+  font: var(--jt-text-xs)/1.4 var(--jt-font);
+}
+
+#jiratack-overlay .jt-attachment-name {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--jt-text);
+}
+
+#jiratack-overlay .jt-attachment-status {
+  color: var(--jt-text-subtle);
+}
+
+#jiratack-overlay .jt-attachment-failed {
+  color: var(--jt-danger-text);
+}
+
+#jiratack-overlay .jt-wizard-submitted {
+  padding: 5px 7px;
+  border: 1px solid var(--jt-success-text);
+  border-radius: var(--jt-radius-sm);
+  background: var(--jt-success-wash);
+  color: var(--jt-text);
+  font: var(--jt-text-xs)/1.45 var(--jt-font);
+}
+
+#jiratack-overlay .jt-wizard-submitted a {
+  color: var(--jt-primary-text);
+  font-weight: 600;
+}
+
+#jiratack-overlay .jt-wizard-message {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jt-space-2);
+  padding: 8px 0;
+  color: var(--jt-text);
+  font: var(--jt-text-sm)/1.45 var(--jt-font);
+}
+
+#jiratack-overlay .jt-wizard-review-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--jt-space-2);
+  padding: var(--jt-space-2) 0 2px;
+  border-top: 1px solid var(--jt-border);
+  background: var(--jt-surface);
+}
+
+#jiratack-overlay .jt-wizard-badge[data-qa-wizard-state="submitted"] {
+  background: var(--jt-success-wash);
+  color: var(--jt-success-text);
+}
+
+#jiratack-overlay .jt-wizard-badge[data-qa-wizard-state="reviewed"] {
+  background: var(--jt-primary-wash);
+  color: var(--jt-primary-text);
+}
+
+#jiratack-overlay .jt-wizard-badge[hidden] {
+  display: none;
+}
+
+#jiratack-overlay .jt-ticket-back {
+  flex: 0 0 auto;
+  min-height: 26px;
+  padding: 2px 6px;
+  color: var(--jt-primary-text);
+}

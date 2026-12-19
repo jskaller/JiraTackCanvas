@@ -446,3 +446,64 @@ async function downscaleDataUrl(dataUrl, maxWidth) {
 export async function thumbnailFromDataUrl(dataUrl, maxWidth = 480) {
   return downscaleDataUrl(dataUrl, maxWidth);
 }
+
+/**
+ * A viewport screenshot for the QA wizard's attachments (D125).
+ *
+ * Unlike the pin capture this is the page as the reviewer sees it, not a crop
+ * around a point. It tries the fast visible-tab path first and falls back to
+ * the in-page raster when the tab capture is unavailable (bookmarklet, or a
+ * site where capture is refused). JiraTack's own overlay is hidden for the
+ * tab capture (or omitted from the raster) so it never becomes evidence.
+ */
+export async function captureViewportScreenshot(options = {}) {
+  const overlay = document.getElementById('jiratack-overlay');
+  const previousVisibility = overlay ? overlay.style.visibility : '';
+  let restored = false;
+  const restore = () => {
+    if (restored) return;
+    restored = true;
+    if (overlay) overlay.style.visibility = previousVisibility;
+  };
+
+  if (typeof options.captureTab === 'function') {
+    try {
+      if (overlay) overlay.style.visibility = 'hidden';
+      await nextPaint();
+      const dataUrl = await options.captureTab();
+      restore();
+      if (dataUrl) return dataUrl;
+    } catch (e) {
+      restore();
+    } finally {
+      restore();
+    }
+  }
+
+  const width = Math.max(1, Math.min(1600, window.innerWidth || 1280));
+  const height = Math.max(1, Math.min(1200, window.innerHeight || 800));
+  const scale = Math.min(1, width / Math.max(1, window.innerWidth || width));
+  try {
+    const canvas = await withinBudget(html2canvas(document.documentElement, {
+      scale,
+      useCORS: true,
+      logging: false,
+      imageTimeout: 3000,
+      x: 0,
+      y: 0,
+      width: window.innerWidth || width,
+      height: window.innerHeight || height,
+      scrollX: 0,
+      scrollY: 0,
+      windowWidth: window.innerWidth || width,
+      windowHeight: window.innerHeight || height,
+      ignoreElements: isJiraTackChrome,
+    }), TICKET_FALLBACK_BUDGET_MS);
+    if (!canvas || canvas.width === 0 || canvas.height === 0) return null;
+    let dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+    if (!dataUrl || dataUrl.indexOf('data:image/jpeg') !== 0) dataUrl = canvas.toDataURL('image/png');
+    return dataUrl || null;
+  } catch (e) {
+    return null;
+  }
+}
