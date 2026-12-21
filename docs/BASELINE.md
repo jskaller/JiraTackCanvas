@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.322.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-21T15:23Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.323.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-21T19:01Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `1065ca6fd404` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `11afe01be770` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `4dfe4e03ab3e` | `src/lib/version.js` |
-| Extension manifest version | **5.322.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Extension manifest version | **5.323.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
 | Bookmarklet bundle (tree) | 620,381 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
@@ -28,7 +28,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-21.** Development runs the current tree as app **5.322.0**, SDK `1065ca6fd404`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-21.** Development runs the current tree as app **5.323.0**, SDK `11afe01be770`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -242,6 +242,7 @@
 | Guest code UI (D129): replaced the full-width Update guest code bar with a top-right settings icon; clicking opens a Guest code & access information popup explaining invite-linked access and update-code flow, with labelled New guest code field, Apply and inline status/error; sponsor guidance points to the icon/popup. Extension manifests move to 5.320.0. | working tree (uncommitted) | **Deployed** 2026-12-21 as 5.320.0 |
 | Guest canvas opening (D130): removed the per-origin guestCanvasOpened marker so every fresh guest open on an unrepresented page (e.g. still on the installer/bookmark page) applies root navigation; extension redirects automatically and bookmarklet shows the Stay here / Open canvas prompt. Resumed overlays still stay put for browsing. Extension manifests move to 5.321.0. | working tree (uncommitted) | **Deployed** 2026-12-21 as 5.321.0 |
 | Capture composer action (D131): pin and Suggest an edit popovers now say Create ticket instead of Add to ticket; sidebar still creates the Jira ticket, edit-from-sidebar remains Save, QA finding toggles stay Add/Remove from ticket. Extension manifests move to 5.322.0. | working tree (uncommitted) | **Deployed** 2026-12-21 as 5.322.0 |
+| QA wizard helper (D132): added a three-step helper paragraph at the top of every tool's scan wizard explaining ticket definition, scan/add-to-ticket findings, review and send/update. Extension manifests move to 5.323.0. | working tree (uncommitted) | **Deployed** 2026-12-21 as 5.323.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
