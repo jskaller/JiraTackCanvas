@@ -821,6 +821,12 @@ export function createQaLauncher({
 
   const panel = document.createElement('div');
   panel.id = 'jiratack-qa-panel';
+  const canvasNotice = document.createElement('div');
+  canvasNotice.className = 'jt-qa-canvas-notice';
+  canvasNotice.dataset.qaCanvasNotice = 'true';
+  canvasNotice.setAttribute('role', 'status');
+  canvasNotice.hidden = true;
+  canvasNotice.textContent = 'Open a canvas first. QA tickets and decisions are tied to a canvas and page. Close QA tools, choose a canvas in Tickets (or Switch Canvas), then reopen QA tools.';
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'QA tools');
   panel.dataset.qaWidth = String(readWidth());
@@ -2872,6 +2878,10 @@ export function createQaLauncher({
 
   function openWizardForEntry(entry) {
     if (!entry) return;
+    if (!canKeep()) {
+      syncCanvasGate();
+      return;
+    }
     if (activeToolId !== entry.tool.id || entry.details.hidden) openWorkspace(entry);
     const w = entry.wizard;
     const state = wizardStateOf(entry);
@@ -3126,6 +3136,20 @@ export function createQaLauncher({
     }
   }
 
+  function syncCanvasGate() {
+    const available = canKeep();
+    canvasNotice.hidden = available;
+    Array.from(rows.values()).forEach((entry) => {
+      if (!entry.createButton) return;
+      entry.createButton.disabled = !available;
+      entry.createButton.title = !available
+        ? 'Open a canvas first'
+        : (entry.ticketKey
+          ? 'Open this ticket form and its submitted ticket'
+          : 'Open the ticket form for this scan');
+    });
+  }
+
   function paintWizardChrome(entry) {
     if (!entry) return;
     const state = wizardStateOf(entry);
@@ -3140,9 +3164,13 @@ export function createQaLauncher({
     if (entry.createButton) {
       const label = entry.ticketKey ? 'Open ticket' : 'Create ticket';
       if (entry.createButton.textContent !== label) entry.createButton.textContent = label;
-      entry.createButton.title = entry.ticketKey
-        ? 'Open this ticket form and its submitted ticket'
-        : 'Open the ticket form for this scan';
+      const available = canKeep();
+      entry.createButton.disabled = !available;
+      entry.createButton.title = !available
+        ? 'Open a canvas first'
+        : (entry.ticketKey
+          ? 'Open this ticket form and its submitted ticket'
+          : 'Open the ticket form for this scan');
     }
     applyRowTint(entry, activeToolId === entry.tool.id);
   }
@@ -6773,6 +6801,10 @@ export function createQaLauncher({
         createButton.style.fontWeight = '600';
         createButton.addEventListener('click', (event) => {
           event.stopPropagation();
+          if (!canKeep()) {
+            syncCanvasGate();
+            return;
+          }
           openWizardForEntry(entry);
         });
         right.appendChild(createButton);
@@ -7073,7 +7105,9 @@ export function createQaLauncher({
       rows.set(tool.id, entry);
     });
 
+  syncCanvasGate();
   panel.appendChild(head);
+  panel.appendChild(canvasNotice);
   panel.appendChild(workspaceBar);
   panel.appendChild(list);
   panel.appendChild(reviewBar);
@@ -7110,6 +7144,7 @@ export function createQaLauncher({
     if (open) {
       if (Number(panel.dataset.qaWidth) > maxWidth()) setWidth(maxWidth(), false);
       panel.style.width = `${Number(panel.dataset.qaWidth)}px`;
+      syncCanvasGate();
       // The container is configuration, not a workspace: it starts folded.
       closeContainerSheet();
       refreshProjects();
@@ -7145,6 +7180,7 @@ export function createQaLauncher({
     // The host is hidden rather than removed so reopening is free.
     setEnabled(enabled) {
       host.style.display = enabled ? '' : 'none';
+      if (enabled) syncCanvasGate();
       if (!enabled) {
         // A preview left running by a disabled pack would be an orphan overlay.
         Array.from(rows.values()).forEach(hidePreview);
@@ -7264,6 +7300,7 @@ export function createQaLauncher({
       renderTicketLinks();
       updateFoot();
       renderTicketOverlay();
+      syncCanvasGate();
     },
     setProjects(list, selected, mintedAt) {
       projectsSnapshot = Array.isArray(list)
@@ -7272,6 +7309,7 @@ export function createQaLauncher({
       defaultProject = selected || projectsSnapshot[0] || null;
       projectsMintedAt = Number.isFinite(Number(mintedAt)) ? Number(mintedAt) : null;
       applyProjects();
+      syncCanvasGate();
     },
     // The session identifies the reviewer; decisions are stamped with it.
     setAccount(accountId) {

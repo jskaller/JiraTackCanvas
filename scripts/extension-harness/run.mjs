@@ -452,6 +452,36 @@ async function main() {
           JSON.stringify(qa),
         );
 
+        const qaNoCanvas = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const notice = document.querySelector('[data-qa-canvas-notice="true"]');
+          const create = document.querySelector('[data-qa-create-ticket="grammar"]');
+          const row = document.querySelector('[data-qa-row="grammar"]');
+          const before = {
+            noticeVisible: Boolean(notice && !notice.hidden && getComputedStyle(notice).display !== 'none'),
+            noticeText: notice ? notice.textContent : '',
+            createDisabled: Boolean(create && create.disabled),
+            createTitle: create ? create.title : '',
+          };
+          if (row) row.click();
+          await wait(200);
+          const bar = document.querySelector('[data-qa-workspace="true"]');
+          return JSON.stringify({
+            ...before,
+            workspaceOpened: Boolean(bar && !bar.hidden),
+          });
+        })()`));
+        record(
+          'qa: without a canvas the panel explains why and disables Create ticket',
+          qaNoCanvas.noticeVisible === true
+            && /Open a canvas first/.test(String(qaNoCanvas.noticeText))
+            && /choose a canvas/i.test(String(qaNoCanvas.noticeText))
+            && qaNoCanvas.createDisabled === true
+            && qaNoCanvas.createTitle === 'Open a canvas first'
+            && qaNoCanvas.workspaceOpened === false,
+          JSON.stringify(qaNoCanvas),
+        );
+
         const launcherFolders = JSON.parse(await page.evaluate(`(() => {
           const headers = Array.from(document.querySelectorAll('.jiratack-canvas-folder'));
           const expanded = headers.filter((header) => header.getAttribute('aria-expanded') === 'true');
@@ -553,6 +583,25 @@ async function main() {
           'qa: a canvas can be selected before triage',
           qaCanvas === 'selected',
           String(qaCanvas),
+        );
+        const qaCanvasGate = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const notice = document.querySelector('[data-qa-canvas-notice="true"]');
+          const create = document.querySelector('[data-qa-create-ticket="grammar"]');
+          for (let attempt = 0; attempt < 50; attempt += 1) {
+            if (notice && notice.hidden && create && !create.disabled) break;
+            await wait(100);
+          }
+          return JSON.stringify({
+            noticeHidden: Boolean(notice && notice.hidden),
+            createDisabled: Boolean(create && create.disabled),
+            createTitle: create ? create.title : '',
+          });
+        })()`));
+        record(
+          'qa: opening a canvas clears the notice and enables Create ticket',
+          qaCanvasGate.noticeHidden === true && qaCanvasGate.createDisabled === false,
+          JSON.stringify(qaCanvasGate),
         );
 
         const sidebarChrome = JSON.parse(await page.evaluate(`(() => {

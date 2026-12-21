@@ -2205,6 +2205,18 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6; `docs/QA-PACK.md` §8; DECISIONS D125.
 
+### D133 — QA ticket creation is gated on an open canvas
+
+**Status:** Resolved (2026-12-21)
+
+**Question:** opening **Common grammar** (and any QA tool) from the launcher without a canvas selected let the wizard open, showed a project from the session, and only then failed with "Open a canvas first." after ticket-type lookup.
+
+**Resolution:** QA drafts and tickets are keyed by `(canvas, page, tool)`, so an open canvas remains required. The panel now enforces that up front: when `canDecide()` is false it shows a warning notice (**Open a canvas first. QA tickets and decisions are tied to a canvas and page. Close QA tools, choose a canvas in Tickets (or Switch Canvas), then reopen QA tools.**), disables every row's **Create ticket** button with the same title, and ignores row clicks that would open a wizard. Choosing a canvas clears the notice and re-enables Create ticket (synced when tickets/projects load and when the panel opens). Scans remain available for inspection, but triage stays disabled until a canvas is open.
+
+**Rejected alternatives:** letting the wizard open and discovering the missing canvas at createmeta time (the screenshot case); making QA drafts canvas-less (breaks the `(canvas, page, tool)` scope and every server contract); hiding the QA panel entirely without explanation.
+
+**Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6; DECISIONS D125.
+
 ## How to update this file
 
 When a decision is resolved:

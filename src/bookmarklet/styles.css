@@ -4125,6 +4125,20 @@ body.jiratack-qa-docked #jiratack-sidebar {
   white-space: nowrap;
 }
 
+#jiratack-overlay .jt-qa-canvas-notice {
+  margin: var(--jt-space-2) var(--jt-space-3) 0;
+  padding: 8px 10px;
+  border: 1px solid var(--jt-warning-border);
+  border-radius: var(--jt-radius-sm);
+  background: var(--jt-warning-wash);
+  color: var(--jt-warning-text);
+  font: var(--jt-text-sm)/1.45 var(--jt-font);
+}
+
+#jiratack-overlay .jt-qa-canvas-notice[hidden] {
+  display: none;
+}
+
 /* ==========================================================================
    QA scan wizard (D125)
    --------------------------------------------------------------------------
