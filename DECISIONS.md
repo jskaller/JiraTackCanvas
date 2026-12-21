@@ -2116,6 +2116,21 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/custom-ui/dashboard/components/GuestLinkModal.jsx`, `src/ui-kit/admin/index.jsx`, `src/webtrigger/install.js`, `src/webtrigger/actions/{exchangeGuestCode,exchangeToken}.js`, `src/resolvers/actions/admin.js`, `src/lib/{canvasPages,guestCodes}.js`, `src/shared/canvasNavigation.js`, `src/bookmarklet/{index,sidebar,api,styles.css}`, `src/extension/{background,bridge}.js`, `scripts/extension-harness/{server,run}.mjs`; SPEC §5.2, §5.3, §6.5, §6.6, §8.6, §12.3; CONTRACTS §2.1, §3.1, §3.1c, §4.5c, Part 5, Part 12; DECISIONS D29, D46, D97.
 
+### D127 — Guest redirects explain themselves; Update guest code is collapsed
+
+**Status:** Resolved (2026-12-21)
+
+**Question:** after D126 the guest canvas redirect worked, but a bookmarklet navigation silently dropped the JiraTack sidebar (confusing for a first-time guest), and the always-open guest code form with its `JT-XXXX-XXXX` placeholder looked like an unfinished task the guest was expected to complete.
+
+**Resolution:**
+- **Collapsed entry.** The guest sidebar shows an **Update guest code** disclosure (caret ▾, collapsed by default) instead of an open field. Clicking it exposes the hint, input, **Apply** and inline status/error and focuses the input; the placeholder is a realistic example (`JT-4F9K-2XQ7`), not X's. It opens automatically only while busy or after an error, and collapses after a successful apply while the confirmation stays visible. The admin/modal guidance now says "open Update guest code in the JiraTack sidebar".
+- **No silent sidebar loss.** The Extension redirect keeps its brief notice (`Opening <canvas>. JiraTack will reopen there.`) and the background re-injects the sidebar. The bookmarklet cannot re-open itself after navigation, so before a guest canvas redirect it shows a centred prompt naming the destination and stating that the sidebar closes and must be reopened by clicking the JiraTack bookmark on the new page, with **Stay here** and **Open canvas** buttons (Escape = Stay here). Staying restores/keeps the current sidebar and does not redirect. Launcher bookmarklet behaviour is unchanged.
+- **Verification:** extension harness covers the collapsed→expanded field/focus, empty error, successful update collapsing the field, and the guest bookmarklet prompt (message/buttons/Stay here keeps sidebar; Open canvas navigates with `jiratack_canvas`).
+
+**Rejected alternatives:** auto-redirecting from the bookmarklet with only a fleeting notice (the sidebar still disappears with no durable explanation); keeping the code form always visible (looks like unfinished onboarding); opening a new tab for the root (splits the review and still has no sidebar until the bookmarklet is clicked); pretending the bookmarklet can re-inject itself (it cannot run on the next document without the extension).
+
+**Applies to:** `src/bookmarklet/{sidebar,index,styles.css}`, `src/custom-ui/dashboard/components/GuestLinkModal.jsx`, `src/ui-kit/admin/index.jsx`, `scripts/extension-harness/run.mjs`; SPEC §6.6, §8.1, §10.2; DECISIONS D126; TEST_PLAN §5.4b.
+
 ## How to update this file
 
 When a decision is resolved:

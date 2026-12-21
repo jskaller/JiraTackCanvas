@@ -182,15 +182,26 @@ export function renderSidebar(container, options) {
   header.dataset.jtChannel = (options.config && options.config.channel) || 'bookmarklet';
   const isGuest = Boolean(options.guestSelector) || Boolean(options.guestCode);
 
-  // D126: every guest gets a permanent code entry, in place of the disabled
-  // QA-tools hint they could never use. Sponsors can send a new code later to
-  // add or change canvases without reissuing the bookmarklet.
+  // D126: every guest gets a code entry in place of the disabled QA-tools
+  // hint they could never use. It starts collapsed behind "Update guest code"
+  // so an untouched sidebar does not look like an unfinished form.
   if (options.guestCode) {
+    const codePanel = make('div', 'jiratack-guest-code-panel');
+    const codeOpen = options.guestCode.open === true;
+    const toggle = make('button', 'jiratack-guest-code-toggle');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', codeOpen ? 'true' : 'false');
+    toggle.setAttribute('aria-controls', 'jiratack-guest-code-form');
+    toggle.disabled = Boolean(options.guestCode.busy);
+    toggle.appendChild(make('span', null, 'Update guest code'));
+    const caret = make('span', 'jiratack-guest-code-caret', codeOpen ? '▴' : '▾');
+    caret.setAttribute('aria-hidden', 'true');
+    toggle.appendChild(caret);
+
     const codeForm = make('form', 'jiratack-guest-code');
-    codeForm.setAttribute('aria-label', 'Guest code');
-    const codeLabel = make('label', 'jiratack-guest-code-label', 'Guest code');
-    codeLabel.htmlFor = 'jiratack-guest-code-input';
-    codeForm.appendChild(codeLabel);
+    codeForm.id = 'jiratack-guest-code-form';
+    codeForm.hidden = !codeOpen;
+    codeForm.setAttribute('aria-label', 'Update guest code');
     codeForm.appendChild(make(
       'p',
       'jiratack-guest-code-hint',
@@ -201,7 +212,7 @@ export function renderSidebar(container, options) {
     codeInput.id = 'jiratack-guest-code-input';
     codeInput.className = 'jiratack-guest-code-input';
     codeInput.type = 'text';
-    codeInput.placeholder = 'JT-XXXX-XXXX';
+    codeInput.placeholder = 'JT-4F9K-2XQ7';
     codeInput.autocomplete = 'off';
     codeInput.spellcheck = false;
     codeInput.maxLength = 20;
@@ -209,9 +220,20 @@ export function renderSidebar(container, options) {
     codeInput.setAttribute('aria-label', 'Guest code');
     codeInput.disabled = Boolean(options.guestCode.busy) || composing;
     if (composing) codeInput.title = 'Finish or cancel the ticket first';
+    const codeStatus = make(
+      'div',
+      `jiratack-guest-code-status${options.guestCode.error ? ' jiratack-guest-code-error' : ''}`,
+      options.guestCode.error || options.guestCode.status || '',
+    );
+    codeStatus.setAttribute('role', options.guestCode.error ? 'alert' : 'status');
+    codeStatus.hidden = !(options.guestCode.error || options.guestCode.status);
     codeInput.addEventListener('input', () => {
       const upper = String(codeInput.value || '').toUpperCase();
       if (codeInput.value !== upper) codeInput.value = upper;
+      if (codeStatus.classList.contains('jiratack-guest-code-error')) {
+        codeStatus.hidden = true;
+        codeStatus.textContent = '';
+      }
       if (typeof options.guestCode.onInput === 'function') options.guestCode.onInput(upper);
     });
     const codeButton = make(
@@ -224,11 +246,6 @@ export function renderSidebar(container, options) {
     row.appendChild(codeInput);
     row.appendChild(codeButton);
     codeForm.appendChild(row);
-    const statusText = options.guestCode.error || options.guestCode.status || '';
-    const codeStatus = make('div', `jiratack-guest-code-status${options.guestCode.error ? ' jiratack-guest-code-error' : ''}`, statusText);
-    codeStatus.setAttribute('role', options.guestCode.error ? 'alert' : 'status');
-    codeStatus.hidden = !statusText;
-    codeForm.appendChild(codeStatus);
     codeForm.addEventListener('submit', (event) => {
       event.preventDefault();
       if (options.guestCode.busy || composing) return;
@@ -237,12 +254,32 @@ export function renderSidebar(container, options) {
         codeStatus.hidden = false;
         codeStatus.className = 'jiratack-guest-code-status jiratack-guest-code-error';
         codeStatus.textContent = 'Enter a guest code.';
+        if (typeof options.guestCode.onError === 'function') {
+          options.guestCode.onError('Enter a guest code.');
+        }
         codeInput.focus();
         return;
       }
       if (typeof options.guestCode.onSubmit === 'function') options.guestCode.onSubmit(code);
     });
-    header.appendChild(codeForm);
+    toggle.addEventListener('click', () => {
+      const next = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', next ? 'true' : 'false');
+      caret.textContent = next ? '▴' : '▾';
+      codeForm.hidden = !next;
+      if (typeof options.guestCode.onToggle === 'function') options.guestCode.onToggle(next);
+      if (next && !codeInput.disabled) {
+        try {
+          codeInput.focus();
+        } catch (e) {
+          // Focus is an affordance; the field still works without it.
+        }
+      }
+    });
+    codePanel.appendChild(toggle);
+    codePanel.appendChild(codeForm);
+    codePanel.appendChild(codeStatus);
+    header.appendChild(codePanel);
   }
 
   // The same control, in the same place, as the QA workspace (D53). Switching

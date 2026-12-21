@@ -7910,25 +7910,59 @@ async function main() {
       ), { timeout: 15000 });
       record('guest: guest session renders the code field', Boolean(guestReady), String(guestReady));
 
-      const guestUi = JSON.parse(await guestTab.page.evaluate(`(() => JSON.stringify({
-        form: !!document.querySelector('.jiratack-guest-code'),
-        input: !!document.querySelector('.jiratack-guest-code-input'),
-        apply: (document.querySelector('.jiratack-guest-code-apply') || {}).textContent || '',
-        hint: (document.querySelector('.jiratack-guest-code-hint') || {}).textContent || '',
-        qaHint: !!document.querySelector('.jiratack-qa-hint'),
-        options: Array.from(document.querySelectorAll('.jiratack-guest-canvas option')).map((o) => o.textContent),
-        header: (document.querySelector('#jiratack-sidebar .jiratack-sidebar-header') || {}).textContent || '',
-      }))()`));
+      const guestUi = JSON.parse(await guestTab.page.evaluate(`(() => {
+        const toggle = document.querySelector('.jiratack-guest-code-toggle');
+        const form = document.querySelector('.jiratack-guest-code');
+        const input = document.querySelector('.jiratack-guest-code-input');
+        return JSON.stringify({
+          toggle: toggle ? toggle.textContent : '',
+          expanded: toggle ? toggle.getAttribute('aria-expanded') : null,
+          formHidden: form ? form.hidden : null,
+          formDisplay: form ? getComputedStyle(form).display : null,
+          input: !!input,
+          placeholder: input ? input.placeholder : '',
+          apply: (document.querySelector('.jiratack-guest-code-apply') || {}).textContent || '',
+          hint: (document.querySelector('.jiratack-guest-code-hint') || {}).textContent || '',
+          qaHint: !!document.querySelector('.jiratack-qa-hint'),
+          options: Array.from(document.querySelectorAll('.jiratack-guest-canvas option')).map((o) => o.textContent),
+          header: (document.querySelector('#jiratack-sidebar .jiratack-sidebar-header') || {}).textContent || '',
+        });
+      })()`));
       record(
-        'guest: sidebar has a permanent Guest code field in place of the QA hint',
-        guestUi.form === true
+        'guest: the Guest code field starts collapsed behind Update guest code',
+        /Update guest code/.test(guestUi.toggle)
+          && guestUi.expanded === 'false'
+          && guestUi.formHidden === true
+          && guestUi.formDisplay === 'none'
           && guestUi.input === true
+          && guestUi.placeholder === 'JT-4F9K-2XQ7'
           && guestUi.apply === 'Apply'
           && /adds or changes your canvases/i.test(guestUi.hint)
           && guestUi.qaHint === false
           && guestUi.options.length === 1
           && /Guest/.test(guestUi.header),
         JSON.stringify(guestUi),
+      );
+
+      const guestExposed = JSON.parse(await guestTab.page.evaluate(`(() => {
+        const toggle = document.querySelector('.jiratack-guest-code-toggle');
+        toggle.click();
+        const form = document.querySelector('.jiratack-guest-code');
+        const input = document.querySelector('.jiratack-guest-code-input');
+        return JSON.stringify({
+          expanded: toggle.getAttribute('aria-expanded'),
+          formHidden: form.hidden,
+          formDisplay: getComputedStyle(form).display,
+          focused: document.activeElement === input,
+        });
+      })()`));
+      record(
+        'guest: Update guest code exposes the field and focuses it',
+        guestExposed.expanded === 'true'
+          && guestExposed.formHidden === false
+          && guestExposed.formDisplay !== 'none'
+          && guestExposed.focused === true,
+        JSON.stringify(guestExposed),
       );
 
       const guestEmpty = JSON.parse(await guestTab.page.evaluate(`(() => {
@@ -7968,15 +8002,18 @@ async function main() {
           error: (document.querySelector('.jiratack-guest-code-status.jiratack-guest-code-error') || {}).textContent || '',
           options: Array.from(document.querySelectorAll('.jiratack-guest-canvas option')).map((o) => o.textContent),
           active: window.__jiratackActiveCanvas || null,
+          collapsed: document.querySelector('.jiratack-guest-code').hidden === true
+            && document.querySelector('.jiratack-guest-code-toggle').getAttribute('aria-expanded') === 'false',
         });
       })()`));
       record(
-        'guest: a newer code updates the canvas list in place',
+        'guest: a newer code updates the canvas list in place and collapses the field',
         guestCodeResult.upper === 'JT-4F9K-2XQ7'
           && /2 canvases available/.test(guestCodeResult.status)
           && guestCodeResult.options.length === 2
           && guestCodeResult.options.includes('Added canvas')
           && guestCodeResult.active === 'TEST-G1'
+          && guestCodeResult.collapsed === true
           && !guestCodeResult.error,
         JSON.stringify(guestCodeResult),
       );
@@ -8024,6 +8061,103 @@ async function main() {
         JSON.stringify(guestNavResult),
       );
       try { guestNavTab.page.close(); } catch (e) { /* navigating */ }
+
+      // Bookmarklet guest: the sidebar cannot re-open itself, so a redirect
+      // explains it first and offers Stay here / Open canvas (D127).
+      const bmInstallId = '1'.repeat(32);
+      const bmToken = `${'e'.repeat(64)}.${bmInstallId}`;
+      servers.state.guestSessions[bmToken] = [{
+        key: 'TEST-NAV-B',
+        name: 'Bookmarklet canvas',
+        targetUrl: `${pagesUrl}/form`,
+        urls: [`${pagesUrl}/form`],
+      }];
+      const bmConfig = { ...guestConfig, token: bmToken, channel: 'bookmarklet', tabScreenshot: false };
+      const bmTab = await openHarnessTab(`${pagesUrl}/plain#guest-nav-bm`, bmConfig, null);
+      const bmPrompt = await waitFor(async () => {
+        const raw = await bmTab.page.evaluate(`(() => {
+          const card = document.querySelector('.jiratack-canvas-open-prompt');
+          if (!card) return null;
+          return JSON.stringify({
+            title: (card.querySelector('.jiratack-canvas-open-prompt-title') || {}).textContent || '',
+            message: (card.querySelector('.jiratack-canvas-open-prompt-message') || {}).textContent || '',
+            buttons: Array.from(card.querySelectorAll('button')).map((b) => b.textContent),
+            path: location.pathname,
+            sidebar: !!document.getElementById('jiratack-sidebar'),
+          });
+        })()`);
+        return raw ? JSON.parse(raw) : null;
+      }, { timeout: 10000 });
+      record(
+        'guest: bookmarklet canvas redirect explains that the sidebar closes first',
+        Boolean(bmPrompt)
+          && /Open Bookmarklet canvas\?/.test(bmPrompt.title)
+          && /sidebar closes when the page changes/i.test(bmPrompt.message)
+          && /click the JiraTack bookmark on the new page/i.test(bmPrompt.message)
+          && bmPrompt.buttons.includes('Stay here')
+          && bmPrompt.buttons.includes('Open canvas')
+          && bmPrompt.path === '/plain'
+          && bmPrompt.sidebar === true,
+        JSON.stringify(bmPrompt),
+      );
+      const bmStay = JSON.parse(await bmTab.page.evaluate(`(() => {
+        const stay = document.querySelector('.jiratack-canvas-open-prompt-stay');
+        if (!stay) return JSON.stringify({ ok: false });
+        stay.click();
+        return JSON.stringify({
+          ok: true,
+          promptGone: !document.querySelector('.jiratack-canvas-open-prompt'),
+          path: location.pathname,
+          sidebar: !!document.getElementById('jiratack-sidebar'),
+        });
+      })()`));
+      record(
+        'guest: bookmarklet Stay here keeps the sidebar on the current page',
+        bmStay.ok === true
+          && bmStay.promptGone === true
+          && bmStay.path === '/plain'
+          && bmStay.sidebar === true,
+        JSON.stringify(bmStay),
+      );
+      try { bmTab.page.close(); } catch (e) { /* closed */ }
+
+      const bmOpenInstallId = '2'.repeat(32);
+      const bmOpenToken = `${'f'.repeat(64)}.${bmOpenInstallId}`;
+      servers.state.guestSessions[bmOpenToken] = [{
+        key: 'TEST-NAV-B2',
+        name: 'Bookmarklet open canvas',
+        targetUrl: `${pagesUrl}/form`,
+        urls: [`${pagesUrl}/form`],
+      }];
+      const bmOpenTab = await openHarnessTab(
+        `${pagesUrl}/plain#guest-nav-bm-open`,
+        { ...bmConfig, token: bmOpenToken },
+        null,
+      );
+      const bmOpenReady = await waitFor(() => bmOpenTab.page.evaluate(
+        `!!document.querySelector('.jiratack-canvas-open-prompt-open')`,
+      ), { timeout: 10000 });
+      const bmOpenClick = bmOpenReady ? await bmOpenTab.page.evaluate(`(() => {
+        document.querySelector('.jiratack-canvas-open-prompt-open').click();
+        return true;
+      })()`) : false;
+      const bmNavUrl = await waitFor(async () => {
+        try {
+          const href = await bmOpenTab.page.evaluate('window.location.href');
+          return href.includes('/form') ? href : null;
+        } catch (e) {
+          return null;
+        }
+      }, { timeout: 6000 });
+      record(
+        'guest: bookmarklet Open canvas navigates after the notice',
+        bmOpenClick === true
+          && Boolean(bmNavUrl)
+          && bmNavUrl.includes('/form')
+          && bmNavUrl.includes('jiratack_canvas=TEST-NAV-B2'),
+        String(bmNavUrl),
+      );
+      try { bmOpenTab.page.close(); } catch (e) { /* navigating */ }
 
       // Launcher: a represented page stays; an unrepresented page opens the root.
       servers.state.listCanvasesOverride = {

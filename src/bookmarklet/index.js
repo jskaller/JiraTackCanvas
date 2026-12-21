@@ -339,10 +339,17 @@ function markGuestCanvasOpened(canvasKey) {
 async function handleGuestCodeSubmit(rawCode) {
   if (!current || !current.session || current.session.scope !== 'guest_create') return;
   const code = String(rawCode || '').trim();
-  if (!code) return;
+  if (!code) {
+    current.guestCodeError = 'Enter a guest code.';
+    current.guestCodeStatus = '';
+    current.guestCodeOpen = true;
+    renderPinsAndSidebar();
+    return;
+  }
   current.guestCodeBusy = true;
   current.guestCodeError = '';
   current.guestCodeStatus = 'Checking guest code…';
+  current.guestCodeOpen = true;
   renderPinsAndSidebar();
   try {
     const installId = guestInstallId();
@@ -390,6 +397,7 @@ async function handleGuestCodeSubmit(rawCode) {
     current.guestCodeBusy = false;
     current.guestCodeDraft = '';
     current.guestCodeError = '';
+    current.guestCodeOpen = false;
     current.guestCodeStatus = access.length === 1
       ? 'Guest code applied — 1 canvas available.'
       : `Guest code applied — ${access.length} canvases available.`;
@@ -408,6 +416,7 @@ async function handleGuestCodeSubmit(rawCode) {
   } catch (e) {
     if (!current) return;
     current.guestCodeBusy = false;
+    current.guestCodeOpen = true;
     current.guestCodeError = (e && e.message) || 'That guest code could not be used.';
     current.guestCodeStatus = '';
     renderPinsAndSidebar();
@@ -1516,12 +1525,24 @@ function renderPinsAndSidebar() {
     canvasSelector,
     guestSelector,
     guestCode: guest ? {
+      open: Boolean(current.guestCodeOpen),
       value: current.guestCodeDraft || '',
       busy: Boolean(current.guestCodeBusy),
       error: current.guestCodeError || '',
       status: current.guestCodeStatus || '',
       onInput: (value) => {
-        if (current) current.guestCodeDraft = value;
+        if (!current) return;
+        current.guestCodeDraft = value;
+        if (current.guestCodeError) current.guestCodeError = '';
+      },
+      onToggle: (open) => {
+        if (current) current.guestCodeOpen = open;
+      },
+      onError: (message) => {
+        if (!current) return;
+        current.guestCodeError = message;
+        current.guestCodeStatus = '';
+        current.guestCodeOpen = true;
       },
       onSubmit: (code) => {
         void handleGuestCodeSubmit(code);
@@ -1575,13 +1596,89 @@ function handleCancelCanvasSwitch() {
 }
 
 /**
- * Selecting a canvas opens the page it was created for (D43/D92). The stored
- * target wins; an older canvas falls back to its first recorded URL. When that
- * is the page already open, there is nothing to load and the pins render in
- * place, so a same-page selection never reloads.
+ * A bookmarklet cannot re-open itself after navigation. Before leaving a page
+ * for a canvas root, tell the guest plainly that the sidebar closes and how to
+ * bring it back (D127). Resolves true for "Open canvas", false for "Stay here".
  */
-function openCanvasDefaultPage(chosen, canvasKey, defaultUrl) {
-  if (!current || !chosen) return;
+function confirmCanvasRedirect(chosen, defaultUrl) {
+  return new Promise((resolve) => {
+    const host = document.getElementById('jiratack-overlay') || document.body;
+    if (!host) {
+      resolve(true);
+      return;
+    }
+    const name = chosen.canvasName || chosen.name || 'this canvas';
+    const card = document.createElement('div');
+    card.className = 'jiratack-canvas-open-prompt';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-label', `Open ${name}`);
+
+    const title = document.createElement('div');
+    title.className = 'jiratack-canvas-open-prompt-title';
+    title.textContent = `Open ${name}?`;
+    const message = document.createElement('div');
+    message.className = 'jiratack-canvas-open-prompt-message';
+    message.textContent = `This opens ${defaultUrl}. The JiraTack sidebar closes when the page changes; click the JiraTack bookmark on the new page to open it again.`;
+
+    const actions = document.createElement('div');
+    actions.className = 'jiratack-canvas-open-prompt-actions';
+    const stayButton = document.createElement('button');
+    stayButton.type = 'button';
+    stayButton.className = 'jiratack-canvas-open-prompt-stay';
+    stayButton.textContent = 'Stay here';
+    const openButton = document.createElement('button');
+    openButton.type = 'button';
+    openButton.className = 'jiratack-canvas-open-prompt-open';
+    openButton.textContent = 'Open canvas';
+
+    let settled = false;
+    function finish(open) {
+      if (settled) return;
+      settled = true;
+      card.remove();
+      document.removeEventListener('keydown', onKey, true);
+      resolve(open);
+    }
+    function onKey(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(false);
+      }
+    }
+    stayButton.addEventListener('click', () => finish(false));
+    openButton.addEventListener('click', () => finish(true));
+    document.addEventListener('keydown', onKey, true);
+    actions.appendChild(stayButton);
+    actions.appendChild(openButton);
+    card.appendChild(title);
+    card.appendChild(message);
+    card.appendChild(actions);
+    host.appendChild(card);
+    try {
+      openButton.focus();
+    } catch (e) {
+      // Focus is an affordance; the buttons still work without it.
+    }
+  });
+}
+
+/**
+ * Selecting a canvas opens the page it was created for (D43/D92). The stored
+ * target wins; an older canvas falls back to its first recorded URL. When the
+ * current page is already represented in the canvas, the pins render in place
+ * so a selection never reloads. Resolves true when navigation was scheduled or
+ * performed, false when a guest chose to stay on the current page.
+ */
+async function openCanvasDefaultPage(chosen, canvasKey, defaultUrl) {
+  if (!current || !chosen) return false;
+  const extension = Boolean(current.config && current.config.channel === 'extension');
+  const guestBookmarklet = !extension && current.session && current.session.scope === 'guest_create';
+  if (guestBookmarklet) {
+    const proceed = await confirmCanvasRedirect(chosen, defaultUrl);
+    if (!current || !proceed) return false;
+  }
   current.launcherReturn = null;
   current.canvasName = chosen.canvasName || chosen.name || '';
   current.canvasKey = canvasKey;
@@ -1600,20 +1697,25 @@ function openCanvasDefaultPage(chosen, canvasKey, defaultUrl) {
     target = new URL(defaultUrl);
     target.searchParams.set('jiratack_canvas', canvasKey);
   } catch (e) {
-    return;
+    return false;
   }
 
-  const extension = Boolean(current.config && current.config.channel === 'extension');
+  const name = chosen.canvasName || chosen.name || 'this canvas';
+  if (guestBookmarklet) {
+    window.location.href = target.toString();
+    return true;
+  }
   const delay = extension ? CARRY_NOTICE_MS : CROSS_PAGE_NOTICE_MS;
   showPageNotice(
     extension
-      ? `Opening ${chosen.canvasName || chosen.name}…`
-      : `Opening ${chosen.canvasName || chosen.name}. Re-open the JiraTack bookmark to continue.`,
+      ? `Opening ${name}. JiraTack will reopen there.`
+      : `Opening ${name}. Re-open the JiraTack bookmark to continue.`,
     delay,
   );
   window.setTimeout(() => {
     window.location.href = target.toString();
   }, delay);
+  return true;
 }
 
 async function handleCanvasSelect(canvasKey) {
@@ -1681,7 +1783,9 @@ async function handleGuestCanvasSelect(canvasKey) {
   const defaultUrl = canvasDefaultPageUrl(chosen);
   if (defaultUrl && !pageIsInCanvas(chosen, getPageUrl())) {
     markGuestCanvasOpened(chosen.key);
-    openCanvasDefaultPage({ ...chosen, canvasName: chosen.name }, chosen.key, defaultUrl);
+    const opened = await openCanvasDefaultPage({ ...chosen, canvasName: chosen.name }, chosen.key, defaultUrl);
+    if (!current) return;
+    if (!opened) renderPinsAndSidebar();
     return;
   }
   markGuestCanvasOpened(chosen.key);
@@ -3047,6 +3151,7 @@ async function init(config) {
       qaEffectivePackWords: [],
       qaCount: 0,
       guestCodeDraft: '',
+      guestCodeOpen: false,
       guestCodeError: '',
       guestCodeStatus: '',
       guestCodeBusy: false,
@@ -3490,8 +3595,13 @@ async function init(config) {
         const initialDefaultUrl = canvasDefaultPageUrl(initialEntry);
         if (!alreadyOpened && initialDefaultUrl && !pageIsInCanvas(initialEntry, getPageUrl())) {
           window.__jiratackActiveCanvas = initialEntry.key;
-          openCanvasDefaultPage({ ...initialEntry, canvasName: initialEntry.name }, initialEntry.key, initialDefaultUrl);
-          return;
+          const opened = await openCanvasDefaultPage(
+            { ...initialEntry, canvasName: initialEntry.name },
+            initialEntry.key,
+            initialDefaultUrl,
+          );
+          if (!current || current.overlay !== overlay) return;
+          if (opened) return;
         }
       }
 
