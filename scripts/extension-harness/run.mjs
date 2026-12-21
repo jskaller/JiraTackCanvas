@@ -202,6 +202,7 @@ async function main() {
       { path: '/plain', canvasId: 'fixture-canvas' },
       { path: '/form', canvasId: 'fixture-canvas' },
       { path: '/text', canvasId: 'fixture-canvas' },
+      { path: '/grammar', canvasId: 'fixture-canvas' },
       { path: '/repeat', canvasId: 'fixture-canvas' },
       { path: '/fallback', canvasId: 'fixture-canvas' },
     ].filter((fixture) => !onlyFixture || fixture.path === onlyFixture);
@@ -7892,6 +7893,67 @@ async function main() {
         }
       }
 
+
+      if (fixture.path === '/grammar') {
+        const grammarUi = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const qaSwitch = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
+          if (qaSwitch) qaSwitch.click();
+          await wait(200);
+          const run = document.querySelector('[data-qa-run="grammar"]');
+          if (!run) return JSON.stringify({ ok: false, reason: 'no-run-button' });
+          run.click();
+          let state = '';
+          for (let attempt = 0; attempt < 120; attempt += 1) {
+            const node = document.querySelector('[data-qa-state="grammar"]');
+            state = node ? node.textContent : '';
+            if (/issues? across \\d+ rules?/.test(state)) break;
+            await wait(100);
+          }
+          const row = document.querySelector('[data-qa-row="grammar"]');
+          if (row) row.click();
+          await wait(250);
+          const scanHead = document.querySelector('[data-qa-accordion-head="scan"]');
+          if (scanHead) scanHead.click();
+          await wait(250);
+          const root = document.querySelector('[data-qa-row="grammar"]');
+          const groups = root ? Array.from(root.querySelectorAll('.jt-rule-group--warning')) : [];
+          const cards = root ? Array.from(root.querySelectorAll('.jt-rule-issues .jt-finding-row--card')) : [];
+          const firstCard = cards[0] || null;
+          const textNode = firstCard ? firstCard.querySelector('span') : null;
+          const actions = firstCard ? firstCard.querySelector('.jt-finding-actions') : null;
+          const tr = textNode ? textNode.getBoundingClientRect() : null;
+          const ar = actions ? actions.getBoundingClientRect() : null;
+          const cr = firstCard ? firstCard.getBoundingClientRect() : null;
+          const head = groups[0] ? groups[0].querySelector('.jt-rule-head') : null;
+          const headStyle = head ? getComputedStyle(head) : null;
+          return JSON.stringify({
+            ok: true,
+            state,
+            groups: groups.length,
+            cards: cards.length,
+            headerText: head ? head.textContent : '',
+            sticky: headStyle ? headStyle.position : '',
+            wrapped: firstCard ? firstCard.classList.contains('jt-finding-row--wrap') : false,
+            actionsBelowText: Boolean(tr && ar && ar.top >= tr.bottom - 1),
+            noOverflow: Boolean(firstCard && cr && firstCard.scrollWidth <= firstCard.clientWidth + 1),
+            cardText: firstCard ? firstCard.textContent : '',
+          });
+        })()`));
+        record(
+          'grammar: findings use rule boxes, wrapped cards and full-width actions like accessibility',
+          grammarUi.ok === true
+            && /issues? across \d+ rules?/.test(String(grammarUi.state))
+            && grammarUi.groups >= 3
+            && grammarUi.cards >= 4
+            && /findings?/.test(String(grammarUi.headerText))
+            && grammarUi.sticky === 'sticky'
+            && grammarUi.wrapped === true
+            && grammarUi.actionsBelowText === true
+            && grammarUi.noOverflow === true,
+          JSON.stringify(grammarUi),
+        );
+      }
 
       page.close();
     }

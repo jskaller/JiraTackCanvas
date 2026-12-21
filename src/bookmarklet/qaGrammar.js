@@ -158,8 +158,17 @@ function isGerund(term) {
   return Boolean(term && (hasTag(term, 'Gerund') || /ing$/i.test(term.lower)));
 }
 
+const ADVERBIAL_NOUNS = new Set([
+  'home', 'there', 'here', 'away', 'back', 'outside', 'inside', 'abroad',
+  'downtown', 'uptown', 'now', 'today', 'tonight', 'tomorrow', 'yesterday',
+]);
+
 function isNoun(term) {
   return Boolean(term && hasTag(term, 'Noun'));
+}
+
+function isNounPhraseHead(term) {
+  return Boolean(term && isNoun(term) && !ADVERBIAL_NOUNS.has(term.lower));
 }
 
 function isDeterminer(term) {
@@ -409,7 +418,7 @@ function posIssues(text, overrides) {
     const adjacent = onlyWhitespaceBetween(text, term, n1);
 
     if (term.lower === 'their' && adjacent) {
-      if (isGerund(n1) && !isNoun(n2)) push('their-verb', term, "they're");
+      if (isGerund(n1) && !isNounPhraseHead(n2)) push('their-verb', term, "they're");
       return;
     }
     if (term.lower === 'there' && adjacent) {
@@ -417,8 +426,8 @@ function posIssues(text, overrides) {
       return;
     }
     if (term.lower === "they're" && adjacent) {
-      const nounPhrase = (isNoun(n1) && isFiniteVerb(n2))
-        || (isGerund(n1) && isNoun(n2) && isFiniteVerb(n3));
+      const nounPhrase = (isNounPhraseHead(n1) && isFiniteVerb(n2))
+        || (isGerund(n1) && isNounPhraseHead(n2) && isFiniteVerb(n3));
       if (nounPhrase) push('theyre-possessive', term, 'their');
       return;
     }
@@ -427,7 +436,7 @@ function posIssues(text, overrides) {
         push('your-verb', term, "you're");
         return;
       }
-      if (isGerund(n1) && !isNoun(n2)) push('your-verb', term, "you're");
+      if (isGerund(n1) && !isNounPhraseHead(n2)) push('your-verb', term, "you're");
       return;
     }
     if (term.lower === "you're" && adjacent) {
@@ -439,7 +448,7 @@ function posIssues(text, overrides) {
         push('its-contraction', term, "it's");
         return;
       }
-      if (isGerund(n1) && !isNoun(n2)) push('its-contraction', term, "it's");
+      if (isGerund(n1) && !isNounPhraseHead(n2)) push('its-contraction', term, "it's");
       return;
     }
     if (term.lower === "it's" && adjacent) {
@@ -551,6 +560,8 @@ export function summariseGrammar(result) {
   if (!result || result.ok !== true) return 'Could not scan';
   if (result.note) return 'No text to check';
   if (!result.findings || result.findings.length === 0) return 'No issues';
+  const count = result.findings.length;
+  const rules = new Set(result.findings.map((finding) => finding && finding.rule).filter(Boolean)).size;
   const prefix = result.selection ? 'Selection: ' : '';
-  return `${prefix}${result.findings.length} ${result.findings.length === 1 ? 'issue' : 'issues'}`;
+  return `${prefix}${count} ${count === 1 ? 'issue' : 'issues'} across ${rules} ${rules === 1 ? 'rule' : 'rules'}`;
 }

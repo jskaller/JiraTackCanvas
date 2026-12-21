@@ -205,6 +205,10 @@ WASM included — but they are instantiated lazily.
   guards prevent false flags in `example.com`, `e.g.` and `Dr. smith`; a/an agreement covers
   silent-h and consonant-sound vowel exceptions. `lintText(text, { rules })` already accepts
   per-rule boolean overrides, ready for the toggles UI.
+- **Findings UI (D135):** grammar findings use the same grouped card layout as
+  Accessibility — one severity-tinted rule box with sticky header (label, count, severity,
+  category and description) and wrapped outlined issue cards carrying the full sentence with
+  actions on their own row — not flat rows.
 - **Still to build:** curated style rules (`write-good` set: passive voice, weasel words,
   clichés, wordiness, adverbs; passive off by default) and per-rule toggles persisted per
   canvas.

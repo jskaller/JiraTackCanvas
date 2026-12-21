@@ -215,3 +215,4 @@ export const GRAMMAR_RULES = [
 
 export const GRAMMAR_RULE_BY_ID = new Map(GRAMMAR_RULES.map((rule) => [rule.id, rule]));
 export const GRAMMAR_RULE_IDS = new Set(GRAMMAR_RULE_BY_ID.keys());
+export const GRAMMAR_CATEGORY_BY_ID = new Map(GRAMMAR_CATEGORIES.map((category) => [category.id, category]));

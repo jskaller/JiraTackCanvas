@@ -28,6 +28,7 @@ import {
   summariseAccessibility,
 } from './qaAccessibility.js';
 import { summariseGrammar } from './qaGrammar.js';
+import { GRAMMAR_CATEGORY_BY_ID, GRAMMAR_RULE_BY_ID } from '../shared/qaGrammarRules.js';
 import { summariseLargeAssets } from './qaLargeAssets.js';
 import { summariseDiff } from './qaDiff.js';
 import { summariseSpelling } from './qaSpelling.js';
@@ -636,9 +637,42 @@ const VIEWS = {
       }),
     };
   },
-  grammar: plainView(summariseGrammar, (finding) => (
-    `${finding.message} \u2014 ${finding.snippet || finding.target}`
-  )),
+  grammar: (result) => {
+    const findings = Array.isArray(result && result.findings) ? result.findings : [];
+    return {
+      summary: summariseGrammar(result),
+      rows: findings.map((finding, index) => {
+        const rule = GRAMMAR_RULE_BY_ID.get(finding.rule) || null;
+        const category = rule && GRAMMAR_CATEGORY_BY_ID.get(rule.category);
+        const evidence = (finding && finding.evidence) || {};
+        const sentence = String(evidence.sentence || '').replace(/\s+/g, ' ').trim();
+        const status = severityOf(finding);
+        const severity = status === 'error' ? 'Error' : status === 'suggestion' ? 'Suggestion' : 'Warning';
+        const groupLabel = rule ? rule.label : (finding.rule || 'Common grammar');
+        const description = rule ? rule.description : '';
+        const contextParts = [finding.message, sentence, groupLabel].filter(Boolean);
+        return {
+          id: `g${index}`,
+          text: finding.message || groupLabel,
+          subtext: sentence || finding.target || '',
+          status,
+          finding,
+          // Like accessibility: facts wrap in full and actions sit on their own
+          // line under the card rather than squeezing the text into a column.
+          wrap: true,
+          group: groupLabel,
+          groupKey: finding.rule || groupLabel,
+          groupRule: finding.rule || '',
+          groupNoun: 'finding',
+          groupChip: severity,
+          groupChipStatus: status,
+          groupMeta: category ? category.label : '',
+          groupFix: description,
+          context: contextParts.join(' \u00b7 '),
+        };
+      }),
+    };
+  },
   assets: plainView(summariseLargeAssets, (finding) => (
     `${finding.message}${finding.fix ? ` \u2192 ${finding.fix}` : ''}`
   )),
@@ -6191,7 +6225,8 @@ export function createQaLauncher({
     const title = document.createElement('span');
     title.className = 'jt-rule-title';
     const count = groupRows.length;
-    let titleText = `${row.group} \u00b7 ${count} ${count === 1 ? 'element' : 'elements'}`;
+    const noun = row.groupNoun || 'element';
+    let titleText = `${row.group} \u00b7 ${count} ${count === 1 ? noun : `${noun}s`}`;
     const kept = groupRows.filter((item) => isOnTicket(entry, item)).length;
     const stet = groupRows.filter((item) => kindOf(entry, item) === DECISION.STET).length;
     if (kept > 0) titleText += ` \u00b7 ${kept} on ticket`;

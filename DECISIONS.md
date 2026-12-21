@@ -2234,6 +2234,18 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/shared/qaGrammarRules.js`, `src/bookmarklet/qaGrammar.js`, `src/bookmarklet/qaGrammar.test.js`, `package.json`, `package-lock.json`; SPEC §10.6; CONTRACTS §10.2; docs/QA-PACK.md §2; docs/QA-PACK-WORKING.md; DECISIONS D125.
 
+### D135 — Common grammar findings use the Accessibility card layout
+
+**Status:** Resolved (2026-12-21)
+
+**Question:** Common grammar still rendered flat rows: long finding messages were squeezed into a narrow text column behind the Add to ticket / Leave as is buttons, with no rule grouping or severity tint, unlike Accessibility.
+
+**Resolution:** The grammar view now supplies the same rich row shape as Accessibility: `wrap: true`; grouped by rule (`group`, `groupKey`, `groupRule`, `groupNoun: 'finding'`) with severity chip (`Warning`), category as meta and the rule description as fix; row text is the finding message and subtext is the full evidence sentence; context carries message, sentence and rule label. Findings therefore render in severity-tinted sticky-header rule boxes (`.jt-rule-group--warning`, `.jt-rule-head`) with outlined wrapped issue cards (`.jt-rule-issues .jt-finding-row--card`) and a full-width action row below the text. `renderGroupHeading` now takes `groupNoun` (default `element`, preserving Accessibility's "elements" wording). `summariseGrammar` reports `N issues across R rules` (prefixed `Selection:` when a selection was scanned). Long sentences wrap in full, no tooltips on wrapped rows and no horizontal overflow.
+
+**Rejected alternatives:** just setting `wrap` on flat rows (still one ungrouped list); copying Accessibility group labels verbatim (grammar rules have human labels/descriptions in the shared metadata); adding Locate on Page (grammar findings carry sentence context, not an element selector yet).
+
+**Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/qaGrammar.js`, `src/shared/qaGrammarRules.js`, `scripts/extension-harness/{server,run}.mjs`; SPEC §10.6; docs/QA-PACK.md §2; DECISIONS D134.
+
 ## How to update this file
 
 When a decision is resolved:
