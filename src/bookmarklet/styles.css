@@ -192,52 +192,111 @@
   white-space: nowrap;
 }
 
-.jiratack-guest-code-panel {
-  margin-bottom: 10px;
+.jiratack-sidebar-header.jiratack-guest-header {
+  padding-right: 76px;
 }
 
-.jiratack-guest-code-toggle {
+.jiratack-guest-config {
+  position: absolute;
+  top: 8px;
+  right: 40px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #dfe1e6;
+  border-radius: 3px;
+  background: #ffffff;
   color: #42526e;
-  font: 600 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  text-align: left;
   cursor: pointer;
 }
 
-.jiratack-guest-code-toggle:hover {
-  color: #0052cc;
+.jiratack-guest-config:hover,
+.jiratack-guest-config[aria-expanded="true"] {
+  border-color: #4c9aff;
+  background: #deebff;
+  color: #0747a6;
 }
 
-.jiratack-guest-code-toggle:disabled {
-  opacity: 0.6;
-  cursor: default;
+.jiratack-guest-code-popup {
+  position: fixed;
+  top: 52px;
+  right: 12px;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  width: min(296px, calc(100vw - 24px));
+  padding: 14px;
+  border: 1px solid #dfe1e6;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #172b4d;
+  box-shadow: 0 12px 30px rgba(9, 30, 66, 0.24);
+  font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  pointer-events: auto;
 }
 
-.jiratack-guest-code-caret {
-  margin-left: 6px;
-  font-size: 10px;
+.jiratack-guest-code-popup[hidden] {
+  display: none;
+}
+
+.jiratack-guest-code-popup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.jiratack-guest-code-popup-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.jiratack-guest-code-popup-close {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid #dfe1e6;
+  border-radius: 3px;
+  background: #ffffff;
+  color: #42526e;
+  font-size: 14px;
   line-height: 1;
+  cursor: pointer;
+}
+
+.jiratack-guest-code-popup-close:hover {
+  background: #ffebe6;
+  color: #bf2600;
+  border-color: #bf2600;
+}
+
+.jiratack-guest-code-info {
+  margin: 0 0 8px;
+  color: #42526e;
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .jiratack-guest-code {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-top: 6px;
+  margin-top: 10px;
   padding: 8px;
   border: 1px solid #dfe1e6;
   border-radius: 6px;
   background: #f7f8f9;
 }
 
-.jiratack-guest-code[hidden] {
-  display: none;
+.jiratack-guest-code-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #5e6c84;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
 }
 
 .jiratack-guest-code-hint {

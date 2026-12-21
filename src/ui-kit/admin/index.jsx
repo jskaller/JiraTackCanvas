@@ -489,7 +489,7 @@ const AdminApp = () => {
 
       <Stack space="space.100">
         <Heading level="h4">Guest invitations</Heading>
-        <Text>One reviewer, one card. Deactivating pauses an invite; revoking it is permanent. Use Revoke all invites to end every invite for that person. To give an existing guest more or different canvases, invite them again with the same name and email and send the new guest code; they open Update guest code in the JiraTack sidebar and enter it.</Text>
+        <Text>One reviewer, one card. Deactivating pauses an invite; revoking it is permanent. Use Revoke all invites to end every invite for that person. To give an existing guest more or different canvases, invite them again with the same name and email and send the new guest code; they click the settings icon in the JiraTack sidebar and enter it under Guest code & access.</Text>
 
         {invitesError && (
           <SectionMessage appearance="error" title="Invitations">

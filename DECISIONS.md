@@ -2147,6 +2147,22 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/webtrigger/install.js`, `src/webtrigger/actions/installPage.test.js`, `src/custom-ui/dashboard/components/GuestLinkModal.jsx`; SPEC §6.6, §8.6; CONTRACTS Part 12; DECISIONS D126, D127; TEST_PLAN §5.4b.
 
+### D129 — Guest code entry lives behind a config icon and information popup
+
+**Status:** Resolved (2026-12-21)
+
+**Question:** after D127 the collapsed "Update guest code" disclosure rendered as a full-width bar above the canvas dropdown, still looked like stray chrome, and gave a first-time guest no explanation of what a guest code was or why they might need one.
+
+**Resolution:**
+- **Config icon.** The full-width control is gone. A compact 26 px settings (gear) SVG button sits in the guest sidebar's top-right header row beside the close button (`title`/`aria-label` "Guest code and access", `aria-haspopup="dialog"`, `aria-expanded`). The guest header reserves space for both buttons.
+- **Information popup.** Clicking the icon toggles a fixed **Guest code & access** popup anchored below it (hidden by default). It explains in plain language: the invite link already gave this browser access to the sponsor's canvases and no code is needed for the session; to add or change canvases later, ask the sponsor for a new guest code and enter it here — JiraTack updates automatically without reinstalling. It contains a labelled **New guest code** input (placeholder `JT-4F9K-2XQ7`), **Apply**, inline status/error, and a close button. Opening focuses the input; Escape/close hides it (closing clears transient status/error); a successful apply leaves the popup open showing `Guest code applied — N canvas(s) available.` An empty submit is refused in place; errors keep the popup open.
+- **Copy.** Sponsor guidance in the guest-link modal and admin list now says the guest clicks the settings icon in the JiraTack sidebar and enters the code under **Guest code & access**.
+- **Verification:** extension harness asserts the config icon (SVG/label/aria-expanded), popup hidden by default, explanatory text, focus on open, empty-code error, successful update in place with the popup confirmation visible, and background storage of the new credential.
+
+**Rejected alternatives:** keeping a full-width text disclosure (still looks like unfinished onboarding); adding the code field directly to the header (clutters the primary canvas controls and invites accidental entry); a browser `alert`/`confirm` (unstyleable, blocks the page, poor accessibility); hiding the update path in extension options (bookmarklet guests have no options page).
+
+**Applies to:** `src/bookmarklet/{sidebar,index,styles.css}`, `src/custom-ui/dashboard/components/GuestLinkModal.jsx`, `src/ui-kit/admin/index.jsx`, `scripts/extension-harness/run.mjs`; SPEC §6.6, §8.1, §10.2; TEST_PLAN §5.4b; DECISIONS D126, D127.
+
 ## How to update this file
 
 When a decision is resolved:

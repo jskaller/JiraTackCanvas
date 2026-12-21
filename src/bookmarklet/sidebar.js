@@ -142,6 +142,34 @@ function skeletonCanvases() {
   return wrap;
 }
 
+/** Settings/config glyph for the guest code popup, built without innerHTML. */
+function makeConfigIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '15');
+  svg.setAttribute('height', '15');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const circle = document.createElementNS(ns, 'circle');
+  circle.setAttribute('cx', '12');
+  circle.setAttribute('cy', '12');
+  circle.setAttribute('r', '3');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute(
+    'd',
+    'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+  );
+  svg.appendChild(circle);
+  svg.appendChild(path);
+  return svg;
+}
+
 function makeCloseButton() {
   const button = make('button', 'jiratack-close', '×');
   button.type = 'button';
@@ -181,32 +209,44 @@ export function renderSidebar(container, options) {
   header.dataset.jtVersion = options.runningSdkVersion || 'dev';
   header.dataset.jtChannel = (options.config && options.config.channel) || 'bookmarklet';
   const isGuest = Boolean(options.guestSelector) || Boolean(options.guestCode);
+  header.classList.toggle('jiratack-guest-header', isGuest);
 
-  // D126: every guest gets a code entry in place of the disabled QA-tools
-  // hint they could never use. It starts collapsed behind "Update guest code"
-  // so an untouched sidebar does not look like an unfinished form.
+  // D126/D129: every guest gets a config icon in the header and an information
+  // popup explaining access and letting them enter a newer code.
   if (options.guestCode) {
-    const codePanel = make('div', 'jiratack-guest-code-panel');
     const codeOpen = options.guestCode.open === true;
-    const toggle = make('button', 'jiratack-guest-code-toggle');
-    toggle.type = 'button';
-    toggle.setAttribute('aria-expanded', codeOpen ? 'true' : 'false');
-    toggle.setAttribute('aria-controls', 'jiratack-guest-code-form');
-    toggle.disabled = Boolean(options.guestCode.busy);
-    toggle.appendChild(make('span', null, 'Update guest code'));
-    const caret = make('span', 'jiratack-guest-code-caret', codeOpen ? '▴' : '▾');
-    caret.setAttribute('aria-hidden', 'true');
-    toggle.appendChild(caret);
+    const codePopup = make('div', 'jiratack-guest-code-popup');
+    codePopup.id = 'jiratack-guest-code-popup';
+    codePopup.hidden = !codeOpen;
+    codePopup.setAttribute('role', 'dialog');
+    codePopup.setAttribute('aria-label', 'Guest code and access');
+
+    const popupHeader = make('div', 'jiratack-guest-code-popup-header');
+    popupHeader.appendChild(make('div', 'jiratack-guest-code-popup-title', 'Guest code & access'));
+    const closePopup = make('button', 'jiratack-guest-code-popup-close', '×');
+    closePopup.type = 'button';
+    closePopup.title = 'Close';
+    closePopup.setAttribute('aria-label', 'Close guest code and access');
+    popupHeader.appendChild(closePopup);
+    codePopup.appendChild(popupHeader);
+
+    codePopup.appendChild(make(
+      'p',
+      'jiratack-guest-code-info',
+      'Your invite link already gave this browser access to your sponsor’s canvases — no code is needed for this session.',
+    ));
+    codePopup.appendChild(make(
+      'p',
+      'jiratack-guest-code-info',
+      'To add or change canvases later, ask your sponsor for a new guest code and enter it here. JiraTack updates automatically without reinstalling.',
+    ));
 
     const codeForm = make('form', 'jiratack-guest-code');
     codeForm.id = 'jiratack-guest-code-form';
-    codeForm.hidden = !codeOpen;
     codeForm.setAttribute('aria-label', 'Update guest code');
-    codeForm.appendChild(make(
-      'p',
-      'jiratack-guest-code-hint',
-      'Enter a code from your sponsor. A new code adds or changes your canvases.',
-    ));
+    const codeLabel = make('label', 'jiratack-guest-code-label', 'New guest code');
+    codeLabel.htmlFor = 'jiratack-guest-code-input';
+    codeForm.appendChild(codeLabel);
     const row = make('div', 'jiratack-guest-code-row');
     const codeInput = document.createElement('input');
     codeInput.id = 'jiratack-guest-code-input';
@@ -217,7 +257,7 @@ export function renderSidebar(container, options) {
     codeInput.spellcheck = false;
     codeInput.maxLength = 20;
     codeInput.value = options.guestCode.value || '';
-    codeInput.setAttribute('aria-label', 'Guest code');
+    codeInput.setAttribute('aria-label', 'New guest code');
     codeInput.disabled = Boolean(options.guestCode.busy) || composing;
     if (composing) codeInput.title = 'Finish or cancel the ticket first';
     const codeStatus = make(
@@ -246,6 +286,7 @@ export function renderSidebar(container, options) {
     row.appendChild(codeInput);
     row.appendChild(codeButton);
     codeForm.appendChild(row);
+    codeForm.appendChild(codeStatus);
     codeForm.addEventListener('submit', (event) => {
       event.preventDefault();
       if (options.guestCode.busy || composing) return;
@@ -262,24 +303,46 @@ export function renderSidebar(container, options) {
       }
       if (typeof options.guestCode.onSubmit === 'function') options.guestCode.onSubmit(code);
     });
-    toggle.addEventListener('click', () => {
-      const next = toggle.getAttribute('aria-expanded') !== 'true';
-      toggle.setAttribute('aria-expanded', next ? 'true' : 'false');
-      caret.textContent = next ? '▴' : '▾';
-      codeForm.hidden = !next;
-      if (typeof options.guestCode.onToggle === 'function') options.guestCode.onToggle(next);
-      if (next && !codeInput.disabled) {
+    codePopup.appendChild(codeForm);
+
+    const configButton = make('button', 'jiratack-guest-config');
+    configButton.type = 'button';
+    configButton.title = 'Guest code and access';
+    configButton.setAttribute('aria-label', 'Guest code and access');
+    configButton.setAttribute('aria-haspopup', 'dialog');
+    configButton.setAttribute('aria-expanded', codeOpen ? 'true' : 'false');
+    configButton.setAttribute('aria-controls', 'jiratack-guest-code-popup');
+    configButton.appendChild(makeConfigIcon());
+
+    function setCodePopup(open) {
+      configButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+      codePopup.hidden = !open;
+      if (typeof options.guestCode.onToggle === 'function') options.guestCode.onToggle(open);
+      if (open && !codeInput.disabled) {
         try {
           codeInput.focus();
         } catch (e) {
           // Focus is an affordance; the field still works without it.
         }
       }
+    }
+    configButton.addEventListener('click', () => {
+      setCodePopup(configButton.getAttribute('aria-expanded') !== 'true');
     });
-    codePanel.appendChild(toggle);
-    codePanel.appendChild(codeForm);
-    codePanel.appendChild(codeStatus);
-    header.appendChild(codePanel);
+    closePopup.addEventListener('click', () => {
+      setCodePopup(false);
+      try { configButton.focus(); } catch (e) { /* ignore */ }
+    });
+    codePopup.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setCodePopup(false);
+      try { configButton.focus(); } catch (e) { /* ignore */ }
+    });
+
+    header.appendChild(configButton);
+    header.appendChild(codePopup);
   }
 
   // The same control, in the same place, as the QA workspace (D53). Switching

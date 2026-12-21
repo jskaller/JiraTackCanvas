@@ -7906,61 +7906,72 @@ async function main() {
       const guestTab = await openHarnessTab(`${pagesUrl}/plain#guest-code`, guestConfig, guestConfig);
       record('guest: overlay renders for a guest session', guestTab.visible === true, String(guestTab.visible));
       const guestReady = await waitFor(() => guestTab.page.evaluate(
-        `!!document.querySelector('.jiratack-guest-code')`,
+        `!!document.querySelector('.jiratack-guest-config')`,
       ), { timeout: 15000 });
       record('guest: guest session renders the code field', Boolean(guestReady), String(guestReady));
 
       const guestUi = JSON.parse(await guestTab.page.evaluate(`(() => {
-        const toggle = document.querySelector('.jiratack-guest-code-toggle');
-        const form = document.querySelector('.jiratack-guest-code');
+        const config = document.querySelector('.jiratack-guest-config');
+        const popup = document.querySelector('.jiratack-guest-code-popup');
         const input = document.querySelector('.jiratack-guest-code-input');
         return JSON.stringify({
-          toggle: toggle ? toggle.textContent : '',
-          expanded: toggle ? toggle.getAttribute('aria-expanded') : null,
-          formHidden: form ? form.hidden : null,
-          formDisplay: form ? getComputedStyle(form).display : null,
+          config: !!config,
+          configLabel: config ? config.getAttribute('aria-label') : '',
+          configIcon: config ? !!config.querySelector('svg') : false,
+          expanded: config ? config.getAttribute('aria-expanded') : null,
+          popupHidden: popup ? popup.hidden : null,
+          popupDisplay: popup ? getComputedStyle(popup).display : null,
           input: !!input,
           placeholder: input ? input.placeholder : '',
           apply: (document.querySelector('.jiratack-guest-code-apply') || {}).textContent || '',
-          hint: (document.querySelector('.jiratack-guest-code-hint') || {}).textContent || '',
+          info: Array.from(document.querySelectorAll('.jiratack-guest-code-info'))
+            .map((node) => node.textContent).join(' '),
           qaHint: !!document.querySelector('.jiratack-qa-hint'),
           options: Array.from(document.querySelectorAll('.jiratack-guest-canvas option')).map((o) => o.textContent),
           header: (document.querySelector('#jiratack-sidebar .jiratack-sidebar-header') || {}).textContent || '',
         });
       })()`));
       record(
-        'guest: the Guest code field starts collapsed behind Update guest code',
-        /Update guest code/.test(guestUi.toggle)
+        'guest: a config icon opens the guest code information popup',
+        guestUi.config === true
+          && guestUi.configIcon === true
+          && guestUi.configLabel === 'Guest code and access'
           && guestUi.expanded === 'false'
-          && guestUi.formHidden === true
-          && guestUi.formDisplay === 'none'
+          && guestUi.popupHidden === true
+          && guestUi.popupDisplay === 'none'
           && guestUi.input === true
           && guestUi.placeholder === 'JT-4F9K-2XQ7'
           && guestUi.apply === 'Apply'
-          && /adds or changes your canvases/i.test(guestUi.hint)
+          && /invite link already gave this browser access/i.test(guestUi.info)
+          && /ask your sponsor for a new guest code/i.test(guestUi.info)
           && guestUi.qaHint === false
           && guestUi.options.length === 1
-          && /Guest/.test(guestUi.header),
+          && /Guest/.test(guestUi.header)
+          && !/Update guest code/.test(guestUi.header),
         JSON.stringify(guestUi),
       );
 
       const guestExposed = JSON.parse(await guestTab.page.evaluate(`(() => {
-        const toggle = document.querySelector('.jiratack-guest-code-toggle');
-        toggle.click();
-        const form = document.querySelector('.jiratack-guest-code');
+        const config = document.querySelector('.jiratack-guest-config');
+        config.click();
+        const popup = document.querySelector('.jiratack-guest-code-popup');
         const input = document.querySelector('.jiratack-guest-code-input');
         return JSON.stringify({
-          expanded: toggle.getAttribute('aria-expanded'),
-          formHidden: form.hidden,
-          formDisplay: getComputedStyle(form).display,
+          expanded: config.getAttribute('aria-expanded'),
+          popupHidden: popup.hidden,
+          popupDisplay: getComputedStyle(popup).display,
+          title: (popup.querySelector('.jiratack-guest-code-popup-title') || {}).textContent || '',
+          infoCount: popup.querySelectorAll('.jiratack-guest-code-info').length,
           focused: document.activeElement === input,
         });
       })()`));
       record(
-        'guest: Update guest code exposes the field and focuses it',
+        'guest: the config icon opens the info popup and focuses the code field',
         guestExposed.expanded === 'true'
-          && guestExposed.formHidden === false
-          && guestExposed.formDisplay !== 'none'
+          && guestExposed.popupHidden === false
+          && guestExposed.popupDisplay !== 'none'
+          && guestExposed.title === 'Guest code & access'
+          && guestExposed.infoCount === 2
           && guestExposed.focused === true,
         JSON.stringify(guestExposed),
       );
@@ -8002,18 +8013,23 @@ async function main() {
           error: (document.querySelector('.jiratack-guest-code-status.jiratack-guest-code-error') || {}).textContent || '',
           options: Array.from(document.querySelectorAll('.jiratack-guest-canvas option')).map((o) => o.textContent),
           active: window.__jiratackActiveCanvas || null,
-          collapsed: document.querySelector('.jiratack-guest-code').hidden === true
-            && document.querySelector('.jiratack-guest-code-toggle').getAttribute('aria-expanded') === 'false',
+          popupOpen: document.querySelector('.jiratack-guest-code-popup').hidden === false
+            && document.querySelector('.jiratack-guest-config').getAttribute('aria-expanded') === 'true',
+          statusVisible: (() => {
+            const node = document.querySelector('.jiratack-guest-code-status');
+            return Boolean(node && !node.hidden);
+          })(),
         });
       })()`));
       record(
-        'guest: a newer code updates the canvas list in place and collapses the field',
+        'guest: a newer code updates the canvas list in place and confirms in the popup',
         guestCodeResult.upper === 'JT-4F9K-2XQ7'
           && /2 canvases available/.test(guestCodeResult.status)
           && guestCodeResult.options.length === 2
           && guestCodeResult.options.includes('Added canvas')
           && guestCodeResult.active === 'TEST-G1'
-          && guestCodeResult.collapsed === true
+          && guestCodeResult.popupOpen === true
+          && guestCodeResult.statusVisible === true
           && !guestCodeResult.error,
         JSON.stringify(guestCodeResult),
       );

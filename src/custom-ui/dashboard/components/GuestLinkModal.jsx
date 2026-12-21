@@ -137,9 +137,9 @@ export default function GuestLinkModal({ canvases, defaultCanvas, mode: initialM
             <p>
               To give an existing guest another canvas or a new set of canvases, invite them again
               with the same name and email and the new canvases. Send them the new guest code (the
-              link is only needed for a fresh install). They open <strong>Update guest code</strong>{' '}
-              in the JiraTack sidebar and enter it; their bookmarklet or extension updates without
-              reinstalling.
+              link is only needed for a fresh install). They click the settings icon in the
+              JiraTack sidebar and enter it under <strong>Guest code &amp; access</strong>; their
+              bookmarklet or extension updates without reinstalling.
             </p>
             <textarea
               className="jt-bookmarklet-url"

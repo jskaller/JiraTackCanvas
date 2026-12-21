@@ -397,7 +397,7 @@ async function handleGuestCodeSubmit(rawCode) {
     current.guestCodeBusy = false;
     current.guestCodeDraft = '';
     current.guestCodeError = '';
-    current.guestCodeOpen = false;
+    current.guestCodeOpen = true;
     current.guestCodeStatus = access.length === 1
       ? 'Guest code applied — 1 canvas available.'
       : `Guest code applied — ${access.length} canvases available.`;
@@ -1536,7 +1536,12 @@ function renderPinsAndSidebar() {
         if (current.guestCodeError) current.guestCodeError = '';
       },
       onToggle: (open) => {
-        if (current) current.guestCodeOpen = open;
+        if (!current) return;
+        current.guestCodeOpen = open;
+        if (!open) {
+          current.guestCodeError = '';
+          current.guestCodeStatus = '';
+        }
       },
       onError: (message) => {
         if (!current) return;
