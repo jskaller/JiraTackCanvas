@@ -40,13 +40,22 @@ test('the bare installer link opens an empty guest code form', async () => {
   assert.doesNotMatch(res.body, /__jiratackConfig/);
 });
 
-test('a code link is prefilled and waits for Connect instead of auto-submitting', async () => {
+test('a code link exchanges immediately without showing the code form', async () => {
   const res = await handler({ queryParameters: { code: 'JT-4F9K-2XQ7' } });
   assert.equal(res.statusCode, 200);
   assert.match(res.body, /value="JT-4F9K-2XQ7"/);
-  assert.match(res.body, /Guest code/);
-  assert.doesNotMatch(res.body, /if \(true\) submit\(null\)/);
-  assert.match(res.body, /input\.select\(\)/);
+  assert.match(res.body, /<form id="jt-code-form"[^>]* hidden>/);
+  assert.match(res.body, /Connecting your invite/);
+  assert.match(res.body, /if \(true\) \{\s*submit\(null\);/);
+  assert.match(res.body, /showForm\(/);
+});
+
+test('the bare installer form does not auto-submit', async () => {
+  const res = await handler({ queryParameters: {} });
+  assert.equal(res.statusCode, 200);
+  assert.doesNotMatch(res.body, /<form id="jt-code-form"[^>]* hidden>/);
+  assert.doesNotMatch(res.body, /if \(true\) \{\s*submit\(null\);/);
+  assert.match(res.body, /input\.focus\(\)/);
 });
 
 test('a token link still goes through the install phases', async () => {

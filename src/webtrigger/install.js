@@ -323,19 +323,20 @@ if (JT_EXTENSION_ID && typeof chrome !== 'undefined' && chrome.runtime && chrome
 // pairing and device-cap paths are the ones already tested.
 function codePage(code, urls, mode) {
   const initial = typeof code === 'string' ? code : '';
-  const intro = initial
-    ? 'Check the guest code from your sponsor, then click Connect.'
+  const auto = initial.length > 0;
+  const intro = auto
+    ? 'Connecting your invite…'
     : 'Enter the guest code your sponsor sent you.';
   const body = `<h1>Get JiraTack</h1>
 <p class="muted">${intro}</p>
-<form id="jt-code-form" autocomplete="off">
+<form id="jt-code-form" autocomplete="off"${auto ? ' hidden' : ''}>
   <label for="jt-code" style="display:block;font-weight:600;margin-bottom:6px;">Guest code</label>
   <input id="jt-code" name="code" value="${escapeHtml(initial)}" placeholder="JT-4F9K-2XQ7"
     spellcheck="false" autocapitalize="characters" autocomplete="off"
     style="font:600 18px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;padding:10px 12px;border:1px solid #dfe1e6;border-radius:6px;width:100%;max-width:260px;text-transform:uppercase;">
   <p><button type="submit" class="install-button" style="border:0;cursor:pointer;">Connect</button></p>
 </form>
-<p id="jt-code-status" class="muted"></p>
+<p id="jt-code-status" class="muted">${auto ? 'Connecting…' : ''}</p>
 <script>
 (function () {
   var apiUrl = ${jsonForScript(urls.apiUrl)};
@@ -357,12 +358,28 @@ function codePage(code, urls, mode) {
     }
   }
 
+  function showForm(message) {
+    var status = document.getElementById('jt-code-status');
+    var form = document.getElementById('jt-code-form');
+    var input = document.getElementById('jt-code');
+    if (status) status.textContent = message;
+    if (form) form.hidden = false;
+    if (input) {
+      try {
+        input.focus();
+        if (input.value) input.select();
+      } catch (e) {
+        // Focus is an affordance; the form still works without it.
+      }
+    }
+  }
+
   function submit(event) {
     if (event) event.preventDefault();
     var input = document.getElementById('jt-code');
     var status = document.getElementById('jt-code-status');
     var code = (input && input.value ? input.value : '').trim();
-    if (!code) { status.textContent = 'Enter the code from your sponsor.'; return; }
+    if (!code) { showForm('Enter the code from your sponsor.'); return; }
     status.textContent = 'Checking\u2026';
 
     var id = installId();
@@ -374,11 +391,11 @@ function codePage(code, urls, mode) {
       return response.json();
     }).then(function (body) {
       if (!body || body.ok !== true) {
-        status.textContent = (body && body.error && body.error.message) || 'That code could not be used.';
+        showForm((body && body.error && body.error.message) || 'That code could not be used.');
         return;
       }
       var token = body.data && body.data.token;
-      if (!token) { status.textContent = 'That code could not be used.'; return; }
+      if (!token) { showForm('That code could not be used.'); return; }
       // inviteToken is the bare token; the page composes it with the device id
       // itself, so a composite must not be passed back in.
       var direct = body.data.inviteToken || token;
@@ -387,17 +404,18 @@ function codePage(code, urls, mode) {
       if (mode === 'extension') next += '&mode=extension';
       location.replace(next);
     }).catch(function () {
-      status.textContent = 'JiraTack could not be reached. Check your connection and try again.';
+      showForm('JiraTack could not be reached. Check your connection and try again.');
     });
   }
 
   var form = document.getElementById('jt-code-form');
   var input = document.getElementById('jt-code');
   form.addEventListener('submit', submit);
-  if (input) {
+  if (${auto ? 'true' : 'false'}) {
+    submit(null);
+  } else if (input) {
     try {
       input.focus();
-      if (input.value) input.select();
     } catch (e) {
       // Focus is an affordance; the form still works without it.
     }

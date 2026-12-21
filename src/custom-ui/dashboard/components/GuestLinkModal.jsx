@@ -126,8 +126,8 @@ export default function GuestLinkModal({ canvases, defaultCanvas, mode: initialM
             )}
             <p>
               Copy the link and guest code and send them to your client however you normally
-              share links. They open the link, check the guest code is filled in, and click{' '}
-              <strong>Connect</strong>.
+              share links. They open the link; it connects automatically using the code in the
+              link and shows the install options.
             </p>
             <p>
               {extension

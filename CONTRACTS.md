@@ -2345,7 +2345,7 @@ countPairingsForInvite(inviteTokenRef) → number    // from the index, includes
 
 | Phase | Condition | Behaviour |
 | --- | --- | --- |
-| code | no valid `token` and no supplied malformed token | Bare URL or `?code=…` → code-entry page (200): labelled **Guest code** input (focused; prefilled and selected when `code` is present), **Connect** button, no auto-submit. Submitting calls `exchangeGuestCode` and redirects with `?token=<inviteToken>&installId=<installId>` (preserving `mode=extension`). A **present** malformed `token` → not-found (404) with no reflection (C-1). |
+| code | no valid `token` and no supplied malformed token | Bare URL → code-entry page (200): labelled **Guest code** input (focused, empty), **Connect** button, no auto-submit. `?code=…` → same page with a hidden prefilled form and **Connecting…**, auto-calling `exchangeGuestCode` immediately; on failure the form appears prefilled with the error. Success redirects with `?token=<inviteToken>&installId=<installId>` (preserving `mode=extension`). A **present** malformed `token` → not-found (404) with no reflection (C-1). |
 | 1 | valid `token`, `installId` absent | Render a shell with a Loading… line, a `<noscript>` note (the page must run once to register this browser), and an inline script that reads/creates `localStorage['jiratack:installId:<appId>']` and redirects with it. A 5-second loop guard redirects with an empty id; phase 2 rejects that as not-found rather than pairing a null device. |
 | 2 | valid `token`, `installId` present | Validate the value: `/^[a-f0-9]{32}$/`. **Anything else, including empty, is not-found.** |
 
