@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.326.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-21T20:42Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.327.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-21T21:13Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `1fc6619660e2` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `aea55ab3e976` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `4dfe4e03ab3e` | `src/lib/version.js` |
-| Extension manifest version | **5.326.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Extension manifest version | **5.327.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
 | Bookmarklet bundle (tree) | 620,381 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
@@ -28,7 +28,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-21.** Development runs the current tree as app **5.326.0**, SDK `1fc6619660e2`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-21.** Development runs the current tree as app **5.327.0**, SDK `aea55ab3e976`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -246,6 +246,7 @@
 | QA wizard helper wording: opens with Create a QA ticket in three steps. Extension manifests move to 5.324.0. | working tree (uncommitted) | **Deployed** 2026-12-21 as 5.324.0 |
 | QA no-canvas gate (D133): when no canvas is open the QA panel shows an Open a canvas first notice, disables Create ticket and ignores wizard-opening row clicks; selecting a canvas clears the notice and enables Create ticket. Extension manifests move to 5.325.0. | working tree (uncommitted) | **Deployed** 2026-12-21 as 5.325.0 |
 | Common grammar v2 (D134): 24 high-confidence rules grouped by category with suggestions, compromise/two POS context for their/there/they're, its/it's and your/you're, false-positive guards for abbreviations/domains and a/an exceptions, overrides seam for per-rule toggles. Extension manifests move to 5.326.0. | working tree (uncommitted) | **Deployed** 2026-12-21 as 5.326.0 |
+| Common grammar findings UI (D135): group by rule into severity-tinted sticky-header boxes with category/description and wrapped outlined issue cards; full sentences wrap and actions move to their own row; headline shows N issues across R rules. Grammar fixture harness covers grouping/cards/sticky/wrap/no overflow. Extension manifests move to 5.327.0. | working tree (uncommitted) | **Deployed** 2026-12-21 as 5.327.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
