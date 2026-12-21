@@ -2790,7 +2790,7 @@ async function main() {
           qaWizardDraft.ok === true
             && qaWizardDraft.helperVisible === true
             && qaWizardDraft.helperAboveTicket === true
-            && /three steps/i.test(String(qaWizardDraft.helperText))
+            && /^Create a QA ticket in three steps:/.test(String(qaWizardDraft.helperText))
             && /Continue to scan/.test(String(qaWizardDraft.helperText))
             && /Add to ticket/.test(String(qaWizardDraft.helperText))
             && /Leave as is/.test(String(qaWizardDraft.helperText))
