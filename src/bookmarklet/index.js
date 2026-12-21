@@ -2451,7 +2451,7 @@ async function handleTextSuggest(suggestion) {
     initialReplacement: '',
     preview: current.textPreview,
     onPreviewChange: (on) => setPendingPinHidden(on),
-    submitLabel: 'Add to ticket',
+    submitLabel: 'Create ticket',
     onAdd: async ({ replacement }) => {
       if (!current) return;
       // Same interstitial contract as the pin popover (D61).

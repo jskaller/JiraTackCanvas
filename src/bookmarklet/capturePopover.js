@@ -3,10 +3,10 @@ import { placePopover } from './popoverGeometry.js';
 /**
  * The anchored capture composer (D36).
  *
- * Pin: Summary + Description, then "Add to ticket" hands the content to the
+ * Pin: Summary + Description, then "Create ticket" hands the content to the
  * sidebar, where the Jira fields live.
  *
- * Text: original quote + replacement + a preview switch, then "Add to ticket"
+ * Text: original quote + replacement + a preview switch, then "Create ticket"
  * (or "Save" when editing from the sidebar).
  *
  * It never creates a ticket; the sidebar's Create does.
@@ -207,7 +207,7 @@ export function openPinPopover(options = {}) {
     if (!closed) positionCard(card, anchor);
   }
 
-  const buttons = actions(card, 'Add to ticket', submit, cancel);
+  const buttons = actions(card, 'Create ticket', submit, cancel);
   card.style.visibility = '';
   positionCard(card, anchor);
   summary.focus({ preventScroll: true });
@@ -226,7 +226,7 @@ export function openTextPopover(options = {}) {
     initialReplacement = '',
     preview,
     onPreviewChange,
-    submitLabel = 'Add to ticket',
+    submitLabel = 'Create ticket',
     onAdd,
     onCancel,
   } = options;

@@ -5804,8 +5804,8 @@ async function main() {
           JSON.stringify(popoverShape),
         );
         record(
-          'form: Add to ticket hands the content to the sidebar',
-          popoverShape.actions[0] === 'Add to ticket',
+          'form: Create ticket hands the content to the sidebar',
+          popoverShape.actions[0] === 'Create ticket',
           JSON.stringify(popoverShape.actions),
         );
 
@@ -5848,7 +5848,7 @@ async function main() {
           () => page.evaluate("!!document.querySelector('.jiratack-new-ticket-form .jiratack-form')"),
           { timeout: 20000 },
         );
-        record('form: Add to ticket opens the sidebar', opened === true, String(opened));
+        record('form: Create ticket opens the sidebar', opened === true, String(opened));
         const pinSkeletonGone = await page.evaluate(
           "!document.querySelector('.jiratack-capture-interstitial')",
         );
@@ -6805,8 +6805,8 @@ async function main() {
           String(shape.switchLabel),
         );
         record(
-          'text: Add to ticket is the popover action',
-          shape.actions[0] === 'Add to ticket',
+          'text: Create ticket is the popover action',
+          shape.actions[0] === 'Create ticket',
           JSON.stringify(shape.actions),
         );
 
@@ -6945,7 +6945,7 @@ async function main() {
           () => page.evaluate("!!document.querySelector('.jiratack-new-ticket-form .jiratack-form')"),
           { timeout: 20000 },
         );
-        record('text: Add to ticket opens the sidebar', opened === true, String(opened));
+        record('text: Create ticket opens the sidebar', opened === true, String(opened));
         const interstitialGone = await page.evaluate(
           "!document.querySelector('.jiratack-capture-interstitial')",
         );

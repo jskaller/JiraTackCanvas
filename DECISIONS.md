@@ -480,6 +480,8 @@ Firefox 159 accepts the package as a temporary add-on (`installTemporaryAddon` o
 
 **Amended 2026-11-03 — perceived response and grouping.** The control is labelled **New Pin** with a prominent helper ("Click an element to pin it, or select text to suggest an edit") and a filled pressed state. Both channels open the composer immediately and capture only when **Add to ticket** is pressed, after the composer is gone: the extension uses visible-tab capture with an in-page fallback, and the bookmarklet uses html2canvas. The selection pill appears on mouse release, not during the drag, and keeps the cloned range if the page collapses the native selection. The sidebar groups fields into **Assigned to / Ticket / Evidence** cards (no CONTENT wrapper), with Assignee as a tinted, accented first card containing the reporter line. The text change is its own card: `TEXT CHANGE`, a large centered **View on page** toggle, **Edit**, and a wrapping red/green pair.
 
+**Amended 2026-12-21 — the composer action reads Create ticket (D131).** The popover's primary button now says **Create ticket** for both pin and text captures (the sidebar's own primary button still creates the Jira ticket; the composer button still only hands the draft to the sidebar). Edit-from-sidebar remains **Save**.
+
 **Amended 2026-12-07 — Priority is a first-class field.** Priority sits beside Assignee in the tinted first card when the row fits, and wraps below it when the sidebar is narrow. It is no longer inside the collapsed `Additional fields`, so its inherited default is always visible. Parent and console output stay collapsed.
 
 **Rejected alternatives:** quick create from the popover (no undo, skips Jira fields, or duplicates the form); keeping the Text change mode (a second mode to learn for an action the selection itself states); the full form inside the popover (too much for a 320px anchored surface); not carrying parent or assignee (repeats the most common edits on every ticket); a disabled Assignee field that only mirrors the previous value (the reviewer must be able to change it); leaving Priority in Additional fields (an inherited priority the reviewer cannot see).
@@ -2178,6 +2180,18 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 **Rejected alternatives:** keeping the marker with a short TTL (still strands a guest who stays on the wrong page beyond it); redirect only when there is no saved navigation state (a fresh page has none anyway, and the marker was the cause); removing the bookmarklet confirmation prompt (reintroduces the silent sidebar loss from D127).
 
 **Applies to:** `src/bookmarklet/index.js`, `scripts/extension-harness/run.mjs`; SPEC §6.6; TEST_PLAN §5.4b; DECISIONS D126, D127.
+
+### D131 — Capture composer action reads Create ticket
+
+**Status:** Resolved (2026-12-21)
+
+**Question:** the anchored capture composer (pin and Suggest an edit) labelled its primary action **Add to ticket**, which read like the QA findings triage toggle and did not match the "Create ticket" action users expect when starting a ticket.
+
+**Resolution:** Rename the composer primary action to **Create ticket** for both the pin composer (`data-kind="pin"`) and the text-change composer (`data-kind="text"`). Its behaviour is unchanged: it hands Summary/Description or original/suggested text to the sidebar draft, then the sidebar's **Create ticket** button creates the Jira ticket. Edit-from-sidebar keeps **Save**. QA finding toggles remain **Add to ticket / Remove from ticket** because they stage a finding into the wizard draft.
+
+**Rejected alternatives:** renaming the QA findings toggles too (they are membership toggles, not ticket creation; existing contracts/tests depend on their labels); making the composer actually create the ticket (would skip the sidebar's Jira fields, attachments and validation); keeping "Add to ticket" (confusing next to Create ticket and QA triage).
+
+**Applies to:** `src/bookmarklet/{capturePopover,index}.js`, `scripts/extension-harness/run.mjs`; SPEC §10.4; CONTRACTS §5.2; DECISIONS D36; TEST_PLAN harness `/form` and `/text`.
 
 ## How to update this file
 
