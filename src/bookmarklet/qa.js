@@ -4454,6 +4454,11 @@ export function createQaLauncher({
       return { sectionEl, head, title, summary, body };
     }
 
+    const helper = document.createElement('p');
+    helper.className = 'jt-wizard-helper';
+    helper.dataset.qaWizardHelp = 'true';
+    helper.textContent = 'Create a ticket in three steps: 1) fill in the ticket details and choose Continue to scan. 2) Run the scan, then use Add to ticket on the findings you want included \u2014 Leave as is keeps the rest out. 3) Open Review ticket to check the description and attachments, then Send to Jira (or Update ticket).';
+
     const ticketSec = section('ticket', '1. Ticket');
     const scanSec = section('scan', '2. Scan');
 
@@ -4499,6 +4504,7 @@ export function createQaLauncher({
     scanSec.body.appendChild(reviewBar);
 
     el.appendChild(back);
+    el.appendChild(helper);
     el.appendChild(ticketSec.sectionEl);
     el.appendChild(scanSec.sectionEl);
     entry.details.insertBefore(el, entry.details.firstChild);

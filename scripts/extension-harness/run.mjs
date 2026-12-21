@@ -2625,6 +2625,15 @@ async function main() {
           if (!create) return JSON.stringify({ ok: false, reason: 'no-readability-create' });
           create.click();
           await wait(300);
+          const helperEl = root.querySelector('[data-qa-wizard-help="true"]');
+          const helperText = helperEl ? helperEl.textContent : '';
+          const helperVisible = Boolean(helperEl && helperEl.offsetParent !== null);
+          const helperAboveTicket = Boolean(
+            helperEl
+            && helperEl.nextElementSibling
+            && helperEl.nextElementSibling.dataset
+            && helperEl.nextElementSibling.dataset.qaAccordion === 'ticket',
+          );
           const line = () => root.querySelector('[data-qa-decisions="readability"]');
           let toggle = null;
           for (let attempt = 0; attempt < 60 && !toggle; attempt += 1) {
@@ -2748,6 +2757,9 @@ async function main() {
           await wait(900);
           return JSON.stringify({
             ok: true,
+            helperText,
+            helperVisible,
+            helperAboveTicket,
             stagedLine,
             stagedLine2,
             afterRemoveLine,
@@ -2773,6 +2785,19 @@ async function main() {
           });
         })()`));
         const readabilityDraft = servers.state.qaDrafts && servers.state.qaDrafts.readability;
+        record(
+          'qa: the wizard opens with a three-step helper paragraph above the accordions',
+          qaWizardDraft.ok === true
+            && qaWizardDraft.helperVisible === true
+            && qaWizardDraft.helperAboveTicket === true
+            && /three steps/i.test(String(qaWizardDraft.helperText))
+            && /Continue to scan/.test(String(qaWizardDraft.helperText))
+            && /Add to ticket/.test(String(qaWizardDraft.helperText))
+            && /Leave as is/.test(String(qaWizardDraft.helperText))
+            && /Review ticket/.test(String(qaWizardDraft.helperText))
+            && /Send to Jira/.test(String(qaWizardDraft.helperText)),
+          JSON.stringify({ text: qaWizardDraft.helperText, visible: qaWizardDraft.helperVisible, above: qaWizardDraft.helperAboveTicket }),
+        );
         record(
           'qa: the wizard stages findings, opens review with focus and a generated editable description',
           qaWizardDraft.ok === true

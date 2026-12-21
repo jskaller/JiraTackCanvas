@@ -2193,6 +2193,18 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/bookmarklet/{capturePopover,index}.js`, `scripts/extension-harness/run.mjs`; SPEC §10.4; CONTRACTS §5.2; DECISIONS D36; TEST_PLAN harness `/form` and `/text`.
 
+### D132 — The QA wizard opens with a three-step helper paragraph
+
+**Status:** Resolved (2026-12-21)
+
+**Question:** the per-tool scan wizard opened straight into the Ticket accordion, so a reviewer who had not used it did not know the sequence for defining a ticket, adding findings, reviewing and sending it.
+
+**Resolution:** Every tool's wizard mounts a visible helper paragraph (`[data-qa-wizard-help]`) at the top of the wizard, directly beneath **← Back** and above the **1. Ticket** accordion. It reads: "Create a ticket in three steps: 1) fill in the ticket details and choose Continue to scan. 2) Run the scan, then use Add to ticket on the findings you want included — Leave as is keeps the rest out. 3) Open Review ticket to check the description and attachments, then Send to Jira (or Update ticket)." It is styled as a subtle sunken callout and stays visible across Ticket, Scan and Review states.
+
+**Rejected alternatives:** a dismissible onboarding modal (hides the steps as soon as it is dismissed); tooltips on individual controls (the sequence is the missing information, not one field); changing accordion titles to sentences (they already carry the step numbers and summaries).
+
+**Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6; `docs/QA-PACK.md` §8; DECISIONS D125.
+
 ## How to update this file
 
 When a decision is resolved:

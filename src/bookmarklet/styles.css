@@ -4165,6 +4165,16 @@ body.jiratack-qa-docked #jiratack-sidebar {
   text-decoration: underline;
 }
 
+#jiratack-overlay .jt-wizard-helper {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--jt-border);
+  border-radius: var(--jt-radius-sm);
+  background: var(--jt-surface-sunken);
+  color: var(--jt-text);
+  font: var(--jt-text-sm)/1.5 var(--jt-font);
+}
+
 #jiratack-overlay .jt-accordion {
   border: 1px solid var(--jt-border);
   border-radius: var(--jt-radius-sm);
