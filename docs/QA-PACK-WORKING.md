@@ -57,7 +57,7 @@ update, keeps one QA ticket pair per scope instead of a growing pile.
 | Tool | # | Built | Notes |
 | --- | --- | --- | --- |
 | Spelling | 1 | yes | own injected bundle (`spelling.js`, 551 KB), parsed once per tab |
-| Common grammar | 2 | yes | 9 rules, no `compromise` |
+| Common grammar | 2 | yes | 24 rules, POS `compromise` for homophones (D134); style rules + toggles pending |
 | Readability | 3 | yes | Flesch / Fog |
 | Diff check | 4 | yes (tranche 3) | sentence-level, `window.prompt` gone, "+" accumulates comparisons |
 | Copy doc review | 5 | merged into 4 | block alignment is the section alignment in copy diff |
@@ -111,7 +111,7 @@ No tool is finished. Roughly half of what remains is **shared UI**, not scanning
 | Tool | Still needed |
 | --- | --- |
 | 1 Spelling | ignore list editor, payload |
-| 2 Grammar | per-rule toggles (9 hardcoded), `write-good` style set unbuilt, `compromise` POS unused |
+| 2 Grammar | per-rule toggles (24 rules now), `write-good` style set unbuilt; `compromise` POS now used for homophones (D134) |
 | 3 Readability | configurable thresholds, block vs page |
 | 4 Diff | pick-element target, clipboard file drop, side-by-side, persisted comparisons |
 | 5 Copy doc | heading/section parsing (flat today), two-pane mapping queue, persisted mapping, confidence labelling |

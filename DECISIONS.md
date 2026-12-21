@@ -2217,6 +2217,23 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6; DECISIONS D125.
 
+### D134 — Common grammar v2: high-confidence rules with POS context
+
+**Status:** Resolved (2026-12-21)
+
+**Question:** Common grammar had 9 hand-written regex rules with no categories, suggestions or part-of-speech context, so it missed common mistakes and could not support later rule toggles or style checks.
+
+**Resolution:**
+- **24 high-confidence rules**, grouped by metadata in `src/shared/qaGrammarRules.js`: spacing/punctuation, repeated words, capitalisation after a sentence, contractions/apostrophes, homophones and confusable words, a/an articles, and word choice/confused set phrases. Existing rule ids and messages remain stable; every issue carries `suggestions` where a correction exists.
+- **POS context only where needed.** `compromise` (`compromise/two`, approved in QA-PACK) is loaded for the homophone rules: `their` before a verb (`Their going home` → `They're`), `they're` before a noun phrase (`They're booking process` → `Their`), `there` + -ing (`There going` → `They're`), `its`/`it's`, and `your`/`you're`. The QA-PACK false-positive fixtures are tests: “Their car is red”, “They're booking flights”, “There is a problem”, “It's Monday”, “Your car is red” and “You're welcome” stay clean.
+- **False-positive guards:** abbreviations/initials/dotted forms (`Dr.`, `e.g.`, `example.com`) are not flagged as missing spaces or lowercase sentence starts; a/an handles silent-h (`an hour`) and consonant-sound vowels (`a user`, `an user` → `a user`); `do not loose`, `more then`, `to much`, `dont`, `aswell`/`atleast`/`noone` and confused phrases (`for all intensive purposes`, `could care less`, etc.) are covered; punctuation spacing catches spaces before punctuation.
+- **Overrides seam.** `lintText(text, { rules })` / `buildFindings(blocks, { rules })` accept per-rule boolean overrides, defaulting to metadata `defaultEnabled`; style rules (write-good set, passive off by default) and the persisted per-canvas toggles remain the next slice.
+- **Verification:** qaGrammar unit tests (15) cover the existing rules, all new rule families, the false-positive fixtures, suggestions and rule overrides; `npm test` passes.
+
+**Rejected alternatives:** swallowing the full `write-good` style set now (would mix subjective style with grammar before toggles exist); hand-maintained word lists for their/they're and its/it's (the failure mode the QA-PACK notes call out); flagging every lowercase word after `.` (breaks abbreviations, initials and domains).
+
+**Applies to:** `src/shared/qaGrammarRules.js`, `src/bookmarklet/qaGrammar.js`, `src/bookmarklet/qaGrammar.test.js`, `package.json`, `package-lock.json`; SPEC §10.6; CONTRACTS §10.2; docs/QA-PACK.md §2; docs/QA-PACK-WORKING.md; DECISIONS D125.
+
 ## How to update this file
 
 When a decision is resolved:

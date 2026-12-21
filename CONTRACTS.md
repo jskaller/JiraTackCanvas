@@ -2252,8 +2252,13 @@ Key points:
     "@forge/kvs": "^1",
     "@forge/react": "^11",
     "@forge/resolver": "^1",
+    "axe-core": "^4.14.0",
+    "compromise": "^14.22.0",
+    "dictionary-en": "^4.0.0",
+    "dictionary-es": "^4.0.0",
     "html2canvas": "^1.4",
-    "jsonwebtoken": "^9"
+    "jsonwebtoken": "^9",
+    "nspell": "^2.1.5"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4",

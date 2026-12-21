@@ -4,11 +4,13 @@ Working reference for the QA pack while it is being built. The **decisions** liv
 `DECISIONS.md` (D49 pack, D50 pricing) and `docs/ALIGNMENT-DECISIONS.md` (PR-21 edition).
 This file owns the **tool list, the rules each tool applies, and the build notes**.
 
-**Status:** design settled. Built: the gated QA shell (D51), tools 1 (spelling), 2 (grammar), 3
+**Status:** design settled. Built: the gated QA shell (D51), tools 1 (spelling), 2 (grammar v2
+— 24 high-confidence rules with POS-aware homophone checks and suggestions, D134), 3
 (readability), 4 (diff), 6 (links, depth 2), 7 (missing assets), 8 (accessibility), 13 (large
 assets), 14 (style guide), 15 (page hygiene), plus the capture-context line in the ticket
-description. Unbuilt: 5 (copy doc), 9–10 (status automation), 11 (capture context is stored but
-not surfaced anywhere new).
+description. Common grammar still has curated style rules and per-rule toggles to build.
+Unbuilt: 5 (copy doc), 9–10 (status automation), 11 (capture context is stored but not
+surfaced anywhere new).
 
 ---
 
@@ -96,7 +98,7 @@ is a separate decision.
 | --- | --- | --- |
 | `nspell` + `dictionary-en` | Spelling, with suggestions (~600 KB) | **approved** |
 | `write-good` rule set, hand-curated | Style rules — passive voice, weasel words, clichés, wordiness (~90 KB) | **approved** |
-| `compromise` (`builds/one`) | Part-of-speech tagging for the grammar rules — noun/verb context instead of hand-maintained word lists (~95 KB) | **approved, required** |
+| `compromise` (`compromise/two`) | Part-of-speech tagging for the grammar rules — noun/verb context instead of hand-maintained word lists (~95 KB gzipped) | **approved, required** |
 | Squoosh codec WASM (mozjpeg for JPEG, WebP for the rest) | Large-asset re-encode tier | **approved** |
 | `wasm-unsafe-eval` in `content_security_policy.extension_pages` | Instantiating the Squoosh codecs in the offscreen document | **approved** |
 | `axe-core` 4.14.0 (MPL-2.0) | Accessibility scan — WCAG 2.2 A/AA. File-level copyleft: bundle it, keep the notice, do not modify its files | **approved** |
@@ -192,8 +194,20 @@ WASM included — but they are instantiated lazily.
 - **Runs in the extension's analysis content script**, not the page world: it needs the live
   DOM, and the isolated world is not governed by the page's CSP.
 - **Built (tranche 3):** selection mode through the shared `qaText` extractor; identity on
-  (sentence, matched phrase); evidence `{ matched, sentence }`. Rule muting is per reviewer
-  (`M`) until per-rule config exists.
+  (sentence, matched phrase); evidence `{ matched, sentence, suggestions? }`. Rule muting is
+  per reviewer (`M`) until per-rule config exists.
+- **Built v2 (D134):** 24 high-confidence rules in `src/shared/qaGrammarRules.js` metadata
+  (categories: spacing/punctuation, repeated words, capitalisation, contractions, homophones,
+  articles, word choice) with suggested corrections. `compromise` supplies part-of-speech
+  context only for the homophone rules (`their` before a verb, `they're` before a noun phrase,
+  `there` + -ing, `its`/`it's`, `your`/`you're`), keeping fixtures like “Their car is red”
+  clean and flagging “Their going home” / “They're booking process”. Domain/URL/abbreviation
+  guards prevent false flags in `example.com`, `e.g.` and `Dr. smith`; a/an agreement covers
+  silent-h and consonant-sound vowel exceptions. `lintText(text, { rules })` already accepts
+  per-rule boolean overrides, ready for the toggles UI.
+- **Still to build:** curated style rules (`write-good` set: passive voice, weasel words,
+  clichés, wordiness, adverbs; passive off by default) and per-rule toggles persisted per
+  canvas.
 - **Text extraction** covers visible text blocks, excluding editable fields, code blocks and
   the overlay. Findings highlight in place using the same path+offset approach as
   `textChange.anchor`.
