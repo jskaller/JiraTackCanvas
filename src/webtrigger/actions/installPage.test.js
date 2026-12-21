@@ -31,9 +31,22 @@ test('the code page keeps the mode through the redirect', async () => {
   assert.match(res.body, /mode=extension/);
 });
 
-test('neither a token nor a code is not found', async () => {
+test('the bare installer link opens an empty guest code form', async () => {
   const res = await handler({ queryParameters: {} });
-  assert.equal(res.statusCode, 404);
+  assert.equal(res.statusCode, 200);
+  assert.match(res.body, /id="jt-code"/);
+  assert.match(res.body, /Enter the guest code your sponsor sent you\./);
+  assert.match(res.body, /value=""/);
+  assert.doesNotMatch(res.body, /__jiratackConfig/);
+});
+
+test('a code link is prefilled and waits for Connect instead of auto-submitting', async () => {
+  const res = await handler({ queryParameters: { code: 'JT-4F9K-2XQ7' } });
+  assert.equal(res.statusCode, 200);
+  assert.match(res.body, /value="JT-4F9K-2XQ7"/);
+  assert.match(res.body, /Guest code/);
+  assert.doesNotMatch(res.body, /if \(true\) submit\(null\)/);
+  assert.match(res.body, /input\.select\(\)/);
 });
 
 test('a token link still goes through the install phases', async () => {

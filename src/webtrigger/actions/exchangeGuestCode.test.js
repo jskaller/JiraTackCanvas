@@ -2,9 +2,11 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { resetKvs, seedKvs, readKvs, kvsKeys } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
-import { resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { resetApi, onPath, jsonResponse } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { exchangeGuestCode } from './exchangeGuestCode.js';
-import { hashGuestCode, codeIndexKey } from '../../lib/guestCodes.js';
+import { hashGuestCode, codeIndexKey, resolveGuestDeviceInvite } from '../../lib/guestCodes.js';
+import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
+import { jiraIssue, pinMetadata, searchPage } from '../../../scripts/test-support/fixtures.mjs';
 
 const CODE = 'JT-4F9K-2XQ7';
 const TOKEN = 'e'.repeat(64);
@@ -169,4 +171,42 @@ test('a valid installId still yields a composite token with its suffix (D113 con
   const pairings = kvsKeys().filter((key) => key.startsWith('pairings:')).map((key) => readKvs(key));
   assert.equal(pairings.length, 1);
   assert.equal(pairings[0].installId, INSTALL_ID);
+});
+
+test('redeeming a code remembers it as the latest invitation for this device (D126)', async () => {
+  seedCode();
+  const result = await exchangeGuestCode({ code: CODE, installId: INSTALL_ID }, { headers: {} });
+  assert.equal(result.ok, true);
+  assert.equal(await resolveGuestDeviceInvite(INSTALL_ID), TOKEN);
+  assert.equal(await resolveGuestDeviceInvite('a'.repeat(32)), '');
+});
+
+test('canvas access carries the root target and represented pages (D126)', async () => {
+  const { record } = await ensureCanvasRecord({
+    name: 'Canvas A',
+    seedKey: 'KAN-1',
+    targetUrl: 'https://montefiore.example/',
+  });
+  seedCode({
+    permittedCanvasKeys: [record.key],
+    canvasAccess: [{ key: record.key, name: 'Canvas A' }],
+  });
+  onPath('/rest/api/3/search/jql', () => jsonResponse(200, searchPage([
+    jiraIssue({
+      key: 'KAN-161',
+      metadata: pinMetadata({
+        canvas: 'Canvas A',
+        canvasId: record.key,
+        url: 'https://montefiore.example/cancer',
+      }),
+    }),
+  ])), { method: 'POST' });
+
+  const result = await exchangeGuestCode({ code: CODE, installId: INSTALL_ID }, { headers: {} });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.data.canvasAccess[0].targetUrl, 'https://montefiore.example/');
+  assert.deepEqual(result.data.canvasAccess[0].urls, [
+    'https://montefiore.example/',
+    'https://montefiore.example/cancer',
+  ]);
 });

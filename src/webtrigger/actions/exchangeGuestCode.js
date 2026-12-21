@@ -1,7 +1,13 @@
 import { kvsGet } from '../../lib/kvs.js';
 import { getInstallationConfig } from '../../lib/config.js';
 import { resolveWebtriggerUrls } from '../../lib/webtriggerUrls.js';
-import { resolveGuestCode, noteGuestCodeMiss, guestCodeAttemptsLocked } from '../../lib/guestCodes.js';
+import {
+  resolveGuestCode,
+  noteGuestCodeMiss,
+  guestCodeAttemptsLocked,
+  rememberGuestDeviceInvite,
+} from '../../lib/guestCodes.js';
+import { enrichCanvasAccess } from '../../lib/canvasPages.js';
 import { pairingService } from '../../lib/credentials.js';
 import { invitationState, canPairNewDevice } from '../../lib/inviteModel.js';
 import { pairingIdFor } from '../../lib/credentialsModel.js';
@@ -105,6 +111,9 @@ export async function exchangeGuestCode(payload, request) {
   });
   if (!paired.ok) return errorResult(paired.code, paired.message);
 
+  await rememberGuestDeviceInvite(installId, row.inviteToken);
+  const canvasAccess = await enrichCanvasAccess(Array.isArray(invite.canvasAccess) ? invite.canvasAccess : []);
+
   const config = await getInstallationConfig();
   const { apiUrl, sdkUrl, installUrl } = await resolveWebtriggerUrls(config);
 
@@ -123,7 +132,7 @@ export async function exchangeGuestCode(payload, request) {
       issuerName: invite.issuedByName || null,
       issuerEmail: invite.issuerEmail || null,
       permittedCanvasKeys: Array.isArray(invite.permittedCanvasKeys) ? invite.permittedCanvasKeys : [],
-      canvasAccess: Array.isArray(invite.canvasAccess) ? invite.canvasAccess : [],
+      canvasAccess,
       expiresAt: invite.linkExpiresAt,
       apiUrl,
       sdkUrl,

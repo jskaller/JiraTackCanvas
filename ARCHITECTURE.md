@@ -28,7 +28,7 @@ Decisions referenced here are authoritative in `DECISIONS.md`. Wire-level shapes
 │    resolver                   → 15 in-Jira resolvers                   │
 │    webtrigger-api             → POST /api, 14 client actions           │
 │    webtrigger-sdk             → GET  /, minified SDK bundle            │
-│    webtrigger-install         → GET  /?token=…, guest installer (HTML)  │
+│    webtrigger-install         → GET  /?code=…, guest installer (HTML)   │
 │                                                                        │
 │  Storage (@forge/kvs)                                                  │
 │    installationConfig                                                  │
@@ -146,13 +146,17 @@ Failure ordering is deliberate:
 Seat holder, in the dashboard
   → generateGuestToken({ permittedCanvasKeys })
   → server: seat check, 1–50 canvases, permittedProjects from the ISSUER's access
-  → returns installerUrl = <install>?token=<guestToken>
-Guest receives the link
-  → install page renders a draggable bookmarklet (public HTML, no Jira session)
-  → clicks it on the target page
+  → returns installerUrl = <install>?code=<guestCode> (bare <install> opens the code form)
+Guest receives the link and code
+  → install page prefills the code; guest clicks Connect → exchangeGuestCode → token flow
+  → install page renders a draggable bookmarklet / extension enrollment (public HTML, no Jira session)
   → exchangeToken → JWT scope=guest_create, issuer, permittedCanvasKeys, canvasAccess, isAdmin=false
-  → SDK shows a canvas dropdown limited to canvasAccess, sending the key
+  → canvasAccess entries carry optional targetUrl/urls; first open lands on the canvas root
+    unless already on a represented page (D126)
+  → SDK shows a Guest code field and a canvas dropdown limited to canvasAccess, sending the key
   → getPinsForCanvasAndUrl → pins filtered by permittedProjects and canvas
+  → an existing guest can enter a newer code in the sidebar; exchangeGuestCode updates
+    their session/config and the device's latest-invitation pointer (D126)
 Guest creates a ticket
   → form requires name + email + a licensed JiraTack assignee
   → labels: ["jiratack", "jiratack-guest"]
@@ -174,8 +178,9 @@ Licensed user clicks their personal bookmarklet
   → listCanvasesForUser (excluded for guest scope)
   → auto-select if exactly one canvas contains the current URL
   → otherwise show the canvas list; "Create canvas" when scope is not view
-  → selecting a canvas navigates to its default page (targetUrl, else first URL)
-    with jiratack_canvas=<key>; the extension re-injects on that canvas
+  → selecting a canvas stays on any represented page, else navigates to its root
+    (targetUrl, else first URL) with jiratack_canvas=<key>; the extension re-injects
+    on that canvas (D97, D126)
 ```
 
 `createCanvas` is admin-only on both paths (resolver `requireAdmin`, web trigger `requireAdminClaims`). The launcher showing a button is a convenience; the claim is the control (D21).
@@ -225,6 +230,7 @@ Admin status is resolved at issuance and frozen in the token. A demotion takes e
 | `canvasTokens:<token>` | Canvas records (`canvasKey`, `canvasName` label, `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt`) and guest invite records (`issuer`, `permittedCanvasKeys`, `canvasAccess`, `linkExpiresAt`) | 30 d (canvas) / none (invite; link expiry is the field) |
 | `userTokens:<token>` | `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt` | 90 d |
 | `guestCodeHashes:<sha256>` | `inviteToken`, `installationId`, `expiresAt` — the hash of a typed guest code (D46) | 90 d |
+| `guestDeviceInvite:<sha256(installId)[:32]>` | `{ inviteToken, updatedAt }` — latest invitation a device redeemed via code (D126); no credential | none |
 | `extensionLoginCodes:<code>` | One-time extension sign-in code: `accountId`, `installationId`, `isAdmin`, `permittedProjectsJson`, `scope`, `issuedAt`, `expiresAt` (D46) | 2 min (120 s, D108) |
 | `meterActive:<user\|guest>:<id>` | `{ kind, id, lastSeenAt }` — usage meter, one row per active identity; `id` is the account for a user and the reviewer binding for a guest (D47, D48) | 1 h |
 | `jiratack_licensed_users:<accountId>` | `true` — written whenever a seat holder uses a resolver | none |

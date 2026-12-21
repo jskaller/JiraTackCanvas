@@ -23,12 +23,13 @@ test('RB-1/RB-2 structural: enrollment ignores a page base URL and stores the se
   const pickBody = background.slice(pickStart, pickEnd);
   assert.doesNotMatch(pickBody, /'jiraBaseUrl'|"jiraBaseUrl"/, 'page jiraBaseUrl is not copied');
 
-  // The server's exchange answer is the authority, stored on all four paths.
+  // The server's exchange answer is the authority, stored on every enrollment
+  // and guest-code update path.
   assert.match(background, /function serverJiraBaseUrl\(data\)/);
   assert.match(background, /function configWithServerBase\(candidate, data\)/);
   assert.match(background, /cb\(true, null, body\.data \|\| \{\}\);/);
   const writes = background.match(/configWithServerBase\(candidate, data\)/g) || [];
-  assert.equal(writes.length, 4, `expected the four enrollment paths to store the server base, got ${writes.length}`);
+  assert.equal(writes.length, 5, `expected the enrollment and guest-code paths to store the server base, got ${writes.length}`);
 
   // The options Save goes through the background validation, not a bare write.
   const options = read('src/extension/options.js');

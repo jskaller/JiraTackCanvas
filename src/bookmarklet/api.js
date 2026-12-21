@@ -66,6 +66,11 @@ export function createApiClient(options = {}) {
     return postAction(config, session, 'createIssue', payload, true);
   }
 
+  /** D126: a guest redeems a newer short code to update their canvas access. */
+  async function exchangeGuestCode(config, code, installId) {
+    return postAction(config, null, 'exchangeGuestCode', { code, installId }, false);
+  }
+
   async function getTransitions(config, session, issueKey) {
     return postAction(config, session, 'getTransitions', { issueKey }, true);
   }
@@ -331,6 +336,7 @@ export function createApiClient(options = {}) {
     postAction,
     getPins,
     createIssue,
+    exchangeGuestCode,
     getTransitions,
     updateIssue,
     updatePinPosition,
@@ -369,6 +375,7 @@ const browserClient = createApiClient();
 export const postAction = browserClient.postAction;
 export const getPins = browserClient.getPins;
 export const createIssue = browserClient.createIssue;
+export const exchangeGuestCode = browserClient.exchangeGuestCode;
 export const getTransitions = browserClient.getTransitions;
 export const updateIssue = browserClient.updateIssue;
 export const updatePinPosition = browserClient.updatePinPosition;

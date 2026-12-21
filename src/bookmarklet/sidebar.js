@@ -180,6 +180,70 @@ export function renderSidebar(container, options) {
   // build is this?" without a visible stamp.
   header.dataset.jtVersion = options.runningSdkVersion || 'dev';
   header.dataset.jtChannel = (options.config && options.config.channel) || 'bookmarklet';
+  const isGuest = Boolean(options.guestSelector) || Boolean(options.guestCode);
+
+  // D126: every guest gets a permanent code entry, in place of the disabled
+  // QA-tools hint they could never use. Sponsors can send a new code later to
+  // add or change canvases without reissuing the bookmarklet.
+  if (options.guestCode) {
+    const codeForm = make('form', 'jiratack-guest-code');
+    codeForm.setAttribute('aria-label', 'Guest code');
+    const codeLabel = make('label', 'jiratack-guest-code-label', 'Guest code');
+    codeLabel.htmlFor = 'jiratack-guest-code-input';
+    codeForm.appendChild(codeLabel);
+    codeForm.appendChild(make(
+      'p',
+      'jiratack-guest-code-hint',
+      'Enter a code from your sponsor. A new code adds or changes your canvases.',
+    ));
+    const row = make('div', 'jiratack-guest-code-row');
+    const codeInput = document.createElement('input');
+    codeInput.id = 'jiratack-guest-code-input';
+    codeInput.className = 'jiratack-guest-code-input';
+    codeInput.type = 'text';
+    codeInput.placeholder = 'JT-XXXX-XXXX';
+    codeInput.autocomplete = 'off';
+    codeInput.spellcheck = false;
+    codeInput.maxLength = 20;
+    codeInput.value = options.guestCode.value || '';
+    codeInput.setAttribute('aria-label', 'Guest code');
+    codeInput.disabled = Boolean(options.guestCode.busy) || composing;
+    if (composing) codeInput.title = 'Finish or cancel the ticket first';
+    codeInput.addEventListener('input', () => {
+      const upper = String(codeInput.value || '').toUpperCase();
+      if (codeInput.value !== upper) codeInput.value = upper;
+      if (typeof options.guestCode.onInput === 'function') options.guestCode.onInput(upper);
+    });
+    const codeButton = make(
+      'button',
+      'jiratack-guest-code-apply',
+      options.guestCode.busy ? 'Checking…' : 'Apply',
+    );
+    codeButton.type = 'submit';
+    codeButton.disabled = Boolean(options.guestCode.busy) || composing;
+    row.appendChild(codeInput);
+    row.appendChild(codeButton);
+    codeForm.appendChild(row);
+    const statusText = options.guestCode.error || options.guestCode.status || '';
+    const codeStatus = make('div', `jiratack-guest-code-status${options.guestCode.error ? ' jiratack-guest-code-error' : ''}`, statusText);
+    codeStatus.setAttribute('role', options.guestCode.error ? 'alert' : 'status');
+    codeStatus.hidden = !statusText;
+    codeForm.appendChild(codeStatus);
+    codeForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (options.guestCode.busy || composing) return;
+      const code = String(codeInput.value || '').trim();
+      if (!code) {
+        codeStatus.hidden = false;
+        codeStatus.className = 'jiratack-guest-code-status jiratack-guest-code-error';
+        codeStatus.textContent = 'Enter a guest code.';
+        codeInput.focus();
+        return;
+      }
+      if (typeof options.guestCode.onSubmit === 'function') options.guestCode.onSubmit(code);
+    });
+    header.appendChild(codeForm);
+  }
 
   // The same control, in the same place, as the QA workspace (D53). Switching
   // views should never mean hunting for a button that moved.
@@ -194,7 +258,7 @@ export function renderSidebar(container, options) {
     const row = make('div', 'jiratack-dock-switch');
     row.appendChild(switcher.element);
     header.appendChild(row);
-  } else if (options.qaHint) {
+  } else if (options.qaHint && !isGuest) {
     // Both gates are known, so a hidden dock can say why it is hidden (D77):
     // a feature that vanishes without a word is indistinguishable from one
     // that was never there. When this browser can open its own settings, the
@@ -225,7 +289,6 @@ export function renderSidebar(container, options) {
   if (!options.keepForm) form.textContent = '';
 
   const isUniversal = Boolean(options.canvasSelector);
-  const isGuest = Boolean(options.guestSelector);
 
   function makeLayoutRow() {
     const fit = options.layoutMode === 'fit';
@@ -254,23 +317,25 @@ export function renderSidebar(container, options) {
   }
 
   if (isGuest) {
-    const wrap = make('div', 'jiratack-guest-canvas');
-    wrap.appendChild(make('span', 'jiratack-guest-canvas-label', 'Canvas'));
+    if (options.guestSelector) {
+      const wrap = make('div', 'jiratack-guest-canvas');
+      wrap.appendChild(make('span', 'jiratack-guest-canvas-label', 'Canvas'));
 
-    const select = make('select', 'jiratack-canvas-dropdown');
-    (options.guestSelector.canvases || []).forEach((canvas) => {
-      const option = make('option', null, canvas.name);
-      option.value = canvas.key;
-      select.appendChild(option);
-    });
-    if (options.guestSelector.selected) select.value = options.guestSelector.selected;
-    select.disabled = composing;
-    if (composing) select.title = 'Finish or cancel the ticket first';
-    select.addEventListener('change', () => {
-      if (options.guestSelector.onChange) options.guestSelector.onChange(select.value);
-    });
-    wrap.appendChild(select);
-    header.appendChild(wrap);
+      const select = make('select', 'jiratack-canvas-dropdown');
+      (options.guestSelector.canvases || []).forEach((canvas) => {
+        const option = make('option', null, canvas.name);
+        option.value = canvas.key;
+        select.appendChild(option);
+      });
+      if (options.guestSelector.selected) select.value = options.guestSelector.selected;
+      select.disabled = composing;
+      if (composing) select.title = 'Finish or cancel the ticket first';
+      select.addEventListener('change', () => {
+        if (options.guestSelector.onChange) options.guestSelector.onChange(select.value);
+      });
+      wrap.appendChild(select);
+      header.appendChild(wrap);
+    }
 
     const badges = make('div', 'jiratack-badges');
     badges.appendChild(make('span', 'jiratack-badge', 'Guest'));

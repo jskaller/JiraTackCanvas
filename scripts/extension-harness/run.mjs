@@ -4547,7 +4547,9 @@ async function main() {
             canvas: window.__jiratackActiveCanvas || null,
             deepParam: params.has('jiratack_canvas'),
           };
-          return state.path === '/plain' && state.overlay ? JSON.stringify(state) : null;
+          return state.path === '/plain' && state.overlay && state.canvas === 'TEST-2'
+            ? JSON.stringify(state)
+            : null;
         })()`), { timeout: 25000, interval: 250 });
         const navState = navigated ? JSON.parse(navigated) : null;
         record(
@@ -7818,6 +7820,330 @@ async function main() {
 
 
       page.close();
+    }
+
+
+    // D126: guest code field, in-sidebar code updates, and matched canvas
+    // opening rules for guest and launcher.
+    if (!onlyFixture || onlyFixture === '/plain') {
+      const openHarnessTab = async (pageUrl, cfg, storedConfig) => {
+        const pageTarget = await newTarget(chrome.port, pageUrl);
+        const tabPage = await connect(pageTarget.webSocketDebuggerUrl);
+        await tabPage.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+        await waitFor(async () => (await tabPage.evaluate('document.readyState')) === 'complete');
+        if (storedConfig) {
+          await ext.evaluate(`chrome.storage.local.set({ jiratackConfig: ${JSON.stringify(storedConfig)} })`);
+        }
+        const tabId = await ext.evaluate(`(async () => {
+          const tabs = await chrome.tabs.query({});
+          const hit = tabs.find((t) => String(t.url || '').startsWith(${JSON.stringify(pageUrl)}));
+          return hit ? hit.id : null;
+        })()`);
+        if (tabId === null) return { page: tabPage, tabId: null, visible: false };
+        await ext.evaluate(`chrome.scripting.executeScript({ target: { tabId: ${tabId} }, files: ['bridge.js'] })`);
+        const probeToken = `harness-probe-${tabId}-${Date.now()}`;
+        await ext.evaluate(`new Promise((resolve) => {
+          chrome.storage.session.set({ 'probeToken:${tabId}': ${JSON.stringify(probeToken)} }, function () {
+            chrome.scripting.executeScript({
+              target: { tabId: ${tabId} },
+              func: function (token) { window.__jiratackProbeToken = token; },
+              args: [${JSON.stringify(probeToken)}],
+            }, function () { void chrome.runtime.lastError; resolve('done'); });
+          });
+        })`);
+        await ext.evaluate(`chrome.scripting.executeScript({ target: { tabId: ${tabId} }, world: 'MAIN', files: ['sdk.js'] })`);
+        await ext.evaluate(`chrome.scripting.executeScript({
+          target: { tabId: ${tabId} },
+          world: 'MAIN',
+          func: function (cfg) {
+            if (typeof window.__jiratackInit !== 'function') return 'no-sdk';
+            window.__jiratackInit(cfg);
+            return 'called';
+          },
+          args: [${JSON.stringify(cfg)}],
+        })`);
+        const visible = await waitFor(() => tabPage.evaluate(
+          `!!(document.getElementById('jiratack-overlay') && document.getElementById('jiratack-sidebar'))`,
+        ), { timeout: 15000 });
+        return { page: tabPage, tabId, visible: Boolean(visible) };
+      };
+
+      const pagesUrl = servers.pagesUrl;
+      const installId = 'a'.repeat(32);
+      const guestOldToken = `${'b'.repeat(64)}.${installId}`;
+      const guestNewToken = `${'c'.repeat(64)}.${installId}`;
+      const oldAccess = [{
+        key: 'TEST-G1',
+        name: 'Guest canvas',
+        targetUrl: `${pagesUrl}/plain`,
+        urls: [`${pagesUrl}/plain`],
+      }];
+      const newAccess = [
+        ...oldAccess,
+        {
+          key: 'TEST-G2',
+          name: 'Added canvas',
+          targetUrl: `${pagesUrl}/form`,
+          urls: [`${pagesUrl}/form`],
+        },
+      ];
+      servers.state.guestSessions = { [guestOldToken]: oldAccess };
+      servers.state.guestCode = 'JT-4F9K-2XQ7';
+      servers.state.guestNextToken = guestNewToken;
+      servers.state.guestNextCanvasAccess = newAccess;
+      const guestConfig = {
+        token: guestOldToken,
+        apiUrl: servers.apiUrl,
+        sdkUrl: 'unused-in-extension',
+        canvasId: 'guest',
+        canvasName: 'Guest canvases',
+        sdkVersion,
+        jiraBaseUrl: 'https://example.atlassian.net',
+        channel: 'extension',
+        qaTools: false,
+        tabScreenshot: true,
+      };
+      const guestTab = await openHarnessTab(`${pagesUrl}/plain#guest-code`, guestConfig, guestConfig);
+      record('guest: overlay renders for a guest session', guestTab.visible === true, String(guestTab.visible));
+      const guestReady = await waitFor(() => guestTab.page.evaluate(
+        `!!document.querySelector('.jiratack-guest-code')`,
+      ), { timeout: 15000 });
+      record('guest: guest session renders the code field', Boolean(guestReady), String(guestReady));
+
+      const guestUi = JSON.parse(await guestTab.page.evaluate(`(() => JSON.stringify({
+        form: !!document.querySelector('.jiratack-guest-code'),
+        input: !!document.querySelector('.jiratack-guest-code-input'),
+        apply: (document.querySelector('.jiratack-guest-code-apply') || {}).textContent || '',
+        hint: (document.querySelector('.jiratack-guest-code-hint') || {}).textContent || '',
+        qaHint: !!document.querySelector('.jiratack-qa-hint'),
+        options: Array.from(document.querySelectorAll('.jiratack-guest-canvas option')).map((o) => o.textContent),
+        header: (document.querySelector('#jiratack-sidebar .jiratack-sidebar-header') || {}).textContent || '',
+      }))()`));
+      record(
+        'guest: sidebar has a permanent Guest code field in place of the QA hint',
+        guestUi.form === true
+          && guestUi.input === true
+          && guestUi.apply === 'Apply'
+          && /adds or changes your canvases/i.test(guestUi.hint)
+          && guestUi.qaHint === false
+          && guestUi.options.length === 1
+          && /Guest/.test(guestUi.header),
+        JSON.stringify(guestUi),
+      );
+
+      const guestEmpty = JSON.parse(await guestTab.page.evaluate(`(() => {
+        document.querySelector('.jiratack-guest-code-apply').click();
+        const status = document.querySelector('.jiratack-guest-code-status');
+        return JSON.stringify({
+          hidden: status ? status.hidden : null,
+          text: status ? status.textContent : '',
+          error: status ? status.classList.contains('jiratack-guest-code-error') : false,
+        });
+      })()`));
+      record(
+        'guest: an empty code is refused in place',
+        guestEmpty.hidden === false
+          && guestEmpty.error === true
+          && /Enter a guest code/.test(guestEmpty.text),
+        JSON.stringify(guestEmpty),
+      );
+
+      const guestCodeResult = JSON.parse(await guestTab.page.evaluate(`(async () => {
+        const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+        const input = document.querySelector('.jiratack-guest-code-input');
+        input.value = 'jt-4f9k-2xq7';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        const upper = input.value;
+        document.querySelector('.jiratack-guest-code-apply').click();
+        let status = '';
+        for (let attempt = 0; attempt < 120; attempt += 1) {
+          const node = document.querySelector('.jiratack-guest-code-status');
+          status = node ? node.textContent : '';
+          if (/2 canvases/.test(status)) break;
+          await wait(100);
+        }
+        return JSON.stringify({
+          upper,
+          status,
+          error: (document.querySelector('.jiratack-guest-code-status.jiratack-guest-code-error') || {}).textContent || '',
+          options: Array.from(document.querySelectorAll('.jiratack-guest-canvas option')).map((o) => o.textContent),
+          active: window.__jiratackActiveCanvas || null,
+        });
+      })()`));
+      record(
+        'guest: a newer code updates the canvas list in place',
+        guestCodeResult.upper === 'JT-4F9K-2XQ7'
+          && /2 canvases available/.test(guestCodeResult.status)
+          && guestCodeResult.options.length === 2
+          && guestCodeResult.options.includes('Added canvas')
+          && guestCodeResult.active === 'TEST-G1'
+          && !guestCodeResult.error,
+        JSON.stringify(guestCodeResult),
+      );
+
+      const storedGuestJson = await waitFor(async () => {
+        const raw = await ext.evaluate(`new Promise((resolve) => chrome.storage.local.get('jiratackConfig', (s) => resolve(JSON.stringify(s.jiratackConfig || {}))))`);
+        const parsed = JSON.parse(raw);
+        return parsed.token === guestNewToken ? raw : null;
+      }, { timeout: 6000 });
+      const storedGuest = JSON.parse(storedGuestJson || '{}');
+      record(
+        'guest: the extension stores the updated guest credential',
+        storedGuest.token === guestNewToken && storedGuest.canvasId === 'guest',
+        JSON.stringify({ token: storedGuest.token, canvasId: storedGuest.canvasId }),
+      );
+
+      // Guest opening an unrepresented page opens the canvas root once.
+      const navInstallId = 'f'.repeat(32);
+      const navToken = `${'d'.repeat(64)}.${navInstallId}`;
+      servers.state.guestSessions[navToken] = [{
+        key: 'TEST-NAV',
+        name: 'Root canvas',
+        targetUrl: `${pagesUrl}/form`,
+        urls: [`${pagesUrl}/form`],
+      }];
+      const navConfig = { ...guestConfig, token: navToken };
+      const guestNavTab = await openHarnessTab(`${pagesUrl}/plain#guest-nav`, navConfig, navConfig);
+      const guestNavResult = await waitFor(async () => {
+        try {
+          const state = JSON.parse(await guestNavTab.page.evaluate(`(() => JSON.stringify({
+            path: window.location.pathname,
+            href: window.location.href,
+            active: window.__jiratackActiveCanvas || null,
+          }))()`));
+          return state.path === '/form' && state.active === 'TEST-NAV' ? state : null;
+        } catch (e) {
+          return null;
+        }
+      }, { timeout: 8000 });
+      record(
+        'guest: opening a canvas lands on its root when the page is not represented',
+        Boolean(guestNavResult)
+          && guestNavResult.path === '/form'
+          && guestNavResult.active === 'TEST-NAV',
+        JSON.stringify(guestNavResult),
+      );
+      try { guestNavTab.page.close(); } catch (e) { /* navigating */ }
+
+      // Launcher: a represented page stays; an unrepresented page opens the root.
+      servers.state.listCanvasesOverride = {
+        canvases: [
+          {
+            canvasName: 'Represented canvas',
+            canvasKey: 'TEST-A',
+            folder: null,
+            urlCount: 2,
+            urls: [`${pagesUrl}/plain`, `${pagesUrl}/form`],
+            targetUrl: `${pagesUrl}/plain`,
+          },
+          {
+            canvasName: 'Also on form',
+            canvasKey: 'TEST-C',
+            folder: null,
+            urlCount: 1,
+            urls: [`${pagesUrl}/form`],
+            targetUrl: `${pagesUrl}/plain`,
+          },
+          {
+            canvasName: 'Other canvas',
+            canvasKey: 'TEST-B',
+            folder: null,
+            urlCount: 1,
+            urls: [`${pagesUrl}/plain`],
+            targetUrl: `${pagesUrl}/plain`,
+          },
+        ],
+      };
+      const launcherConfig = {
+        token: 'fixture-token',
+        apiUrl: servers.apiUrl,
+        sdkUrl: 'unused-in-extension',
+        canvasId: 'universal',
+        canvasName: 'Fixture canvas',
+        sdkVersion,
+        jiraBaseUrl: 'https://example.atlassian.net',
+        channel: 'extension',
+        qaTools: true,
+        tabScreenshot: true,
+      };
+      const launcherTab = await openHarnessTab(`${pagesUrl}/form#launcher-nav`, launcherConfig, launcherConfig);
+      record('launcher: overlay renders for navigation checks', launcherTab.visible === true, String(launcherTab.visible));
+      const launcherReady = await waitFor(async () => {
+        try {
+          const state = JSON.parse(await launcherTab.page.evaluate(`(() => JSON.stringify({
+            rows: document.querySelectorAll('.jiratack-canvas-row').length,
+            errors: Array.from(document.querySelectorAll('.jiratack-canvas-error')).map((n) => n.textContent),
+            header: (document.querySelector('#jiratack-sidebar .jiratack-sidebar-header') || {}).textContent || '',
+            active: window.__jiratackActiveCanvas || null,
+          }))()`));
+          return state.rows >= 3 ? state : null;
+        } catch (e) {
+          return null;
+        }
+      }, { timeout: 15000 });
+      record('launcher: canvas list renders for navigation checks', Boolean(launcherReady), JSON.stringify(launcherReady));
+      const launcherStay = JSON.parse(await launcherTab.page.evaluate(`(async () => {
+        const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+        const row = Array.from(document.querySelectorAll('.jiratack-canvas-row'))
+          .find((el) => /Represented canvas/.test(el.textContent || ''));
+        if (!row) return JSON.stringify({ ok: false, reason: 'row missing' });
+        row.click();
+        for (let attempt = 0; attempt < 120; attempt += 1) {
+          if (window.__jiratackActiveCanvas === 'TEST-A') break;
+          await wait(100);
+        }
+        await wait(250);
+        return JSON.stringify({
+          ok: true,
+          active: window.__jiratackActiveCanvas || null,
+          path: window.location.pathname,
+          search: window.location.search,
+        });
+      })()`));
+      record(
+        'launcher: selecting a canvas stays on another represented page',
+        launcherStay.ok === true
+          && launcherStay.active === 'TEST-A'
+          && launcherStay.path === '/form'
+          && !/jiratack_canvas/.test(String(launcherStay.search)),
+        JSON.stringify(launcherStay),
+      );
+      await launcherTab.page.evaluate(`(() => {
+        const button = document.querySelector('.jiratack-switch-canvas');
+        if (button) button.click();
+      })()`);
+      const launcherOther = JSON.parse(await launcherTab.page.evaluate(`(async () => {
+        const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+        for (let attempt = 0; attempt < 120; attempt += 1) {
+          const row = Array.from(document.querySelectorAll('.jiratack-canvas-row'))
+            .find((el) => /Other canvas/.test(el.textContent || ''));
+          if (row) {
+            row.click();
+            return JSON.stringify({ ok: true });
+          }
+          await wait(100);
+        }
+        return JSON.stringify({ ok: false, reason: 'other row missing' });
+      })()`));
+      const launcherNavUrl = await waitFor(async () => {
+        try {
+          const href = await launcherTab.page.evaluate('window.location.href');
+          return href.includes('/plain') ? href : null;
+        } catch (e) {
+          return null;
+        }
+      }, { timeout: 6000 });
+      record(
+        'launcher: selecting a canvas opens its root from an unrepresented page',
+        launcherOther.ok === true
+          && Boolean(launcherNavUrl)
+          && launcherNavUrl.includes('/plain')
+          && launcherNavUrl.includes('jiratack_canvas=TEST-B'),
+        JSON.stringify({ other: launcherOther, url: launcherNavUrl }),
+      );
+      servers.state.listCanvasesOverride = null;
+      try { guestTab.page.close(); } catch (e) { /* closed */ }
+      try { launcherTab.page.close(); } catch (e) { /* navigating */ }
     }
 
     const calls = servers.state.calls.filter(Boolean);

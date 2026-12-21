@@ -372,6 +372,36 @@ window.addEventListener('message', function (event) {
     return;
   }
 
+  if (data.type === 'guest-config') {
+    // D126: a guest redeemed a newer code in the sidebar. The worker verifies
+    // the new guest token against the API and stores it for future pages.
+    if (typeof data.requestId !== 'string' || data.requestId.length < 6) return;
+    if (!data.config || typeof data.config !== 'object') return;
+    var finishGuestConfig = function (response) {
+      postToPage({
+        source: 'jiratack',
+        type: 'guest-config-result',
+        requestId: data.requestId,
+        ok: Boolean(response && response.ok),
+        error: (response && response.error) || null,
+      });
+    };
+    try {
+      chrome.runtime.sendMessage({
+        type: 'jiratack-guest-config',
+        requestId: data.requestId,
+        probeToken: window.__jiratackProbeToken || '',
+        config: data.config,
+      }, function (response) {
+        void chrome.runtime.lastError;
+        finishGuestConfig(response);
+      });
+    } catch (e) {
+      finishGuestConfig({ ok: false, error: 'The extension was reloaded.' });
+    }
+    return;
+  }
+
   if (data.type === 'overlay-state') {
     // A statement about this tab, not a one-shot: the worker re-injects the
     // overlay after every navigation while it is set, and stops when the

@@ -8,6 +8,8 @@ import { pairingService } from '../../lib/credentials.js';
 import { parseCompositeToken } from '../../lib/tokenParser.js';
 import { invitationState, canPairNewDevice } from '../../lib/inviteModel.js';
 import { pairingIdFor } from '../../lib/credentialsModel.js';
+import { resolveGuestDeviceInvite } from '../../lib/guestCodes.js';
+import { enrichCanvasAccess } from '../../lib/canvasPages.js';
 import { errorResult, internalError } from '../../lib/errors.js';
 import { resolveWebtriggerUrls } from '../../lib/webtriggerUrls.js';
 import { heartbeat } from '../../lib/metering.js';
@@ -188,7 +190,14 @@ export async function exchangeToken(payload, request) {
   // valid canvas token.
   const parsed = parseCompositeToken(token);
   if (!parsed.malformedComposite && parsed.inviteToken) {
-    let invite = await kvsGet(`canvasTokens:${parsed.inviteToken}`);
+    // D126: a device that redeemed a newer guest code uses that invitation from
+    // any of its older bookmarklets, so a new code updates access everywhere.
+    let effectiveInviteToken = parsed.inviteToken;
+    if (parsed.composite && parsed.installId) {
+      const latest = await resolveGuestDeviceInvite(parsed.installId);
+      if (latest) effectiveInviteToken = latest;
+    }
+    let invite = await kvsGet(`canvasTokens:${effectiveInviteToken}`);
     if (invite && invite.scope === 'guest_create') {
       // A guest invite is only usable as a composite (`inviteToken.installId`).
       // A bare one would pair under installId '' — a pairing shared by every
@@ -210,7 +219,7 @@ export async function exchangeToken(payload, request) {
       // Invitations minted before D29 have no named reviewer. Fail here rather
       // than issuing a session whose form would render three empty fields.
       if (!invite.guestName || !invite.guestEmail) {
-        console.error('[JiraTack] Invitation predates named issuance:', parsed.inviteToken.slice(0, 8));
+        console.error('[JiraTack] Invitation predates named issuance:', effectiveInviteToken.slice(0, 8));
         return errorResult(
           'TOKEN_INVALID',
           'This invitation is out of date. Ask the person who sent it for a new link.',
@@ -227,14 +236,14 @@ export async function exchangeToken(payload, request) {
         if (Object.keys(patch).length > 0) {
           invite = { ...invite, ...patch };
           try {
-            await kvsSet(`canvasTokens:${parsed.inviteToken}`, invite);
+            await kvsSet(`canvasTokens:${effectiveInviteToken}`, invite);
           } catch (e) {
             // Advisory; never block the exchange.
           }
         }
       }
 
-      const pairingId = pairingIdFor(parsed.inviteToken, parsed.installId);
+      const pairingId = pairingIdFor(effectiveInviteToken, parsed.installId);
       const existing = await pairingService.getPairing(pairingId);
 
       if (existing) {
@@ -243,7 +252,7 @@ export async function exchangeToken(payload, request) {
         }
         // Existing pairings keep working after the 72h link expires (D29).
         await pairingService.recordPairing({
-          inviteToken: parsed.inviteToken,
+          inviteToken: effectiveInviteToken,
           installId: parsed.installId,
           inviteRecord: invite,
           userAgent: headerValue(request, 'user-agent'),
@@ -254,7 +263,7 @@ export async function exchangeToken(payload, request) {
           return errorResult('TOKEN_EXPIRED', 'This link has expired. Ask the person who sent it for a new one.');
         }
         const created = await pairingService.recordPairing({
-          inviteToken: parsed.inviteToken,
+          inviteToken: effectiveInviteToken,
           installId: parsed.installId,
           inviteRecord: invite,
           userAgent: headerValue(request, 'user-agent'),
@@ -272,12 +281,12 @@ export async function exchangeToken(payload, request) {
         }
       }
       const permittedCanvasKeys = Array.isArray(invite.permittedCanvasKeys) ? invite.permittedCanvasKeys : [];
-      const canvasAccess = Array.isArray(invite.canvasAccess) ? invite.canvasAccess : [];
+      const canvasAccess = await enrichCanvasAccess(Array.isArray(invite.canvasAccess) ? invite.canvasAccess : []);
 
       // Flow 2/4 (D46): one stable identity per guest, so an extension session
       // and a bookmarklet session for the same person meter as one user rather
       // than two. Derived from the invite, never from the sponsor.
-      const guestId = crypto.createHash('sha256').update(parsed.inviteToken).digest('hex').slice(0, 16);
+      const guestId = crypto.createHash('sha256').update(effectiveInviteToken).digest('hex').slice(0, 16);
 
       const sessionJwt = await generateSessionJwt({
         iss: 'jiratack',

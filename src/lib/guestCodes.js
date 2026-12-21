@@ -111,3 +111,39 @@ export async function noteGuestCodeMiss(now = Date.now()) {
 }
 
 export const GUEST_CODE_TTL_DAYS = CODE_TTL_DAYS;
+
+// D126: a guest can receive a new code later to add or change canvases. The
+// device install id (already embedded in the bookmarklet/extension token) is
+// remembered against the newest invitation, so an older bookmarklet on another
+// origin uses the latest grant rather than sticking to its original canvases.
+const DEVICE_INVITE_PREFIX = 'guestDeviceInvite:';
+
+function deviceInviteKey(installId) {
+  return `${DEVICE_INVITE_PREFIX}${crypto.createHash('sha256').update(String(installId)).digest('hex').slice(0, 32)}`;
+}
+
+export async function rememberGuestDeviceInvite(installId, inviteToken) {
+  if (!/^[a-f0-9]{32}$/.test(String(installId || ''))) return false;
+  if (!/^[a-f0-9]{64}$/.test(String(inviteToken || ''))) return false;
+  try {
+    await kvsSet(deviceInviteKey(installId), {
+      inviteToken: String(inviteToken),
+      updatedAt: Date.now(),
+    });
+    return true;
+  } catch (e) {
+    // The current page still works with the returned token; cross-origin
+    // bookmarklets fall back to the old invitation.
+    return false;
+  }
+}
+
+export async function resolveGuestDeviceInvite(installId) {
+  if (!/^[a-f0-9]{32}$/.test(String(installId || ''))) return '';
+  try {
+    const row = await kvsGet(deviceInviteKey(installId));
+    return row && /^[a-f0-9]{64}$/.test(String(row.inviteToken || '')) ? row.inviteToken : '';
+  } catch (e) {
+    return '';
+  }
+}

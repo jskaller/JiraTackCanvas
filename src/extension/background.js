@@ -1659,6 +1659,46 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     return;
   }
 
+  if (message.type === 'jiratack-guest-config' && sender && sender.tab) {
+    withProbeToken(sender, message, sendResponse, function () {
+      var incoming = message.config && typeof message.config === 'object' ? message.config : null;
+      if (!incoming || typeof incoming.token !== 'string' || !incoming.token) {
+        sendResponse({ ok: false, error: 'Invalid guest code configuration.' });
+        return;
+      }
+      withConfig(function (stored) {
+        if (!stored || !stored.apiUrl) {
+          sendResponse({ ok: false, error: 'JiraTack is not connected.' });
+          return;
+        }
+        var storedToken = typeof stored.token === 'string' ? stored.token : '';
+        // D126: only an existing guest connection can be moved to another guest
+        // code, and only to a composite guest credential.
+        var guestToken = /^[a-f0-9]{64}\.[a-f0-9]{32}$/;
+        if (!guestToken.test(storedToken) || !guestToken.test(incoming.token)) {
+          sendResponse({ ok: false, error: 'Not a guest connection.' });
+          return;
+        }
+        var candidate = Object.assign({}, stored, {
+          token: incoming.token,
+          canvasId: 'guest',
+          canvasName: 'Guest canvases',
+        });
+        validateEnrollConfig({ token: candidate.token, apiUrl: candidate.apiUrl }, function (ok, reason, data) {
+          if (!ok) {
+            sendResponse({ ok: false, error: reason || 'The guest code could not be verified.' });
+            return;
+          }
+          chrome.storage.local.set({ jiratackConfig: configWithServerBase(candidate, data) }, function () {
+            clearDictCache();
+            sendResponse({ ok: true });
+          });
+        });
+      });
+    });
+    return true;
+  }
+
   if (message.type === 'jiratack-overlay-state' && sender && sender.tab) {
     if (message.open === true) {
       withProbeToken(sender, message, sendResponse, function () {

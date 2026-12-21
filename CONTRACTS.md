@@ -151,7 +151,9 @@ Removed with custom fields. No resolver, no field registry, no screen manipulati
   "issuer": "accountId of the seat holder who minted it",
   "isAdmin": false,
   "permittedCanvasKeys": ["KAN-1"],
-  "canvasAccess": [{ "key": "KAN-1", "name": "Q3 Marketing" }],
+  "canvasAccess": [{ "key": "KAN-1", "name": "Q3 Marketing",
+                     "targetUrl": "https://example.com/",
+                     "urls": ["https://example.com/", "https://example.com/pricing"] }],
   "permittedProjectsJson": "[\"MM\"]",
   "installationId": "string",
   "issuedAt": 1234567890000,
@@ -160,9 +162,11 @@ Removed with custom fields. No resolver, no field registry, no screen manipulati
 }
 ```
 
-Guest records have no `canvasName` and no `userId`. `listCanvasTokens` returns those fields as `undefined` for them.
+Guest records have no `canvasName` and no `userId`. `listCanvasTokens` returns those fields as `undefined` for them. Each `canvasAccess` entry names a permitted canvas; `targetUrl` (stored root, or first recorded URL) and `urls` (ordered represented page URLs, root first) are populated at issuance/exchange when known (D126) and are display/navigation data only — identity is always `key`.
 
 **Guest code index (Flow 2/4, D46).** `guestCodeHashes:<sha256(code)>` → `{ inviteToken, installationId, expiresAt }`, 90-day TTL. Only the hash is stored — the typed code never appears in the store. The invite record carries `codeHash` so revocation can delete the index row; a stale row is still refused because every exchange re-reads the invitation.
+
+**Guest device invitation pointer (D126).** `guestDeviceInvite:<sha256(installId) first 32 hex>` → `{ inviteToken, updatedAt }`. Written by `exchangeGuestCode` when a device redeems a code; read by `exchangeToken` for a composite guest token so older bookmarklets on any origin follow the newest redeemed invitation (and refuse rather than fall back if that invitation is revoked/paused/expired). It stores no credential — only the pointer to an existing invite record.
 
 `permittedProjects` is serialised as a JSON **string** in the record and parsed back at exchange time. Parsing failure yields `[]`, never `"*"`.
 
@@ -249,17 +253,19 @@ Success:  { sessionJwt, expiresAt, canvasId, canvasName, scope, permittedProject
             currentSdkVersion, jiraBaseUrl, configVersion, qaAvailable }
 Guest:    … + { issuer, guestId, permittedCanvasKeys, canvasAccess, pairingId,
                 guestName, guestEmail, issuerName, issuerEmail }
+                // canvasAccess: [{ key, name, targetUrl?, urls? }] (D126)
 ```
 
 `payload.canvasToken` carries one of: a personal token, a composite guest token (`inviteToken.installId`), or a canvas token. Lookup order: `userTokens:<raw>`, then the invite branch (parse composite → invite lookup → pairing), then `canvasTokens:<raw>`. A bare token that resolves to a guest invite is refused (`TOKEN_INVALID`, "Open this invitation from the installer link…"), because pairing it would use an empty `installId` — one pairing shared by every device and revocable only as a set (D113).
 
 - **Composite token** — `inviteToken.installId`, where installId is 32 lowercase hex. A **bare** token resolving to a guest invite is refused by the invite branch; a **malformed** suffix (`malformedComposite`) skips the invite branch and falls through to `canvasTokens:<raw>` per §12.2, so it can still resolve a canvas token. No SDK change: the field name and shape are unchanged.
-- **Pairing** — resolved or created per `(inviteToken, installId)` with a CAS insert; capped at 10 per invite, counted from `pairingIndex:<inviteTokenRef>:*` (includes revoked rows). Exceeding it returns `PAIRING_LIMIT`.
+- **Latest device invitation (D126).** For a composite guest token, `exchangeToken` checks `guestDeviceInvite:<sha256(installId)>`; a present pointer replaces the invitation used for lookup, claims, pairing and `guestId`. If the newer invitation is revoked, paused, out of date or expired, exchange is refused — it does not fall back to the older invitation.
+- **Pairing** — resolved or created per `(effectiveInviteToken, installId)` with a CAS insert; capped at 10 per invite, counted from `pairingIndex:<inviteTokenRef>:*` (includes revoked rows). Exceeding it returns `PAIRING_LIMIT`.
 - The session JWT carries `pairingId` and loses `credentialId`/`bindingId`; `bindingId` is per ticket, derived at creation.
 - A guest invite presented as a plain canvas token in the non-invite branch is refused: invites must pair.
 
 - Personal token → `scope: "create" | "view"`, `canvasId: null`, `canvasName: null`.
-- Guest token → `scope: "guest_create"`, `isAdmin: false`, plus `issuer`, `permittedCanvasKeys` and `canvasAccess` (the `{ key, name }` pairs the picker renders).
+- Guest token → `scope: "guest_create"`, `isAdmin: false`, plus `issuer`, `permittedCanvasKeys` and `canvasAccess` (the `{ key, name, targetUrl?, urls? }` entries the picker and canvas-opening rule use).
 - Canvas token → its recorded `scope`; `canvasId` is the canvas **key**, `canvasName` the label.
 
 The **session JWT** carries `qaAvailable`, minted from the installation's `qaPackEnabled` at
@@ -310,6 +316,7 @@ Success:  { token, installId, scope: "guest_create", guestName, guestEmail,
 - `code` is normalised first (`JT-4F9K-2XQ7`, `jt4f9k2xq7` and `4F9K2XQ7` are the same code), then hashed. Malformed or unknown → `TOKEN_INVALID`.
 - `installId` is required and 32 lowercase hex; a missing or malformed value → `BAD_REQUEST`. A bare invite cannot be minted, because a downstream consumer (the installer page, the SDK exchange) refuses it (D113). The device is paired exactly as in §3.1, so the 10-device cap and revocation semantics are shared.
 - **`token` is the composite invite token** (`inviteToken.installId`). Everything downstream — session claims, pairing, revocation, the SDK exchange — is unchanged; the short code is only the way in.
+- `canvasAccess` entries carry `{ key, name, targetUrl?, urls? }` (D126). A successful exchange also writes the device's latest-invitation pointer (`guestDeviceInvite:<sha256(installId)>` → `{ inviteToken, updatedAt }`), so older bookmarklets for that device follow the new grant.
 - The invitation is re-read on every exchange, so revoke and pause take effect immediately even while the index row survives.
 - Failed lookups increment one bounded per-installation hourly counter; above 1,000 the exchange refuses for the rest of the hour.
 
@@ -604,7 +611,7 @@ Success:  { issueTypes: [{ id, name, subtask }] }
 Request:  { action: "listCanvasesForUser", payload: {} }
 Auth:     Bearer, scope create | view          // guests are NOT allowed
 Success:  { canvases: [{ canvasName, canvasKey, folder, seedKey, urlCount, urls: [string], targetUrl: string|null }] }
-`seedKey` is the canvas's Jira seed ticket key read from the KVS record (null when the record key is not a Jira key). `folder` is the record's folder label (or `null`), used by the launcher to group canvases; an empty folder is not returned because it has no canvas to show. `targetUrl` is the canvas's stored default page; when an older record has none it is the first URL the canvas recorded (D97). The launcher opens it when the reviewer selects the canvas. Display only; the pin scan is unchanged.
+`seedKey` is the canvas's Jira seed ticket key read from the KVS record (null when the record key is not a Jira key). `folder` is the record's folder label (or `null`), used by the launcher to group canvases; an empty folder is not returned because it has no canvas to show. `targetUrl` is the canvas's stored root page; when an older record has none it is the first URL the canvas recorded (D97). The launcher opens it when the reviewer selects the canvas and the current page is not any represented page in `urls` (D126). Display only; the pin scan is unchanged.
 ```
 
 Scans `labels = "jiratack"` with properties (pages of 100, up to 2,000) and groups by the stable canvas key `pin.canvasId`. A ticket without a key, or whose key has no record, is ignored — labels are never used to group or resolve. The CURRENT record name is returned. An admin's launcher also includes record-only canvases (a canvas just created whose seed ticket is not indexed yet); a seed key contributes its project for the filter. Returns canvases that:
@@ -1358,7 +1365,7 @@ Payload: { permittedCanvasKeys: string[], guestName: string, guestEmail: string 
 ```
 
 - Requires a **seat** (`hasAccess !== false`), not site-admin rights → else `LICENSE_INACTIVE`.
-- Each key is resolved to its record; an unknown key → `NOT_FOUND`. `canvasAccess` is the `{ key, name }` pair list the picker and session use; the names are labels only.
+- Each key is resolved to its record; an unknown key → `NOT_FOUND`. `canvasAccess` is the `{ key, name, targetUrl?, urls? }` list the picker and session use (D126): `name` is a label only, and `targetUrl`/`urls` are the canvas root and represented page URLs when known.
 - `permittedProjects` is frozen at issuance via `computePermittedProjects(mode, null)`.
 - Record has **no KVS TTL**: it carries `guestName`, `guestEmail`, `bindingId`, `issuer`, `issuedByName`, `state` (`active`|`inactive`), `issuedAt`, `linkExpiresAt` (90 days, D43) and `revoked`. The link expiry gates new devices only (D29).
 - `code` is the short typed credential (`JT-XXXX-XXXX`); only `sha256(code)` is stored (`guestCodeHashes:<hash>`, D46). `installerUrl` = install web trigger with `?code=<code>`; `null` if URL resolution fails.
@@ -1643,6 +1650,11 @@ The body is the bundle with `__JIRATACK_SDK_VERSION__` already replaced (D13). C
   ← runtime: jiratack-api-result { ok, status, body, text, contentType, error } → page: api-result
 { source: "jiratack", type: "record-start"|"record-stop"|"capture-tab", requestId }
   → runtime equivalents, answers via jiratack-record-* / jiratack-capture-tab-result
+{ source: "jiratack", type: "guest-config", requestId, config: { token, apiUrl, sdkUrl?, ... } }
+  → runtime: jiratack-guest-config { requestId, probeToken, config } — verified with
+    exchangeToken and stored only if it is a composite guest token; the stored
+    config's apiUrl is used, and canvasId/canvasName are fixed to guest/Guest canvases
+  ← runtime: { ok: true } | { ok: false, error } → page: guest-config-result { requestId, ok, error }
 { source: "jiratack", type: "overlay-state", open: boolean, config?: object,
                       selectedCanvas?: string }
   → runtime: jiratack-overlay-state { open, config, selectedCanvas } — per-tab,
@@ -1721,7 +1733,7 @@ Other page-world posts keep `*`: resize, `record-start`/`record-stop`/`record-tr
 carry page content or ids, not credentials, and their own result listeners check
 `event.source`; a sweep is a follow-up in D112, not a claim of coverage here.
 
-**Probe authorisation (C-3).** `overlay-state` (open), `link-check-request`, `asset-probe-request` and `projects-request` carry `probeToken` from `window.__jiratackProbeToken`, which the worker writes only into the bridge's ISOLATED world when it starts an overlay. The worker refuses these runtime messages unless the token matches the per-tab session value **and** the overlay is open; a page script cannot mint or read it. Link and asset probes use `credentials: 'omit'`. `jiratack-projects` ignores any page-supplied base URL and calls only the stored config's `jiraBaseUrl`.
+**Probe authorisation (C-3).** `overlay-state` (open), `link-check-request`, `asset-probe-request` and `projects-request` carry `probeToken` from `window.__jiratackProbeToken`, which the worker writes only into the bridge's ISOLATED world when it starts an overlay. The worker refuses these runtime messages unless the token matches the per-tab session value **and** the overlay is open; a page script cannot mint or read it. Link and asset probes use `credentials: 'omit'`. `jiratack-projects` ignores any page-supplied base URL and calls only the stored config's `jiraBaseUrl`. `guest-config` also carries the per-tab probe token and is refused unless it matches; the worker additionally requires both the stored token and the supplied token to be composite guest credentials (`^[a-f0-9]{64}\.[a-f0-9]{32}$`) and validates the new token with a real `exchangeToken` before storing it.
 
 **Spelling transport (D51).** A language is registered once, before any text is checked: the page
 sends the pair in `dictionary-request` (`.aff` < 2.1 MB, `.dic` < 6.3 MB), the worker parses it in
@@ -2329,12 +2341,13 @@ countPairingsForInvite(inviteTokenRef) → number    // from the index, includes
 
 ### 12.4 Installer phases and states
 
-`src/webtrigger/install.js`. Phase is decided by the **presence** of the `installId` query parameter.
+`src/webtrigger/install.js`. A request is first routed by query parameters, then pairing is decided by the **presence** of the `installId` query parameter.
 
 | Phase | Condition | Behaviour |
 | --- | --- | --- |
-| 1 | `installId` absent | Validate `token` first; missing/malformed → not-found (no redirect). Otherwise render a shell with a Loading… line, a `<noscript>` note (the page must run once to register this browser), and an inline script that reads/creates `localStorage['jiratack:installId:<appId>']` and redirects with it. A 5-second loop guard redirects with an empty id; phase 2 rejects that as not-found rather than pairing a null device. |
-| 2 | `installId` present | Validate the value: `/^[a-f0-9]{32}$/`. **Anything else, including empty, is not-found.** |
+| code | no valid `token` and no supplied malformed token | Bare URL or `?code=…` → code-entry page (200): labelled **Guest code** input (focused; prefilled and selected when `code` is present), **Connect** button, no auto-submit. Submitting calls `exchangeGuestCode` and redirects with `?token=<inviteToken>&installId=<installId>` (preserving `mode=extension`). A **present** malformed `token` → not-found (404) with no reflection (C-1). |
+| 1 | valid `token`, `installId` absent | Render a shell with a Loading… line, a `<noscript>` note (the page must run once to register this browser), and an inline script that reads/creates `localStorage['jiratack:installId:<appId>']` and redirects with it. A 5-second loop guard redirects with an empty id; phase 2 rejects that as not-found rather than pairing a null device. |
+| 2 | valid `token`, `installId` present | Validate the value: `/^[a-f0-9]{32}$/`. **Anything else, including empty, is not-found.** |
 
 States: `valid`, `pairing-limit`, `expired`, `revoked`, `not-found`.
 
@@ -2342,7 +2355,7 @@ States: `valid`, `pairing-limit`, `expired`, `revoked`, `not-found`.
 - `pairing-limit` — `count >= 10` and this pairing is absent.
 - `expired` — "Invites expire after 90 days." (the link TTL; every invite carries it).
 - `revoked` — invite tombstoned.
-- `not-found` — a bad or missing token, **or a bad installId** (phase 2 validates it, and an empty value is not a device).
+- `not-found` — a supplied token that is malformed, or a bad `installId` (phase 2 validates it, and an empty value is not a device). A bare URL with neither token nor code is the code-entry page, not `not-found` (D126).
 
 Other rules:
 

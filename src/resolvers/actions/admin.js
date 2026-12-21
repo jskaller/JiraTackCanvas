@@ -38,6 +38,7 @@ import {
   updateStyleGuide,
 } from '../../lib/qaStyleGuides.js';
 import { createInvite } from '../../lib/invites.js';
+import { enrichCanvasAccess } from '../../lib/canvasPages.js';
 import { tokenReference } from '../../lib/tokenRef.js';
 import { isJiraAdmin, requireAdmin } from '../../lib/access.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
@@ -1038,7 +1039,7 @@ export async function generateGuestToken(context, payload) {
     return errorResult('VALIDATION_ERROR', 'permittedCanvasKeys cannot contain more than 50 canvases.');
   }
 
-  const canvasAccess = [];
+  const accessInput = [];
   const seenKeys = new Set();
   for (const rawKey of rawKeys) {
     const key = typeof rawKey === 'string' ? rawKey.trim() : '';
@@ -1049,8 +1050,9 @@ export async function generateGuestToken(context, payload) {
     if (!record) return errorResult('NOT_FOUND', 'One of those canvases is not known.');
     if (seenKeys.has(record.key)) continue;
     seenKeys.add(record.key);
-    canvasAccess.push({ key: record.key, name: record.name });
+    accessInput.push({ key: record.key, name: record.name, targetUrl: record.targetUrl || null });
   }
+  const canvasAccess = await enrichCanvasAccess(accessInput);
   const permittedCanvasKeys = canvasAccess.map((item) => item.key);
 
   const config = await getInstallationConfig();

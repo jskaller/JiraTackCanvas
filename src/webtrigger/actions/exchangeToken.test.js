@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { readKvs, resetKvs, seedKvs, kvsKeys, kvsStats } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { apiCalls, resetApi, onPath, jsonResponse, unmatchedRequests } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { exchangeToken } from './exchangeToken.js';
+import { rememberGuestDeviceInvite } from '../../lib/guestCodes.js';
 import { getSigningSecret } from '../../lib/tokens.js';
 import { displayNameCacheSize } from '../../lib/displayNameCache.js';
 
@@ -470,4 +471,86 @@ test('a malformed composite (token.nothex) keeps the canvas-branch fall-through 
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.data.scope, 'create');
   assert.equal(result.data.canvasId, 'KAN-90');
+});
+
+test('an older guest bookmarklet follows the device latest redeemed code (D126)', async () => {
+  const NEW_TOKEN = 'c'.repeat(64);
+  seedKvs({
+    [`canvasTokens:${TOKEN}`]: {
+      scope: 'guest_create',
+      guestName: 'Guest Reviewer',
+      guestEmail: 'guest@example.com',
+      issuer: 'acc-issuer',
+      installationId: 'inst-1',
+      permittedProjectsJson: '["TEST"]',
+      permittedCanvasKeys: ['KAN-7'],
+      canvasAccess: [{ key: 'KAN-7', name: 'Old canvas' }],
+      issuedAt: NOW,
+      linkExpiresAt: NOW + 24 * 60 * 60 * 1000,
+      revoked: false,
+    },
+    [`canvasTokens:${NEW_TOKEN}`]: {
+      scope: 'guest_create',
+      guestName: 'Guest Reviewer',
+      guestEmail: 'guest@example.com',
+      issuer: 'acc-issuer',
+      installationId: 'inst-1',
+      permittedProjectsJson: '["TEST"]',
+      permittedCanvasKeys: ['KAN-8', 'KAN-9'],
+      canvasAccess: [
+        { key: 'KAN-8', name: 'New canvas A' },
+        { key: 'KAN-9', name: 'New canvas B' },
+      ],
+      issuedAt: NOW,
+      linkExpiresAt: NOW + 24 * 60 * 60 * 1000,
+      revoked: false,
+    },
+  });
+  await rememberGuestDeviceInvite(GUEST_INSTALL, NEW_TOKEN);
+
+  const result = await exchangeToken({ canvasToken: GUEST_TOKEN }, { headers: {} });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const claims = await claimsOf(result.data.sessionJwt);
+  assert.deepEqual(claims.permittedCanvasKeys, ['KAN-8', 'KAN-9']);
+  assert.deepEqual(result.data.canvasAccess, [
+    { key: 'KAN-8', name: 'New canvas A' },
+    { key: 'KAN-9', name: 'New canvas B' },
+  ]);
+});
+
+test('a revoked newer invitation stops the older bookmarklet instead of falling back', async () => {
+  const NEW_TOKEN = 'd'.repeat(64);
+  seedKvs({
+    [`canvasTokens:${TOKEN}`]: {
+      scope: 'guest_create',
+      guestName: 'Guest Reviewer',
+      guestEmail: 'guest@example.com',
+      issuer: 'acc-issuer',
+      installationId: 'inst-1',
+      permittedProjectsJson: '*',
+      permittedCanvasKeys: ['KAN-7'],
+      canvasAccess: [{ key: 'KAN-7', name: 'Old canvas' }],
+      issuedAt: NOW,
+      linkExpiresAt: NOW + 24 * 60 * 60 * 1000,
+      revoked: false,
+    },
+    [`canvasTokens:${NEW_TOKEN}`]: {
+      scope: 'guest_create',
+      guestName: 'Guest Reviewer',
+      guestEmail: 'guest@example.com',
+      issuer: 'acc-issuer',
+      installationId: 'inst-1',
+      permittedProjectsJson: '*',
+      permittedCanvasKeys: ['KAN-8'],
+      canvasAccess: [{ key: 'KAN-8', name: 'New canvas' }],
+      issuedAt: NOW,
+      linkExpiresAt: NOW + 24 * 60 * 60 * 1000,
+      revoked: true,
+    },
+  });
+  await rememberGuestDeviceInvite(GUEST_INSTALL, NEW_TOKEN);
+
+  const result = await exchangeToken({ canvasToken: GUEST_TOKEN }, { headers: {} });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'TOKEN_INVALID');
 });

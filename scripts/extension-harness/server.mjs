@@ -281,6 +281,40 @@ function apiServer(state) {
       };
 
       if (action === 'exchangeToken') {
+        const canvasToken = (body.payload && body.payload.canvasToken) || '';
+        if (state.guestSessions && Object.prototype.hasOwnProperty.call(state.guestSessions, canvasToken)) {
+          const canvasAccess = state.guestSessions[canvasToken];
+          send({
+            ok: true,
+            data: {
+              sessionJwt: 'fixture.guest.jwt',
+              expiresAt: Date.now() + 3600000,
+              canvasId: null,
+              canvasName: null,
+              scope: 'guest_create',
+              issuer: 'fixture-sponsor',
+              guestId: 'fixture-guest',
+              permittedCanvasKeys: canvasAccess.map((item) => item.key),
+              canvasAccess,
+              permittedProjects: ['TEST'],
+              isAdmin: false,
+              displayName: 'Fixture sponsor',
+              accountId: 'fixture-sponsor',
+              guestName: 'Guest Reviewer',
+              guestEmail: 'guest@example.com',
+              issuerName: 'Fixture sponsor',
+              issuerEmail: 'sponsor@example.com',
+              qaAvailable: false,
+              apiUrl: state.apiUrl,
+              sdkUrl: state.sdkUrl,
+              installUrl: null,
+              currentSdkVersion: state.sdkVersion,
+              jiraBaseUrl: 'https://example.atlassian.net',
+              configVersion: 1,
+            },
+          });
+          return;
+        }
         send({
           ok: true,
           data: {
@@ -300,6 +334,48 @@ function apiServer(state) {
             currentSdkVersion: state.sdkVersion,
             jiraBaseUrl: 'https://example.atlassian.net',
             configVersion: 1,
+          },
+        });
+        return;
+      }
+
+      if (action === 'exchangeGuestCode') {
+        const payload = body.payload || {};
+        const compact = String(payload.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const bodyCode = compact.startsWith('JT') ? compact.slice(2) : compact;
+        const expected = String(state.guestCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^JT/, '');
+        if (!state.guestCode || bodyCode !== expected) {
+          send({ ok: false, error: { code: 'TOKEN_INVALID', message: 'That guest code is not valid.' } });
+          return;
+        }
+        const token = state.guestNextToken || `${'e'.repeat(64)}.${payload.installId || ''}`;
+        if (state.guestNextCanvasAccess) {
+          if (!state.guestSessions) state.guestSessions = {};
+          state.guestSessions[token] = state.guestNextCanvasAccess;
+        }
+        const access = state.guestNextCanvasAccess || [];
+        send({
+          ok: true,
+          data: {
+            token,
+            inviteToken: token.split('.')[0],
+            installId: payload.installId || '',
+            scope: 'guest_create',
+            guestName: 'Guest Reviewer',
+            guestEmail: 'guest@example.com',
+            issuer: 'fixture-sponsor',
+            issuerName: 'Fixture sponsor',
+            issuerEmail: 'sponsor@example.com',
+            permittedCanvasKeys: access.map((item) => item.key),
+            canvasAccess: access,
+            expiresAt: Date.now() + 90 * 24 * 60 * 60 * 1000,
+            apiUrl: state.apiUrl,
+            sdkUrl: state.sdkUrl,
+            installUrl: null,
+            sdkVersion: state.sdkVersion,
+            currentSdkVersion: state.sdkVersion,
+            canvasId: 'guest',
+            canvasName: 'Guest canvases',
           },
         });
         return;
@@ -359,6 +435,10 @@ function apiServer(state) {
       }
 
       if (action === 'listCanvasesForUser') {
+        if (state.listCanvasesOverride) {
+          send({ ok: true, data: state.listCanvasesOverride });
+          return;
+        }
         send({
           ok: true,
           data: {
@@ -1126,6 +1206,12 @@ export async function startServers({ sdkVersion, sdkUrl }) {
     qaTicketSeq: 0,
     // The QA fixture has the Medical pack on, so a pack word is suppressed.
     qaPacks: ['medical'],
+    // Guest flows (D126): token -> permitted canvasAccess; set by a test.
+    guestSessions: {},
+    guestCode: null,
+    guestNextToken: null,
+    guestNextCanvasAccess: null,
+    listCanvasesOverride: null,
   };
 
   const api = apiServer(state);

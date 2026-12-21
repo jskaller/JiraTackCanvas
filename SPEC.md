@@ -105,7 +105,7 @@ FORGE APP (single deployable, nodejs24.x)
     resolver                   → all in-Jira resolvers
     webtrigger-api             → POST <wt>/api, all client actions
     webtrigger-sdk             → GET  <wt>/*, minified SDK bundle
-    webtrigger-install         → GET  <wt>/*?token=…, public guest installer page (HTML)
+    webtrigger-install         → GET  <wt>/*?code=…, public guest installer page (HTML)
   Storage (@forge/kvs)
     installationConfig
     canvasTokens:<token>       (canvas + guest records)
@@ -232,7 +232,7 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 
    `guestName` and `guestEmail` are required: the sponsor names the reviewer at issuance, and the binding is created then in state `issued` (D29). The guest never enters identity in the sidebar.
 
-2. `permittedCanvasKeys` must be 1–50 distinct keys, each resolving to a canvas record (`NOT_FOUND` otherwise). The record also stores `canvasAccess: [{ key, name }]`; the names are labels for the picker.
+2. `permittedCanvasKeys` must be 1–50 distinct keys, each resolving to a canvas record (`NOT_FOUND` otherwise). The record also stores `canvasAccess`: each entry is `{ key, name, targetUrl?, urls? }` where the names are labels for the picker and the optional URL fields are the canvas's stored target (root first) and represented page URLs (D126).
 
 3. Record is `scope: 'guest_create'`, `issuer`, `isAdmin: false`, `permittedCanvasKeys`, `canvasAccess`, `permittedProjectsJson`, 90-day link expiry (D43).
 
@@ -248,7 +248,7 @@ There is no backfill and no description marker. Tickets without `com.jiratack.me
 
 4. The web trigger looks up `userTokens:<token>`, then `canvasTokens:<token>`; rejects missing (`TOKEN_INVALID`), revoked (`TOKEN_INVALID`), or expired (`TOKEN_EXPIRED`) records.
 
-5. It mints an HS256 JWT and returns `{ sessionJwt, expiresAt, canvasId, canvasName, scope, permittedProjects, isAdmin, displayName, apiUrl, sdkUrl, jiraBaseUrl, configVersion, qaAvailable }`, plus `issuer`, `permittedCanvasKeys` and `canvasAccess` for guest tokens. For a canvas token, `canvasId` is the canvas **key**. `qaAvailable` reflects `installationConfig.qaPackEnabled` (D51): the client hides the QA UI without it, and the server re-checks every QA write.
+5. It mints an HS256 JWT and returns `{ sessionJwt, expiresAt, canvasId, canvasName, scope, permittedProjects, isAdmin, displayName, apiUrl, sdkUrl, jiraBaseUrl, configVersion, qaAvailable }`, plus `issuer`, `permittedCanvasKeys` and `canvasAccess` for guest tokens (each `canvasAccess` entry may include `targetUrl` and `urls`, D126). For a canvas token, `canvasId` is the canvas **key**. `qaAvailable` reflects `installationConfig.qaPackEnabled` (D51): the client hides the QA UI without it, and the server re-checks every QA write. A guest device that redeemed a newer code exchanges through that latest invitation (D126).
 
 6. The SDK stores the JWT in `sessionStorage` and retries once with a forced exchange on `TOKEN_EXPIRED`/`TOKEN_INVALID`.
 
@@ -419,7 +419,7 @@ When `canvasId` is `universal`, the SDK does not bind to a canvas. It calls `lis
 
 - Auto-selects the single canvas that contains the current URL, if exactly one does.
 
-- **Selecting a canvas opens its default page (D97).** The default is the canvas's stored target URL (D43), else its first recorded URL. The tab navigates to it with `jiratack_canvas` set: the extension re-injects the overlay on that canvas, and the bookmarklet's next run consumes the parameter. Selecting the canvas already open loads its pins in place without a reload. A canvas with no page stays on the current page.
+- **Selecting a canvas opens its root unless the reviewer is already on a represented page (D97, amended by D126).** The root is the canvas's stored target URL (D43), else its first recorded URL. If the current page is the target or any other page URL recorded in that canvas, the canvas loads its pins in place without a reload; otherwise the tab navigates to the root with `jiratack_canvas` set: the extension re-injects the overlay on that canvas, and the bookmarklet's next run consumes the parameter. A canvas with no page stays on the current page. Resumed overlays after ordinary navigation never relocate the reviewer, so review remains free to browse elsewhere.
 
 - Otherwise lists canvases to choose from. The chosen value is the canvas **key**; the name is the label. Opening the chooser from an existing canvas keeps a **Cancel** action at the top, which returns to that canvas without selecting a new one.
 
@@ -429,7 +429,11 @@ When `canvasId` is `universal`, the SDK does not bind to a canvas. It calls `lis
 
 ### 6.6 Guest bookmarklet
 
-A guest session renders only its `canvasAccess` pairs (`{ key, name }`) in a dropdown, sends the key on every request, and defaults to the first. If the list is empty the sidebar shows "No canvases are available for this link." The guest cannot create a canvas.
+A guest session renders only its `canvasAccess` entries (`{ key, name, targetUrl?, urls? }`) in a dropdown, sends the key on every request, and defaults to the first. If the list is empty the sidebar shows "No canvases are available for this link." The guest cannot create a canvas.
+
+- **Permanent Guest code field (D126).** The guest sidebar header carries a `Guest code` form in the same place the disabled QA-tools hint used to sit for guests: a labelled input, a short hint ("Enter a code from your sponsor. A new code adds or changes your canvases."), an **Apply** button, and an inline status/error line. An empty submit says "Enter a guest code." A submitted code calls `exchangeGuestCode` with the device's installId (the composite token suffix, else the browser's stored installId), updates the session, config and canvas list, keeps the selected canvas when it is still permitted (else selects the first), and shows `Guest code applied — N canvas(s) available.` The extension stores the verified new credential through the bridge/background; the bookmarklet stores it for this origin and the server-side device mapping updates older bookmarks. A bad code shows the server's message and leaves the current access unchanged.
+- **Canvas opening matches the launcher (D126).** Selecting a canvas opens its root (stored target, else first recorded page) unless the current page is represented in that canvas; a canvas without a URL stays put. The first guest open of a canvas lands on its root once unless already on a represented page. Re-injection after navigation (`resumed`) and later opens stay on the current page so the reviewer can browse elsewhere freely.
+- **Sponsor handoff.** The dashboard's guest-link success modal has no email button: it shows the link and guest code with **Copy to Clipboard** / **Copy code** and copy explaining that the guest opens the link, checks the prefilled code, and clicks **Connect**. To give an existing guest more or different canvases, the sponsor invites them again with the same name and email and the new canvases, then sends just the new guest code (the link is only needed for a fresh install); the guest enters it in the sidebar and the existing bookmarklet/extension updates without reinstalling. The admin guest list states the same guidance.
 
 ### 6.7 Navigation, filters, deep links
 
@@ -678,7 +682,7 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
 
 ### 8.4 Admin page (`jira:adminPage`)
 
-- License status, `viewPermissionMode` (`per_user_projects` | `open`), **QA pack** availability (D51 — the installation-level gate; each person still opts in per browser), **guest invitations** (reviewer, email, sponsor, status, pairings, pin count, link expiry, with Deactivate/Activate, New link, Revoke, and **Revoke guest** — every invitation for the same reviewer binding, D48), archived/deleted canvas lists. **New link** creates the replacement before revoking the old invitation; a failed revoke shows a non-fatal warning while the new link remains usable (CONTRACTS §4.5f).
+- License status, `viewPermissionMode` (`per_user_projects` | `open`), **QA pack** availability (D51 — the installation-level gate; each person still opts in per browser), **guest invitations** (reviewer, email, sponsor, status, pairings, pin count, link expiry, with Deactivate/Activate, New link, Revoke, and **Revoke guest** — every invitation for the same reviewer binding, D48), archived/deleted canvas lists. The listing tells sponsors that giving an existing guest more or different canvases means inviting them again with the same name and email and sending the new guest code for the sidebar's Guest code field (D126). **New link** creates the replacement before revoking the old invitation; a failed revoke shows a non-fatal warning while the new link remains usable (CONTRACTS §4.5f).
 - **Canvas tickets setup**: an admin chooses the Jira project that hosts the canvas index ticket and seed tickets. Saving verifies Jira create metadata, creates or verifies the master index ticket, and confirms its centered pin branding before writing the setting. The master is transitioned toward Done on creation (best-effort; a missing transition or refused write keeps the create status). Failures name the master key or permission; clearing the setting performs no Jira write (D55, D56).
 
 - Admin-only via `requireAdmin`.
@@ -692,8 +696,9 @@ Admin-only actions are hidden for non-admins **and** every privileged resolver r
 ### 8.6 Guest installer page (`webtrigger-install`, public HTML)
 
 - The guest link carries a **short code** (`?code=JT-4F9K-2XQ7`), not the invite token (D46). The page exchanges the code once and continues through the token flow, so no visible token is ever shared.
-- Two cards: **Connect the extension** (install links, then *click the bookmarklet once → click the toolbar icon*; the page shows a 🟢 **Connected** dot when `window.__jiratackActiveCanvas` appears) and **Use the bookmarklet** (drag to the bookmarks bar).
-- `?mode=extension` puts the extension card first. `mode=bookmark` (default) puts the bookmarklet first.
+- **Code entry (D126).** A bare installer URL with neither `token` nor `code` opens a real code-entry page (200), not a 404: a labelled **Guest code** input (focused, monospace/uppercase), a **Connect** button, and inline status. A `?code=…` link opens the same page prefilled with the code, focused and selected, and waits for the guest to click **Connect** — no auto-submit. A sessionless `?token=…` link with a malformed token still returns 404 (C-1), and an invalid or expired code shows its server error in place.
+- Two cards after the code: **Connect the extension** (install links, then *click the bookmarklet once → click the toolbar icon*; the page shows a 🟢 **Connected** dot when `window.__jiratackActiveCanvas` appears) and **Use the bookmarklet** (drag to the bookmarks bar).
+- `?mode=extension` puts the extension card first and survives the code exchange. `mode=bookmark` (default) puts the bookmarklet first.
 - The link is valid for **90 days**; pause, revoke and deactivation take effect immediately. Capacity is capped at 10 devices per invite.
 - Safari is told the extension is unavailable and the bookmarklet may be blocked on strict sites.
 
@@ -755,7 +760,7 @@ click bookmarklet
 
 - Header: canvas name (or "JiraTack Launcher"), ticket count, scope badge (`View only`), **New Pin** control for write scopes, layout switch, close.
 
-- Guest sessions show a canvas dropdown instead of the title; the form shows the invited name and email read-only, and defaults the assignee to the sponsor.
+- Guest sessions show the permanent **Guest code** field and a canvas dropdown instead of the title; the form shows the invited name and email read-only, and defaults the assignee to the sponsor.
 
 - Filter toggle: All / This page.
 
@@ -1021,7 +1026,7 @@ Capture never anchors to `body`/`html` or to a box covering more than 80% of the
 
 ### 12.3 Deep links
 
-`<pageUrl>?jiratack_ticket=<key>` highlights and scrolls to a pin. `jiratack_canvas=<canvasKey>` opens the launcher directly on a canvas; selecting a canvas in the launcher adds it before navigating to that canvas's default page (D97). Both are consumed and stripped before querying, and are hints only.
+`<pageUrl>?jiratack_ticket=<key>` highlights and scrolls to a pin. `jiratack_canvas=<canvasKey>` opens the launcher directly on a canvas; selecting a canvas opens its root unless the current page is a represented page of that canvas (D97, amended by D126). Both are consumed and stripped before querying, and are hints only.
 
 ### 12.4 Selector generation
 

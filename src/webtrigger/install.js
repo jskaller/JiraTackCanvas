@@ -323,11 +323,15 @@ if (JT_EXTENSION_ID && typeof chrome !== 'undefined' && chrome.runtime && chrome
 // pairing and device-cap paths are the ones already tested.
 function codePage(code, urls, mode) {
   const initial = typeof code === 'string' ? code : '';
+  const intro = initial
+    ? 'Check the guest code from your sponsor, then click Connect.'
+    : 'Enter the guest code your sponsor sent you.';
   const body = `<h1>Get JiraTack</h1>
-<p class="muted">Enter the guest code your sponsor sent you.</p>
+<p class="muted">${intro}</p>
 <form id="jt-code-form" autocomplete="off">
+  <label for="jt-code" style="display:block;font-weight:600;margin-bottom:6px;">Guest code</label>
   <input id="jt-code" name="code" value="${escapeHtml(initial)}" placeholder="JT-4F9K-2XQ7"
-    spellcheck="false" autocapitalize="characters"
+    spellcheck="false" autocapitalize="characters" autocomplete="off"
     style="font:600 18px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;padding:10px 12px;border:1px solid #dfe1e6;border-radius:6px;width:100%;max-width:260px;text-transform:uppercase;">
   <p><button type="submit" class="install-button" style="border:0;cursor:pointer;">Connect</button></p>
 </form>
@@ -387,8 +391,17 @@ function codePage(code, urls, mode) {
     });
   }
 
-  document.getElementById('jt-code-form').addEventListener('submit', submit);
-  if (${initial ? 'true' : 'false'}) submit(null);
+  var form = document.getElementById('jt-code-form');
+  var input = document.getElementById('jt-code');
+  form.addEventListener('submit', submit);
+  if (input) {
+    try {
+      input.focus();
+      if (input.value) input.select();
+    } catch (e) {
+      // Focus is an affordance; the form still works without it.
+    }
+  }
 })();
 </script>`;
 
@@ -404,7 +417,11 @@ async function renderInstallPage(req) {
 
   const hasToken = isInstallerToken(token);
   const hasCode = typeof code === 'string' && code.length > 0;
-  if (!hasToken && !hasCode) return notFound();
+  const suppliedToken = typeof token === 'string' && token.length > 0;
+  // A malformed token link is still a broken link (C-1); a bare installer URL
+  // with neither token nor code opens the empty code-entry form so a guest can
+  // type the code their sponsor sent.
+  if (suppliedToken && !hasToken) return notFound();
 
   let urls;
   try {
@@ -418,7 +435,7 @@ async function renderInstallPage(req) {
   const rawModeQuery = query.mode;
   const requestedMode = (Array.isArray(rawModeQuery) ? rawModeQuery[0] : rawModeQuery) === 'extension' ? 'extension' : 'bookmark';
 
-  if (!hasToken) return codePage(code, urls, requestedMode);
+  if (!hasToken) return codePage(hasCode ? code : '', urls, requestedMode);
 
   const hasInstallId = Object.prototype.hasOwnProperty.call(query, 'installId');
   if (!hasInstallId) return phaseOne(token, urls, requestedMode);

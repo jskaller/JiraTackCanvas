@@ -1,6 +1,6 @@
 import { exchangeSession, clearSession } from './auth.js';
 import { postToSelf } from './transport.js';
-import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, getQaTickets, getQaTicket, getQaDictionaries, getQaCreateMeta, saveQaDraft, submitQaTicket, attachQaTicket, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits } from './api.js';
+import { getPins, listCanvasesForUser, createCanvas, updatePinPosition, uploadAttachment, getStyleGuide, getQaDecisions, saveQaDecisions, getQaIgnore, setQaIgnore, getQaTickets, getQaTicket, getQaDictionaries, getQaCreateMeta, saveQaDraft, submitQaTicket, attachQaTicket, setQaContainer, toggleQaFinding, getQaDictionary, getQaWordPacks, getCachedWordPack, getCachedDictionary, searchUsers, getIssueTypes, getPriorities, getAttachmentLimits, exchangeGuestCode } from './api.js';
 import { createOverlay, removeOverlay } from './overlay.js';
 import { showCaptureInterstitial } from './captureInterstitial.js';
 import { renderPins, createPendingPin, pinPagePoint } from './pins.js';
@@ -49,6 +49,7 @@ import { installFitScale } from './fitScale.js';
 import { playDoneAnimation } from './done.js';
 import { installConsoleProxy, restoreConsoleProxy, clearConsoleBuffer } from './consoleProxy.js';
 import { normalizeUrl, stripDeepLinkParams } from '../shared/urlNormalize.js';
+import { canvasDefaultPageUrl, pageIsInCanvas } from '../shared/canvasNavigation.js';
 import { screenshotFilename } from '../shared/pinMove.js';
 import { isSeedPin } from '../shared/seedPin.js';
 import { sortPinsNewestFirst } from '../shared/pinOrder.js';
@@ -253,6 +254,164 @@ function handleLayoutModeChange(next) {
 
 function getPageUrl() {
   return normalizeUrl(stripDeepLinkParams(window.location.href));
+}
+
+function guestInstallId() {
+  const token = current && current.config && typeof current.config.token === 'string'
+    ? current.config.token
+    : '';
+  const dot = token.indexOf('.');
+  const suffix = dot === -1 ? '' : token.slice(dot + 1);
+  if (/^[a-f0-9]{32}$/.test(suffix)) return suffix;
+  const key = 'jiratack:installId:47873476-1bf1-4291-9178-a65ef01abd46';
+  try {
+    const stored = window.localStorage.getItem(key) || '';
+    if (/^[a-f0-9]{32}$/.test(stored)) return stored;
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    const generated = Array.from(bytes).map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    window.localStorage.setItem(key, generated);
+    return generated;
+  } catch (e) {
+    return '';
+  }
+}
+
+function persistGuestConfigToExtension(config) {
+  if (!current || !config || current.config.channel !== 'extension') return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const requestId = `guestcfg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    let settled = false;
+    let timer = null;
+    function finish(value) {
+      if (settled) return;
+      settled = true;
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener('message', onMessage);
+      resolve(Boolean(value));
+    }
+    function onMessage(event) {
+      if (event.source !== window) return;
+      const data = event.data;
+      if (!data || data.source !== 'jiratack' || data.type !== 'guest-config-result'
+        || data.requestId !== requestId) return;
+      finish(data.ok === true);
+    }
+    window.addEventListener('message', onMessage);
+    timer = window.setTimeout(() => finish(false), 5000);
+    postToSelf({
+      source: 'jiratack',
+      type: 'guest-config',
+      requestId,
+      config: {
+        token: config.token,
+        apiUrl: config.apiUrl,
+        sdkUrl: config.sdkUrl || '',
+        canvasId: 'guest',
+        canvasName: 'Guest canvases',
+        sdkVersion: config.sdkVersion || '',
+      },
+    });
+  });
+}
+
+function guestCanvasOpenedKey(canvasKey) {
+  return `jiratack:guestCanvasOpened:${canvasKey}`;
+}
+
+function guestCanvasWasOpened(canvasKey) {
+  try {
+    return window.localStorage.getItem(guestCanvasOpenedKey(canvasKey)) === '1';
+  } catch (e) {
+    return false;
+  }
+}
+
+function markGuestCanvasOpened(canvasKey) {
+  if (!canvasKey) return;
+  try {
+    window.localStorage.setItem(guestCanvasOpenedKey(canvasKey), '1');
+  } catch (e) {
+    // Storage blocked: navigation still works for this page.
+  }
+}
+
+async function handleGuestCodeSubmit(rawCode) {
+  if (!current || !current.session || current.session.scope !== 'guest_create') return;
+  const code = String(rawCode || '').trim();
+  if (!code) return;
+  current.guestCodeBusy = true;
+  current.guestCodeError = '';
+  current.guestCodeStatus = 'Checking guest code…';
+  renderPinsAndSidebar();
+  try {
+    const installId = guestInstallId();
+    if (!installId) throw new Error('This browser could not be identified. Reopen the install link.');
+    const data = await exchangeGuestCode(current.config, code, installId);
+    if (!current) return;
+    if (!data || typeof data.token !== 'string' || !data.token) {
+      throw new Error('That guest code could not be used.');
+    }
+    const nextConfig = {
+      ...current.config,
+      token: data.token,
+      apiUrl: data.apiUrl || current.config.apiUrl,
+      sdkUrl: data.sdkUrl || current.config.sdkUrl,
+      installUrl: data.installUrl || current.config.installUrl || null,
+      canvasId: 'guest',
+      canvasName: 'Guest canvases',
+    };
+    if (current.config.channel === 'extension') {
+      await persistGuestConfigToExtension(nextConfig);
+    } else {
+      try {
+        window.localStorage.setItem('jiratack:guestToken', data.token);
+      } catch (e) {
+        // Server-side device mapping still upgrades older bookmarklets.
+      }
+    }
+    if (!current) return;
+    if (window.__jiratackConfig && typeof window.__jiratackConfig === 'object') {
+      window.__jiratackConfig = {
+        ...window.__jiratackConfig,
+        token: nextConfig.token,
+        apiUrl: nextConfig.apiUrl,
+        sdkUrl: nextConfig.sdkUrl || '',
+      };
+    }
+    const session = await exchangeSession(nextConfig, { force: true });
+    if (!current) return;
+    current.config = nextConfig;
+    current.session = session;
+    const access = Array.isArray(session.canvasAccess)
+      ? session.canvasAccess.filter((item) => item && item.key)
+      : (Array.isArray(data.canvasAccess) ? data.canvasAccess.filter((item) => item && item.key) : []);
+    current.canvasAccess = access;
+    current.guestCodeBusy = false;
+    current.guestCodeDraft = '';
+    current.guestCodeError = '';
+    current.guestCodeStatus = access.length === 1
+      ? 'Guest code applied — 1 canvas available.'
+      : `Guest code applied — ${access.length} canvases available.`;
+    if (access.length === 0) {
+      current.canvasKey = null;
+      current.canvasName = null;
+      current.loading = false;
+      current.loadError = 'No canvases are available for this link. Ask the person who sent it for a new one.';
+      current.pins = [];
+      renderPinsAndSidebar();
+      return;
+    }
+    const keep = access.some((item) => item.key === current.canvasKey);
+    const nextKey = keep ? current.canvasKey : access[0].key;
+    await handleGuestCanvasSelect(nextKey);
+  } catch (e) {
+    if (!current) return;
+    current.guestCodeBusy = false;
+    current.guestCodeError = (e && e.message) || 'That guest code could not be used.';
+    current.guestCodeStatus = '';
+    renderPinsAndSidebar();
+  }
 }
 
 function removeBootstrapLoading() {
@@ -1066,7 +1225,9 @@ function renderPinsAndSidebar() {
   // Why the dock is hidden, in the reviewer's words (D77). The two gates fail
   // differently and only one of them is theirs to fix.
   const qaHint = qaGate ? null : (() => {
-    if (guest) return 'Guests never receive the QA tools.';
+    // D126: guests get the permanent Guest code field here instead of a dead
+    // QA-tools hint.
+    if (guest) return null;
     if (!session) return null;
     if (session.qaAvailable !== true) {
       return 'The QA pack is not enabled for this site — a Jira admin can turn it on in the JiraTack admin settings.';
@@ -1354,6 +1515,18 @@ function renderPinsAndSidebar() {
     },
     canvasSelector,
     guestSelector,
+    guestCode: guest ? {
+      value: current.guestCodeDraft || '',
+      busy: Boolean(current.guestCodeBusy),
+      error: current.guestCodeError || '',
+      status: current.guestCodeStatus || '',
+      onInput: (value) => {
+        if (current) current.guestCodeDraft = value;
+      },
+      onSubmit: (code) => {
+        void handleGuestCodeSubmit(code);
+      },
+    } : null,
     emptyMessage: universal && !hasCanvas ? 'Select a canvas to start.' : undefined,
     loading: Boolean(current.loading),
     loadingLabel: current.loadingLabel || '',
@@ -1410,7 +1583,7 @@ function handleCancelCanvasSwitch() {
 function openCanvasDefaultPage(chosen, canvasKey, defaultUrl) {
   if (!current || !chosen) return;
   current.launcherReturn = null;
-  current.canvasName = chosen.canvasName;
+  current.canvasName = chosen.canvasName || chosen.name || '';
   current.canvasKey = canvasKey;
   current.pins = [];
   current.loading = false;
@@ -1434,8 +1607,8 @@ function openCanvasDefaultPage(chosen, canvasKey, defaultUrl) {
   const delay = extension ? CARRY_NOTICE_MS : CROSS_PAGE_NOTICE_MS;
   showPageNotice(
     extension
-      ? `Opening ${chosen.canvasName}…`
-      : `Opening ${chosen.canvasName}. Re-open the JiraTack bookmark to continue.`,
+      ? `Opening ${chosen.canvasName || chosen.name}…`
+      : `Opening ${chosen.canvasName || chosen.name}. Re-open the JiraTack bookmark to continue.`,
     delay,
   );
   window.setTimeout(() => {
@@ -1465,13 +1638,10 @@ async function handleCanvasSelect(canvasKey) {
   }
 
   const chosen = (current.canvases || []).find((item) => item.canvasKey === canvasKey) || null;
-  const defaultUrl = chosen
-    ? toSafeHttpUrl(
-      chosen.targetUrl || (Array.isArray(chosen.urls) && chosen.urls[0]) || '',
-      window.location.href,
-    )
-    : null;
-  if (defaultUrl && normalizeUrl(defaultUrl) !== getPageUrl()) {
+  const defaultUrl = chosen ? canvasDefaultPageUrl(chosen) : null;
+  // D126: a represented page of the canvas is a valid place to stay; any other
+  // page opens the canvas root (stored target, else first recorded page).
+  if (defaultUrl && chosen && !pageIsInCanvas(chosen, getPageUrl())) {
     openCanvasDefaultPage(chosen, canvasKey, defaultUrl);
     return;
   }
@@ -1508,6 +1678,13 @@ async function handleGuestCanvasSelect(canvasKey) {
   const access = current.canvasAccess || [];
   const chosen = access.find((item) => item.key === canvasKey) || null;
   if (!chosen) return;
+  const defaultUrl = canvasDefaultPageUrl(chosen);
+  if (defaultUrl && !pageIsInCanvas(chosen, getPageUrl())) {
+    markGuestCanvasOpened(chosen.key);
+    openCanvasDefaultPage({ ...chosen, canvasName: chosen.name }, chosen.key, defaultUrl);
+    return;
+  }
+  markGuestCanvasOpened(chosen.key);
   current.canvasName = chosen.name;
   current.canvasKey = chosen.key;
   current.loading = true;
@@ -2742,6 +2919,19 @@ async function init(config) {
   // A safe, token-bearing view for the extension to enroll itself from (D39):
   // clicking the toolbar button on this page connects without any paste. The
   // bootstrap already used this token on the page, so this exposes nothing new.
+  // D126: a guest code entered in the sidebar updates this origin's token for
+  // the existing bookmark; newer codes also map server-side by device.
+  if (config.channel !== 'extension' && config.canvasId === 'guest') {
+    try {
+      const saved = window.localStorage.getItem('jiratack:guestToken');
+      if (/^[a-f0-9]{64}\.[a-f0-9]{32}$/.test(String(saved || ''))) {
+        config = { ...config, token: saved };
+      }
+    } catch (e) {
+      // Storage blocked; the bookmarklet's own token still works.
+    }
+  }
+
   window.__jiratackConfig = {
     token: config.token,
     apiUrl: config.apiUrl,
@@ -2856,6 +3046,10 @@ async function init(config) {
       qaOverrideUrl: null,
       qaEffectivePackWords: [],
       qaCount: 0,
+      guestCodeDraft: '',
+      guestCodeError: '',
+      guestCodeStatus: '',
+      guestCodeBusy: false,
       // The dock's own state, kept by the extension so a re-injection is a
       // restore. Loaded once per page; written on open/close and on a result.
       qaPanelState: null,
@@ -3287,6 +3481,20 @@ async function init(config) {
         return;
       }
 
+      // First open of a guest canvas lands on its root unless this browser is
+      // already looking at one of its pages. Re-injection after navigation
+      // (`resumed`) and later opens stay put, so review can browse freely (D126).
+      if (config.resumed !== true) {
+        const alreadyOpened = guestCanvasWasOpened(initialEntry.key);
+        markGuestCanvasOpened(initialEntry.key);
+        const initialDefaultUrl = canvasDefaultPageUrl(initialEntry);
+        if (!alreadyOpened && initialDefaultUrl && !pageIsInCanvas(initialEntry, getPageUrl())) {
+          window.__jiratackActiveCanvas = initialEntry.key;
+          openCanvasDefaultPage({ ...initialEntry, canvasName: initialEntry.name }, initialEntry.key, initialDefaultUrl);
+          return;
+        }
+      }
+
       current.loadingLabel = 'Loading pins…';
       window.__jiratackActiveCanvas = initialEntry.key;
       renderPinsAndSidebar();
@@ -3351,9 +3559,7 @@ async function init(config) {
         }
       } else {
         const pageUrl = getPageUrl();
-        const matchingCanvases = current.canvases.filter((canvas) =>
-          Array.isArray(canvas.urls) && canvas.urls.some((canvasUrl) => normalizeUrl(canvasUrl) === pageUrl),
-        );
+        const matchingCanvases = current.canvases.filter((canvas) => pageIsInCanvas(canvas, pageUrl));
 
         if (matchingCanvases.length === 1) {
           const autoCanvas = matchingCanvases[0];

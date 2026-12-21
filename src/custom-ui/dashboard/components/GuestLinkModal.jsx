@@ -76,19 +76,6 @@ export default function GuestLinkModal({ canvases, defaultCanvas, mode: initialM
     setBusy(false);
   }
 
-  function emailUrl() {
-    if (!result || !result.installerUrl) return;
-    const to = result.guestEmail || guestEmail;
-    const name = result.guestName || guestName || 'there';
-    const subject = 'Your JiraTack review link';
-    const how = extension
-      ? 'Install the JiraTack extension, come back to the link, and click Connect this browser. If the link does not fill it in, enter this guest code:'
-      : 'Open this link and drag the JiraTack button to your bookmarks bar. If the link does not fill it in, enter this guest code:';
-    const codeLine = result.code ? `\n\nGuest code: ${result.code}` : '';
-    const body = `Hi ${name},\n\nHere is your JiraTack review link. ${how}${codeLine}\n\n${linkFor(result)}\n\nThe link is valid for 90 days.`;
-    window.location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  }
-
   async function copyCode() {
     if (!result || !result.code) return;
     try {
@@ -138,9 +125,21 @@ export default function GuestLinkModal({ canvases, defaultCanvas, mode: initialM
               </div>
             )}
             <p>
+              Copy the link and guest code and send them to your client however you normally
+              share links. They open the link, check the guest code is filled in, and click{' '}
+              <strong>Connect</strong>.
+            </p>
+            <p>
               {extension
-                ? 'Send this link to your client. They install the JiraTack extension, open the link and click Connect this browser. The link fills the code in; they can also type it.'
-                : 'Send this link to your client. They open it and drag the JiraTack button to their bookmarks bar. The link fills the code in; they can also type it.'}
+                ? 'The next page has the extension install links. After they install it, they click the JiraTack toolbar icon on that page to connect.'
+                : 'The next page has the JiraTack bookmarklet to drag to their bookmarks bar.'}
+            </p>
+            <p>
+              To give an existing guest another canvas or a new set of canvases, invite them again
+              with the same name and email and the new canvases. Send them the new guest code (the
+              link is only needed for a fresh install). They enter it in the{' '}
+              <strong>Guest code</strong> field in the JiraTack sidebar; their bookmarklet or
+              extension updates without reinstalling.
             </p>
             <textarea
               className="jt-bookmarklet-url"
@@ -152,9 +151,6 @@ export default function GuestLinkModal({ canvases, defaultCanvas, mode: initialM
             <div className="jt-modal-actions">
               <button type="button" className="jt-button jt-button-primary" onClick={copyUrl}>
                 {copied ? 'Copied' : 'Copy to Clipboard'}
-              </button>
-              <button type="button" className="jt-button" onClick={emailUrl}>
-                Email link
               </button>
               <button type="button" className="jt-button" onClick={onClose}>
                 Close
