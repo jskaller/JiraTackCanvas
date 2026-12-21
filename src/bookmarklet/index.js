@@ -315,27 +315,6 @@ function persistGuestConfigToExtension(config) {
   });
 }
 
-function guestCanvasOpenedKey(canvasKey) {
-  return `jiratack:guestCanvasOpened:${canvasKey}`;
-}
-
-function guestCanvasWasOpened(canvasKey) {
-  try {
-    return window.localStorage.getItem(guestCanvasOpenedKey(canvasKey)) === '1';
-  } catch (e) {
-    return false;
-  }
-}
-
-function markGuestCanvasOpened(canvasKey) {
-  if (!canvasKey) return;
-  try {
-    window.localStorage.setItem(guestCanvasOpenedKey(canvasKey), '1');
-  } catch (e) {
-    // Storage blocked: navigation still works for this page.
-  }
-}
-
 async function handleGuestCodeSubmit(rawCode) {
   if (!current || !current.session || current.session.scope !== 'guest_create') return;
   const code = String(rawCode || '').trim();
@@ -1787,13 +1766,11 @@ async function handleGuestCanvasSelect(canvasKey) {
   if (!chosen) return;
   const defaultUrl = canvasDefaultPageUrl(chosen);
   if (defaultUrl && !pageIsInCanvas(chosen, getPageUrl())) {
-    markGuestCanvasOpened(chosen.key);
     const opened = await openCanvasDefaultPage({ ...chosen, canvasName: chosen.name }, chosen.key, defaultUrl);
     if (!current) return;
     if (!opened) renderPinsAndSidebar();
     return;
   }
-  markGuestCanvasOpened(chosen.key);
   current.canvasName = chosen.name;
   current.canvasKey = chosen.key;
   current.loading = true;
@@ -3591,14 +3568,12 @@ async function init(config) {
         return;
       }
 
-      // First open of a guest canvas lands on its root unless this browser is
-      // already looking at one of its pages. Re-injection after navigation
-      // (`resumed`) and later opens stay put, so review can browse freely (D126).
+      // A fresh open of a guest canvas lands on its root unless this page is
+      // already represented in that canvas. Re-injection after navigation
+      // (`resumed`) stays put so review can browse freely (D126, D130).
       if (config.resumed !== true) {
-        const alreadyOpened = guestCanvasWasOpened(initialEntry.key);
-        markGuestCanvasOpened(initialEntry.key);
         const initialDefaultUrl = canvasDefaultPageUrl(initialEntry);
-        if (!alreadyOpened && initialDefaultUrl && !pageIsInCanvas(initialEntry, getPageUrl())) {
+        if (initialDefaultUrl && !pageIsInCanvas(initialEntry, getPageUrl())) {
           window.__jiratackActiveCanvas = initialEntry.key;
           const opened = await openCanvasDefaultPage(
             { ...initialEntry, canvasName: initialEntry.name },

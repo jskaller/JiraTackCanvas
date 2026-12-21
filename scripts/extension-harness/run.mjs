@@ -7826,11 +7826,12 @@ async function main() {
     // D126: guest code field, in-sidebar code updates, and matched canvas
     // opening rules for guest and launcher.
     if (!onlyFixture || onlyFixture === '/plain') {
-      const openHarnessTab = async (pageUrl, cfg, storedConfig) => {
+      const openHarnessTab = async (pageUrl, cfg, storedConfig, beforeInit) => {
         const pageTarget = await newTarget(chrome.port, pageUrl);
         const tabPage = await connect(pageTarget.webSocketDebuggerUrl);
         await tabPage.send('Emulation.setFocusEmulationEnabled', { enabled: true });
         await waitFor(async () => (await tabPage.evaluate('document.readyState')) === 'complete');
+        if (beforeInit) await tabPage.evaluate(beforeInit);
         if (storedConfig) {
           await ext.evaluate(`chrome.storage.local.set({ jiratackConfig: ${JSON.stringify(storedConfig)} })`);
         }
@@ -8056,7 +8057,12 @@ async function main() {
         urls: [`${pagesUrl}/form`],
       }];
       const navConfig = { ...guestConfig, token: navToken };
-      const guestNavTab = await openHarnessTab(`${pagesUrl}/plain#guest-nav`, navConfig, navConfig);
+      const guestNavTab = await openHarnessTab(
+        `${pagesUrl}/plain#guest-nav`,
+        navConfig,
+        navConfig,
+        "localStorage.setItem('jiratack:guestCanvasOpened:TEST-NAV', '1')",
+      );
       const guestNavResult = await waitFor(async () => {
         try {
           const state = JSON.parse(await guestNavTab.page.evaluate(`(() => JSON.stringify({
@@ -8089,7 +8095,12 @@ async function main() {
         urls: [`${pagesUrl}/form`],
       }];
       const bmConfig = { ...guestConfig, token: bmToken, channel: 'bookmarklet', tabScreenshot: false };
-      const bmTab = await openHarnessTab(`${pagesUrl}/plain#guest-nav-bm`, bmConfig, null);
+      const bmTab = await openHarnessTab(
+        `${pagesUrl}/plain#guest-nav-bm`,
+        bmConfig,
+        null,
+        "localStorage.setItem('jiratack:guestCanvasOpened:TEST-NAV-B', '1')",
+      );
       const bmPrompt = await waitFor(async () => {
         const raw = await bmTab.page.evaluate(`(() => {
           const card = document.querySelector('.jiratack-canvas-open-prompt');
@@ -8149,6 +8160,7 @@ async function main() {
         `${pagesUrl}/plain#guest-nav-bm-open`,
         { ...bmConfig, token: bmOpenToken },
         null,
+        "localStorage.setItem('jiratack:guestCanvasOpened:TEST-NAV-B2', '1')",
       );
       const bmOpenReady = await waitFor(() => bmOpenTab.page.evaluate(
         `!!document.querySelector('.jiratack-canvas-open-prompt-open')`,
