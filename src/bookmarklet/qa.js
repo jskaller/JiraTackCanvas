@@ -29,7 +29,7 @@ import {
 } from './qaAccessibility.js';
 import { summariseGrammar } from './qaGrammar.js';
 import { GRAMMAR_CATEGORY_BY_ID, GRAMMAR_RULE_BY_ID } from '../shared/qaGrammarRules.js';
-import { summariseLargeAssets } from './qaLargeAssets.js';
+import { LARGE_ASSET_RULE_BY_ID, summariseLargeAssets } from './qaLargeAssets.js';
 import { summariseDiff } from './qaDiff.js';
 import { summariseSpelling } from './qaSpelling.js';
 import { ignoredTermOf, withKey } from './qaFindings.js';
@@ -673,9 +673,56 @@ const VIEWS = {
       }),
     };
   },
-  assets: plainView(summariseLargeAssets, (finding) => (
-    `${finding.message}${finding.fix ? ` \u2192 ${finding.fix}` : ''}`
-  )),
+  assets: (result) => {
+    const findings = Array.isArray(result && result.findings) ? result.findings : [];
+    const asSentence = (value) => {
+      const text = String(value || '').replace(/\s+/g, ' ').trim();
+      if (!text) return '';
+      const capitalised = `${text[0].toUpperCase()}${text.slice(1)}`;
+      return /[.!?]$/.test(capitalised) ? capitalised : `${capitalised}.`;
+    };
+    return {
+      summary: summariseLargeAssets(result),
+      rows: findings.map((finding, index) => {
+        const evidence = (finding && finding.evidence) || {};
+        const ruleId = (finding && finding.rule) || 'oversized';
+        const rule = LARGE_ASSET_RULE_BY_ID.get(ruleId) || {
+          label: ruleId,
+          category: '',
+          description: '',
+        };
+        const status = severityOf(finding);
+        const severity = status === 'error' ? 'Error' : status === 'suggestion' ? 'Suggestion' : 'Warning';
+        const filename = evidence.filename || String(evidence.src || (finding && finding.url) || rule.label);
+        const url = String(evidence.src || (finding && finding.url) || '');
+        const reason = asSentence(finding && finding.message);
+        const fix = asSentence(finding && finding.fix);
+        const contextParts = [finding && finding.message, finding && finding.fix, filename, url]
+          .filter(Boolean);
+        return {
+          id: `as${index}`,
+          // Filename first: that is what a developer greps for in the repo.
+          text: filename,
+          subtext: [reason, fix].filter(Boolean).join(' '),
+          selector: url,
+          status,
+          finding,
+          // Like accessibility, grammar and diff: grouped severity-tinted rule
+          // boxes with wrapped outlined cards and actions on their own row.
+          wrap: true,
+          group: rule.label,
+          groupKey: ruleId,
+          groupRule: ruleId,
+          groupNoun: 'asset',
+          groupChip: severity,
+          groupChipStatus: status,
+          groupMeta: rule.category,
+          groupFix: rule.description,
+          context: contextParts.join(' \u00b7 '),
+        };
+      }),
+    };
+  },
   'copy-diff': (result) => {
     const previews = (result && result.previews) || {};
     const comparisons = Array.isArray(result && result.comparisons) ? result.comparisons : [];

@@ -37,6 +37,27 @@ document.getElementById('action').addEventListener('click', function () {
 console.log('fixture-page-loaded');
 `;
 
+/**
+ * A valid uncompressed 24-bit BMP. Uniform pixels compress to nothing in a PNG
+ * or SVG, but here the file is deliberately heavy for its pixel count so the
+ * Large assets fixture can exercise the "heavy image file" rule.
+ */
+function fixtureBmp(width, height) {
+  const rowSize = Math.ceil((width * 3) / 4) * 4;
+  const pixelSize = rowSize * height;
+  const body = Buffer.alloc(54 + pixelSize);
+  body.write('BM', 0);
+  body.writeUInt32LE(54 + pixelSize, 2);
+  body.writeUInt32LE(54, 10);
+  body.writeUInt32LE(40, 14);
+  body.writeInt32LE(width, 18);
+  body.writeInt32LE(height, 22);
+  body.writeUInt16LE(1, 26);
+  body.writeUInt16LE(24, 28);
+  body.writeUInt32LE(pixelSize, 34);
+  return body;
+}
+
 function pageServer() {
   return http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
@@ -251,6 +272,29 @@ function pageServer() {
     if (url.pathname === '/diff') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
       res.end(PAGE('Diff fixture', '<p id="diff-copy">The quick brown fox jumps over the lazy dog.</p>'));
+      return;
+    }
+
+    if (url.pathname === '/large-over.svg') {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' });
+      res.end('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="800" viewBox="0 0 1600 800"><rect width="1600" height="800" fill="#4472c4"/></svg>');
+      return;
+    }
+
+    if (url.pathname === '/large-heavy.bmp') {
+      const body = fixtureBmp(400, 400);
+      res.writeHead(200, {
+        'Content-Type': 'image/bmp',
+        'Content-Length': String(body.length),
+        'Cache-Control': 'no-store',
+      });
+      res.end(body);
+      return;
+    }
+
+    if (url.pathname === '/large-assets') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
+      res.end(PAGE('Large assets fixture', '<img id="large-over" src="/large-over.svg" alt="Oversized fixture" style="width:300px;height:150px"><img id="large-heavy" src="/large-heavy.bmp" alt="Heavy fixture" width="400" height="400">'));
       return;
     }
 

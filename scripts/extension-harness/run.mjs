@@ -204,6 +204,7 @@ async function main() {
       { path: '/text', canvasId: 'fixture-canvas' },
       { path: '/grammar', canvasId: 'fixture-canvas' },
       { path: '/diff', canvasId: 'fixture-canvas' },
+      { path: '/large-assets', canvasId: 'fixture-canvas' },
       { path: '/repeat', canvasId: 'fixture-canvas' },
       { path: '/fallback', canvasId: 'fixture-canvas' },
     ].filter((fixture) => !onlyFixture || fixture.path === onlyFixture);
@@ -8036,6 +8037,82 @@ async function main() {
             && diffUi.lineCount === 2
             && diffUi.linesReadable === true,
           JSON.stringify(diffUi),
+        );
+      }
+
+      if (fixture.path === '/large-assets') {
+        const assetsUi = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          for (let attempt = 0; attempt < 80; attempt += 1) {
+            const images = Array.from(document.querySelectorAll('#large-over, #large-heavy'));
+            if (images.length === 2 && images.every((img) => img.complete && img.naturalWidth > 0)) break;
+            await wait(100);
+          }
+          const qaSwitch = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
+          if (qaSwitch) qaSwitch.click();
+          await wait(200);
+          const run = document.querySelector('[data-qa-run="assets"]');
+          if (!run) return JSON.stringify({ ok: false, reason: 'no-run-button' });
+          run.click();
+          let state = '';
+          for (let attempt = 0; attempt < 150; attempt += 1) {
+            const node = document.querySelector('[data-qa-state="assets"]');
+            state = node ? node.textContent : '';
+            if (/issues? across \d+ rules?/.test(state)) break;
+            await wait(100);
+          }
+          const row = document.querySelector('[data-qa-row="assets"]');
+          if (row) row.click();
+          await wait(250);
+          const scanHead = document.querySelector('[data-qa-accordion-head="scan"]');
+          if (scanHead) scanHead.click();
+          await wait(250);
+          const root = document.querySelector('[data-qa-row="assets"]');
+          const groups = root ? Array.from(root.querySelectorAll('.jt-rule-group--warning')) : [];
+          const cards = root ? Array.from(root.querySelectorAll('.jt-rule-issues .jt-finding-row--card')) : [];
+          const headers = groups.map((group) => {
+            const head = group.querySelector('.jt-rule-head');
+            return head ? head.textContent : '';
+          });
+          const firstHead = groups[0] ? groups[0].querySelector('.jt-rule-head') : null;
+          const cardChecks = cards.map((card) => {
+            const textNode = card.querySelector('span');
+            const actions = card.querySelector('.jt-finding-actions');
+            const tr = textNode ? textNode.getBoundingClientRect() : null;
+            const ar = actions ? actions.getBoundingClientRect() : null;
+            const cr = card.getBoundingClientRect();
+            return {
+              text: card.textContent,
+              wrapped: card.classList.contains('jt-finding-row--wrap'),
+              actionsBelowText: Boolean(tr && ar && ar.top >= tr.bottom - 1),
+              noOverflow: Boolean(cr && card.scrollWidth <= card.clientWidth + 1),
+            };
+          });
+          return JSON.stringify({
+            ok: true,
+            state,
+            groups: groups.length,
+            cards: cards.length,
+            headers,
+            sticky: firstHead ? getComputedStyle(firstHead).position : '',
+            cardChecks,
+          });
+        })()`));
+        record(
+          'assets: findings use rule boxes, wrapped cards and full-width actions like accessibility',
+          assetsUi.ok === true
+            && /2 issues across 2 rules/.test(String(assetsUi.state))
+            && assetsUi.groups >= 2
+            && assetsUi.cards >= 2
+            && assetsUi.headers.some((text) => /Oversized image/.test(text))
+            && assetsUi.headers.some((text) => /Heavy image file/.test(text))
+            && assetsUi.headers.every((text) => /assets?/.test(text))
+            && assetsUi.sticky === 'sticky'
+            && assetsUi.cardChecks.length >= 2
+            && assetsUi.cardChecks.every((card) => card.wrapped && card.actionsBelowText && card.noOverflow)
+            && assetsUi.cardChecks.some((card) => /large-over\.svg/.test(card.text) && /Serve an image near 320px/.test(card.text))
+            && assetsUi.cardChecks.some((card) => /large-heavy\.bmp/.test(card.text) && /Compress it at a lower quality/.test(card.text)),
+          JSON.stringify(assetsUi),
         );
       }
 

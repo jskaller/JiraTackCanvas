@@ -436,6 +436,11 @@ Tiered, cheapest first:
 - **Re-encode guards:** cap ~25 MP and ~10 MB (decoding a huge image can OOM the offscreen
   document); one codec (mozjpeg for JPEG, WebP for the rest).
 - **Every finding names the fix:** "serve WebP", "render at 640 px", "compress at q75".
+- **Findings UI (D138):** each `(image, rule)` pair is one finding (`oversized` / `heavy`),
+  grouped in severity-tinted rule boxes with sticky headers (label, asset count, Warning chip,
+  category and explanation) and wrapped outlined cards leading with the filename, then the
+  reason and named fix, with the URL as selector and actions on their own row. Summary reads
+  `N issues across R rules`.
 
 ### 14. Style guide checker
 

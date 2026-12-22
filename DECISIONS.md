@@ -2272,6 +2272,20 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/bookmarklet/qa.js`, `scripts/extension-harness/{server,run}.mjs`; SPEC §10.6 Copy diff; docs/QA-PACK.md §4; DECISIONS D135, D136.
 
+### D138 — Large assets findings use the Accessibility card layout
+
+**Status:** Resolved (2026-12-21)
+
+**Question:** Large assets still rendered flat rows combining reason and fix into one squeezed line with no rule grouping or severity tint, unlike Accessibility (D115/D135).
+
+**Resolution:** `collectLargeAssetIssues` now emits one finding per `(image, rule)` pair: rule `oversized` (**Oversized image** — file more than twice the rendered width) and `heavy` (**Heavy image file** — bytes/pixel over the format threshold), each carrying `keyParts: [url, rule]` and `evidence` (`filename`, `src`, intrinsic/rendered dimensions, bytes). A file that violates both rules appears in both groups and is triaged independently. The `assets` view mirrors Accessibility: `wrap: true`; grouped by rule (`group`, `groupKey`, `groupRule`, `groupNoun: 'asset'`), Warning chip, category as `groupMeta` (`Dimensions` / `File weight`) and rule description as `groupFix`; card text is the filename, subtext is the reason followed by the named fix, selector is the asset URL (full URL in detail bar/ticket), and context holds message/fix/filename/URL. `summariseLargeAssets` returns `N issue(s) across R rule(s)` (empty cases unchanged: `No images to check`, `No oversized assets`). The findings cap stays per-asset rather than truncating across rule groups. The `/large-assets` harness fixture loads an oversized SVG and a heavy BMP and asserts two rule boxes (sticky headers, labels, counters), wrapped cards, actions below text, no overflow, filename/reason/fix text and the summary.
+
+**Rejected alternatives:** keeping one combined finding per image with a single rule (cannot group two independent problems or hide/accept one without the other); grouping by format (format is not a defect); leaving flat rows with only `wrap: true` (no grouping or severity tint); putting the URL in card text (the filename is what developers grep, per QA-PACK §13).
+
+**Verification:** new `src/bookmarklet/qaLargeAssets.test.js` covers split findings, evidence, key parts and summaries; `npm test` passes; the `/large-assets` harness fixture passes, including the two rule boxes and full-width cards.
+
+**Applies to:** `src/bookmarklet/qaLargeAssets.js`, `src/bookmarklet/qaLargeAssets.test.js`, `src/bookmarklet/qa.js`, `scripts/extension-harness/{server,run}.mjs`; SPEC §10.6; docs/QA-PACK.md §13; DECISIONS D135, D136, D137.
+
 ## How to update this file
 
 When a decision is resolved:

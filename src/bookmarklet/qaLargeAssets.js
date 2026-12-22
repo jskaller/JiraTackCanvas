@@ -19,6 +19,40 @@ const MIN_HEAVY_BYTES = 100 * 1024;
 // Bytes per pixel above which an image is worth compressing, by format.
 const HEAVY_BPP = { jpeg: 0.5, jpg: 0.5, png: 1.5, webp: 0.4, avif: 0.3 };
 
+/**
+ * Rule metadata shared with the findings view (D138).
+ *
+ * One asset can violate both rules; each (asset, rule) pair is its own
+ * finding so the panel can group and triage them independently, the same way
+ * an accessibility element can appear under more than one WCAG rule.
+ */
+export const LARGE_ASSET_RULE_BY_ID = new Map([
+  ['oversized', {
+    label: 'Oversized image',
+    category: 'Dimensions',
+    description: 'The file is served more than twice as wide as it is drawn, so visitors download pixels they never see.',
+  }],
+  ['heavy', {
+    label: 'Heavy image file',
+    category: 'File weight',
+    description: 'The file is heavier than expected for its format and dimensions, so it slows the page down.',
+  }],
+]);
+
+const RULE_ORDER = { oversized: 0, heavy: 1 };
+
+function filenameOf(url) {
+  const raw = String(url || '');
+  try {
+    const parsed = new URL(raw);
+    const last = parsed.pathname.split('/').filter(Boolean).pop();
+    if (last) return decodeURIComponent(last);
+    return parsed.hostname || raw;
+  } catch (e) {
+    return raw;
+  }
+}
+
 function formatOf(url, type) {
   const mime = /^image\/([a-z0-9.+-]+)/i.exec(type || '');
   if (mime) return mime[1].toLowerCase();
@@ -96,6 +130,7 @@ export async function collectLargeAssetIssues() {
       naturalHeight,
       renderedWidth: Math.round((rect.width || img.clientWidth || 0) * dpr),
       renderedCssWidth: Math.round(rect.width || img.clientWidth || 0),
+      renderedCssHeight: Math.round(rect.height || img.clientHeight || 0),
     });
   });
 
@@ -113,17 +148,38 @@ export async function collectLargeAssetIssues() {
     });
   }
 
-  const findings = images.slice(0, MAX_ASSETS).map((image) => {
+  const findings = [];
+  images.slice(0, MAX_ASSETS).forEach((image) => {
     const asset = probed.get(image.url) || {};
     const bytes = known.get(image.url) || Number(asset.bytes) || 0;
     const format = formatOf(image.url, asset.type);
-    const reasons = [];
-    const fixes = [];
+    const filename = filenameOf(image.url);
+    const evidence = {
+      filename,
+      src: image.url,
+      intrinsic: { width: image.naturalWidth, height: image.naturalHeight },
+      rendered: { width: image.renderedCssWidth, height: image.renderedCssHeight },
+      bytes,
+    };
+    const base = {
+      url: image.url,
+      target: `${image.naturalWidth}\u00d7${image.naturalHeight}`,
+      severity: 'warning',
+      bytes,
+      format,
+      evidence,
+    };
 
     if (image.renderedWidth > 0 && image.naturalWidth > image.renderedWidth * 2) {
       const target = image.renderedCssWidth || Math.round(image.naturalWidth / 2);
-      reasons.push(`drawn at ${image.renderedCssWidth}px but the file is ${image.naturalWidth}px wide`);
-      fixes.push(`serve an image near ${Math.max(320, target)}px`);
+      findings.push({
+        ...base,
+        id: `${image.url}#oversized`,
+        rule: 'oversized',
+        keyParts: [image.url, 'oversized'],
+        message: `Drawn at ${image.renderedCssWidth}px but the file is ${image.naturalWidth}px wide`,
+        fix: `Serve an image near ${Math.max(320, target)}px`,
+      });
     }
 
     if (bytes > 0) {
@@ -132,31 +188,33 @@ export async function collectLargeAssetIssues() {
       const threshold = HEAVY_BPP[format] || 0.6;
       if (bytes >= MIN_HEAVY_BYTES && bpp > threshold) {
         const kb = Math.round(bytes / 1024);
-        reasons.push(`${kb} KB at ${bpp.toFixed(2)} bytes/pixel`);
-        fixes.push(format === 'png' ? 'compress it, or serve WebP/AVIF' : 'compress it at a lower quality');
+        findings.push({
+          ...base,
+          id: `${image.url}#heavy`,
+          rule: 'heavy',
+          keyParts: [image.url, 'heavy'],
+          message: `${kb} KB at ${bpp.toFixed(2)} bytes/pixel`,
+          fix: format === 'png'
+            ? 'Compress it, or serve WebP/AVIF'
+            : 'Compress it at a lower quality',
+        });
       }
     }
+  });
 
-    if (reasons.length === 0) return null;
-    return {
-      id: image.url,
-      url: image.url,
-      message: `${reasons.join('; ')}`,
-      target: `${image.naturalWidth}\u00d7${image.naturalHeight}`,
-      fix: fixes.join('; '),
-      severity: 'warning',
-      bytes,
-      format,
-    };
-  }).filter(Boolean);
-
-  findings.sort((a, b) => (b.bytes || 0) - (a.bytes || 0));
+  findings.sort((a, b) => (
+    (RULE_ORDER[a.rule] ?? 9) - (RULE_ORDER[b.rule] ?? 9)
+    || (b.bytes || 0) - (a.bytes || 0)
+    || String(a.url).localeCompare(String(b.url))
+  ));
 
   return {
     ok: true,
     images: images.length,
     probed: probed.size,
-    findings: findings.slice(0, MAX_ASSETS),
+    // `images` is already capped; each asset can raise at most the two rules
+    // above, so the finding list stays bounded without dropping a whole rule.
+    findings,
   };
 }
 
@@ -164,5 +222,9 @@ export function summariseLargeAssets(result) {
   if (!result || result.ok !== true) return 'Could not scan';
   if (result.note) return 'No images to check';
   if (!result.findings || result.findings.length === 0) return 'No oversized assets';
-  return `${result.findings.length} to fix`;
+  const count = result.findings.length;
+  const rules = new Set(
+    result.findings.map((finding) => finding && finding.rule).filter(Boolean),
+  ).size;
+  return `${count} ${count === 1 ? 'issue' : 'issues'} across ${rules} ${rules === 1 ? 'rule' : 'rules'}`;
 }
