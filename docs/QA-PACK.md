@@ -205,6 +205,11 @@ WASM included — but they are instantiated lazily.
   guards prevent false flags in `example.com`, `e.g.` and `Dr. smith`; a/an agreement covers
   silent-h and consonant-sound vowel exceptions. `lintText(text, { rules })` already accepts
   per-rule boolean overrides, ready for the toggles UI.
+- **Dotted abbreviation guard (D136):** punctuation and capitalisation rules reconstruct the
+  whole dotted token before judging a full stop, so credentials and initialisms (`M.D.`,
+  `Ph.D.`, `B.A.`, `U.S.News`, `J.K. Rowling`, `e.g.`, `p.m.`) do not produce missing-space or
+  sentence-start findings; ordinary glued words (`One.Two`) and `!`/`?` cases (`Done!Next`)
+  still flag.
 - **Findings UI (D135):** grammar findings use the same grouped card layout as
   Accessibility — one severity-tinted rule box with sticky header (label, count, severity,
   category and description) and wrapped outlined issue cards carrying the full sentence with

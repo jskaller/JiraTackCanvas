@@ -122,3 +122,30 @@ test('rule overrides can disable one rule without disabling the tool', () => {
   assert.ok(filtered.some((issue) => issue.rule === 'contraction-apostrophe'));
   assert.ok(!filtered.some((issue) => issue.rule === 'then-than'));
 });
+
+test('dotted abbreviations and credential initials are not missing-space findings', () => {
+  const cleanCases = [
+    'M.D.',
+    'Ph.D.',
+    'U.S.',
+    'U.S.News',
+    'B.A.',
+    'M.S.',
+    'J.K. Rowling',
+    'e.g. this',
+    'example.com',
+    'Ulrich Steidl, M.D., Ph.D., Named Director, according to U.S.News.',
+  ];
+  cleanCases.forEach((text) => {
+    const issues = lintText(text).filter((issue) => issue.rule === 'missing-space-after-punctuation' || issue.rule === 'capitalisation-after-period');
+    assert.deepEqual(issues, [], `unexpected punctuation finding in ${JSON.stringify(text)}`);
+  });
+  assert.deepEqual(rules('Ulrich Steidl, M.D., Ph.D., Named Director.'), []);
+});
+
+test('genuine glued sentences still flag after the abbreviation guard', () => {
+  assert.ok(rules('One.Two sentences.').includes('missing-space-after-punctuation'));
+  assert.ok(rules('Done!Next step.').includes('missing-space-after-punctuation'));
+  assert.ok(rules('Ready?Go now.').includes('missing-space-after-punctuation'));
+  assert.deepEqual(lintText('One.Two sentences.').map((issue) => issue.message), ['Missing space after "."']);
+});

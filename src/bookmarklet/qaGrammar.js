@@ -88,6 +88,49 @@ const AN_CONSONANT_EXCEPTIONS = new Set([
   'homage',
 ]);
 
+/**
+ * Reconstruct the dotted token around a full stop and decide whether the stop
+ * is an abbreviation/initialism stop rather than a sentence boundary.
+ *
+ * Dotted abbreviations are structurally shaped: `M.D.`, `Ph.D.`, `U.S.News`
+ * and `J.K.` have short initial/initialism segments, while real glued
+ * sentences (`One.Two`) have ordinary word segments. Checking the whole token
+ * rather than only the characters immediately before the dot is what keeps
+ * credentials and institution names out of the findings.
+ */
+function isAbbreviationDot(text, dotIndex) {
+  let start = dotIndex;
+  while (start > 0 && /[A-Za-z0-9.'\u2019-]/.test(text[start - 1])) start -= 1;
+  let end = dotIndex + 1;
+  while (end < text.length && /[A-Za-z0-9.'\u2019-]/.test(text[end])) end += 1;
+  const token = text.slice(start, end).replace(/[.'\u2019-]+$/g, '');
+  if (!token) return false;
+  const segments = token.split('.').filter((segment) => segment.length > 0);
+  if (segments.length === 0) return false;
+  if (!segments.every((segment) => /^[A-Za-z]+$/.test(segment))) return false;
+  if (ABBREVIATIONS.has(token.toLowerCase())) return true;
+  if (segments.length === 1) {
+    const only = segments[0];
+    if (ABBREVIATIONS.has(only.toLowerCase())) return true;
+    if (only.length === 1 && only === only.toUpperCase()) return true;
+    return false;
+  }
+  const dotInToken = dotIndex - start;
+  const before = token.slice(0, Math.max(0, Math.min(token.length, dotInToken)));
+  const after = token.slice(Math.max(0, Math.min(token.length, dotIndex - start + 1)));
+  const leftParts = before.split('.').filter(Boolean);
+  const rightParts = after.split('.').filter(Boolean);
+  const left = leftParts[leftParts.length - 1] || '';
+  const right = rightParts[0] || '';
+  if (left.length === 1) return true;
+  if (ABBREVIATIONS.has(left.toLowerCase())) return true;
+  if (right.length === 1 && left.length <= 2) return true;
+  // `U.S.News` and similar initialism prefixes: an earlier single-letter
+  // segment before the current dot marks the whole token as an abbreviation.
+  if (leftParts.length > 0 && leftParts.every((part) => part.length <= 1)) return true;
+  return false;
+}
+
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -228,12 +271,10 @@ function rulePatterns() {
         const punct = match[0][0];
         const next = match[0][1];
         if (punct !== '.') return true;
+        if (isAbbreviationDot(text, match.index)) return false;
         const before = text.slice(Math.max(0, match.index - 16), match.index + 1).toLowerCase();
         const word = (before.match(/([a-z.]+)\.$/) || [])[1] || '';
         if (ABBREVIATIONS.has(word)) return false;
-        // Initials, domains and dotted abbreviations ("e.g", "example.com") are
-        // not sentence boundaries.
-        if (/\b[a-z]\.$/.test(before) && next === next.toLowerCase()) return false;
         if (next === next.toLowerCase()) return false;
         return true;
       },
@@ -262,6 +303,7 @@ function rulePatterns() {
         const beforeIndex = match.index;
         if (beforeIndex > 0 && /[.!?]/.test(text[beforeIndex - 1])) return false;
         if (punct !== '.') return true;
+        if (isAbbreviationDot(text, beforeIndex)) return false;
         const before = text.slice(Math.max(0, beforeIndex - 16), beforeIndex);
         if (/\d$/.test(before)) return false;
         const wordBefore = (before.match(/([A-Za-z.]+)$/) || [])[1] || '';

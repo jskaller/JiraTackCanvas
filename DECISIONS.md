@@ -2246,6 +2246,20 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/qaGrammar.js`, `src/shared/qaGrammarRules.js`, `scripts/extension-harness/{server,run}.mjs`; SPEC §10.6; docs/QA-PACK.md §2; DECISIONS D134.
 
+### D136 — Structural dotted-abbreviation guard for punctuation rules
+
+**Status:** Resolved (2026-12-21)
+
+**Question:** Common grammar's missing-space-after-punctuation rule produced false positives on credentials and institution copy (for example `Ulrich Steidl, M.D., Ph.D., Named Director…`, `U.S.News`), because the guard checked only the characters immediately before the dot against a short abbreviation list.
+
+**Resolution:** Added a shared `isAbbreviationDot` helper used by both `missing-space-after-punctuation` and `capitalisation-after-period`. It reconstructs the whole dotted token around the full stop and suppresses the finding when the token is a known abbreviation, an initial (single-letter segment), or a dotted initialism with short segments (`M.D.`, `Ph.D.`, `B.A.`, `U.S.News`, `J.K.`, `e.g.`, `p.m.`, `Dr.`). Real glued sentences (`One.Two`, `Hello.World`) and `!`/`?` cases (`Done!Next`, `Ready?Go`) still flag. This is precision-first: a rare glued credential such as `M.D.Named` is deliberately left quiet rather than reintroducing credential noise.
+
+**Rejected alternatives:** extending the flat abbreviation list (the Ph.D/U.S.News token shape still breaks at the first dot); disabling the rule on pages with degrees (hides real `One.Two` errors and depends on brittle page detection); flagging only lowercase/uppercase transitions (same false-positive family).
+
+**Verification:** `qaGrammar.test.js` adds no-flag cases for `M.D.`, `Ph.D.`, `U.S.`, `U.S.News`, `B.A.`, `M.S.`, `J.K. Rowling`, `e.g. this`, `example.com`, and the Steidl line, plus still-flag cases for `One.Two`, `Done!Next` and `Ready?Go`; the `/grammar` harness fixture contains the credential line and still reports exactly its four real issues. `npm test` passes 528 unit + 588 resolver; grammar fixture harness passes.
+
+**Applies to:** `src/bookmarklet/qaGrammar.js`, `src/bookmarklet/qaGrammar.test.js`, `scripts/extension-harness/server.mjs`; SPEC §10.6; docs/QA-PACK.md §2; DECISIONS D134, D135.
+
 ## How to update this file
 
 When a decision is resolved:

@@ -244,7 +244,7 @@ function pageServer() {
 
     if (url.pathname === '/grammar') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
-      res.end(PAGE('Grammar fixture', '<p id="grammar-copy">Their going home, and we dont know. Its a great day, and we have to much to do.</p>'));
+      res.end(PAGE('Grammar fixture', '<p id="grammar-copy">Their going home, and we dont know. Its a great day, and we have to much to do. Ulrich Steidl, M.D., Ph.D., Named Director, according to U.S.News.</p>'));
       return;
     }
 
