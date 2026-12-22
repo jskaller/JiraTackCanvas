@@ -717,10 +717,19 @@ async function main() {
               const bar = document.querySelector('[data-qa-workspace]');
               return bar ? getComputedStyle(bar).display !== 'none' : false;
             })(),
+            rowHeadHidden: (() => {
+              const line = target.querySelector('[data-qa-row-head]');
+              return line ? (line.hidden === true && getComputedStyle(line).display === 'none') : null;
+            })(),
+            scanVisible: (() => {
+              const button = target.querySelector('[data-qa-create-ticket]');
+              return button ? Boolean(button.offsetParent) : null;
+            })(),
           };
           if (back) back.click();
           await new Promise((r) => window.setTimeout(r, 120));
           const barEl = document.querySelector('[data-qa-workspace]');
+          const lineAfter = target.querySelector('[data-qa-row-head]');
           return JSON.stringify({
             ok: true,
             opened,
@@ -728,6 +737,7 @@ async function main() {
               visibleRows: rows.filter((row) => !row.hidden).length,
               barHidden: barEl ? (barEl.hidden === true && getComputedStyle(barEl).display === 'none') : null,
               detailsClosed: details ? details.hidden === true : null,
+              rowHeadVisible: lineAfter ? (!lineAfter.hidden && getComputedStyle(lineAfter).display !== 'none') : null,
             },
           });
         })()`));
@@ -738,6 +748,9 @@ async function main() {
             && workspace.opened.backVisible === true
             && workspace.opened.barVisible === true
             && workspace.opened.detailsOpen === true
+            && workspace.opened.rowHeadHidden === true
+            && workspace.opened.scanVisible === false
+            && workspace.after.rowHeadVisible === true
             && workspace.opened.title === workspace.opened.name,
           JSON.stringify(workspace.opened || workspace),
         );

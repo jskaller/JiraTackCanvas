@@ -2329,6 +2329,8 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Verification:** `/all-qa` harness asserts (a) selecting a readability card shows the detail bar and clicking **← All tools** hides it, and (b) every implemented tool row has **Scan**, top-aligned name/button, and left-aligned status line under the name when badges are present. Existing no-canvas, tool-list size, wizard/scan open, submit and reopen harness checks updated to the **Scan** label; full harness passes.
 
+**Amended 2026-12-22 — hide the list row head in workspace.** The row line carries an inline `display:flex`, which outranks the UA `[hidden]` rule, so the list's **Scan** button leaked above the wizard helper in the tool workspace. `showRowHead()` now sets both `hidden` and inline `display:none` in workspace and restores `display:flex` on **← All tools**; the workspace test asserts the row head is hidden and the list **Scan** button is not visible while the workspace is open, then visible again after back.
+
 **Applies to:** `src/bookmarklet/qa.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6; docs/QA-PACK.md §8; DECISIONS D82, D86, D125, D133, D140.
 
 ## How to update this file

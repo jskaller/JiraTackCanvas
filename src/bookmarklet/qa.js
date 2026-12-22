@@ -1692,6 +1692,17 @@ export function createQaLauncher({
   }
 
   /**
+   * Show/hide the index row header. `hidden` alone is not enough: the row line
+   * has an inline `display:flex`, which outranks the UA `[hidden]` rule, so
+   * the list's Scan button leaked into the workspace above the wizard (D141).
+   */
+  function showRowHead(entry, visible) {
+    if (!entry || !entry.line) return;
+    entry.line.hidden = !visible;
+    entry.line.style.display = visible ? 'flex' : 'none';
+  }
+
+  /**
    * The workspace bar owns the run controls: when and where on the left, Run
    * beside them, not on a detached row above the headline (D123). In the index
    * the same nodes sit in the tool's row so Run/Badge stay one control set.
@@ -1699,7 +1710,7 @@ export function createQaLauncher({
   function mountWorkspaceExtras(entry, inWorkspace) {
     if (!entry || !entry.line || !entry.right) return;
     if (inWorkspace) {
-      entry.line.hidden = true;
+      showRowHead(entry, false);
       if (entry.workspaceMounted === true) return;
       workspaceBar.appendChild(entry.meta);
       if (entry.ticketLink) workspaceBar.appendChild(entry.ticketLink);
@@ -1708,13 +1719,13 @@ export function createQaLauncher({
       return;
     }
     if (entry.workspaceMounted !== true) {
-      entry.line.hidden = false;
+      showRowHead(entry, true);
       return;
     }
     entry.headBlock.insertBefore(entry.meta, entry.detailToggle);
     if (entry.ticketLink) entry.statusLine.insertBefore(entry.ticketLink, entry.statusLine.firstChild);
     entry.workspaceMounted = false;
-    entry.line.hidden = false;
+    showRowHead(entry, true);
     syncRowStatus(entry);
   }
 
@@ -7168,6 +7179,7 @@ export function createQaLauncher({
       // title. The badges used to wrap beside the button on some rows and not
       // others, which made the index hard to scan.
       const line = document.createElement('div');
+      line.dataset.qaRowHead = tool.id;
       line.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0;';
 
       const identity = document.createElement('span');
