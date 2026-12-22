@@ -248,6 +248,12 @@ function pageServer() {
       return;
     }
 
+    if (url.pathname === '/diff') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
+      res.end(PAGE('Diff fixture', '<p id="diff-copy">The quick brown fox jumps over the lazy dog.</p>'));
+      return;
+    }
+
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('not found');
   });

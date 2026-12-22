@@ -678,21 +678,60 @@ const VIEWS = {
   )),
   'copy-diff': (result) => {
     const previews = (result && result.previews) || {};
+    const comparisons = Array.isArray(result && result.comparisons) ? result.comparisons : [];
+    const comparisonById = new Map(comparisons.map((entry) => [entry.id, entry]));
+    const findings = Array.isArray(result && result.findings) ? result.findings : [];
+    const sections = new Set(
+      findings
+        .map((finding) => finding && finding.evidence && finding.evidence.section)
+        .filter(Boolean),
+    );
+    const diffRule = (ruleId) => (
+      ruleId === 'casing'
+        ? {
+          label: 'Capitalisation only',
+          description: 'The words match the reference; only capitalisation differs.',
+        }
+        : {
+          label: 'Wording differs',
+          description: 'The page wording differs from the reference supplied by the reviewer.',
+        }
+    );
     return {
       summary: summariseDiff(result),
       note: (result && result.note) || '',
-      rows: ((result && result.findings) || []).map((finding, index) => {
+      rows: findings.map((finding, index) => {
         const preview = previews[finding.key] || null;
-        const section = (finding && finding.evidence && finding.evidence.section) || '';
+        const evidence = (finding && finding.evidence) || {};
+        const section = evidence.section || '';
+        const ruleInfo = diffRule(finding && finding.rule);
+        const status = severityOf(finding);
+        const comparison = comparisonById.get(evidence.comparison) || null;
+        const contextParts = [finding && finding.message, section, comparison && comparison.label]
+          .filter(Boolean);
         return {
           id: `d${index}`,
           text: diffRowText(finding),
-          status: severityOf(finding),
+          status,
           finding,
-          group: section,
+          // Like accessibility and grammar: wrapped issue card inside a
+          // severity-tinted rule box, with actions on their own row.
+          wrap: true,
+          group: ruleInfo.label,
+          groupKey: (finding && finding.rule) || 'wording',
+          groupRule: (finding && finding.rule) || '',
+          groupNoun: 'difference',
+          groupChip: status === 'suggestion' ? 'Suggestion' : 'Warning',
+          groupChipStatus: status,
+          groupMeta: '',
+          groupFix: ruleInfo.description,
+          // Section names matter when one reference has several sections; a
+          // single-section comparison would only repeat its own text.
+          subtext: sections.size > 1 && section ? `Section: ${section}` : '',
           lines: diffLines(finding),
           anchor: preview ? preview.anchor : null,
           rawActual: preview ? preview.rawActual : '',
+          context: contextParts.join(' \u00b7 '),
         };
       }),
     };
@@ -6001,7 +6040,7 @@ export function createQaLauncher({
       row.lines.forEach((line) => {
         const lineEl = document.createElement('div');
         lineEl.dataset.qaLine = line.kind;
-        lineEl.style.cssText = `flex:1 1 220px;min-width:0;padding-left:6px;border-left:2px solid ${line.kind === 'proposed' ? '#79f2c0' : '#ffbdad'};`;
+        lineEl.style.cssText = `flex:1 1 180px;min-width:0;padding-left:6px;border-left:2px solid ${line.kind === 'proposed' ? '#79f2c0' : '#ffbdad'};`;
         const caption = document.createElement('div');
         caption.textContent = line.kind === 'proposed' ? 'Proposed' : 'Current';
         caption.style.cssText = 'font-size:var(--jt-text-2xs);text-transform:uppercase;letter-spacing:.04em;color:var(--jt-text-faint);';

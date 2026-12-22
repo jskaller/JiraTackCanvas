@@ -2260,6 +2260,18 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/bookmarklet/qaGrammar.js`, `src/bookmarklet/qaGrammar.test.js`, `scripts/extension-harness/server.mjs`; SPEC §10.6; docs/QA-PACK.md §2; DECISIONS D134, D135.
 
+### D137 — Copy diff findings use the Accessibility card layout
+
+**Status:** Resolved (2026-12-21)
+
+**Question:** Copy diff rendered flat rows: each row put the Current/Proposed diff lines in a narrow mid-column beside the row actions, without severity-tinted rule grouping or outlined cards, unlike Accessibility and Common grammar (D135).
+
+**Resolution:** The `copy-diff` view now emits the same rich row shape as Accessibility: `wrap: true`; grouped by diff rule (`group` = `Wording differs` / `Capitalisation only`, `groupKey`, `groupRule`, `groupNoun: 'difference'`), severity chip, rule description as `groupFix`; document section is subtext when a result spans more than one section; context carries message, section and comparison label. Findings therefore render inside severity-tinted sticky-header rule boxes (`.jt-rule-group--warning`, `.jt-rule-head`) with wrapped outlined issue cards (`.jt-rule-issues .jt-finding-row--card`), Current/Proposed diff lines marked word-by-word with their captions, full wrapping and no squeezed text column, and a full-width action row below. The line flex basis is 180 px with wrapping, so narrow panels (the harness measures 374 px cards) stack both lines at full width while wider panels show them side by side; the card never overflows horizontally. The harness `/diff` fixture asserts rule box, sticky header, wrapped card, actions below text, 2 lines readable at >=150 px each, and no overflow.
+
+**Rejected alternatives:** keeping flat rows with only `wrap: true` (still one ungrouped list); always forcing side-by-side lines at narrow width (squeezes both sentences and reintroduces the readability problem); grouping by document section heading (section is not a rule; the two diff rules are what reviewers triage and what the ticket groups).
+
+**Applies to:** `src/bookmarklet/qa.js`, `scripts/extension-harness/{server,run}.mjs`; SPEC §10.6 Copy diff; docs/QA-PACK.md §4; DECISIONS D135, D136.
+
 ## How to update this file
 
 When a decision is resolved:

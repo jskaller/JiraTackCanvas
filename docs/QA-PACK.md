@@ -253,11 +253,13 @@ WASM included — but they are instantiated lazily.
   blocks are counted in a note, never raised: navigation and footer copy legitimately omit
   themselves from a briefing document.
 - **Built (tranche 3):** the panel is the workspace — the diff runs side by side at up to 90% of
-  the viewport, grouped by document section. **"+" accumulates comparisons and Run diffs all of
-  them**, which is what puts several documents in one subtask. Identity is (sentence, expected
-  sentence), so decisions survive a re-run and two references that disagree produce two rows.
-  "View on page" previews the row under the review cursor and collapses the panel; comparisons
-  are page-session state, nothing is written to the host site's storage.
+  the viewport. Findings use the Accessibility layout (D137): rule boxes with sticky headers
+  (`Wording differs`, `Capitalisation only`) and wrapped outlined cards whose Current / Proposed
+  lines wrap in full, with actions on their own row. **"+" accumulates comparisons and Run diffs
+  all of them**, which is what puts several documents in one subtask. Identity is (sentence,
+  expected sentence), so decisions survive a re-run and two references that disagree produce two
+  rows. "View on page" previews the row under the review cursor and collapses the panel;
+  comparisons are page-session state, nothing is written to the host site's storage.
 - **Not built:** manual section mapping for reordered documents (unmatched sections are reported
   rather than guessed), DOCX import (`mammoth`), PDF import.
 - **Effort:** ~2–4 days.

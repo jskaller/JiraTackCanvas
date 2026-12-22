@@ -203,6 +203,7 @@ async function main() {
       { path: '/form', canvasId: 'fixture-canvas' },
       { path: '/text', canvasId: 'fixture-canvas' },
       { path: '/grammar', canvasId: 'fixture-canvas' },
+      { path: '/diff', canvasId: 'fixture-canvas' },
       { path: '/repeat', canvasId: 'fixture-canvas' },
       { path: '/fallback', canvasId: 'fixture-canvas' },
     ].filter((fixture) => !onlyFixture || fixture.path === onlyFixture);
@@ -7952,6 +7953,89 @@ async function main() {
             && grammarUi.actionsBelowText === true
             && grammarUi.noOverflow === true,
           JSON.stringify(grammarUi),
+        );
+      }
+
+      if (fixture.path === '/diff') {
+        const diffUi = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const qaSwitch = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
+          if (qaSwitch) qaSwitch.click();
+          await wait(200);
+          const row = document.querySelector('[data-qa-row="copy-diff"]');
+          if (!row) return JSON.stringify({ ok: false, reason: 'no-diff-row' });
+          row.click();
+          await wait(300);
+          const area = document.querySelector('[data-qa-input="copy-diff"] textarea');
+          const add = document.querySelector('[data-qa-diff-add]');
+          if (!area || !add) return JSON.stringify({ ok: false, reason: 'no-composer' });
+          area.value = 'The quick brown cat jumps over the lazy dog.';
+          area.dispatchEvent(new Event('input', { bubbles: true }));
+          add.click();
+          await wait(150);
+          const run = document.querySelector('[data-qa-run="copy-diff"]');
+          if (!run) return JSON.stringify({ ok: false, reason: 'no-run' });
+          run.click();
+          let state = '';
+          for (let attempt = 0; attempt < 150; attempt += 1) {
+            const node = document.querySelector('[data-qa-state="copy-diff"]');
+            state = node ? node.textContent : '';
+            if (state && state !== 'Not run' && !/^Running/.test(state)) break;
+            await wait(100);
+          }
+          const scanHead = document.querySelector('[data-qa-accordion-head="scan"]');
+          if (scanHead) scanHead.click();
+          await wait(250);
+          const root = document.querySelector('[data-qa-row="copy-diff"]');
+          const groups = root ? Array.from(root.querySelectorAll('.jt-rule-group--warning')) : [];
+          const cards = root ? Array.from(root.querySelectorAll('.jt-rule-issues .jt-finding-row--card')) : [];
+          const firstCard = cards[0] || null;
+          const textNode = firstCard ? firstCard.querySelector('span') : null;
+          const actions = firstCard ? firstCard.querySelector('.jt-finding-actions') : null;
+          const tr = textNode ? textNode.getBoundingClientRect() : null;
+          const ar = actions ? actions.getBoundingClientRect() : null;
+          const cr = firstCard ? firstCard.getBoundingClientRect() : null;
+          const head = groups[0] ? groups[0].querySelector('.jt-rule-head') : null;
+          const headStyle = head ? getComputedStyle(head) : null;
+          const lines = firstCard ? Array.from(firstCard.querySelectorAll('[data-qa-line]')) : [];
+          const lineRects = lines.map((line) => line.getBoundingClientRect());
+          const sideBySide = lineRects.length >= 2
+            && Math.abs(lineRects[0].top - lineRects[1].top) < 12;
+          const lineWidths = lineRects.map((rect) => Math.round(rect.width));
+          const linesReadable = lineRects.length === 2
+            && lineRects.every((rect) => rect.width >= 150)
+            && (sideBySide || lineRects[1].top >= lineRects[0].bottom - 1);
+          return JSON.stringify({
+            ok: true,
+            state,
+            groups: groups.length,
+            cards: cards.length,
+            headerText: head ? head.textContent : '',
+            sticky: headStyle ? headStyle.position : '',
+            wrapped: firstCard ? firstCard.classList.contains('jt-finding-row--wrap') : false,
+            actionsBelowText: Boolean(tr && ar && ar.top >= tr.bottom - 1),
+            noOverflow: Boolean(firstCard && cr && firstCard.scrollWidth <= firstCard.clientWidth + 1),
+            sideBySide,
+            lineWidths,
+            linesReadable,
+            lineCount: lines.length,
+          });
+        })()`));
+        record(
+          'diff: findings use a rule box, wrapped card and readable lines like accessibility',
+          diffUi.ok === true
+            && /difference/.test(String(diffUi.state))
+            && diffUi.groups >= 1
+            && diffUi.cards >= 1
+            && /Wording differs/.test(String(diffUi.headerText))
+            && /difference/.test(String(diffUi.headerText))
+            && diffUi.sticky === 'sticky'
+            && diffUi.wrapped === true
+            && diffUi.actionsBelowText === true
+            && diffUi.noOverflow === true
+            && diffUi.lineCount === 2
+            && diffUi.linesReadable === true,
+          JSON.stringify(diffUi),
         );
       }
 
