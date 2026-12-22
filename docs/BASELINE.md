@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.330.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-22T01:05Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.331.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-22T01:27Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `5cb2915cfef9` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `901fed9271ab` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `4dfe4e03ab3e` | `src/lib/version.js` |
-| Extension manifest version | **5.330.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Extension manifest version | **5.331.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
 | Bookmarklet bundle (tree) | 620,381 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
@@ -28,7 +28,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-22.** Development runs the current tree as app **5.330.0**, SDK `5cb2915cfef9`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-22.** Development runs the current tree as app **5.331.0**, SDK `901fed9271ab`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -250,6 +250,7 @@
 | Common grammar punctuation guard (D136): reconstruct dotted tokens so credentials/initialisms (M.D., Ph.D., U.S.News, B.A., J.K., e.g., p.m.) are not missing-space or capitalisation findings, while One.Two and Done!Next still flag. Grammar fixture includes credential line. Extension manifests move to 5.328.0. | working tree (uncommitted) | **Deployed** 2026-12-22 as 5.328.0 |
 | Copy diff findings UI (D137): group by diff rule into severity-tinted sticky-header boxes with wrapped outlined cards, Current/Proposed lines readable at full width (stacking on narrow panels) and actions on their own row; section becomes subtext when multiple sections; headline N difference(s). New /diff harness fixture. Extension manifests move to 5.329.0. | working tree (uncommitted) | **Deployed** 2026-12-22 as 5.329.0 |
 | Large assets findings UI (D138): one finding per (image, rule) with oversized/heavy rule grouping into severity-tinted sticky-header boxes, filename-first wrapped outlined cards carrying reason and named fix, URL selector and own-line actions; headline N issues across R rules; evidence added for filename-first ticket entries. New /large-assets harness fixture and unit tests. Extension manifests move to 5.330.0. | working tree (uncommitted) | **Deployed** 2026-12-22 as 5.330.0 |
+| Large assets Locate on Page (D139): capture the scanned img selector (unique id or nth-of-type path) alongside the asset URL, add Locate on Page to large-asset cards, locate on card click with filename label, dock peek when covered and URL fallback for stale paths; generalize locatable tools and element preview element targeting. Extension manifests move to 5.331.0. | working tree (uncommitted) | **Deployed** 2026-12-22 as 5.331.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
