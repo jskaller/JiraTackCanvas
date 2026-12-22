@@ -1432,6 +1432,10 @@ export function createQaLauncher({
       applyRowTint(entry, false);
     });
     rows.forEach(applyMode);
+    // The detail bar belongs to a finding inside its tool workspace. Returning
+    // to the tool index clears the selection and hides the bar; leaving it
+    // mounted at the list level showed a stale finding (#10) under the list.
+    renderDetailBar();
   }
 
   backButton.addEventListener('click', (event) => {
@@ -1646,6 +1650,13 @@ export function createQaLauncher({
     applyMode(entry);
   }
 
+  /** Keep the row's status line hidden when it has no badges or ticket link. */
+  function syncRowStatus(entry) {
+    if (!entry || !entry.statusLine) return;
+    const nodes = [entry.wizardBadge, entry.badge, entry.ticketLink];
+    entry.statusLine.hidden = !nodes.some((node) => node && !node.hidden);
+  }
+
   /**
    * The index is a list, not a report (D84). It shows a quiet badge — how many
    * findings, or Failed — and nothing else; the summary sentence, the run time
@@ -1677,6 +1688,7 @@ export function createQaLauncher({
       renderWizardChrome(entry);
       renderWizardLayout(entry);
     }
+    syncRowStatus(entry);
   }
 
   /**
@@ -1692,6 +1704,7 @@ export function createQaLauncher({
       workspaceBar.appendChild(entry.meta);
       if (entry.ticketLink) workspaceBar.appendChild(entry.ticketLink);
       entry.workspaceMounted = true;
+      syncRowStatus(entry);
       return;
     }
     if (entry.workspaceMounted !== true) {
@@ -1699,9 +1712,10 @@ export function createQaLauncher({
       return;
     }
     entry.headBlock.insertBefore(entry.meta, entry.detailToggle);
-    if (entry.ticketLink) entry.right.insertBefore(entry.ticketLink, entry.right.firstChild);
+    if (entry.ticketLink) entry.statusLine.insertBefore(entry.ticketLink, entry.statusLine.firstChild);
     entry.workspaceMounted = false;
     entry.line.hidden = false;
+    syncRowStatus(entry);
   }
 
   /** A count, not a sentence: the index answers "anything here?". */
@@ -2185,6 +2199,7 @@ export function createQaLauncher({
         entry.ticketLink.href = ticketHref(entry.ticketKey);
         entry.ticketLink.title = 'Open this ticket in Jira';
       }
+      syncRowStatus(entry);
     });
   }
 
@@ -3519,7 +3534,7 @@ export function createQaLauncher({
         ? 'Open a canvas first'
         : (entry.ticketKey
           ? 'Open this ticket form and its submitted ticket'
-          : 'Open the ticket form for this scan');
+          : 'Open the ticket form and scan this page');
     });
   }
 
@@ -3533,9 +3548,10 @@ export function createQaLauncher({
         : state === 'reviewed' ? 'Reviewed'
           : state === 'submitted' ? 'Submitted' : '';
       entry.wizardBadge.dataset.qaWizardState = state;
+      syncRowStatus(entry);
     }
     if (entry.createButton) {
-      const label = entry.ticketKey ? 'Open ticket' : 'Create ticket';
+      const label = entry.ticketKey ? 'Open ticket' : 'Scan';
       if (entry.createButton.textContent !== label) entry.createButton.textContent = label;
       const available = canKeep();
       entry.createButton.disabled = !available;
@@ -3543,7 +3559,7 @@ export function createQaLauncher({
         ? 'Open a canvas first'
         : (entry.ticketKey
           ? 'Open this ticket form and its submitted ticket'
-          : 'Open the ticket form for this scan');
+          : 'Open the ticket form and scan this page');
     }
     applyRowTint(entry, activeToolId === entry.tool.id);
   }
@@ -7147,8 +7163,15 @@ export function createQaLauncher({
       row.dataset.qaRow = tool.id;
       row.style.cssText = 'padding:10px 12px;border-bottom:1px solid var(--jt-surface-hover);';
 
+      // Consistent row geometry (D141): title + primary action on the top
+      // line, then the status badges/ticket link on their own line below the
+      // title. The badges used to wrap beside the button on some rows and not
+      // others, which made the index hard to scan.
       const line = document.createElement('div');
-      line.style.cssText = 'display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;min-width:0;';
+      line.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0;';
+
+      const identity = document.createElement('span');
+      identity.style.cssText = 'display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 auto;';
 
       const name = document.createElement('span');
       name.dataset.qaName = tool.id;
@@ -7158,8 +7181,10 @@ export function createQaLauncher({
         name.title = `${tool.name}: click a finding to review it on the page. A add to ticket, I ignore the word, arrow keys move, Esc done.`;
       }
 
-      const right = document.createElement('span');
-      right.style.cssText = 'display:flex;align-items:center;gap:6px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end;margin-left:auto;';
+      const statusLine = document.createElement('span');
+      statusLine.dataset.qaStatusLine = tool.id;
+      statusLine.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;';
+      statusLine.hidden = true;
 
       // D125: the tool's wizard state at a glance — Draft / Reviewed /
       // Submitted — before the finding count and ticket key.
@@ -7167,14 +7192,14 @@ export function createQaLauncher({
       wizardBadge.dataset.qaWizardBadge = tool.id;
       wizardBadge.classList.add('jt-wizard-badge');
       wizardBadge.hidden = true;
-      right.appendChild(wizardBadge);
+      statusLine.appendChild(wizardBadge);
 
       // A count, not a sentence (D84): the index answers "anything here?".
       const badge = qaBadge('', {});
       badge.dataset.qaBadge = tool.id;
       badge.dataset.qaKind = 'not-run';
       badge.hidden = true;
-      right.appendChild(badge);
+      statusLine.appendChild(badge);
 
       // The ticket this tool updates, once it has one.
       const ticketLink = document.createElement('a');
@@ -7183,15 +7208,20 @@ export function createQaLauncher({
       ticketLink.rel = 'noopener noreferrer';
       ticketLink.hidden = true;
       ticketLink.style.cssText = 'font-size:var(--jt-text-xs);color:var(--jt-primary);text-decoration:none;font-weight:600;';
-      right.appendChild(ticketLink);
+      statusLine.appendChild(ticketLink);
+
+      const right = document.createElement('span');
+      right.style.cssText = 'display:flex;align-items:center;gap:6px;flex:0 0 auto;';
+      identity.appendChild(name);
+      identity.appendChild(statusLine);
 
       let createButton = null;
       if (tool.implemented) {
         createButton = qaButton({
-          label: 'Create ticket',
+          label: 'Scan',
           variant: 'primary',
           dataset: { qaCreateTicket: tool.id },
-          title: 'Open the ticket form for this scan',
+          title: 'Open the ticket form and scan this page',
         });
         createButton.style.fontWeight = '600';
         createButton.addEventListener('click', (event) => {
@@ -7216,7 +7246,7 @@ export function createQaLauncher({
         cancelButton = qaButton({ label: 'Cancel', dataset: { qaCancel: tool.id }, hidden: true });
       }
 
-      line.appendChild(name);
+      line.appendChild(identity);
       line.appendChild(right);
 
       const meta = document.createElement('div');
@@ -7393,6 +7423,7 @@ export function createQaLauncher({
         row,
         line,
         right,
+        statusLine,
         workspaceMounted: false,
         nameEl: name,
         state,

@@ -476,7 +476,7 @@ async function main() {
           });
         })()`));
         record(
-          'qa: without a canvas the panel explains why and disables Create ticket',
+          'qa: without a canvas the panel explains why and disables Scan',
           qaNoCanvas.noticeVisible === true
             && /Open a canvas first/.test(String(qaNoCanvas.noticeText))
             && /choose a canvas/i.test(String(qaNoCanvas.noticeText))
@@ -603,7 +603,7 @@ async function main() {
           });
         })()`));
         record(
-          'qa: opening a canvas clears the notice and enables Create ticket',
+          'qa: opening a canvas clears the notice and enables Scan',
           qaCanvasGate.noticeHidden === true && qaCanvasGate.createDisabled === false,
           JSON.stringify(qaCanvasGate),
         );
@@ -767,7 +767,7 @@ async function main() {
           JSON.stringify(workspace.after || workspace),
         );
 
-        // Tool names are readable and the per-tool Create ticket is a real target (D125).
+        // Tool names are readable and the per-tool Scan button is a real target (D125/D141).
         const scale = JSON.parse(await page.evaluate(`(() => {
           const name = document.querySelector('[data-qa-name]');
           const create = document.querySelector('[data-qa-create-ticket]');
@@ -782,9 +782,9 @@ async function main() {
           });
         })()`));
         record(
-          'qa: tool names are 13px and Create ticket is a full-size target',
+          'qa: tool names are 13px and Scan is a full-size target',
           scale.nameSize === '13px' && String(scale.nameWeight) === '600'
-            && scale.createLabel === 'Create ticket' && scale.createHeight >= 28
+            && scale.createLabel === 'Scan' && scale.createHeight >= 28
             && scale.runButtonsInRows === 0,
           JSON.stringify(scale),
         );
@@ -2009,7 +2009,7 @@ async function main() {
           });
         })()`));
         record(
-          'qa: Create ticket opens the ticket form with the project ticket types and required fields',
+          'qa: Scan opens the ticket form with the project ticket types and required fields',
           qaTicketSetup.ok === true
             && qaTicketSetup.projectValue === 'TEST'
             && qaTicketSetup.typeValue === '10001'
@@ -8249,6 +8249,21 @@ async function main() {
             });
             const expected = expectedLabels[id] || [];
             const labelsOk = expected.every((label) => headers.some((text) => text.includes(label)));
+            let detailBarCheck = null;
+            if (id === 'readability' && cards[0]) {
+              const bar = document.querySelector('[data-qa-review-bar]');
+              const textSpan = cards[0].querySelector('span');
+              if (textSpan) textSpan.click();
+              await wait(150);
+              const shown = Boolean(bar && !bar.hidden);
+              const backNow = document.querySelector('[data-qa-back]');
+              if (backNow && backNow.offsetParent !== null) {
+                backNow.click();
+                await wait(150);
+              }
+              const hiddenAtList = Boolean(bar && bar.hidden);
+              detailBarCheck = { shown, hiddenAtList };
+            }
             out[id] = {
               ok: true,
               state,
@@ -8259,13 +8274,38 @@ async function main() {
               cardChecks,
               labelsOk,
               hasSpin: cardChecks.some((card) => /recieve/.test(card.text)),
+              detailBarCheck,
             };
           }
-          return JSON.stringify(out);
+          const backLast = document.querySelector('[data-qa-back]');
+          if (backLast && backLast.offsetParent !== null) {
+            backLast.click();
+            await wait(150);
+          }
+          const rowGeometry = Array.from(document.querySelectorAll('[data-qa-row]'))
+            .map((row) => {
+              const name = row.querySelector('[data-qa-name]');
+              const button = row.querySelector('[data-qa-create-ticket]');
+              if (!name || !button) return null;
+              const status = row.querySelector('[data-qa-status-line]');
+              const nr = name.getBoundingClientRect();
+              const br = button.getBoundingClientRect();
+              const sr = status && !status.hidden ? status.getBoundingClientRect() : null;
+              return {
+                id: row.dataset.qaRow,
+                label: button.textContent,
+                aligned: Math.abs(nr.top - br.top) < 4 && br.left > nr.left,
+                statusBelow: sr ? sr.top >= nr.bottom - 1 : true,
+                statusLeft: sr ? Math.abs(sr.left - nr.left) < 3 : true,
+                statusVisible: Boolean(sr),
+              };
+            })
+            .filter(Boolean);
+          return JSON.stringify({ tools: out, rowGeometry });
         })()`));
         const ids = ['network', 'missing-assets', 'links', 'hygiene', 'style-guide', 'readability', 'spelling'];
         const failed = ids.filter((id) => {
-          const entry = allToolsUi[id];
+          const entry = allToolsUi.tools[id];
           if (!entry || entry.ok !== true) return true;
           return !(
             entry.groups >= 1
@@ -8274,12 +8314,26 @@ async function main() {
             && entry.labelsOk === true
             && entry.cardChecks.every((card) => card.wrapped && card.actionsBelowText && card.noOverflow)
             && (id !== 'spelling' || entry.hasSpin === true)
+            && (id !== 'readability' || (entry.detailBarCheck && entry.detailBarCheck.shown === true && entry.detailBarCheck.hiddenAtList === true))
           );
         });
         record(
           'all remaining QA tools: findings use accessibility rule boxes, wrapped cards and own-row actions',
           failed.length === 0,
-          JSON.stringify({ failed, tools: allToolsUi }),
+          JSON.stringify({ failed, tools: allToolsUi.tools }),
+        );
+        record(
+          'qa: the tool list keeps one consistent row geometry and hides the detail bar on return',
+          allToolsUi.rowGeometry.length >= 11
+            && allToolsUi.rowGeometry.every((row) => (row.label === 'Scan' || row.label === 'Open ticket') && row.aligned && row.statusBelow && row.statusLeft)
+            && allToolsUi.rowGeometry.some((row) => row.statusVisible === true)
+            && allToolsUi.tools.readability.detailBarCheck
+            && allToolsUi.tools.readability.detailBarCheck.shown === true
+            && allToolsUi.tools.readability.detailBarCheck.hiddenAtList === true,
+          JSON.stringify({
+            rows: allToolsUi.rowGeometry,
+            detailBar: allToolsUi.tools.readability.detailBarCheck,
+          }),
         );
       }
 
