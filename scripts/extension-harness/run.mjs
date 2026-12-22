@@ -8075,9 +8075,11 @@ async function main() {
             return head ? head.textContent : '';
           });
           const firstHead = groups[0] ? groups[0].querySelector('.jt-rule-head') : null;
+          const sticky = firstHead ? getComputedStyle(firstHead).position : '';
           const cardChecks = cards.map((card) => {
             const textNode = card.querySelector('span');
             const actions = card.querySelector('.jt-finding-actions');
+            const locateButton = card.querySelector('[data-qa-locate]');
             const tr = textNode ? textNode.getBoundingClientRect() : null;
             const ar = actions ? actions.getBoundingClientRect() : null;
             const cr = card.getBoundingClientRect();
@@ -8086,16 +8088,70 @@ async function main() {
               wrapped: card.classList.contains('jt-finding-row--wrap'),
               actionsBelowText: Boolean(tr && ar && ar.top >= tr.bottom - 1),
               noOverflow: Boolean(cr && card.scrollWidth <= card.clientWidth + 1),
+              locateText: locateButton ? locateButton.textContent : '',
+              locateLabel: locateButton ? locateButton.getAttribute('aria-label') : '',
             };
           });
+          const locateButton = cards[0] ? cards[0].querySelector('[data-qa-locate]') : null;
+          let locateLayer = false;
+          let locateBoxes = 0;
+          let locateLabelText = '';
+          let locateMatchesTarget = false;
+          if (locateButton) {
+            locateButton.click();
+            await wait(200);
+            const layer = document.querySelector('.jiratack-qa-element-layer');
+            locateLayer = Boolean(layer);
+            locateBoxes = document.querySelectorAll('.jiratack-qa-element-box').length;
+            const labelNode = document.querySelector('.jiratack-qa-element-label');
+            locateLabelText = labelNode ? labelNode.textContent : '';
+            const box = document.querySelector('.jiratack-qa-element-box--current');
+            const target = document.getElementById('large-over');
+            if (box && target) {
+              const br = box.getBoundingClientRect();
+              const tr = target.getBoundingClientRect();
+              locateMatchesTarget = Math.abs(br.left - tr.left) < 4
+                && Math.abs(br.top - tr.top) < 4
+                && Math.abs(br.width - tr.width) < 4
+                && Math.abs(br.height - tr.height) < 4;
+            }
+          }
+          const heavyCard = cards.find((card) => /large-heavy\.bmp/.test(card.textContent)) || null;
+          let rowClickLabel = '';
+          let rowClickMatches = false;
+          if (heavyCard) {
+            const textNode = heavyCard.querySelector('span');
+            if (textNode) {
+              textNode.click();
+              await wait(200);
+              const labelNode = document.querySelector('.jiratack-qa-element-label');
+              rowClickLabel = labelNode ? labelNode.textContent : '';
+              const box = document.querySelector('.jiratack-qa-element-box--current');
+              const target = document.getElementById('large-heavy');
+              if (box && target) {
+                const br = box.getBoundingClientRect();
+                const tr = target.getBoundingClientRect();
+                rowClickMatches = Math.abs(br.left - tr.left) < 4
+                  && Math.abs(br.top - tr.top) < 4
+                  && Math.abs(br.width - tr.width) < 4
+                  && Math.abs(br.height - tr.height) < 4;
+              }
+            }
+          }
           return JSON.stringify({
             ok: true,
             state,
             groups: groups.length,
             cards: cards.length,
             headers,
-            sticky: firstHead ? getComputedStyle(firstHead).position : '',
+            sticky,
             cardChecks,
+            locateLayer,
+            locateBoxes,
+            locateLabelText,
+            locateMatchesTarget,
+            rowClickLabel,
+            rowClickMatches,
           });
         })()`));
         record(
@@ -8110,8 +8166,15 @@ async function main() {
             && assetsUi.sticky === 'sticky'
             && assetsUi.cardChecks.length >= 2
             && assetsUi.cardChecks.every((card) => card.wrapped && card.actionsBelowText && card.noOverflow)
+            && assetsUi.cardChecks.every((card) => card.locateText === 'Locate on Page' && /^Locate on Page: /.test(String(card.locateLabel)))
             && assetsUi.cardChecks.some((card) => /large-over\.svg/.test(card.text) && /Serve an image near 320px/.test(card.text))
-            && assetsUi.cardChecks.some((card) => /large-heavy\.bmp/.test(card.text) && /Compress it at a lower quality/.test(card.text)),
+            && assetsUi.cardChecks.some((card) => /large-heavy\.bmp/.test(card.text) && /Compress it at a lower quality/.test(card.text))
+            && assetsUi.locateLayer === true
+            && assetsUi.locateBoxes > 0
+            && /large-over\.svg/.test(String(assetsUi.locateLabelText))
+            && assetsUi.locateMatchesTarget === true
+            && /large-heavy\.bmp/.test(String(assetsUi.rowClickLabel))
+            && assetsUi.rowClickMatches === true,
           JSON.stringify(assetsUi),
         );
       }

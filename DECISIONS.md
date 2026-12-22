@@ -2286,6 +2286,20 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/bookmarklet/qaLargeAssets.js`, `src/bookmarklet/qaLargeAssets.test.js`, `src/bookmarklet/qa.js`, `scripts/extension-harness/{server,run}.mjs`; SPEC §10.6; docs/QA-PACK.md §13; DECISIONS D135, D136, D137.
 
+### D139 — Large-asset findings locate their image on the page
+
+**Status:** Resolved (2026-12-21)
+
+**Question:** Large-asset cards showed a filename and URL but offered no way to find the image in the page, unlike Accessibility's **Locate on Page** (D117/D119).
+
+**Resolution:** Scan results now record the scanned `<img>` in `evidence.selector`: a unique `#id` when available, otherwise a full `body > … > img:nth-of-type(n)` path. The card still displays the asset URL as its selector, while **Locate on Page** and card clicks use `evidence.selector` through the shared element preview to outline and scroll to the image, label it with the filename, and auto-hide the dock behind **Show Sidebar** if the dock would cover it. If the saved path goes stale after a page re-render, the locator falls back to the first non-JiraTack `<img>` whose `currentSrc`/`src` matches the asset URL. `LOCATABLE_TOOLS` now covers `accessibility` and `assets`, and `elementPreview.highlight` accepts a resolved `element` for that fallback. The `/large-assets` harness fixture asserts both cards carry **Locate on Page** with accessible names and that both the button and a row click outline the correct image; the unit test asserts the captured id selectors.
+
+**Rejected alternatives:** making the URL itself a locator (not a CSS selector, and duplicates/query changes break it); setting a temporary `data-` attribute on host images (mutates the page and needs cleanup); relying only on URL search (fail if the path points at the exact duplicated element).
+
+**Verification:** `src/bookmarklet/qaLargeAssets.test.js` passes with selector evidence; the `/large-assets` harness fixture passes with the locate layer, label and box geometry matching each image.
+
+**Applies to:** `src/bookmarklet/qaLargeAssets.js`, `src/bookmarklet/qaLargeAssets.test.js`, `src/bookmarklet/qa.js`, `src/bookmarklet/qaElementPreview.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6; docs/QA-PACK.md §13; DECISIONS D117, D138.
+
 ## How to update this file
 
 When a decision is resolved:

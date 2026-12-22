@@ -113,9 +113,11 @@ export function createElementPreview() {
    * Returns the number of matched and visible elements so the caller can say
    * "could not locate" rather than fail silently.
    */
-  function highlight(selector, { scroll = true, text = '', avoidRight = 0 } = {}) {
+  function highlight(selector, { scroll = true, text = '', avoidRight = 0, element = null } = {}) {
     clear();
-    const matches = resolve(selector);
+    const matches = element && element.nodeType === 1
+      ? [element]
+      : resolve(selector);
     if (matches.length === 0) return { matched: 0, shown: 0, covered: false };
 
     layer = document.createElement('div');

@@ -441,6 +441,11 @@ Tiered, cheapest first:
   category and explanation) and wrapped outlined cards leading with the filename, then the
   reason and named fix, with the URL as selector and actions on their own row. Summary reads
   `N issues across R rules`.
+- **Locate on Page (D139):** each finding records the scanned `<img>` (unique id or
+  nth-of-type path in `evidence.selector`, plus the asset URL). The card's **Locate on Page**
+  button and a card click outline and scroll to that image, label it with the filename, hide
+  the dock behind **Show Sidebar** when covered, and fall back to matching the image by asset
+  URL if the path went stale. The visible selector remains the asset URL.
 
 ### 14. Style guide checker
 

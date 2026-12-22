@@ -8,8 +8,12 @@ import {
 } from './qaLargeAssets.js';
 import { withKey } from './qaFindings.js';
 
-function fakeImage(url, naturalWidth, naturalHeight, renderedWidth, renderedHeight) {
+function fakeImage(id, url, naturalWidth, naturalHeight, renderedWidth, renderedHeight) {
   return {
+    nodeType: 1,
+    tagName: 'IMG',
+    id,
+    ownerDocument: null,
     currentSrc: url,
     src: url,
     naturalWidth,
@@ -41,12 +45,24 @@ test('large assets split oversized and heavy into rule findings with evidence', 
     { name: urls.both, decodedBodySize: 4 * 1024 * 1024, transferSize: 4 * 1024 * 1024 },
   ];
   const imgs = [
-    fakeImage(urls.hero, 1200, 600, 300, 200),
-    fakeImage(urls.huge, 4000, 3000, 4000, 3000),
-    fakeImage(urls.both, 1600, 1200, 300, 200),
+    fakeImage('hero-banner', urls.hero, 1200, 600, 300, 200),
+    fakeImage('huge-photo', urls.huge, 4000, 3000, 4000, 3000),
+    fakeImage('double-trouble', urls.both, 1600, 1200, 300, 200),
   ];
+  const doc = {
+    querySelectorAll(selector) {
+      if (selector === 'img') return imgs;
+      if (selector.startsWith('#')) {
+        return imgs.filter((img) => `#${img.id}` === selector);
+      }
+      return [];
+    },
+  };
+  imgs.forEach((img) => {
+    img.ownerDocument = doc;
+  });
   try {
-    globalThis.document = { querySelectorAll: (selector) => (selector === 'img' ? imgs : []) };
+    globalThis.document = doc;
     globalThis.window = { devicePixelRatio: 1 };
     globalThis.performance = { getEntriesByType: () => entries };
 
@@ -67,6 +83,7 @@ test('large assets split oversized and heavy into rule findings with evidence', 
     assert.deepEqual(doubleFindings.map((finding) => finding.rule), ['oversized', 'heavy']);
     doubleFindings.forEach((finding) => {
       assert.equal(finding.evidence.src, urls.both);
+      assert.equal(finding.evidence.selector, '#double-trouble');
       assert.deepEqual(finding.evidence.intrinsic, { width: 1600, height: 1200 });
       assert.deepEqual(finding.evidence.rendered, { width: 300, height: 200 });
       assert.equal(finding.evidence.bytes, 4 * 1024 * 1024);
@@ -77,6 +94,7 @@ test('large assets split oversized and heavy into rule findings with evidence', 
     assert.equal(oversized.message, 'Drawn at 300px but the file is 1200px wide');
     assert.equal(oversized.fix, 'Serve an image near 320px');
     assert.equal(oversized.evidence.bytes, 20 * 1024);
+    assert.equal(oversized.evidence.selector, '#hero-banner');
 
     const heavy = result.findings.find((finding) => finding.evidence.filename === 'huge-photo.jpg');
     assert.match(heavy.message, /^8192 KB at .* bytes\/pixel$/);

@@ -45,6 +45,7 @@ import {
 } from './qaDecisions.js';
 import { createTextPreview } from './textPreview.js';
 import { createElementPreview } from './qaElementPreview.js';
+import { isOwnNode } from './qaDom.js';
 import { createQaSwitch } from './qaSwitch.js';
 import { createSelectionTracker } from './selectionTracker.js';
 import { button as qaButton, chip as qaChip, badge as qaBadge } from './qaUi.js';
@@ -169,6 +170,10 @@ function diffRowText(finding) {
  * says what actually happened.
  */
 const IMMEDIATE_TOOLS = new Set(['spelling']);
+
+// Tools whose rows point at a real element on the page and therefore carry a
+// Locate on Page action (accessibility nodes, large-asset images).
+const LOCATABLE_TOOLS = new Set(['accessibility', 'assets']);
 
 const PREVIEWS = {
   // Spelling marks every finding in place, numbered; there is no replacement
@@ -5820,22 +5825,43 @@ export function createQaLauncher({
   }
 
   /** Locate an accessibility finding's element on the page, always on click. */
+  function assetElementFor(src) {
+    const wanted = String(src || '').split('#')[0];
+    if (!wanted) return null;
+    try {
+      const images = Array.from(document.querySelectorAll('img'));
+      return images.find((img) => {
+        if (isOwnNode(img)) return false;
+        return (img.currentSrc || img.src || '').split('#')[0] === wanted;
+      }) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function locateAccessibilityRow(entry, row) {
     const evidence = (row && row.finding && row.finding.evidence) || {};
     const selector = String(
-      (row && row.selector) || evidence.selector || (row && row.finding && row.finding.target) || '',
+      evidence.selector || (row && row.selector) || (row && row.finding && row.finding.target) || '',
     ).trim();
-    if (!selector) {
+    if (!selector && !evidence.src) {
       setPreviewNote(entry, 'This finding has no selector to locate.');
       return false;
     }
+    const options = {
+      scroll: true,
+      text: String(row.text || ''),
+      avoidRight: open ? Number(panel.dataset.qaWidth) || 0 : 0,
+    };
     let result = null;
     try {
-      result = elementPreview.highlight(selector, {
-        scroll: true,
-        text: String(row.text || ''),
-        avoidRight: open ? Number(panel.dataset.qaWidth) || 0 : 0,
-      });
+      result = elementPreview.highlight(selector, options);
+      if ((!result || result.matched === 0) && entry.tool.id === 'assets' && evidence.src) {
+        // The page may have re-rendered since the scan: fall back to the
+        // scanned image URL rather than failing because a path went stale.
+        const element = assetElementFor(evidence.src);
+        if (element) result = elementPreview.highlight(selector, { ...options, element });
+      }
     } catch (e) {
       result = null;
     }
@@ -6167,7 +6193,7 @@ export function createQaLauncher({
       return node;
     };
 
-    if (entry.tool.id === 'accessibility') {
+    if (LOCATABLE_TOOLS.has(entry.tool.id)) {
       const locate = rowButton({
         label: 'Locate on Page',
         variant: 'ghost',
@@ -6255,9 +6281,9 @@ export function createQaLauncher({
       // A batch row has no review queue, but it still has a full version:
       // the detail bar holds the sentence and the decisions (D86).
       selectRow(entry, row);
-      if (entry.tool.id === 'accessibility') {
-        // Find me where I am: an accessibility finding is an element, so a
-        // click always outlines and scrolls to it regardless of a preview toggle.
+      if (LOCATABLE_TOOLS.has(entry.tool.id)) {
+        // Find me where I am: an accessibility or asset finding is an element,
+        // so a click always outlines and scrolls to it regardless of preview.
         locateAccessibilityRow(entry, row);
         return;
       }

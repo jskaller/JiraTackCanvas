@@ -53,6 +53,63 @@ function filenameOf(url) {
   }
 }
 
+function cssEscape(value) {
+  if (typeof window !== 'undefined' && window.CSS && typeof window.CSS.escape === 'function') {
+    return window.CSS.escape(value);
+  }
+  return String(value).replace(/([^\w-])/g, '\\$1');
+}
+
+/**
+ * A stable selector for the `<img>` actually scanned, so Large assets
+ * findings can be located on the page like accessibility nodes (D139).
+ * Prefers a unique id, then a full nth-of-type path; the asset URL stays the
+ * displayed identifier while this locator lives in `evidence.selector`.
+ */
+function selectorOfElement(element) {
+  if (!element || element.nodeType !== 1) return '';
+  const doc = element.ownerDocument || (typeof document !== 'undefined' ? document : null);
+  const isUnique = (selector) => {
+    if (!doc || typeof doc.querySelectorAll !== 'function') return false;
+    try {
+      const matches = doc.querySelectorAll(selector);
+      return matches.length === 1 && matches[0] === element;
+    } catch (e) {
+      return false;
+    }
+  };
+  if (element.id) {
+    const byId = `#${cssEscape(element.id)}`;
+    if (isUnique(byId)) return byId;
+  }
+  const path = [];
+  let node = element;
+  for (let depth = 0; node && node.nodeType === 1 && depth < 80; depth += 1) {
+    const tag = String(node.tagName || '').toLowerCase();
+    if (!tag) break;
+    if (node.id) {
+      const ancestorId = `#${cssEscape(node.id)}`;
+      if (isUnique(ancestorId)) {
+        path.unshift(ancestorId);
+        break;
+      }
+    }
+    let segment = tag;
+    const parent = node.parentElement;
+    if (parent) {
+      const siblings = Array.from(parent.children || [])
+        .filter((child) => child.tagName === node.tagName);
+      if (siblings.length > 1) {
+        segment += `:nth-of-type(${siblings.indexOf(node) + 1})`;
+      }
+    }
+    path.unshift(segment);
+    if (!parent || tag === 'body') break;
+    node = parent;
+  }
+  return path.join(' > ');
+}
+
 function formatOf(url, type) {
   const mime = /^image\/([a-z0-9.+-]+)/i.exec(type || '');
   if (mime) return mime[1].toLowerCase();
@@ -131,6 +188,7 @@ export async function collectLargeAssetIssues() {
       renderedWidth: Math.round((rect.width || img.clientWidth || 0) * dpr),
       renderedCssWidth: Math.round(rect.width || img.clientWidth || 0),
       renderedCssHeight: Math.round(rect.height || img.clientHeight || 0),
+      selector: selectorOfElement(img),
     });
   });
 
@@ -157,6 +215,7 @@ export async function collectLargeAssetIssues() {
     const evidence = {
       filename,
       src: image.url,
+      selector: image.selector || '',
       intrinsic: { width: image.naturalWidth, height: image.naturalHeight },
       rendered: { width: image.renderedCssWidth, height: image.renderedCssHeight },
       bytes,
