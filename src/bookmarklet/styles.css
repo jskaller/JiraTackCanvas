@@ -1615,14 +1615,15 @@ body.jiratack-pin-drag-armed * {
 .jiratack-qa-element-box {
   position: absolute;
   box-sizing: border-box;
-  border: 2px dashed rgba(0, 82, 204, 0.75);
+  border: 2px dashed rgba(0, 82, 204, 0.85);
   border-radius: 2px;
-  background: rgba(0, 82, 204, 0.08);
+  background: transparent;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
 }
 
 .jiratack-qa-element-box--current {
   border-color: #bf2600;
-  background: rgba(191, 38, 0, 0.1);
+  background: transparent;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
   animation: jiratack-qa-element-pulse 1.2s ease-out 1;
 }
@@ -3768,6 +3769,24 @@ body.jiratack-qa-docked #jiratack-sidebar {
 
 #jiratack-overlay .jt-scroll-cue[hidden] {
   display: none;
+}
+
+/* Toast notice shown only when locate auto-hides the dock (D143). */
+#jiratack-overlay .jt-peek-toast {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: #172b4d;
+  color: #ffffff;
+  font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  box-shadow: 0 2px 8px rgba(9, 30, 66, 0.4);
+  pointer-events: none;
+  text-align: center;
 }
 
 /* Temporary restore control while the dock is hidden for Peek. */

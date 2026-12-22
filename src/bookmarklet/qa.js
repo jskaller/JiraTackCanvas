@@ -1315,6 +1315,8 @@ export function createQaLauncher({
   let peeked = false;
   let peekRestoreButton = null;
   let peekReturnFocus = null;
+  let peekToast = null;
+  let peekToastTimer = null;
 
   function clearPeekRestore() {
     if (!peekRestoreButton) return;
@@ -1322,12 +1324,37 @@ export function createQaLauncher({
     peekRestoreButton = null;
   }
 
+  function clearPeekToast() {
+    if (peekToastTimer !== null) {
+      window.clearTimeout(peekToastTimer);
+      peekToastTimer = null;
+    }
+    if (!peekToast) return;
+    try { peekToast.remove(); } catch (e) { /* already gone */ }
+    peekToast = null;
+  }
+
+  function showPeekToast(message) {
+    clearPeekToast();
+    const toast = document.createElement('div');
+    toast.className = 'jt-peek-toast';
+    toast.dataset.qaPeekToast = 'true';
+    toast.setAttribute('role', 'status');
+    toast.textContent = message;
+    host.appendChild(toast);
+    peekToast = toast;
+    peekToastTimer = window.setTimeout(() => {
+      if (peekToast === toast) clearPeekToast();
+    }, 5000);
+  }
+
   /**
    * Temporarily hide the dock without discarding the workspace or the run, so
-   * the reviewer can see an element the dock happens to sit over (D117). A
-   * floating restore control brings the same workspace back.
+   * the reviewer can see an element the dock happens to sit over (D117/D143).
+   * A floating restore control brings the same workspace back; auto-hide also
+   * explains itself with a toast so the disappearing panel is never a mystery.
    */
-  function enterPeek() {
+  function enterPeek(options = {}) {
     if (peeked || !open) return;
     peeked = true;
     peekReturnFocus = document.activeElement && typeof document.activeElement.focus === 'function'
@@ -1347,10 +1374,20 @@ export function createQaLauncher({
     });
     host.appendChild(restore);
     peekRestoreButton = restore;
+    if (options && options.reason === 'locate') {
+      const raw = String(options.label || '').replace(/\s+/g, ' ').trim();
+      const short = raw.length > 60 ? `${raw.slice(0, 59).trimEnd()}\u2026` : raw;
+      showPeekToast(short
+        ? `Sidebar hidden so ${short} fits beside it \u2014 use Show Sidebar to bring it back.`
+        : 'Sidebar hidden so the element fits beside it \u2014 use Show Sidebar to bring it back.');
+    }
     try {
       restore.focus({ preventScroll: true });
     } catch (e) {
       restore.focus();
+    }
+    if (elementPreview && typeof elementPreview.refresh === 'function') {
+      window.requestAnimationFrame(() => elementPreview.refresh());
     }
   }
 
@@ -1358,6 +1395,7 @@ export function createQaLauncher({
     if (!peeked) return;
     peeked = false;
     clearPeekRestore();
+    clearPeekToast();
     panel.style.display = open ? 'flex' : 'none';
     if (typeof onWidthChange === 'function') onWidthChange();
     const target = peekReturnFocus;
@@ -1370,6 +1408,9 @@ export function createQaLauncher({
       }
     } else if (peekButton && typeof peekButton.focus === 'function') {
       try { peekButton.focus({ preventScroll: true }); } catch (e) { peekButton.focus(); }
+    }
+    if (elementPreview && typeof elementPreview.refresh === 'function') {
+      window.requestAnimationFrame(() => elementPreview.refresh());
     }
   }
 
@@ -1411,6 +1452,7 @@ export function createQaLauncher({
     detailState = null;
     if (reviewState) reviewDone();
     closeTicketOverlay();
+    locatedState = null;
     elementPreview.hide();
     rows.forEach((entry) => {
       entry.paintedKey = null;
@@ -1526,6 +1568,7 @@ export function createQaLauncher({
   // A row clicked outside a review queue: the detail bar shows it and the
   // queue's keys stay disarmed (D86).
   let detailState = null;
+  let locatedState = null;
 
   function setIgnored(list) {
     ignoredItems = Array.isArray(list) ? list : [];
@@ -5651,10 +5694,35 @@ export function createQaLauncher({
     if (detailState) {
       const selected = detailState.entry;
       detailState = null;
+      if (locatedState && locatedState.entry === selected) {
+        locatedState = null;
+        elementPreview.hide();
+      }
       renderRows(selected);
       renderDetailBar();
     }
   }
+
+  /**
+   * Esc staging (D143): when no review queue owns the keyboard, the first Esc
+   * clears a locate highlight and the next Esc closes the detail bar.
+   */
+  function handleGlobalEscape(event) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (reviewState || Array.from(rows.values()).some((entry) => entry.reviewing)) return;
+    const target = event.target;
+    if (target && target.closest && target.closest('input, textarea, select, [contenteditable]')) return;
+    if (locatedState && elementPreview.isVisible()) {
+      event.preventDefault();
+      clearLocatedHighlight();
+      return;
+    }
+    if (detailState) {
+      event.preventDefault();
+      detailDone();
+    }
+  }
+  document.addEventListener('keydown', handleGlobalEscape);
 
   panel.addEventListener('keydown', (event) => {
     if (!reviewState) return;
@@ -6113,6 +6181,43 @@ export function createQaLauncher({
     }
   }
 
+  function isRowLocated(entry, row) {
+    return Boolean(
+      locatedState
+      && locatedState.entry === entry
+      && locatedState.key === row.key
+      && elementPreview.isVisible()
+    );
+  }
+
+  function syncLocateButtons(entry) {
+    if (!entry || !entry.rowsEl) return;
+    Array.from(entry.rowsEl.querySelectorAll('[data-qa-locate]')).forEach((button) => {
+      const key = button.dataset.qaLocate;
+      const active = Boolean(
+        locatedState
+        && locatedState.entry === entry
+        && locatedState.key === key
+        && elementPreview.isVisible()
+      );
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+      button.classList.toggle('jt-row-btn--on', active);
+      button.title = active
+        ? 'Hide the highlight on the page'
+        : 'Scroll to and outline this element on the page';
+    });
+  }
+
+  function clearLocatedHighlight() {
+    const active = locatedState;
+    locatedState = null;
+    elementPreview.hide();
+    if (active && active.entry) {
+      setPreviewNote(active.entry, '');
+      syncLocateButtons(active.entry);
+    }
+  }
+
   function locateAccessibilityRow(entry, row) {
     const evidence = (row && row.finding && row.finding.evidence) || {};
     const selector = String(
@@ -6120,12 +6225,20 @@ export function createQaLauncher({
     ).trim();
     if (!selector && !evidence.src) {
       setPreviewNote(entry, 'This finding has no selector to locate.');
+      locateStateReset(entry);
       return false;
     }
     const options = {
       scroll: true,
       text: String(row.text || ''),
       avoidRight: open ? Number(panel.dataset.qaWidth) || 0 : 0,
+      onSettled: (settled) => {
+        if (!locatedState || locatedState.entry !== entry || locatedState.key !== row.key) return;
+        if (!elementPreview.isVisible()) return;
+        if (settled && settled.covered && !peeked) {
+          enterPeek({ reason: 'locate', label: String(row.text || '') });
+        }
+      },
     };
     let result = null;
     try {
@@ -6141,11 +6254,18 @@ export function createQaLauncher({
     }
     if (!result || result.matched === 0) {
       setPreviewNote(entry, 'Could not locate this element on the page.');
+      locateStateReset(entry);
       return false;
     }
+    locatedState = { entry, key: row.key };
     setPreviewNote(entry, result.shown === 0 ? 'The element is on the page but not visible.' : '');
-    if (result.covered && !peeked) enterPeek();
+    syncLocateButtons(entry);
     return true;
+  }
+
+  function locateStateReset(entry) {
+    locatedState = null;
+    syncLocateButtons(entry);
   }
 
   // --- on-page preview -----------------------------------------------------
@@ -6172,6 +6292,10 @@ export function createQaLauncher({
     entry.previewOn = false;
     if (reviewState && reviewState.entry === entry) reviewDone();
     preview.hideMarks();
+    if (locatedState && locatedState.entry === entry) {
+      locatedState = null;
+      syncLocateButtons(entry);
+    }
     elementPreview.hide();
     if (entry.previewToggle) {
       entry.previewToggle.setAttribute('aria-pressed', 'false');
@@ -6468,17 +6592,25 @@ export function createQaLauncher({
     };
 
     if (LOCATABLE_TOOLS.has(entry.tool.id)) {
+      const pressed = isRowLocated(entry, row);
       const locate = rowButton({
         label: 'Locate on Page',
         variant: 'ghost',
-        title: 'Scroll to and outline this element on the page',
+        title: pressed ? 'Hide the highlight on the page' : 'Scroll to and outline this element on the page',
         dataset: { qaLocate: row.key },
         onClick: () => {
+          const active = isRowLocated(entry, row);
           selectRow(entry, row);
+          if (active) {
+            clearLocatedHighlight();
+            return;
+          }
           locateAccessibilityRow(entry, row);
         },
       });
       locate.setAttribute('aria-label', `Locate on Page: ${rowName}`);
+      locate.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+      if (pressed) locate.classList.add('jt-row-btn--on');
       locate.classList.add('jt-finding-action', 'jt-finding-action--visible');
       tools.appendChild(locate);
     }
@@ -6554,10 +6686,15 @@ export function createQaLauncher({
       }
       // A batch row has no review queue, but it still has a full version:
       // the detail bar holds the sentence and the decisions (D86).
+      const wasLocated = isRowLocated(entry, row);
       selectRow(entry, row);
       if (LOCATABLE_TOOLS.has(entry.tool.id)) {
-        // Find me where I am: an accessibility or asset finding is an element,
-        // so a click always outlines and scrolls to it regardless of preview.
+        // Find me where I am: a click toggles the outline/scroll for this
+        // element, and locating another row moves the highlight.
+        if (wasLocated) {
+          clearLocatedHighlight();
+          return;
+        }
         locateAccessibilityRow(entry, row);
         return;
       }
@@ -7573,6 +7710,7 @@ export function createQaLauncher({
     if (peeked) {
       peeked = false;
       clearPeekRestore();
+      clearPeekToast();
       peekReturnFocus = null;
     }
     open = Boolean(value);
@@ -7766,8 +7904,11 @@ export function createQaLauncher({
       elementPreview.hide();
       closeTicketOverlay();
       clearPeekRestore();
+      clearPeekToast();
+      locatedState = null;
       peeked = false;
       peekReturnFocus = null;
+      document.removeEventListener('keydown', handleGlobalEscape);
       if (selectionTracker) selectionTracker.destroy();
       window.removeEventListener('resize', onResize);
       panel.remove();

@@ -1405,24 +1405,101 @@ async function main() {
           }
           const panelAfterRestore = panel ? getComputedStyle(panel).display : null;
 
+          // Locate is a pressed toggle: second click on the same row clears the
+          // outline without hiding the sidebar.
+          const locateButtonFor = (selector) => {
+            const row = Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-status]'))
+              .find((candidate) => selectorOfRow(candidate) === selector);
+            return row ? row.querySelector('[data-qa-locate]') : null;
+          };
+          const pressedAfterLocate = (() => {
+            const button = locateButtonFor('#a11y-low');
+            return button ? button.getAttribute('aria-pressed') : null;
+          })();
+          let layerAfterToggleOff = null;
+          let pressedAfterToggleOff = null;
+          const toggleOffButton = locateButtonFor('#a11y-low');
+          if (toggleOffButton) {
+            toggleOffButton.click();
+            await wait(100);
+            layerAfterToggleOff = Boolean(document.querySelector('.jiratack-qa-element-layer'));
+            const afterButton = locateButtonFor('#a11y-low');
+            pressedAfterToggleOff = afterButton ? afterButton.getAttribute('aria-pressed') : null;
+          }
+
           const liveRows = Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-status]'));
-          const underRow = liveRows.find((row) => /a11y-under/.test(selectorOfRow(row))) || null;
-          let underPeeked = false;
-          let underRestored = null;
-          if (underRow) {
-            const underEl = document.getElementById('a11y-under');
-            if (underEl) {
-              window.scrollTo(0, window.scrollY);
-              underEl.style.left = String(Math.round(window.innerWidth + 100)) + 'px';
-            }
-            underRow.click();
-            await wait(120);
-            const underRestore = document.querySelector('[data-qa-peek-restore]');
-            underPeeked = Boolean(panel && getComputedStyle(panel).display === 'none' && underRestore);
-            if (underRestore) {
-              underRestore.click();
+
+          // Root-cause regression (D143): a below-the-fold element used to be
+          // judged "covered" from its pre-scroll rect, hiding the sidebar on a
+          // normal locate. It must stay open; first Esc clears the outline,
+          // second Esc closes the detail bar.
+          const belowEl = document.getElementById('a11y-low-2');
+          if (belowEl) {
+            belowEl.style.cssText = 'display:block;margin-top:1800px;color:#aaaaaa;background:#ffffff;font-size:12px;padding:4px;';
+          }
+          const belowRow = liveRows.find((row) => /#a11y-low-2/.test(selectorOfRow(row))) || null;
+          let belowPanelDisplay = null;
+          let belowLayer = false;
+          let belowPeekToast = false;
+          let esc1LayerHidden = false;
+          let esc1BarVisible = false;
+          let esc2BarHidden = false;
+          if (belowRow) {
+            belowRow.click();
+            await wait(400);
+            belowPanelDisplay = panel ? getComputedStyle(panel).display : null;
+            belowLayer = Boolean(document.querySelector('.jiratack-qa-element-layer'));
+            belowPeekToast = Boolean(document.querySelector('[data-qa-peek-toast]'));
+            const bar = document.querySelector('[data-qa-review-bar]');
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            await wait(80);
+            esc1LayerHidden = !document.querySelector('.jiratack-qa-element-layer');
+            esc1BarVisible = Boolean(bar && !bar.hidden);
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            await wait(80);
+            esc2BarHidden = Boolean(bar && bar.hidden);
+          }
+
+          // The genuine covered case (a too-wide element that cannot sit
+          // beside the dock) still auto-hides, with a toast and a guaranteed
+          // visible Show Sidebar restore control.
+          const wideEl = document.getElementById('a11y-low');
+          if (wideEl) {
+            wideEl.style.cssText = 'display:block;width:2200px;height:40px;margin:0;color:#aaaaaa;background:#ffffff;font-size:12px;padding:4px;';
+          }
+          const wideRow = liveRows.find((row) => selectorOfRow(row) === '#a11y-low') || null;
+          let coveredPanelDisplay = null;
+          let coveredToastText = '';
+          let coveredToastRole = '';
+          let coveredRestore = false;
+          let coveredRestoredDisplay = null;
+          let toastAfterRestore = true;
+          if (wideRow) {
+            wideRow.click();
+            await wait(400);
+            coveredPanelDisplay = panel ? getComputedStyle(panel).display : null;
+            const toast = document.querySelector('[data-qa-peek-toast]');
+            coveredToastText = toast ? toast.textContent : '';
+            coveredToastRole = toast ? toast.getAttribute('role') : '';
+            const restore = document.querySelector('[data-qa-peek-restore]');
+            if (restore) {
+              const rr = restore.getBoundingClientRect();
+              coveredRestore = rr.width > 0 && rr.height > 0
+                && rr.left >= 0 && rr.top >= 0
+                && rr.right <= window.innerWidth + 1
+                && rr.bottom <= window.innerHeight + 1;
+              restore.click();
               await wait(300);
-              underRestored = panel ? getComputedStyle(panel).display : null;
+              coveredRestoredDisplay = panel ? getComputedStyle(panel).display : null;
+              toastAfterRestore = Boolean(document.querySelector('[data-qa-peek-toast]'));
+            }
+            // Leave the detail bar open on a non-contrast row so the card-style
+            // checks below read the neutral issue-card background.
+            const linkRowLive = Array.from(document.querySelectorAll('[data-qa-rows="accessibility"] [data-qa-status]'))
+              .find((row) => selectorOfRow(row) === '#a11y-link') || null;
+            if (linkRowLive) {
+              linkRowLive.click();
+              await wait(200);
             }
           }
 
@@ -1557,6 +1634,21 @@ async function main() {
             panelDisplay,
             peekRestored: Boolean(peekRestore),
             panelAfterRestore,
+            pressedAfterLocate,
+            layerAfterToggleOff,
+            pressedAfterToggleOff,
+            belowPanelDisplay,
+            belowLayer,
+            belowPeekToast,
+            esc1LayerHidden,
+            esc1BarVisible,
+            esc2BarHidden,
+            coveredPanelDisplay,
+            coveredToastText,
+            coveredToastRole,
+            coveredRestore,
+            coveredRestoredDisplay,
+            toastAfterRestore,
             peekHidden,
             peekRestoreButton,
             peekBackDisplay,
@@ -1565,8 +1657,6 @@ async function main() {
             peekMarginBefore,
             peekMarginWhileHidden,
             peekMarginRestored,
-            underPeeked,
-            underRestored,
             dockTargets: rows
               .map((row) => selectorOfRow(row))
               .filter((selector) => /jiratack-qa-panel|jiratack-overlay/.test(selector)),
@@ -1667,18 +1757,41 @@ async function main() {
           }),
         );
         record(
-          'qa: clicking an accessibility row locates its element and shows the page when covered',
+          'qa: clicking an accessibility row locates its element and Locate toggles off without hiding the sidebar',
           qaAxe.ok === true
             && qaAxe.locateLayer === true
             && qaAxe.locateBoxes > 0
-            && (qaAxe.panelDisplay !== 'none' || qaAxe.peekRestored === true)
-            && qaAxe.panelAfterRestore === 'flex',
+            && qaAxe.panelDisplay === 'flex'
+            && qaAxe.panelAfterRestore === 'flex'
+            && qaAxe.pressedAfterLocate === 'true'
+            && qaAxe.layerAfterToggleOff === false
+            && qaAxe.pressedAfterToggleOff === 'false',
           JSON.stringify({
             locateLayer: qaAxe.locateLayer,
             locateBoxes: qaAxe.locateBoxes,
             panelDisplay: qaAxe.panelDisplay,
-            peekRestored: qaAxe.peekRestored,
             panelAfterRestore: qaAxe.panelAfterRestore,
+            pressedAfterLocate: qaAxe.pressedAfterLocate,
+            layerAfterToggleOff: qaAxe.layerAfterToggleOff,
+            pressedAfterToggleOff: qaAxe.pressedAfterToggleOff,
+          }),
+        );
+        record(
+          'qa: locating a below-fold element keeps the sidebar open and Esc clears the highlight before the bar',
+          qaAxe.ok === true
+            && qaAxe.belowPanelDisplay === 'flex'
+            && qaAxe.belowLayer === true
+            && qaAxe.belowPeekToast === false
+            && qaAxe.esc1LayerHidden === true
+            && qaAxe.esc1BarVisible === true
+            && qaAxe.esc2BarHidden === true,
+          JSON.stringify({
+            panelDisplay: qaAxe.belowPanelDisplay,
+            layer: qaAxe.belowLayer,
+            toast: qaAxe.belowPeekToast,
+            esc1LayerHidden: qaAxe.esc1LayerHidden,
+            esc1BarVisible: qaAxe.esc1BarVisible,
+            esc2BarHidden: qaAxe.esc2BarHidden,
           }),
         );
         record(
@@ -1704,9 +1817,23 @@ async function main() {
           }),
         );
         record(
-          'qa: locating an element covered by the dock auto-hides the sidebar',
-          qaAxe.ok === true && qaAxe.underPeeked === true && qaAxe.underRestored === 'flex',
-          JSON.stringify({ underPeeked: qaAxe.underPeeked, underRestored: qaAxe.underRestored }),
+          'qa: a genuinely covered element auto-hides with a toast and visible Show Sidebar restore',
+          qaAxe.ok === true
+            && qaAxe.coveredPanelDisplay === 'none'
+            && /Sidebar hidden/.test(String(qaAxe.coveredToastText))
+            && /Show Sidebar/.test(String(qaAxe.coveredToastText))
+            && qaAxe.coveredToastRole === 'status'
+            && qaAxe.coveredRestore === true
+            && qaAxe.coveredRestoredDisplay === 'flex'
+            && qaAxe.toastAfterRestore === false,
+          JSON.stringify({
+            panelDisplay: qaAxe.coveredPanelDisplay,
+            toastText: qaAxe.coveredToastText,
+            toastRole: qaAxe.coveredToastRole,
+            restore: qaAxe.coveredRestore,
+            restored: qaAxe.coveredRestoredDisplay,
+            toastAfterRestore: qaAxe.toastAfterRestore,
+          }),
         );
         record(
           'qa: the accessibility scan does not report the QA dock itself',
@@ -8124,10 +8251,10 @@ async function main() {
             if (box && target) {
               const br = box.getBoundingClientRect();
               const tr = target.getBoundingClientRect();
-              locateMatchesTarget = Math.abs(br.left - tr.left) < 4
-                && Math.abs(br.top - tr.top) < 4
-                && Math.abs(br.width - tr.width) < 4
-                && Math.abs(br.height - tr.height) < 4;
+              locateMatchesTarget = Math.abs(br.left - tr.left) <= 4
+                && Math.abs(br.top - tr.top) <= 4
+                && Math.abs(br.width - tr.width) <= 4
+                && Math.abs(br.height - tr.height) <= 4;
             }
           }
           const heavyCard = cards.find((card) => /large-heavy\.bmp/.test(card.textContent)) || null;
@@ -8145,10 +8272,10 @@ async function main() {
               if (box && target) {
                 const br = box.getBoundingClientRect();
                 const tr = target.getBoundingClientRect();
-                rowClickMatches = Math.abs(br.left - tr.left) < 4
-                  && Math.abs(br.top - tr.top) < 4
-                  && Math.abs(br.width - tr.width) < 4
-                  && Math.abs(br.height - tr.height) < 4;
+                rowClickMatches = Math.abs(br.left - tr.left) <= 4
+                  && Math.abs(br.top - tr.top) <= 4
+                  && Math.abs(br.width - tr.width) <= 4
+                  && Math.abs(br.height - tr.height) <= 4;
               }
             }
           }

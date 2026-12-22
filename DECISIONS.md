@@ -1445,6 +1445,8 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6. Phase 3 walks the tools themselves.
 
+**Amended 2026-12-22 (D143):** locate is a pressed toggle with Esc staging, the highlight no longer fills the element, and auto-hide runs only on a post-scroll covered measurement (the pre-scroll false positive was hiding the dock on ordinary below-fold locates).
+
 ### D87 — The text tools check prose, not source
 
 **Status:** Resolved (2026-12-02)
@@ -2346,6 +2348,24 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 **Verification:** QA unit tests pass; extension harness confirms the dock renders and existing tool counts/labels still pass with eleven rows.
 
 **Applies to:** `src/bookmarklet/qa.js`; SPEC §10.6; docs/QA-PACK.md status header; DECISIONS D51, D82.
+
+### D143 — Locate toggles, readable outlines, post-scroll covered check and explained auto-hide
+
+**Status:** Resolved (2026-12-22)
+
+**Question:** Three problems in one sequence: clicking **Locate on Page** had no way to un-highlight and the filled box made small text nearly unreadable; and locating the next finding hid the whole sidebar, which read as a crash. The covered check in `qaElementPreview.highlight()` ran synchronously right after `scrollIntoView()`, so a below-the-fold element was measured at its pre-scroll rect (outside the viewport), computed 0% visible, and was called "covered by the dock" — even though the reserved page layout puts ordinary content beside the panel.
+
+**Resolution:**
+- **Measured after the scroll settles.** `highlight()` no longer computes `covered` synchronously. It runs a settled check (two stable rAF frames or a timeout) and computes coverage only for an element actually intersecting the viewport, using the panel zone (`innerWidth − panelWidth`). Offscreen is "needs scroll / could not scroll", never covered. Below-fold locates keep the sidebar open; only a genuinely too-wide/unshiftable element (e.g. hand-widened panel) auto-hides.
+- **Pressed toggle.** `locatedState` tracks the active row; **Locate on Page** keeps its label and gains `aria-pressed` plus `jt-row-btn--on`, a second click on the same row (button or card) clears the outline, and clicking another row moves it. The highlight state resets on back, re-run or destroy.
+- **Esc staging.** With no review queue active, the first Esc clears the highlight and the second closes the detail bar; the detail bar's **×** clears both. A document-level handler covers clicks that leave focus outside the panel; inputs/contenteditable are ignored.
+- **Readable highlight.** `qaElementPreview` draws each box 2px outside the element with transparent background (no text fill), updates existing boxes in place on scroll instead of recreating them (the pulse no longer restarts on every scroll tick), and places the label with an 8px gap above or below the element, clamped on screen.
+- **Explained auto-hide.** `enterPeek({ reason: 'locate', label })` shows a top-centre `role="status"` toast (`Sidebar hidden so <label> fits beside it — use Show Sidebar to bring it back.`, auto-dismiss 5s, removed on restore) alongside the bottom-right **Show Sidebar** button; the restore button is asserted visible and in-viewport while peeked and restores the same workspace. Manual **Hide Sidebar** still shows no toast.
+- **Harness:** `/strict` now reproduces the real below-fold locate (panel stays flex, no toast), verifies the pressed toggle off, Esc-first highlight / Esc-second detail bar, the genuine too-wide covered case (toast role/text, visible restore, restored panel, toast removed), and the existing manual Hide/Show Sidebar layout release.
+
+**Rejected alternatives:** removing auto-hide entirely (the genuine too-wide/hand-widened case still needs the full viewport); keeping synchronous coverage and only adding a toast (hides the dock on every below-fold locate); toast as the primary fix (the panel should not have hidden); native title/tooltip for the label (invisible).
+
+**Applies to:** `src/bookmarklet/qaElementPreview.js`, `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6; docs/QA-PACK.md §8/§13; DECISIONS D86, D117, D139.
 
 ## How to update this file
 

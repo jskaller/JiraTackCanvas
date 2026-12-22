@@ -354,12 +354,17 @@ them apart would have meant two front ends over one engine.
   accessible name and ticket. Name-required rules with no usable name say so in plain words
   rather than using the selector as the label, and `label-content-name-mismatch` shows
   `Visible text “…” · Accessible name “…”`.
-- **Locate on Page and Hide Sidebar (D117/D118).** Every element row has a visible *Locate on
-  Page* control alongside row-click; locating scrolls and outlines the element, and auto-hides
-  the sidebar when the dock covers more than half of the target, showing a temporary *Show
-  Sidebar* control without losing the workspace or run. The workspace bar also offers **Hide
-  Sidebar** directly; hiding releases the reserved page width and fixed-widget shift so the page
-  uses the full width, and *Show Sidebar* restores the same workspace and layout.
+- **Locate on Page and Hide Sidebar (D117/D118/D143).** Every element row has a visible
+  *Locate on Page* control alongside row-click. Locating is a pressed toggle: the outline is
+  drawn just outside the element with no fill and the label sits clear of the text; a second
+  click clears it and clicking another row moves it. Esc clears the highlight first and closes
+  the detail bar second. The dock is never hidden for an ordinary in-flow element — the
+  covered check runs only after scrolling settles — and auto-hides only when the element
+  genuinely cannot sit beside the dock (a too-wide or unshiftable widget), showing a top-centre
+  status toast plus the bottom-right *Show Sidebar* control without losing the workspace or
+  run. The workspace bar also offers **Hide Sidebar** directly; hiding releases the reserved
+  page width and fixed-widget shift so the page uses the full width, and *Show Sidebar*
+  restores the same workspace and layout.
 - **Hierarchy and density (D117).** Severity appears once per rule (text-only marker, not a
   button look-alike); the rule meta carries only WCAG + *Learn more ↗*; counts are not
   repeated in the header meta. The manual-review line is a single muted coverage sentence,
@@ -455,11 +460,12 @@ Tiered, cheapest first:
   category and explanation) and wrapped outlined cards leading with the filename, then the
   reason and named fix, with the URL as selector and actions on their own row. Summary reads
   `N issues across R rules`.
-- **Locate on Page (D139):** each finding records the scanned `<img>` (unique id or
+- **Locate on Page (D139/D143):** each finding records the scanned `<img>` (unique id or
   nth-of-type path in `evidence.selector`, plus the asset URL). The card's **Locate on Page**
-  button and a card click outline and scroll to that image, label it with the filename, hide
-  the dock behind **Show Sidebar** when covered, and fall back to matching the image by asset
-  URL if the path went stale. The visible selector remains the asset URL.
+  toggle and a card click outline and scroll to that image, label it with the filename, hide
+  the dock only on a genuine post-scroll covered verdict with the toast and **Show Sidebar**
+  restore, and fall back to matching the image by asset URL if the path went stale. The
+  visible selector remains the asset URL.
 
 ### 14. Style guide checker
 
