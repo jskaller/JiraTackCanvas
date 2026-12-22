@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.332.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-22T10:48Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.333.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-22T11:05Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `00def2ef1185` | served `ETag`, `src/lib/version.js` |
+| SDK hash (deployed) | `31e3acfbe0b7` | served `ETag`, `src/lib/version.js` |
 | SDK hash (tree) | `4dfe4e03ab3e` | `src/lib/version.js` |
-| Extension manifest version | **5.332.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Extension manifest version | **5.333.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
 | Bookmarklet bundle (tree) | 620,381 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
@@ -28,7 +28,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-22.** Development runs the current tree as app **5.332.0**, SDK `00def2ef1185`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-22.** Development runs the current tree as app **5.333.0**, SDK `31e3acfbe0b7`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -252,6 +252,7 @@
 | Large assets findings UI (D138): one finding per (image, rule) with oversized/heavy rule grouping into severity-tinted sticky-header boxes, filename-first wrapped outlined cards carrying reason and named fix, URL selector and own-line actions; headline N issues across R rules; evidence added for filename-first ticket entries. New /large-assets harness fixture and unit tests. Extension manifests move to 5.330.0. | working tree (uncommitted) | **Deployed** 2026-12-22 as 5.330.0 |
 | Large assets Locate on Page (D139): capture the scanned img selector (unique id or nth-of-type path) alongside the asset URL, add Locate on Page to large-asset cards, locate on card click with filename label, dock peek when covered and URL fallback for stale paths; generalize locatable tools and element preview element targeting. Extension manifests move to 5.331.0. | working tree (uncommitted) | **Deployed** 2026-12-22 as 5.331.0 |
 | Remaining QA tools findings UI alignment (D140): network, links, page hygiene, style guide, readability, missing assets and spelling now render rule-grouped severity-tinted sticky-header boxes with wrapped outlined cards and own-row actions; each tool gets rule metadata and contiguous group ordering, spelling shows full wrapped context, missing assets adds filename/rule, network/style-guide rules carry keys. New /all-qa harness fixture covers all seven tools. Extension manifests move to 5.332.0. | working tree (uncommitted) | **Deployed** 2026-12-22 as 5.332.0 |
+| QA tool list clarity (D141): returning to the tool list clears the selection and hides the detail bar; tool rows use one consistent geometry (title + Scan/Open ticket on top, status badges/ticket key on a left-aligned line beneath the title); the row primary action is renamed from Create ticket to Scan because it opens the wizard/scan rather than creating a ticket immediately. Harness covers detail-bar hide-on-return and row geometry; labels updated. Extension manifests move to 5.333.0. | working tree (uncommitted) | **Deployed** 2026-12-22 as 5.333.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
