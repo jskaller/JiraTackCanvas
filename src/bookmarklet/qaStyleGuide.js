@@ -15,6 +15,24 @@ import { isOwnNode } from './qaDom.js';
 const MAX_ELEMENTS = 2500;
 const MAX_FINDINGS = 120;
 
+export const STYLE_GUIDE_RULE_BY_ID = new Map([
+  ['colour', {
+    label: 'Colour outside the style guide',
+    category: 'Colour',
+    description: 'Text and background colours should come from the canvas style guide.',
+  }],
+  ['font', {
+    label: 'Font outside the style guide',
+    category: 'Typography',
+    description: 'Font families should come from the canvas style guide.',
+  }],
+  ['size', {
+    label: 'Font size outside the style guide',
+    category: 'Typography',
+    description: 'Font sizes should come from the canvas style guide.',
+  }],
+]);
+
 const COLOUR_TOKEN = /(color|colour|bg|background|surface|border|text|fill|stroke|shadow)/i;
 const FONT_TOKEN = /font/i;
 
@@ -205,6 +223,9 @@ export function collectStyleGuideIssues(configured) {
     .slice(0, MAX_FINDINGS)
     .map((entry) => ({
       id: entry.id,
+      rule: entry.kind,
+      keyParts: [entry.kind, entry.value],
+      label: entry.label,
       message: `${entry.label} ${entry.value} is not in the style guide (${entry.count} ${entry.count === 1 ? 'element' : 'elements'})`,
       target: entry.target,
       severity: 'warning',

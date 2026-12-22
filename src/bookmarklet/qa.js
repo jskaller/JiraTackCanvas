@@ -15,12 +15,12 @@
  * tool must never mean editing the renderer.
  */
 
-import { summariseNetwork } from './qaNetwork.js';
-import { summariseMissingAssets } from './qaAssets.js';
-import { summariseLinks } from './qaLinks.js';
-import { summariseHygiene } from './qaHygiene.js';
-import { summariseStyleGuide } from './qaStyleGuide.js';
-import { summariseReadability } from './qaReadability.js';
+import { NETWORK_RULE_BY_ID, summariseNetwork } from './qaNetwork.js';
+import { MISSING_ASSET_RULE_BY_ID, summariseMissingAssets } from './qaAssets.js';
+import { LINK_RULE_BY_ID, summariseLinks } from './qaLinks.js';
+import { HYGIENE_RULE_BY_ID, summariseHygiene } from './qaHygiene.js';
+import { STYLE_GUIDE_RULE_BY_ID, summariseStyleGuide } from './qaStyleGuide.js';
+import { READABILITY_RULE_BY_ID, summariseReadability } from './qaReadability.js';
 import {
   accessibilityDetail,
   accessibilityNote,
@@ -31,7 +31,7 @@ import { summariseGrammar } from './qaGrammar.js';
 import { GRAMMAR_CATEGORY_BY_ID, GRAMMAR_RULE_BY_ID } from '../shared/qaGrammarRules.js';
 import { LARGE_ASSET_RULE_BY_ID, summariseLargeAssets } from './qaLargeAssets.js';
 import { summariseDiff } from './qaDiff.js';
-import { summariseSpelling } from './qaSpelling.js';
+import { SPELLING_RULE_BY_ID, summariseSpelling } from './qaSpelling.js';
 import { ignoredTermOf, withKey } from './qaFindings.js';
 import {
   DECISION,
@@ -107,6 +107,22 @@ function severityOf(finding) {
     return severity;
   }
   return 'warning';
+}
+
+function severityLabel(status) {
+  if (status === 'error') return 'Error';
+  if (status === 'suggestion') return 'Suggestion';
+  if (status === 'info') return 'Info';
+  return 'Warning';
+}
+
+/** Group rows in the tool's rule order while keeping each group's own order. */
+function sortByRule(findings, order) {
+  return [...findings].sort((a, b) => {
+    const ai = order.indexOf(a && a.rule);
+    const bi = order.indexOf(b && b.rule);
+    return (ai === -1 ? order.length : ai) - (bi === -1 ? order.length : bi);
+  });
 }
 
 function findingRows(result, format) {
@@ -567,40 +583,252 @@ const LINK_STATUS = {
   unverified: 'info',
 };
 
+const LINK_RULE_ORDER = [
+  'broken', 'server-error', 'rate-limited', 'unreachable', 'timeout', 'unverified',
+];
+const NETWORK_RULE_ORDER = ['http-4xx', 'http-5xx'];
+const ASSET_RULE_ORDER = ['image', 'media', 'stylesheet'];
+const HYGIENE_RULE_ORDER = [
+  'lang', 'duplicate-id', 'heading-order', 'deprecated-tag',
+  'inline-handler', 'javascript-href', 'unlabelled-field', 'broken-anchor',
+];
+const STYLE_GUIDE_RULE_ORDER = ['colour', 'font', 'size'];
+
 const VIEWS = {
-  network: (result) => ({
-    summary: summariseNetwork(result),
-    note: result && result.unknown > 0
-      ? `${result.unknown} response(s) could not be read (cross-origin without Timing-Allow-Origin).`
-      : '',
-    rows: ((result && result.findings) || []).map((finding, index) => ({
-      id: `n${index}`,
-      text: `${finding.status}  ${finding.url}`,
-      status: 'error',
-      finding,
-    })),
-  }),
-  'missing-assets': plainView(summariseMissingAssets, (finding) => `${finding.tag}  ${finding.url}`),
+  network: (result) => {
+    const findings = sortByRule(
+      Array.isArray(result && result.findings) ? result.findings : [],
+      NETWORK_RULE_ORDER,
+    );
+    return {
+      summary: summariseNetwork(result),
+      note: result && result.unknown > 0
+        ? `${result.unknown} response(s) could not be read (cross-origin without Timing-Allow-Origin).`
+        : '',
+      rows: findings.map((finding, index) => {
+        const ruleId = finding.rule || (finding.status >= 500 ? 'http-5xx' : 'http-4xx');
+        const rule = NETWORK_RULE_BY_ID.get(ruleId) || {
+          label: ruleId, category: '', description: '',
+        };
+        const status = severityOf(finding);
+        const initiator = finding.initiatorType ? `${finding.initiatorType} request` : '';
+        const reason = [finding.message, initiator].filter(Boolean).join(' \u00b7 ');
+        return {
+          id: `n${index}`,
+          text: finding.url,
+          subtext: reason,
+          status,
+          finding: { ...finding, rule: ruleId },
+          wrap: true,
+          group: rule.label,
+          groupKey: ruleId,
+          groupRule: ruleId,
+          groupNoun: 'request',
+          groupChip: severityLabel(status),
+          groupChipStatus: status,
+          groupMeta: rule.category,
+          groupFix: rule.description,
+          context: [rule.label, reason, finding.url].filter(Boolean).join(' \u00b7 '),
+        };
+      }),
+    };
+  },
+  'missing-assets': (result) => {
+    const findings = sortByRule(
+      Array.isArray(result && result.findings) ? result.findings : [],
+      ASSET_RULE_ORDER,
+    );
+    return {
+      summary: summariseMissingAssets(result),
+      rows: findings.map((finding, index) => {
+        const ruleId = finding.rule || 'image';
+        const rule = MISSING_ASSET_RULE_BY_ID.get(ruleId) || {
+          label: ruleId, category: '', description: '',
+        };
+        const status = severityOf(finding);
+        const url = String(finding.url || '');
+        const name = finding.filename || url;
+        return {
+          id: `ma${index}`,
+          text: name,
+          subtext: finding.message || rule.label,
+          selector: url,
+          status,
+          finding: { ...finding, rule: ruleId },
+          wrap: true,
+          group: rule.label,
+          groupKey: ruleId,
+          groupRule: ruleId,
+          groupNoun: 'asset',
+          groupChip: severityLabel(status),
+          groupChipStatus: status,
+          groupMeta: rule.category,
+          groupFix: rule.description,
+          context: [finding.message, finding.tag, url].filter(Boolean).join(' \u00b7 '),
+        };
+      }),
+    };
+  },
   links: (result) => {
-    const flagged = ((result && result.results) || []).filter(
-      (row) => row.classification !== 'ok' && row.classification !== 'redirect',
+    const flagged = sortByRule(
+      ((result && result.results) || []).filter(
+        (row) => row.classification !== 'ok' && row.classification !== 'redirect',
+      ).map((row) => ({ ...row, rule: row.classification })),
+      LINK_RULE_ORDER,
     );
     return {
       summary: summariseLinks(result),
-      rows: flagged.map((row, index) => ({
-        id: `l${index}`,
-        text: `${row.classification}${row.status ? ` ${row.status}` : ''}  ${row.url}`,
-        status: LINK_STATUS[row.classification] || 'warning',
-        // The URL is the target: two broken links are two different findings.
-        finding: { message: row.classification, target: row.url, url: row.url, status: row.status },
-      })),
+      rows: flagged.map((row, index) => {
+        const ruleId = row.classification || 'broken';
+        const rule = LINK_RULE_BY_ID.get(ruleId) || {
+          label: ruleId, category: 'Link status', description: '',
+        };
+        const status = LINK_STATUS[ruleId] || 'warning';
+        const detail = row.status
+          ? `HTTP ${row.status}`
+          : (ruleId === 'timeout' ? 'Request timed out' : ruleId === 'unreachable' ? 'No response' : rule.label);
+        return {
+          id: `l${index}`,
+          text: row.url,
+          subtext: detail,
+          status,
+          // The URL is the target: two broken links are two different findings.
+          finding: {
+            id: `${ruleId}:${row.url}`,
+            rule: ruleId,
+            keyParts: [row.url, ruleId],
+            message: row.classification,
+            target: row.url,
+            url: row.url,
+            status: row.status,
+          },
+          wrap: true,
+          group: rule.label,
+          groupKey: ruleId,
+          groupRule: ruleId,
+          groupNoun: 'link',
+          groupChip: severityLabel(status),
+          groupChipStatus: status,
+          groupMeta: rule.category,
+          groupFix: rule.description,
+          context: [rule.label, detail, row.url].filter(Boolean).join(' \u00b7 '),
+        };
+      }),
     };
   },
-  hygiene: plainView(summariseHygiene, (finding) => (
-    `${finding.message}${finding.target ? ` \u2014 ${finding.target}` : ''}`
-  )),
-  'style-guide': plainView(summariseStyleGuide, (finding) => finding.message),
-  readability: plainView(summariseReadability, (finding) => `${finding.message} \u2014 ${finding.target}`),
+  hygiene: (result) => {
+    const findings = sortByRule(
+      Array.isArray(result && result.findings) ? result.findings : [],
+      HYGIENE_RULE_ORDER,
+    );
+    return {
+      summary: summariseHygiene(result),
+      rows: findings.map((finding, index) => {
+        const ruleId = finding.rule || 'issue';
+        const rule = HYGIENE_RULE_BY_ID.get(ruleId) || {
+          label: ruleId, category: '', description: '',
+        };
+        const status = severityOf(finding);
+        const target = String(finding.target || '');
+        return {
+          id: `h${index}`,
+          text: finding.message || rule.label,
+          selector: target,
+          status,
+          finding,
+          wrap: true,
+          group: rule.label,
+          groupKey: ruleId,
+          groupRule: ruleId,
+          groupNoun: 'issue',
+          groupChip: severityLabel(status),
+          groupChipStatus: status,
+          groupMeta: rule.category,
+          groupFix: rule.description,
+          context: [finding.message, rule.label, target].filter(Boolean).join(' \u00b7 '),
+        };
+      }),
+    };
+  },
+  'style-guide': (result) => {
+    const findings = sortByRule(
+      Array.isArray(result && result.findings) ? result.findings : [],
+      STYLE_GUIDE_RULE_ORDER,
+    );
+    return {
+      summary: summariseStyleGuide(result),
+      rows: findings.map((finding, index) => {
+        const ruleId = finding.rule || 'colour';
+        const rule = STYLE_GUIDE_RULE_BY_ID.get(ruleId) || {
+          label: ruleId, category: '', description: '',
+        };
+        const status = severityOf(finding);
+        const count = Number(finding.count) || 1;
+        const name = finding.label && finding.value
+          ? `${finding.label} ${finding.value}`
+          : (finding.message || rule.label);
+        const suffix = `Not in the style guide \u00b7 ${count} ${count === 1 ? 'element' : 'elements'}`;
+        return {
+          id: `sg${index}`,
+          text: name,
+          subtext: suffix,
+          selector: finding.target || '',
+          status,
+          finding,
+          wrap: true,
+          group: rule.label,
+          groupKey: ruleId,
+          groupRule: ruleId,
+          groupNoun: 'value',
+          groupChip: severityLabel(status),
+          groupChipStatus: status,
+          groupMeta: rule.category,
+          groupFix: rule.description,
+          context: [finding.message, rule.label, finding.target].filter(Boolean).join(' \u00b7 '),
+        };
+      }),
+    };
+  },
+  readability: (result) => {
+    const findings = Array.isArray(result && result.findings) ? result.findings : [];
+    return {
+      summary: summariseReadability(result),
+      rows: findings.map((finding, index) => {
+        const ruleId = finding.rule || 'hard-block';
+        const rule = READABILITY_RULE_BY_ID.get(ruleId) || {
+          label: ruleId, category: '', description: '',
+        };
+        const status = severityOf(finding);
+        const evidence = (finding && finding.evidence) || {};
+        const sentence = String(evidence.sentence || '').replace(/\s+/g, ' ').trim();
+        const sentenceGrade = evidence.sentenceGrade !== null && evidence.sentenceGrade !== undefined
+          ? ` (grade ${evidence.sentenceGrade})`
+          : '';
+        const reason = sentence
+          ? `Worst sentence${sentenceGrade}: \u201c${sentence}\u201d`
+          : '';
+        const target = String(finding.target || '');
+        return {
+          id: `r${index}`,
+          text: finding.message || rule.label,
+          subtext: reason,
+          selector: target,
+          status,
+          finding,
+          wrap: true,
+          group: rule.label,
+          groupKey: ruleId,
+          groupRule: ruleId,
+          groupNoun: 'block',
+          groupChip: severityLabel(status),
+          groupChipStatus: status,
+          groupMeta: rule.category,
+          groupFix: rule.description,
+          context: [finding.message, sentence, target].filter(Boolean).join(' \u00b7 '),
+        };
+      }),
+    };
+  },
   accessibility: (result) => {
     const findings = Array.isArray(result && result.findings) ? result.findings : [];
     return {
@@ -788,27 +1016,47 @@ const VIEWS = {
       }),
     };
   },
-  spelling: (result) => ({
-    summary: summariseSpelling(result),
-    note: spellingWarning(result) || (result && result.note) || '',
-    detail: spellingDetail(result),
-    rows: ((result && result.findings) || []).map((finding, index) => {
-      const evidence = (finding && finding.evidence) || {};
-      const sentence = String(evidence.sentence || '').replace(/\s+/g, ' ').trim();
-      const snippet = sentence.length > 96 ? `${sentence.slice(0, 95)}\u2026` : sentence;
-      return {
-        id: `s${index}`,
-        text: finding.message,
+  spelling: (result) => {
+    const findings = Array.isArray(result && result.findings) ? result.findings : [];
+    return {
+      summary: summariseSpelling(result),
+      note: spellingWarning(result) || (result && result.note) || '',
+      detail: spellingDetail(result),
+      rows: findings.map((finding, index) => {
+        const evidence = (finding && finding.evidence) || {};
+        const ruleId = finding.rule || 'dictionary';
+        const rule = SPELLING_RULE_BY_ID.get(ruleId) || {
+          label: ruleId, category: '', description: '',
+        };
+        const sentence = String(evidence.sentence || '').replace(/\s+/g, ' ').trim();
+        const status = severityOf(finding);
         // What to look for, and how far down the page it is. A reader in Jira
         // has neither the page nor a selector, so this is the locator.
-        subtext: [finding.placement, snippet ? `\u201c${snippet}\u201d` : '']
+        const reason = [finding.placement, sentence ? `\u201c${sentence}\u201d` : '']
           .filter(Boolean)
-          .join(' \u00b7 '),
-        status: severityOf(finding),
-        finding,
-      };
-    }),
-  }),
+          .join(' \u00b7 ');
+        return {
+          id: `s${index}`,
+          text: finding.message,
+          subtext: reason,
+          status,
+          finding,
+          // Like accessibility: wrapped outlined cards inside the rule box,
+          // with the review actions on their own row.
+          wrap: true,
+          group: rule.label,
+          groupKey: ruleId,
+          groupRule: ruleId,
+          groupNoun: 'misspelling',
+          groupChip: severityLabel(status),
+          groupChipStatus: status,
+          groupMeta: rule.category,
+          groupFix: rule.description,
+          context: [finding.message, finding.placement, sentence].filter(Boolean).join(' \u00b7 '),
+        };
+      }),
+    };
+  },
 };
 
 /**

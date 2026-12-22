@@ -172,6 +172,9 @@ WASM included — but they are instantiated lazily.
   same sentence re-flags while an edit elsewhere in the block leaves a stet intact. Findings
   carry `evidence { word, suggestions, sentence }`, which is what makes the subtask body read
   as a sentence rather than a word list.
+- **Findings UI (D140):** one **Misspelling** rule box with wrapped cards showing the word and
+  suggestion, placement and full sentence; the number badge, **Not a problem** menu, marks and
+  review cursor are unchanged.
 
 ### 2. Common grammar mistakes and style
 
@@ -231,6 +234,8 @@ WASM included — but they are instantiated lazily.
 - **Built (tranche 3):** selection mode via `qaText`; identity is (block, opening sentence),
   because the reviewer is stetting the block, not a score; evidence carries the grade, the ease
   and **the worst sentence**, so the ticket quotes prose instead of a number.
+- **Findings UI (D140):** one **Hard-to-read block** rule box; each wrapped card shows the grade
+  and ease message, the worst sentence and grade, and the block selector.
 
 ### 4. Copy diff — reference document vs page
 
@@ -295,6 +300,9 @@ them apart would have meant two front ends over one engine.
 - Cancellable, with live progress. Results are findings, not a separate report.
 - No cookies are required or sent; an authenticated link is reported as unverified and
   assessed manually.
+- **Findings UI (D140):** grouped by classification (Broken link, Server error, Rate-limited
+  link, Unreachable link, Timed-out link, Unverified link), each in a severity-tinted box with
+  wrapped cards leading with the URL and the HTTP status/failure note.
 
 ### 7. Missing assets
 
@@ -306,6 +314,9 @@ them apart would have meant two front ends over one engine.
 - **CSS background images behind a toggle.** `getComputedStyle` per element is O(n) and slow
   on large DOMs; the toggle makes the cost explicit. Probe with `new Image()` only for
   elements that report a `background-image`.
+- **Findings UI (D140):** grouped by asset type (**Missing image**, **Missing media**,
+  **Missing stylesheet**); wrapped cards lead with the filename, show the failure reason and
+  keep the URL as the selector.
 
 ### 8. Accessibility (WCAG 2.2)
 
@@ -405,6 +416,9 @@ them apart would have meant two front ends over one engine.
 - No monkey-patching of `fetch`/`XMLHttpRequest`, so nothing on the host page can break.
 - Also feeds the size tier of #13.
 
+- **Findings UI (D140):** grouped into **Client error (4xx)** and **Server error (5xx)** boxes;
+  wrapped cards lead with the request URL and show the HTTP status and initiator type.
+
 ### 13. Large asset identifier
 
 Tiered, cheapest first:
@@ -452,6 +466,10 @@ Tiered, cheapest first:
 Renamed from "colour checker": it checks **brand consistency**, not accessibility. Contrast
 stays with tool #8.
 
+- **Findings UI (D140):** grouped by token kind (**Colour outside the style guide**, **Font
+  outside the style guide**, **Font size outside the style guide**); wrapped cards lead with
+  the token label and value, show the count of elements and the first target selector.
+
 - **Checks:** colours (text, background, border), font families, and the type scale
   (size / weight / line-height) against a configured style guide.
 - **Config, per canvas** — brands are per client, not per installation. Two input forms:
@@ -482,6 +500,11 @@ stays with tool #8.
 - **Effort:** 2.5–3.5 days.
 
 ### 15. Page syntax / hygiene linter
+
+- **Findings UI (D140):** one severity-tinted box per hygiene rule (Missing page language,
+  Duplicate id, Skipped heading level, Deprecated element, Inline event handler, javascript:
+  link, Unlabelled form field, Broken in-page anchor); wrapped cards show the rule message
+  with the target as selector.
 
 - The live DOM has already been repaired by the browser, so **true HTML validation is not
   possible** from it. What can be checked is hygiene:

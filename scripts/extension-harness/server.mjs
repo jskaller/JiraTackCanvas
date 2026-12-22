@@ -298,6 +298,38 @@ function pageServer() {
       return;
     }
 
+    if (url.pathname === '/qa-500' || url.pathname === '/qa-image-500.png') {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Fixture server error');
+      return;
+    }
+
+    if (url.pathname === '/all-qa') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "require-trusted-types-for 'script'" });
+      const body = `
+  <style>
+    :root { --brand-color: #123456; --brand-font: Georgia, serif; --font-size-body: 16px; --brand-background: #ffffff; }
+    body { color: #123456; background-color: #ffffff; font-family: Georgia, serif; font-size: 16px; }
+    button, input, select, textarea, a { color: #123456; background-color: #ffffff; font-family: Georgia, serif; font-size: 16px; }
+  </style>
+  <h3 id="skip-heading">Skipped heading fixture</h3>
+  <div id="dup-id">Duplicate one</div>
+  <span id="dup-id">Duplicate two</span>
+  <p id="off-guide" style="color:#ff0000;font-family:Arial;font-size:13px">Off-guide colour and font fixture.</p>
+  <p id="dense-copy">Notwithstanding the aforementioned considerations, the implementation of comprehensive organisational restructuring initiatives necessitates considerable administrative deliberation and substantial interdisciplinary collaboration.</p>
+  <button type="button" onclick="void 0">Inline handler fixture</button>
+  <a id="js-link" href="javascript:void(0)">Script link fixture</a>
+  <a id="broken-anchor" href="#nowhere-target">Broken anchor fixture</a>
+  <input id="unlabelled-field" type="text">
+  <center>Deprecated centre fixture</center>
+  <img id="missing-image" src="/missing-image.png" alt="Missing image fixture">
+  <img id="server-error-image" src="/qa-image-500.png" alt="Server error fixture">
+  <a href="/broken-link">Broken link fixture</a>
+  <a href="/qa-500">Server error link fixture</a>`;
+      res.end(PAGE('All QA tools fixture', body));
+      return;
+    }
+
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('not found');
   });

@@ -16,6 +16,39 @@ import { isOwnNode } from './qaDom.js';
 
 const SKIP_SCHEME = /^(mailto:|tel:|javascript:|data:|blob:|sms:|#)/i;
 
+export const LINK_RULE_BY_ID = new Map([
+  ['broken', {
+    label: 'Broken link',
+    category: 'Link status',
+    description: 'The link returned a 404, 410 or another missing-resource response.',
+  }],
+  ['server-error', {
+    label: 'Server error',
+    category: 'Link status',
+    description: 'The server failed while answering the link (5xx).',
+  }],
+  ['rate-limited', {
+    label: 'Rate-limited link',
+    category: 'Link status',
+    description: 'The server refused the check with 429 Too Many Requests.',
+  }],
+  ['unreachable', {
+    label: 'Unreachable link',
+    category: 'Link status',
+    description: 'The request failed before any HTTP response arrived.',
+  }],
+  ['timeout', {
+    label: 'Timed-out link',
+    category: 'Link status',
+    description: 'The link did not answer before the check timed out.',
+  }],
+  ['unverified', {
+    label: 'Unverified link',
+    category: 'Link status',
+    description: 'The server requires sign-in (401 or 403), so the link could not be verified automatically.',
+  }],
+]);
+
 export function collectPageLinks() {
   if (typeof document === 'undefined') {
     return { ok: false, error: 'No document to scan' };

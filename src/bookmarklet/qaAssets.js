@@ -13,6 +13,47 @@ import { isOwnNode } from './qaDom.js';
 
 const MEDIA_NO_SOURCE = 3;
 
+export const MISSING_ASSET_RULE_BY_ID = new Map([
+  ['image', {
+    label: 'Missing image',
+    category: 'Image',
+    description: 'The image failed to load, so the element has no bitmap to show.',
+  }],
+  ['media', {
+    label: 'Missing media',
+    category: 'Media',
+    description: 'The audio or video element failed to load or has no source.',
+  }],
+  ['stylesheet', {
+    label: 'Missing stylesheet',
+    category: 'Stylesheet',
+    description: 'The stylesheet failed to load or was blocked by the page CSP.',
+  }],
+]);
+
+function ruleFor(tag) {
+  const name = String(tag || '').toLowerCase();
+  if (name === 'img') return 'image';
+  if (name === 'video' || name === 'audio') return 'media';
+  if (name === 'link') return 'stylesheet';
+  return 'image';
+}
+
+function filenameOf(url) {
+  const raw = String(url || '');
+  try {
+    const base = typeof window !== 'undefined' && window.location && window.location.href
+      ? window.location.href
+      : 'https://example.invalid/';
+    const parsed = new URL(raw, base);
+    const last = parsed.pathname.split('/').filter(Boolean).pop();
+    if (last) return decodeURIComponent(last);
+    return parsed.hostname || raw;
+  } catch (e) {
+    return raw;
+  }
+}
+
 export function collectMissingAssets() {
   if (typeof document === 'undefined') {
     return { ok: false, error: 'No document to scan' };
@@ -27,10 +68,14 @@ export function collectMissingAssets() {
     const key = `${element.tagName.toLowerCase()}:${url}`;
     if (seen.has(key)) return;
     seen.add(key);
+    const tag = element.tagName.toLowerCase();
     findings.push({
       id: key,
+      rule: ruleFor(tag),
+      keyParts: [tag, url],
       url,
-      tag: element.tagName.toLowerCase(),
+      filename: filenameOf(url),
+      tag,
       message,
       severity: 'error',
     });

@@ -205,6 +205,7 @@ async function main() {
       { path: '/grammar', canvasId: 'fixture-canvas' },
       { path: '/diff', canvasId: 'fixture-canvas' },
       { path: '/large-assets', canvasId: 'fixture-canvas' },
+      { path: '/all-qa', canvasId: 'fixture-canvas' },
       { path: '/repeat', canvasId: 'fixture-canvas' },
       { path: '/fallback', canvasId: 'fixture-canvas' },
     ].filter((fixture) => !onlyFixture || fixture.path === onlyFixture);
@@ -2601,10 +2602,10 @@ async function main() {
             && qaReview.current === 1
             // Selection is review: no third entry point into triage (D86).
             && qaReview.reviewButtons === 0
-            // The row truncates, the bar does not: that is the division of
-            // labour the detail bar exists for (D86).
-            && qaReview.rowWhiteSpace === 'nowrap'
-            && qaReview.rowOverflow === 'hidden'
+            // Wrapped cards show context in full (D140); the detail bar
+            // still carries the same full sentence and review controls.
+            && qaReview.rowWhiteSpace === 'normal'
+            && qaReview.rowOverflow === 'visible'
             && qaReview.barContext.length > 0
             && !/\u2026/.test(String(qaReview.barContext))
             // The finding under examination is marked in the list as well as
@@ -8176,6 +8177,109 @@ async function main() {
             && /large-heavy\.bmp/.test(String(assetsUi.rowClickLabel))
             && assetsUi.rowClickMatches === true,
           JSON.stringify(assetsUi),
+        );
+      }
+
+      if (fixture.path === '/all-qa') {
+        const allToolsUi = JSON.parse(await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((r) => window.setTimeout(r, ms));
+          const qaSwitch = document.querySelector('#jiratack-sidebar [data-qa-switch-view="qa"]');
+          if (qaSwitch) qaSwitch.click();
+          await wait(200);
+          const expectedLabels = {
+            network: ['Client error (4xx)', 'Server error (5xx)'],
+            'missing-assets': ['Missing image'],
+            links: ['Broken link', 'Server error'],
+            hygiene: ['Duplicate id', 'Unlabelled form field'],
+            'style-guide': ['Colour outside the style guide', 'Font outside the style guide'],
+            readability: ['Hard-to-read block'],
+            spelling: ['Misspelling'],
+          };
+          const tools = Object.keys(expectedLabels);
+          const out = {};
+          for (const id of tools) {
+            const back = document.querySelector('[data-qa-back]');
+            if (back && back.offsetParent !== null) {
+              back.click();
+              await wait(120);
+            }
+            const run = document.querySelector('[data-qa-run="' + id + '"]');
+            if (!run) {
+              out[id] = { ok: false, reason: 'no-run' };
+              continue;
+            }
+            run.click();
+            let state = '';
+            for (let attempt = 0; attempt < 300; attempt += 1) {
+              const node = document.querySelector('[data-qa-state="' + id + '"]');
+              state = node ? node.textContent : '';
+              if (state && state !== 'Not run' && !/^Running/.test(state)) break;
+              await wait(100);
+            }
+            const row = document.querySelector('[data-qa-row="' + id + '"]');
+            if (row) row.click();
+            await wait(200);
+            const body = document.querySelector('[data-qa-row="' + id + '"] [data-qa-accordion-body="scan"]');
+            const head = document.querySelector('[data-qa-row="' + id + '"] [data-qa-accordion-head="scan"]');
+            if (body && body.hidden && head) {
+              head.click();
+              await wait(200);
+            }
+            const root = document.querySelector('[data-qa-row="' + id + '"]');
+            const groups = root ? Array.from(root.querySelectorAll('.jt-rule-group')) : [];
+            const cards = root ? Array.from(root.querySelectorAll('.jt-rule-issues .jt-finding-row--card')) : [];
+            const headers = groups.map((group) => {
+              const h = group.querySelector('.jt-rule-head');
+              return h ? h.textContent : '';
+            });
+            const headNode = groups[0] ? groups[0].querySelector('.jt-rule-head') : null;
+            const sticky = headNode ? getComputedStyle(headNode).position : '';
+            const cardChecks = cards.map((card) => {
+              const textNode = card.querySelector('span');
+              const actions = card.querySelector('.jt-finding-actions');
+              const tr = textNode ? textNode.getBoundingClientRect() : null;
+              const ar = actions ? actions.getBoundingClientRect() : null;
+              const cr = card.getBoundingClientRect();
+              return {
+                text: card.textContent,
+                wrapped: card.classList.contains('jt-finding-row--wrap'),
+                actionsBelowText: Boolean(tr && ar && ar.top >= tr.bottom - 1),
+                noOverflow: Boolean(cr && card.scrollWidth <= card.clientWidth + 1),
+              };
+            });
+            const expected = expectedLabels[id] || [];
+            const labelsOk = expected.every((label) => headers.some((text) => text.includes(label)));
+            out[id] = {
+              ok: true,
+              state,
+              groups: groups.length,
+              cards: cards.length,
+              headers,
+              sticky,
+              cardChecks,
+              labelsOk,
+              hasSpin: cardChecks.some((card) => /recieve/.test(card.text)),
+            };
+          }
+          return JSON.stringify(out);
+        })()`));
+        const ids = ['network', 'missing-assets', 'links', 'hygiene', 'style-guide', 'readability', 'spelling'];
+        const failed = ids.filter((id) => {
+          const entry = allToolsUi[id];
+          if (!entry || entry.ok !== true) return true;
+          return !(
+            entry.groups >= 1
+            && entry.cards >= 1
+            && entry.sticky === 'sticky'
+            && entry.labelsOk === true
+            && entry.cardChecks.every((card) => card.wrapped && card.actionsBelowText && card.noOverflow)
+            && (id !== 'spelling' || entry.hasSpin === true)
+          );
+        });
+        record(
+          'all remaining QA tools: findings use accessibility rule boxes, wrapped cards and own-row actions',
+          failed.length === 0,
+          JSON.stringify({ failed, tools: allToolsUi }),
         );
       }
 

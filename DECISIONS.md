@@ -1441,6 +1441,8 @@ The `probe` mode stays as a permanent diagnostic; `videoonly` is accepted but is
 
 **Amended 2026-12-17 (D118):** **Add to ticket** (toggling to **Remove from ticket**) and **Leave as is** are both always-visible ticket-membership toggles; *Create ticket* and the footer raise bar are gone, and *Not a problem* remains the hover/focus menu for spelling.
 
+**Amended 2026-12-21 (D140):** the one-line context rule is superseded for finding cards: every tool now renders wrapped outlined cards inside rule boxes, and spelling's card shows the full placement and sentence rather than truncating it. The detail bar remains the full view for selection and review; cards no longer hide facts behind ellipsis or native tooltips.
+
 **Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/styles.css`, `scripts/extension-harness/run.mjs`; SPEC §10.6. Phase 3 walks the tools themselves.
 
 ### D87 — The text tools check prose, not source
@@ -2299,6 +2301,18 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 **Verification:** `src/bookmarklet/qaLargeAssets.test.js` passes with selector evidence; the `/large-assets` harness fixture passes with the locate layer, label and box geometry matching each image.
 
 **Applies to:** `src/bookmarklet/qaLargeAssets.js`, `src/bookmarklet/qaLargeAssets.test.js`, `src/bookmarklet/qa.js`, `src/bookmarklet/qaElementPreview.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6; docs/QA-PACK.md §13; DECISIONS D117, D138.
+
+### D140 — Every remaining QA tool uses the Accessibility finding-card layout
+
+**Status:** Resolved (2026-12-21)
+
+**Question:** After Accessibility, Common grammar, Copy diff and Large assets moved to grouped rule boxes and outlined wrapped cards, the remaining tools (Network failures, Link checker, Page hygiene, Style guide, Readability, Missing assets and Spelling) still rendered flat squeezed rows with one-line context and inline actions.
+
+**Resolution:** Each remaining `VIEWS` entry now emits the same rich row shape as Accessibility: `wrap: true`, grouped by tool rule (`group`, `groupKey`, `groupRule`, `groupNoun`), severity chip/category/rule explanation (`groupChip`, `groupMeta`, `groupFix`), and full `context`. Findings are sorted into contiguous rule groups in the view (stable within each group) so every group renders as one severity-tinted box with a sticky header. Rule metadata lives with each tool (`NETWORK_RULE_BY_ID`, `LINK_RULE_BY_ID`, `HYGIENE_RULE_BY_ID`, `STYLE_GUIDE_RULE_BY_ID`, `READABILITY_RULE_BY_ID`, `MISSING_ASSET_RULE_BY_ID`, `SPELLING_RULE_BY_ID`). Cards lead with the URL (network, links), filename (missing assets), token label/value (style guide), message (hygiene, readability, spelling) or href, and show reason/worst sentence plus selector where one exists; actions sit on their own row via the shared card CSS. Spelling keeps its number badges, marks, review cursor and **Not a problem** menu; its card context now wraps in full (amending D86), and the detail bar still carries the same full sentence. Headline summaries keep their existing wording. Engine additions are rule/key fields on network, style-guide and missing-asset findings, plus filename on missing-asset findings; the `/all-qa` harness fixture runs all seven tools and asserts rule boxes, sticky headers, expected labels, wrapped cards, own-row actions and no overflow.
+
+**Rejected alternatives:** leaving spelling as the one flat tool (breaks the card system and hides its sentence); forcing one rule box per tool without grouping links/network/hygiene rules (hides the rule grouping Accessibility established); rewriting headline summaries for every tool (not needed for card alignment and would churn product copy); adding Locate on Page to tools that point at text or URLs rather than elements (only accessibility and large assets have element locators).
+
+**Applies to:** `src/bookmarklet/qa.js`, `src/bookmarklet/qaNetwork.js`, `src/bookmarklet/qaLinks.js`, `src/bookmarklet/qaHygiene.js`, `src/bookmarklet/qaStyleGuide.js`, `src/bookmarklet/qaReadability.js`, `src/bookmarklet/qaAssets.js`, `src/bookmarklet/qaSpelling.js`, `scripts/extension-harness/{server,run}.mjs`; SPEC §10.6; docs/QA-PACK.md §§1,3,6,7,12,14,15; DECISIONS D86, D135, D137, D138.
 
 ## How to update this file
 

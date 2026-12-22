@@ -16,6 +16,14 @@ const HARD_GRADE = 14;
 const HARD_EASE = 40;
 const MAX_FINDINGS = 40;
 
+export const READABILITY_RULE_BY_ID = new Map([
+  ['hard-block', {
+    label: 'Hard-to-read block',
+    category: 'Reading ease',
+    description: 'The block is below the reading-ease target or above the grade threshold.',
+  }],
+]);
+
 function countSyllables(word) {
   const clean = String(word || '').toLowerCase().replace(/[^a-z]/g, '');
   if (!clean) return 0;

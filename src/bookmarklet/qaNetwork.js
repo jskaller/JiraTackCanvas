@@ -12,6 +12,19 @@
 
 const MAX_FINDINGS = 200;
 
+export const NETWORK_RULE_BY_ID = new Map([
+  ['http-4xx', {
+    label: 'Client error (4xx)',
+    category: 'Request',
+    description: 'The request returned a 4xx response. Check the URL and the request that triggered it.',
+  }],
+  ['http-5xx', {
+    label: 'Server error (5xx)',
+    category: 'Request',
+    description: 'The server returned a 5xx response while handling the request.',
+  }],
+]);
+
 function statusOf(entry) {
   return typeof entry.responseStatus === 'number' ? entry.responseStatus : 0;
 }
@@ -41,7 +54,10 @@ export function collectNetworkFailures() {
 
     findings.push({
       id: `${entry.name}#${status}`,
+      rule: status >= 500 ? 'http-5xx' : 'http-4xx',
+      keyParts: [entry.name, status],
       url: entry.name,
+      target: entry.name,
       status,
       initiatorType: entry.initiatorType || 'resource',
       severity: status >= 500 ? 'error' : 'warning',

@@ -21,6 +21,49 @@ const HANDLER_ATTRIBUTES = [
 
 const SKIP_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
 
+export const HYGIENE_RULE_BY_ID = new Map([
+  ['lang', {
+    label: 'Missing page language',
+    category: 'Document',
+    description: 'The html element should declare a lang attribute for assistive technology and translation.',
+  }],
+  ['duplicate-id', {
+    label: 'Duplicate id',
+    category: 'Document',
+    description: 'id values must be unique so labels, anchors and scripts target one element.',
+  }],
+  ['heading-order', {
+    label: 'Skipped heading level',
+    category: 'Structure',
+    description: 'Headings should descend one level at a time so the page outline is navigable.',
+  }],
+  ['deprecated-tag', {
+    label: 'Deprecated element',
+    category: 'Markup',
+    description: 'Deprecated HTML elements should be replaced with current markup and CSS.',
+  }],
+  ['inline-handler', {
+    label: 'Inline event handler',
+    category: 'Markup',
+    description: 'Event handler attributes mix behaviour into markup and are easily blocked by CSP.',
+  }],
+  ['javascript-href', {
+    label: 'javascript: link',
+    category: 'Links',
+    description: 'Links should point at a real URL rather than run script.',
+  }],
+  ['unlabelled-field', {
+    label: 'Unlabelled form field',
+    category: 'Forms',
+    description: 'Every input, select and textarea needs a programmatic label.',
+  }],
+  ['broken-anchor', {
+    label: 'Broken in-page anchor',
+    category: 'Links',
+    description: 'The fragment target does not exist on this page.',
+  }],
+]);
+
 function describe(element) {
   if (!element) return 'document';
   const tag = element.tagName ? element.tagName.toLowerCase() : 'node';

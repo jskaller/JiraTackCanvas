@@ -34,6 +34,14 @@ const MISMATCH_MIN_WORDS = 40;
 // separately in the panel, because every mark is DOM work.
 const MAX_FINDINGS = 5000;
 
+export const SPELLING_RULE_BY_ID = new Map([
+  ['dictionary', {
+    label: 'Misspelling',
+    category: 'Dictionary',
+    description: 'Not found in the selected dictionary or glossaries. Use Not a problem to ignore it here, or add a proper noun to Custom Terms.',
+  }],
+]);
+
 function requestScan(blocks, packs, language, timeoutMs = 30000) {
   return new Promise((resolve) => {
     const requestId = `spell-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
