@@ -639,7 +639,7 @@ async function main() {
         })()`));
         record(
           'qa: every tool row starts quiet, with no status to report',
-          qaRows.count >= 12 && qaRows.quiet === qaRows.count,
+          qaRows.count >= 11 && qaRows.quiet === qaRows.count,
           JSON.stringify(qaRows),
         );
 
@@ -663,7 +663,7 @@ async function main() {
         );
         record(
           'qa: tools are listed alphabetically',
-          qaShell.names.length >= 12 && JSON.stringify(qaShell.names) === JSON.stringify(sortedNames),
+          qaShell.names.length >= 11 && JSON.stringify(qaShell.names) === JSON.stringify(sortedNames),
           qaShell.names.slice(0, 3).join(', '),
         );
 
@@ -774,7 +774,7 @@ async function main() {
         record(
           'qa: back returns to the full tool list',
           workspace.ok === true
-            && workspace.after.visibleRows >= 12
+            && workspace.after.visibleRows >= 11
             && workspace.after.barHidden === true
             && workspace.after.detailsClosed === true,
           JSON.stringify(workspace.after || workspace),

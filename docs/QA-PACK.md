@@ -9,8 +9,8 @@ This file owns the **tool list, the rules each tool applies, and the build notes
 (readability), 4 (diff), 6 (links, depth 2), 7 (missing assets), 8 (accessibility), 13 (large
 assets), 14 (style guide), 15 (page hygiene), plus the capture-context line in the ticket
 description. Common grammar still has curated style rules and per-rule toggles to build.
-Unbuilt: 5 (copy doc), 9–10 (status automation), 11 (capture context is stored but not
-surfaced anywhere new).
+Unbuilt: 5 (copy doc), 9–10 (status automation — #10 is not shown in the QA tool panel while
+unbuilt), 11 (capture context is stored but not surfaced anywhere new).
 
 ---
 

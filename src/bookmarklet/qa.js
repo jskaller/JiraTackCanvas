@@ -65,7 +65,6 @@ export const QA_TOOLS = [
   { id: 'copy-diff', name: 'Copy diff', implemented: true },
   { id: 'hygiene', name: 'Page hygiene', implemented: true },
   { id: 'missing-assets', name: 'Missing assets', implemented: true },
-  { id: 'status', name: 'Status automation' },
 ];
 
 const FONT = 'font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';

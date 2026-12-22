@@ -2333,6 +2333,20 @@ Two items naming one `updateKey` run in one lane: their read→comment→replace
 
 **Applies to:** `src/bookmarklet/qa.js`, `scripts/extension-harness/run.mjs`; SPEC §10.6; docs/QA-PACK.md §8; DECISIONS D82, D86, D125, D133, D140.
 
+### D142 — Remove the unbuilt Status automation placeholder from the QA tool list
+
+**Status:** Resolved (2026-12-22)
+
+**Question:** The QA tool list showed **Status automation** with no Scan button or runner. It was roadmap placeholder #10 (status-change subtask automation), not a page scan, and its presence made the list look like it had an unavailable tool.
+
+**Resolution:** Remove `{ id: 'status', name: 'Status automation' }` from `QA_TOOLS`; the panel now lists the eleven implemented tools alphabetically and the footer counts from `QA_TOOLS.length` (`N of 11 tools run`). Status automation remains a roadmap item in `docs/QA-PACK.md` §10 until built, but is not rendered in the panel. SPEC §10.6 updated from all twelve (including the unbuilt one) to all eleven implemented tools.
+
+**Rejected alternatives:** keeping a disabled placeholder row (the complaint); removing the roadmap documentation (the design still exists); hiding it with CSS (still counted in QA_TOOLS and footer totals).
+
+**Verification:** QA unit tests pass; extension harness confirms the dock renders and existing tool counts/labels still pass with eleven rows.
+
+**Applies to:** `src/bookmarklet/qa.js`; SPEC §10.6; docs/QA-PACK.md status header; DECISIONS D51, D82.
+
 ## How to update this file
 
 When a decision is resolved:
