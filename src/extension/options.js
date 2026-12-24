@@ -3,11 +3,12 @@ import { parseBookmarkletConfig, describeConfig } from './extensionConfig.js';
 const input = document.getElementById('input');
 const status = document.getElementById('status');
 const KEY = 'jiratackConfig';
+const PENDING_KEY = 'jiratackPendingConfig';
 const QA_KEY = 'jiratackQaTools';
 const qa = document.getElementById('qa');
 
 chrome.storage.local.get([QA_KEY], (result) => {
-  if (qa) qa.checked = Boolean(result && result[QA_KEY] === true);
+  if (qa) qa.checked = !(result && result[QA_KEY] === false);
 });
 
 if (qa) {
@@ -16,39 +17,80 @@ if (qa) {
   });
 }
 
-function render(config) {
-  status.textContent = describeConfig(config);
+function pendingDescription(pending) {
+  const site = pending && typeof pending.jiraBaseUrl === 'string'
+    ? pending.jiraBaseUrl.replace(/\/+$/, '')
+    : '';
+  const api = pending && typeof pending.apiUrl === 'string' ? pending.apiUrl : '';
+  if (site && api) return `${site} (${api})`;
+  return site || api || 'another JiraTack installation';
 }
 
-chrome.storage.local.get([KEY, 'jiratackPendingConfig'], (result) => {
-  render(result && result[KEY]);
-  const pending = result && result.jiratackPendingConfig;
-  if (pending) {
-    const banner = document.getElementById('pending');
-    const detail = document.getElementById('pending-detail');
-    if (banner && detail) {
-      banner.hidden = false;
-      detail.textContent = pending.apiUrl || 'a different JiraTack installation';
-    }
+function configStatus(config) {
+  if (!config || !config.token) return 'Not configured.';
+  const site = typeof config.jiraBaseUrl === 'string'
+    ? config.jiraBaseUrl.replace(/\/+$/, '')
+    : '';
+  if (!site) return describeConfig(config);
+  const canvas = config.canvasId === 'universal' ? 'launcher' : (config.canvasName || 'canvas');
+  return `Connected to JiraTack on ${site} (${canvas}).`;
+}
+
+function render(config, pending) {
+  status.textContent = configStatus(config);
+  const banner = document.getElementById('pending');
+  if (!banner) return;
+  if (!pending) {
+    banner.hidden = true;
+    return;
   }
+  banner.hidden = false;
+  const title = document.getElementById('pending-title');
+  const copy = document.getElementById('pending-copy');
+  const replace = document.getElementById('replace');
+  const keep = document.getElementById('keep');
+  const detail = pendingDescription(pending);
+  if (config) {
+    if (title) title.textContent = 'Another JiraTack installation is asking to connect.';
+    if (copy) {
+      copy.textContent = `This page belongs to ${detail}, which is different from the installation this extension is connected to. Replace the connection?`;
+    }
+    if (replace) replace.textContent = 'Replace connection';
+    if (keep) keep.textContent = 'Keep current';
+  } else {
+    if (title) title.textContent = 'Confirm the JiraTack connection.';
+    if (copy) copy.textContent = `This browser would connect to ${detail}. Connect it?`;
+    if (replace) replace.textContent = 'Connect this browser';
+    if (keep) keep.textContent = 'Cancel';
+  }
+}
+
+function refresh() {
+  chrome.storage.local.get([KEY, PENDING_KEY], (result) => {
+    render(result && result[KEY], result && result[PENDING_KEY]);
+  });
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (changes[KEY] || changes[PENDING_KEY]) refresh();
 });
 
+refresh();
+
 document.getElementById('replace').addEventListener('click', () => {
-  chrome.runtime.sendMessage({ type: 'jiratack-replace-config' }, () => {
+  chrome.runtime.sendMessage({ type: 'jiratack-replace-config' }, (response) => {
     void chrome.runtime.lastError;
-    chrome.storage.local.get([KEY], (result) => {
-      render(result && result[KEY]);
-      const banner = document.getElementById('pending');
-      if (banner) banner.hidden = true;
-    });
+    if (!response || response.ok !== true) {
+      status.textContent = (response && response.reason) || 'That connection could not be confirmed.';
+      return;
+    }
+    refresh();
   });
 });
 
 document.getElementById('keep').addEventListener('click', () => {
-  chrome.storage.local.remove(['jiratackPendingConfig'], () => {
-    const banner = document.getElementById('pending');
-    if (banner) banner.hidden = true;
-  });
+  chrome.storage.local.remove([PENDING_KEY], () => refresh());
 });
 
 document.getElementById('save').addEventListener('click', () => {
@@ -67,10 +109,10 @@ document.getElementById('save').addEventListener('click', () => {
       return;
     }
     input.value = '';
-    chrome.storage.local.get([KEY], (result) => render(result && result[KEY]));
+    refresh();
   });
 });
 
 document.getElementById('clear').addEventListener('click', () => {
-  chrome.storage.local.remove([KEY], () => render(null));
+  chrome.storage.local.remove([KEY], () => refresh());
 });

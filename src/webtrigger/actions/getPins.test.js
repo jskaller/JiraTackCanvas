@@ -9,7 +9,16 @@ import {
 } from '../../lib/canvasRegistry.js';
 import { getPinsForCanvasAndUrl } from './getPins.js';
 import { canonicalUrl } from '../../shared/urlNormalize.js';
-import { healUrlBucket, healCanvasEntry, repairHour, REPAIR_PER_HOUR } from '../../lib/readModel.js';
+import {
+  healUrlBucket,
+  healCanvasEntry,
+  readUrlEntry,
+  readCanvasEntry,
+  isCompleteUrlBucket,
+  isCompleteCanvasEntry,
+  repairHour,
+  REPAIR_PER_HOUR,
+} from '../../lib/readModel.js';
 import { hashId } from '../../lib/usage.js';
 import {
   CREATE_CLAIMS,
@@ -266,6 +275,45 @@ test('a complete-but-empty bucket answers with zero Jira calls', async () => {
   assert.deepEqual(result.data.pins, []);
   assert.equal(result.data.truncated, false);
   assert.deepEqual(apiCalls(), []);
+});
+
+test('a claim-filtered repair keeps other projects in the shared read-model index (S3-01)', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Shared canvas' });
+  const pageUrl = 'https://example.com/shared';
+  stubSearch([
+    jiraIssue({
+      key: 'MM-1',
+      projectKey: 'MM',
+      metadata: pinMetadata({ canvas: 'Shared canvas', canvasId: record.key, url: pageUrl }),
+    }),
+    jiraIssue({
+      key: 'DS-1',
+      projectKey: 'DS',
+      metadata: pinMetadata({ canvas: 'Shared canvas', canvasId: record.key, url: pageUrl }),
+    }),
+  ]);
+
+  const restricted = await getPinsForCanvasAndUrl(
+    { canvasId: record.key, url: pageUrl, all: true },
+    { ...CREATE_CLAIMS, permittedProjects: ['MM'] },
+  );
+  assert.equal(restricted.ok, true);
+  assert.deepEqual(restricted.data.pins.map((pin) => pin.key), ['MM-1']);
+
+  // The repair heals the shared index with both projects' keys, even though
+  // the caller could only see one project's pins.
+  const urlBucket = isCompleteUrlBucket(await readUrlEntry(canonicalUrl(pageUrl)), record.key);
+  assert.deepEqual(urlBucket.slice().sort(), ['DS-1', 'MM-1']);
+  const canvasKeys = isCompleteCanvasEntry(await readCanvasEntry(record.key));
+  assert.deepEqual(canvasKeys.slice().sort(), ['DS-1', 'MM-1']);
+
+  // A later reader with access to the other project still sees its pin.
+  const other = await getPinsForCanvasAndUrl(
+    { canvasId: record.key, url: pageUrl, all: true },
+    { ...CREATE_CLAIMS, permittedProjects: ['DS'] },
+  );
+  assert.equal(other.ok, true);
+  assert.deepEqual(other.data.pins.map((pin) => pin.key), ['DS-1']);
 });
 
 test('an exhausted repair budget serves truncated instead of scanning', async () => {

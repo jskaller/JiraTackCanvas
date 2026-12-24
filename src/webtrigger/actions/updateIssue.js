@@ -129,14 +129,14 @@ export async function updateIssue(payload, claims) {
     }
 
     if (!res.ok) {
-      console.error('[JiraTack] updateIssue failed:', issueKey, Object.keys(updateFields), res.status, detail);
+      console.error('[JiraTack] updateIssue failed:', issueKey, Object.keys(updateFields), res.status, detail.slice(0, 500));
       if (res.status === 400) {
-        return errorResult('VALIDATION_ERROR', 'Jira rejected the issue update.', { raw: detail.slice(0, 500) });
+        return errorResult('VALIDATION_ERROR', 'Jira rejected the issue update.');
       }
       if (Number(res.status) === 429) {
         return rateLimitedResult(res.status, () => responseHeader(res, 'Retry-After'), 'issue update');
       }
-      return errorResult('INTERNAL', `Jira issue update failed with HTTP ${res.status}.`, { raw: detail.slice(0, 500) });
+      return errorResult('INTERNAL', `Jira issue update failed with HTTP ${res.status}.`);
     }
     console.log('[JiraTack] updateIssue applied:', issueKey, Object.keys(updateFields), res.status);
     try {

@@ -119,6 +119,7 @@ const BRIDGE_TIMEOUT_MS = {
   uploadScreenshotChunk: 30000,
   getPinsForCanvasAndUrl: 45000,
   qaRaise: 45000,
+  qaSubmit: 60000,
 };
 const DEFAULT_BRIDGE_TIMEOUT_MS = 20000;
 

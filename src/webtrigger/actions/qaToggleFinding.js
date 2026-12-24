@@ -6,11 +6,13 @@ import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js
 import { normalizeUrl, MAX_URL_CHARS } from '../../shared/urlNormalize.js';
 import { writeMetadata } from '../../lib/metadata.js';
 import { qaEmptyBody, qaTaskBody, qaTaskSummary } from '../../lib/qaBodies.js';
+import { withLock } from '../../lib/kvsLock.js';
 import {
   compactFinding,
   listTickets,
   readContainer,
   readWorkItem,
+  workItemStorageKey,
   writeTicket,
   writeWorkItem,
 } from '../../lib/qaTickets.js';
@@ -167,6 +169,12 @@ export async function qaToggleFinding(payload, claims) {
     return errorResult('NO_CONTAINER', 'The project for this round could not be resolved.');
   }
 
+  // Serialise every click for this work item (S2-08): a read-modify-write
+  // without a lock let two clicks read the same finding set and lose one, and
+  // two first clicks could each file a ticket.
+  const itemKey = workItemStorageKey(canvasKey, container.roundId, request.pageUrl, request.tool, request.label);
+  if (!itemKey) return errorResult('BAD_REQUEST', 'The work item cannot be identified.');
+  const outcome = await withLock(`qaToggleFinding:${itemKey}`, async () => {
   const work = await readWorkItem(canvasKey, container.roundId, request.pageUrl, request.tool, request.label);
   const findings = (work ? work.findings : []).filter((finding) => finding.key !== request.finding.key);
   if (request.onTicket) findings.push(request.finding);
@@ -313,4 +321,9 @@ export async function qaToggleFinding(payload, claims) {
       warning: stored && listed ? null : 'The ticket was created but its link could not be stored.',
     },
   };
+  }, { ttlSeconds: 30, timeoutMs: 5000 });
+  if (!outcome.locked) {
+    return errorResult('RATE_LIMITED', 'Another click for this ticket is in progress. Try again.');
+  }
+  return outcome.value;
 }

@@ -9,24 +9,52 @@
  */
 const ALLOWED = ['token', 'apiUrl', 'sdkUrl', 'canvasId', 'canvasName', 'sdkVersion'];
 
+/**
+ * Return the raw JSON object text after `var c=`, ending at its matching `}`.
+ * Brace depth is tracked with string/escape awareness: a canvas name may
+ * legitimately contain `};if(window.` and a non-greedy regex would stop inside
+ * the JSON string (S9-03).
+ */
+function embeddedConfigJson(raw) {
+  const marker = raw.indexOf('var c=');
+  if (marker === -1) return raw;
+  const start = raw.indexOf('{', marker + 6);
+  if (start === -1) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < raw.length; index += 1) {
+    const char = raw[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      continue;
+    }
+    if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) return raw.slice(start, index + 1);
+    }
+  }
+  return null;
+}
+
 export function parseBookmarkletConfig(text) {
   const raw = String(text || '').trim().replace(/^javascript:/i, '');
   if (!raw) return null;
 
   let candidate = null;
-  const embedded = raw.match(/var c=(\{[\s\S]*?\});if\(window\./);
-  if (embedded) {
-    try {
-      candidate = JSON.parse(embedded[1]);
-    } catch (e) {
-      return null;
-    }
-  } else {
-    try {
-      candidate = JSON.parse(raw);
-    } catch (e) {
-      return null;
-    }
+  const configText = embeddedConfigJson(raw);
+  if (!configText) return null;
+  try {
+    candidate = JSON.parse(configText);
+  } catch (e) {
+    return null;
   }
   if (!candidate || typeof candidate !== 'object') return null;
 

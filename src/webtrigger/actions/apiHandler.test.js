@@ -167,6 +167,21 @@ test('an empty body is not a size refusal', async () => {
   assert.equal(JSON.parse(response.body).error.message, 'Missing action.');
 });
 
+test('S2-06: action errors use the Part 9 HTTP status, not a forced 200', async () => {
+  const headers = await signedHeaders();
+  // Signed but without a permittedProjects claim: getIssueTypes fails closed
+  // with INSUFFICIENT_SCOPE, which must arrive as HTTP 403.
+  const response = await handler({
+    method: 'POST',
+    body: JSON.stringify({ action: 'getIssueTypes', payload: { projectKey: 'TEST' } }),
+    headers,
+    context: { installContext: AUD },
+  }, {});
+
+  assert.equal(response.statusCode, 403);
+  assert.equal(JSON.parse(response.body).error.code, 'INSUFFICIENT_SCOPE');
+});
+
 test('a small body still reaches its action', async () => {
   onPath('/rest/api/3/attachment/meta', () => jsonResponse(200, { enabled: true, uploadLimit: 5242880 }));
   const log = captureActionLog();

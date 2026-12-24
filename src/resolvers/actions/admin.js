@@ -41,6 +41,7 @@ import { createInvite } from '../../lib/invites.js';
 import { enrichCanvasAccess } from '../../lib/canvasPages.js';
 import { tokenReference } from '../../lib/tokenRef.js';
 import { isJiraAdmin, requireAdmin } from '../../lib/access.js';
+import { qaAccountAllowed } from '../../lib/qaAccess.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
 import { SDK_VERSION } from '../../lib/version.js';
@@ -73,7 +74,8 @@ const MANAGED_FIELD_IDS = new Set([
 
 /**
  * Custom Terms are shared by the whole site, so they may be edited by a Jira
- * admin or by someone holding a QA seat — not by every dashboard visitor.
+ * admin or by someone the admin explicitly granted QA access (D144) — not by
+ * every dashboard visitor.
  */
 async function requireQaOrAdmin(context, message) {
   if (await isJiraAdmin(context)) return null;
@@ -84,8 +86,43 @@ async function requireQaOrAdmin(context, message) {
     config = null;
   }
   const seat = Boolean(context && context.userAccess && context.userAccess.hasAccess === true);
-  if (config && config.qaPackEnabled === true && seat) return null;
+  const accountId = (context && (context.accountId || context.userId)) || '';
+  if (seat && qaAccountAllowed(config, accountId)) return null;
   return errorResult('INSUFFICIENT_SCOPE', message);
+}
+
+/**
+ * Admin-only Jira user directory search for the QA allowlist (D144). Uses the
+ * app's Jira identity because the admin page must not trust a client-supplied
+ * user list; returns only id and display label.
+ */
+export async function searchQaUsers(context, payload) {
+  const denied = await requireAdmin(context, 'Only Jira admins can search users.');
+  if (denied) return denied;
+  const query = payload && typeof payload.query === 'string' ? payload.query.trim() : '';
+  if (!query) return { ok: true, data: { users: [] } };
+  if (query.length > 120) return errorResult('VALIDATION_ERROR', 'Search is too long.');
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/user/search?query=${query}&maxResults=20`);
+    if (!res.ok) return errorResult('INTERNAL', `User search failed with HTTP ${res.status}.`);
+    const data = await res.json();
+    const values = Array.isArray(data) ? data : ((data && data.values) || []);
+    const seen = new Set();
+    const users = [];
+    for (const user of values) {
+      const accountId = user && typeof user.accountId === 'string' ? user.accountId.trim() : '';
+      if (!accountId || seen.has(accountId)) continue;
+      seen.add(accountId);
+      users.push({
+        accountId,
+        displayName: user && typeof user.displayName === 'string' ? user.displayName.trim().slice(0, 120) : '',
+      });
+      if (users.length >= 20) break;
+    }
+    return { ok: true, data: { users } };
+  } catch (e) {
+    return internalError(e, 'searchQaUsers');
+  }
 }
 
 function canvasKeyOf(payload) {
@@ -826,14 +863,41 @@ async function computePermittedProjects(mode, canvasKey) {
     return { ok: true, permittedProjects: '*' };
   }
 
-  const raw = await api.asUser().requestJira(route`/rest/api/3/project/search?action=browse&maxResults=100`);
-  if (!raw.ok) throw new Error(`Project browse failed with HTTP ${raw.status}.`);
-  const payload = await raw.json();
-  const values = (payload && payload.values) || payload || [];
-  const projects = Array.isArray(values) ? values : [];
-  const permittedProjects = projects.length >= 100 ? '*' : projects.map((p) => p.key);
+  // Page the browse snapshot to completion. A single page of 100 used to be
+  // collapsed to '*' — granting every project, including ones the user cannot
+  // browse (S3-03). Fail closed if the installation somehow exceeds the cap.
+  const projects = [];
+  const seen = new Set();
+  let startAt = 0;
+  let complete = false;
+  const MAX_PAGES = 50;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const raw = await api.asUser().requestJira(
+      route`/rest/api/3/project/search?action=browse&maxResults=100&startAt=${startAt}`,
+    );
+    if (!raw.ok) throw new Error(`Project browse failed with HTTP ${raw.status}.`);
+    const payload = await raw.json();
+    const values = payload && Array.isArray(payload.values) ? payload.values : (Array.isArray(payload) ? payload : []);
+    for (const project of values) {
+      const key = project && typeof project.key === 'string' ? project.key : '';
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      projects.push(key);
+    }
+    const total = payload && Number.isFinite(Number(payload.total)) ? Number(payload.total) : null;
+    if (values.length === 0 || (payload && payload.isLast === true) || values.length < 100
+      || (total !== null && projects.length >= total)) {
+      complete = true;
+      break;
+    }
+    startAt += values.length;
+  }
+  if (!complete) {
+    throw new Error('Project browse exceeded the pagination cap; refusing to widen access.');
+  }
+  const permittedProjects = projects;
 
-  if (permittedProjects === '*' || !canvasKey) {
+  if (!canvasKey) {
     return { ok: true, permittedProjects };
   }
 
@@ -990,9 +1054,9 @@ export async function generateCanvasToken(context, payload) {
     scope,
     permittedProjects,
     isAdmin: record.isAdmin === true,
-    // D51: QA writes re-check this claim, so it must be minted, not just
-    // reported in the exchange response.
-    qaAvailable: config.qaPackEnabled === true,
+    // D51/D144: QA writes re-check this claim, and the claim only follows the
+    // site switch plus the admin's explicit allowlist.
+    qaAvailable: qaAccountAllowed(config, userId),
     iat,
     exp: iat + SESSION_TTL_SECONDS,
   };
@@ -1128,7 +1192,9 @@ export async function generateGuestToken(context, payload) {
  * records are identified by a short non-reversible reference instead.
  */
 async function queryCanvasTokenEntries() {
-  return kvsQueryAll('canvasTokens:');
+  // The prefix is shared with guest invitations, so the default 1,000-row cap
+  // can hide live canvas tokens from the admin list and revoke-by-ref (S3-07).
+  return kvsQueryAll('canvasTokens:', { max: Infinity });
 }
 
 export async function listCanvasTokens(context) {
@@ -1407,6 +1473,7 @@ export async function deleteCanvas(context, payload) {
   const jql = `labels = "jiratack" ORDER BY created ASC`;
   const issues = [];
   let nextPageToken = null;
+  let truncated = false;
   const MAX_SCANNED = 2000;
 
   try {
@@ -1414,7 +1481,9 @@ export async function deleteCanvas(context, payload) {
       const body = { jql, fields: ['status'], properties: [METADATA_PROPERTY_KEY], maxResults: 100 };
       if (nextPageToken) body.nextPageToken = nextPageToken;
 
-      const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+      // As the app: an admin's personal visibility must not make another
+      // project's tickets invisible to the empty-canvas proof (S3-02).
+      const res = await api.asApp().requestJira(route`/rest/api/3/search/jql`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -1432,9 +1501,18 @@ export async function deleteCanvas(context, payload) {
       if (data && (data.isLast || !data.nextPageToken)) break;
       nextPageToken = data && data.nextPageToken;
       if (!nextPageToken) break;
+      if (issues.length >= MAX_SCANNED) truncated = true;
     }
   } catch (e) {
     return internalError(e, 'deleteCanvas');
+  }
+
+  if (truncated) {
+    return errorResult(
+      'CANVAS_NOT_EMPTY',
+      'Cannot delete: the ticket check was incomplete, so this canvas is not proven empty. Try again.',
+      { truncated: true },
+    );
   }
 
   const canvasIssues = issues.filter((issue) => {

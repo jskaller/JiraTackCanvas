@@ -3,7 +3,7 @@
 **Audience:** OpenCode, human tester. Per-sprint verification commands and assertions.
 **Precedence:** If a test conflicts with CONTRACTS.md, CONTRACTS.md wins. This document tells you *how* to verify; CONTRACTS.md tells you *what* the correct behavior is.
 **Rule:** A sprint is not complete until every assertion in its section passes. Do not proceed to the next sprint on partial passes.
-**Verified against:** tag `baseline/pre-pivot-2026-10-30` (2026-10-30), app 5.0.0, SDK `b975e80725d7`. Parts 1 and 6 were pruned of the retired custom-field/provisioning/audit/recovery tests (D18); Parts 2, 3, 5, 7 and 8 carry the current assertions. §3.13 covers the D23 match modes; §3.14 covers the D33 pin move.
+**Verified against:** development deploy 5.340.0 (`docs/BASELINE.md`), SDK `cef032aa2d6a`; original baseline tag `baseline/pre-pivot-2026-10-30` (2026-10-30). Parts 1 and 6 were pruned of the retired custom-field/provisioning/audit/recovery tests (D18); Parts 2, 3, 5, 7 and 8 carry the current assertions. §3.13 covers the D23 match modes; §3.14 covers the D33 pin move; §3.12d covers the December 2026 remediation batch.
 
 ---
 
@@ -68,7 +68,7 @@ KVS data is visible in the **Atlassian Developer Console**:
 
 4. Select the installation (your dev site)
 
-5. Browse keys: `installationConfig`, `canvasTokens:*`, `sessionSigningSecret`, `canvasProjectCache:*`, `reviewScopeConfirm:*`, `webtriggerUrls`
+5. Browse current keys by purpose: `installationConfig` (config), `canvas:<key>` (records), `canvasTokens:*` / `userTokens:*` (credentials and invites), `qaDecisions:*` / `qaDraft:*` / `qaWizard:*` (review state; decisions 90-day TTL, drafts 30-day TTL), `jiratackLock:*` (leases), and the Forge secret store for `sessionSigningSecret`/`bindingSecret` (not plain KVS keys). Legacy keys `canvasProjectCache:*`, `reviewScopeConfirm:*`, `webtriggerUrls` no longer exist.
 
 Alternatively, add a temporary debug resolver action `debugKvs` that returns `kvs.query().getMany()` results. Remove before sprint completion.
 
@@ -595,9 +595,15 @@ curl -s -i "$(echo $WT | sed 's|/api$||')/bookmarklet.js"
 
 # HTTP 200
 
-# Content-Type: text/javascript
+# Content-Type: text/javascript; charset=utf-8
 
-# Cache-Control: public, max-age=86400
+# Cache-Control: no-cache
+
+# ETag: "<SDK_VERSION>" (12 hex chars; matches src/lib/version.js)
+
+# Re-request with `If-None-Match: "<SDK_VERSION>"` → HTTP 304 with empty body
+
+# Access-Control-Allow-Origin: *
 
 # Body starts with "(function" or "(()=>"
 
@@ -735,6 +741,50 @@ Assert the generated URL:
 - Assert `/plain` renders the sidebar and its pin-move screenshot upload uses the real bridge/background capture path.
 - Assert `/fallback` forces a null tab capture and still produces a screenshot through the in-page raster.
 - Manual: on `news.google.com`, open the extension overlay and assert the sidebar renders; create a pin and assert its screenshot is attached. The bookmarklet may file without a screenshot on that page and must show the no-screenshot warning.
+
+### 3.12b Extension connection verification and QA allowlist (S1-01/S5-01/D144)
+
+- Manual harness notes: `npm run test:extension` refuses a stale build (`prepareBuild` compares source mtimes against `dist/extension-chrome/sdk.js`); the harness API stub answers unknown actions with `STUB_NO_HANDLER` and the `API stub handled every action` assertion fails if any occur (S10-03). The harness must be run after `npm run build && npm run build:extension`.
+- In the extension harness connect block: a first dashboard connect succeeds in one click (`connectReply.ok === true`), stores `jiratackConfig`, leaves no `jiratackPendingConfig` / options detour, and the options status reads `Connected to JiraTack on https://example.atlassian.net (launcher).` rather than raw token/API text; replaying the one-shot code fails.
+- Manual live Jira tab: remove/re-add the extension, click **Connect this browser** on JiraTack → card becomes **Connected as …** on the same page with no options tab opening (verified Forge dashboard frame). Confirm the frame check matches the real Forge iframe URL (`<host>.cdn.prod.atlassian-dev.net/<app-id>/...`); if it cannot, the fallback is the in-page extension modal, not an options page.
+- Unit: `npm test` covers the `getPins` claim-filtered repair assertion (S3-01) — a repair by a caller permitted only `MM` stores both `MM-1` and `DS-1` in the shared URL bucket and canvas entry, and a later `DS` caller sees its pin.
+- QA allowlist unit/resolver tests: `setInstallationConfig` sanitises `qaAllowedUsers`; `searchQaUsers` is admin-only; `exchangeToken` mints `qaAvailable` only for enabled + listed accounts and never for guests/unlisted; `dashboardAggregate` invalidates its per-account cache when the allowlist removes access; QA dispatch rejects a stale session after removal with `UPGRADE_REQUIRED`; `requireQaOrAdmin` allows Jira admins or allocated seat holders only.
+- Manual admin page: **QA pack** section shows the site switch, empty **People with QA access** by default, Jira user search with **Add**, and **Remove** on listed users; enabling the site with an empty list grants nobody; add a non-admin user → dashboard and overlay show QA tools by default for them after reconnect/refresh (hideable in extension options), not for another user; remove them → next QA action is refused and UI hides after refresh.
+- Manual binding: external `jiratack-enroll` from an origin other than the candidate `apiUrl` API origin is refused before exchange; a connect/open-canvas from an unverified Atlassian child frame shows the in-page modal / is refused by background without `verifiedDashboard` or `userConfirmed`.
+
+### 3.12c Code-review remediation checks (S1-02/S1-03/S2-01/S3-03/S3-04/S6-01/S8-01)
+
+- Unit: guest exchange resolves a missing sponsor profile for the response only, leaves the stored invitation untouched, and re-reads it after the lookup so a concurrent revoke stops the exchange (`exchangeToken.test.js`, `invites.test.js`).
+- Unit: `guestDeviceInvite` keys include the guest's `bindingId`; two guests on one installId get their own pointers and cannot resolve each other's (`guestCodes`/`exchangeGuestCode`/`exchangeToken` tests).
+- Unit: `createIssue` refuses malformed or >40-char `pinPosition` with `VALIDATION_ERROR` before any Jira call; `normalizeMetadata` refuses it too (`createIssue.test.js`, `metadata.test.js`).
+- Unit: a viewer with 120 browsable projects gets all 120 in `permittedProjects` across two `/project/search` pages, never `"*"` (`admin.permittedProjects.test.js`).
+- Unit: concurrent `recordPinInIndex` appends keep both keys on a complete entry; eviction past `MAX_KEYS_PER_ENTRY` demotes `complete` so repair can run (`readModel.test.js`).
+- Unit: `showMany` skips an unresolvable item without throwing (`textPreview.test.js`); structural: epic panel imports the shared `buildBookmarklet` (`extensionRemediation.test.js`).
+
+### 3.12d Code-review remediation checks (S2-02/S2-03/S3-02/S4-01/S5-02/S9-01)
+
+- Unit: a `qaSubmit` group-loop 429 after a created epic returns `RATE_LIMITED` with `retryAfterSec`, keeps the epic, and a retry updates/reuses the same epic without creating a second; a later fresh submit after success creates a new epic because the retry record is cleared (`qaSubmit.test.js`, `qaWizard.js`).
+- Unit: `createIssue` with a `create` token whose snapshot includes `TEST` fails `INSUFFICIENT_SCOPE` when the live `CREATE_ISSUES` check returns no access for the account, and passes a project missing from the snapshot when the live check allows it (`createIssue.test.js`, `qaRaise.test.js`). `view` tokens still authorise from the claim.
+- Unit: `deleteCanvas` refuses with `CANVAS_NOT_EMPTY` and `details: { truncated: true }` when the 2,000-issue scan cap is hit, leaving the record in place; the scan runs as the app, not the admin (`admin.test.js`).
+- Unit: `ensureMasterTicket` takes over an expired `jiratackLock:master:<project>` lease instead of waiting for the Forge sweep (`canvasTickets.test.js`).
+- Unit/structural: bridge `carry-overlay` and `resize` runtime messages carry `probeToken`; the background accepts them only through `withProbeGate` (token match and overlay open) and the overlay-state close path deletes any pending `carryOverlay` entry (`extensionRemediation.test.js`). Extension harness: after a close, the overlay reopens only when the probe token is reminted and the overlay is initialized again, then the cross-URL carry reopens it on the next page; plain navigation keeps it closed.
+- Unit: `isSeedPin` compares `pin.key` with the canvas key — a renamed seed is hidden, a reviewer pin summarised `Canvas created` is shown (`seedPin.test.js`, bookmarklet overlay filters).
+
+### 3.12e Code-review remediation checks — Low batch A (S1-04–07, S2-04–10)
+
+- Unit: absent/corrupt `permittedProjectsJson`/`permittedCanvasKeysJson` on user and guest records mints empty arrays, never `*`/`all` (`exchangeToken.test.js`).
+- Unit: an invitation past 1,000 shared `canvasTokens:` rows is listed and person-revoked (`invites.test.js`); login-code single-use is enforced under a per-code lock (`exchangeLoginCode.test.js`); the signing secret is written to the KVS secret store, not plain KVS (`tokens.test.js`).
+- Unit: `updateIssue` does not echo Jira's raw 400 body (`updateIssue.test.js`); `listCanvasesForUser` omits URLs/project keys from inaccessible projects (`listCanvasesForUser.test.js`); action errors use Part 9 HTTP statuses (`apiHandler.test.js`).
+- Unit: guest uploads are owned per `guestId` (`screenshotUpload.test.js`); simultaneous `qaToggleFinding` clicks on one work item both survive on one ticket (`qaToggleFinding.test.js`); a `qaSubmit` over 30 groups is refused before Jira writes and `bridgeTimeoutFor('qaSubmit') === 60000` (`qaSubmit.test.js`, `transport.test.js`).
+- Unit: `qaSaveDecisions` writes a 90-day TTL and `qaDraft` a 30-day TTL (`qaDecisions.test.js`, `qaDraft.test.js`).
+
+### 3.12f Code-review remediation checks — Low batch B (S3-05–07, S4-02–03, S5-03, S6-02, S7-01–02, S8-02, S9-02–05)
+
+- Unit: `dashboardAggregate` refuses `userAccess.hasAccess === false` with `LICENSE_INACTIVE` before any read/write and returns `truncated: true` at the 2,000-ticket scan cap; `canvasTickets` folds the site-scan cap into `truncated` (`dashboard.test.js`).
+- Unit: related-ticket truncation is reported (`issue.test.js`); epic queries paginate and warn at the cap (`epic.test.js`); admin token list/revoke-by-ref sees past 1,000 shared `canvasTokens:` rows (`admin.test.js`).
+- Unit: concurrent `recordPinForBinding` calls both count (`bindings.test.js`); the label-clash scan finds a duplicate past 2,000 records (`canvasRegistry.test.js`).
+- Unit/structural: the session secret uses the KVS secret store (`tokens.test.js`); `makeProbeToken` uses `crypto.getRandomValues` (no `Math.random`/`Date.now`); the form catches per-upload failures, pre-checks recording size against `MAX_UPLOAD_BASE64_CHARS`/`MAX_UPLOAD_BYTES`, sends `attachmentFailures`, and `createIssue` surfaces `attachment-failed`; the QA phase listener is removed on destroy and `scanning`/`justSubmitted` are gone; the dashboard ping effect stops on `connected` and shows the truncation banner (`extensionRemediation.test.js`, `createIssue.test.js`).
+- Unit: `qaDescriptionText` mirrors the 2,000-char link cap, copy-diff `near "<target>" ·`, the accepted-stet line and `No kept findings.`; `adfSerializer` flattens unknown inline nodes to text; `urlNormalize` sorts parameters by code unit with a mixed-case/non-ASCII vector; `extensionConfig` parses a canvas name containing `};if(window.` (`qaDescriptionText.test.js`, `adfSerializer.test.js`, `urlNormalize.test.js`, `extensionConfig.test.js`).
 
 ### 3.13 URL match modes (D23)
 
@@ -898,8 +948,8 @@ All of 3.1–3.14 pass. Commit: `feat(s3): bookmarklet SDK scaffold`.
 
 ### 5.4b Install cards, guest extension and folders (D43)
 
-- Assert the Bookmarklet card has **Get bookmark** and **Create a guest bookmark**; the extension card has Chrome, Firefox and **Create a guest extension link**, and no "Invite a guest reviewer" button.
-- With no publication URL configured, the Chrome/Firefox buttons say the extension is not published and point at the bookmarklet (no dead link).
+- Assert the get-started page has an **Extension** card (`Get Chrome extension`, `Get Firefox add-on`, `Connect this browser`, plus the unpacked-install note) and a **Bookmarklet** card with `Get bookmark`; guest links are created from the separate **Invite a guest reviewer** card via `Invite a guest`, whose modal collects guest name/email, canvas selection and an **extension (recommended) / bookmarklet** choice (the generated extension link carries `mode=extension`).
+- With no publication URL configured, `Get Chrome extension` / `Get Firefox add-on` show the "not published yet — use the bookmarklet for now" notice rather than a dead link.
 - **Get bookmark** opens the scope drawer with **Selected canvases** default; generate with 2 canvases → open the bookmarklet → the launcher lists only those 2, each with name and key.
 - Generate with **All canvases** → create a new canvas → reopen the bookmarklet → the new canvas appears without regenerating.
 - A frozen selection does **not** show a canvas created later (regenerate to include it).
@@ -1137,7 +1187,7 @@ All of 5.1–5.11 pass. Commit: `feat(s5): canvas dashboard`.
 
 ### 7.13 Full flow
 
-- Install fresh → connect → drop pin → create ticket → see in list → inline edit → move to Done → see animation → reload → pin hidden by the status rule (§7.6).
+- Install fresh → connect in one click on the Jira page, adding the user to the admin QA allowlist first if QA is being verified → drop pin → create ticket → see in list → inline edit → move to Done → see animation → reload → pin hidden by the status rule (§7.6).
 
 - Assert: no console errors at any step.
 

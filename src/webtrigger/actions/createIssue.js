@@ -1,8 +1,9 @@
 import api, { route } from '@forge/api';
 import { getInstallationConfig } from '../../lib/config.js';
 import { errorResult } from '../../lib/errors.js';
+import { isPinPosition } from '../../shared/pinPosition.js';
 import { canonicalUrl, MAX_URL_CHARS } from '../../shared/urlNormalize.js';
-import { canAccessCanvas, canAccessProject } from '../middleware/scope.js';
+import { canAccessCanvas } from '../middleware/scope.js';
 import { isLicensedUser } from '../../lib/license.js';
 import { buildIssueDescription, sanitiseBodyAdf } from '../../lib/issueDescription.js';
 import { writeMetadata } from '../../lib/metadata.js';
@@ -26,6 +27,7 @@ import { recordWriteSpend } from '../../lib/spendLedger.js';
 import { readScreenshotUpload, deleteScreenshotUpload } from './screenshotUpload.js';
 import { attachScreenshot } from './attachments.js';
 import { MAX_ATTACHMENTS_PER_TICKET } from '../../shared/attachmentLimits.js';
+import { projectIsAllowed } from './qaRaise.js';
 
 
 /**
@@ -148,6 +150,9 @@ export async function createIssue(payload, claims) {
   if (typeof pinPosition !== 'string' || pinPosition.length === 0) {
     return errorResult('BAD_REQUEST', 'pinPosition is required.');
   }
+  if (!isPinPosition(pinPosition)) {
+    return errorResult('VALIDATION_ERROR', 'pinPosition must be "relX,relY" or "absX,absY".');
+  }
   if (typeof rawSummary !== 'string' || rawSummary.length === 0) {
     return errorResult('BAD_REQUEST', 'summary is required.');
   }
@@ -192,6 +197,10 @@ export async function createIssue(payload, claims) {
       `At most ${MAX_ATTACHMENTS_PER_TICKET} files can be attached to one ticket (a recording counts as one).`,
     );
   }
+  const rawAttachmentFailures = payload && payload.attachmentFailures;
+  const declaredAttachmentFailures = Number.isInteger(rawAttachmentFailures) && rawAttachmentFailures > 0
+    ? Math.min(rawAttachmentFailures, MAX_ATTACHMENTS_PER_TICKET)
+    : 0;
 
   const isGuest = Boolean(claims && claims.scope === 'guest_create');
   let guest = null;
@@ -232,7 +241,7 @@ export async function createIssue(payload, claims) {
     }
   }
 
-  if (!canAccessProject(claims.permittedProjects, projectKey)) {
+  if (!(await projectIsAllowed(projectKey, claims, { requireLive: true }))) {
     return errorResult('INSUFFICIENT_SCOPE', 'You cannot create pins in this project.');
   }
 
@@ -506,7 +515,7 @@ export async function createIssue(payload, claims) {
     writePoints += 1;
   }
 
-  let failedAttachments = 0;
+  let failedAttachments = declaredAttachmentFailures;
   // A screenshot the reviewer captured but the ticket lost is a recorded
   // reason (D61), not a silent drop: the move path already warns
   // `screenshot-not-attached`, and creation matches it. Only an upload the

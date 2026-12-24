@@ -102,5 +102,36 @@ try {
   console.error(JSON.stringify(actual, null, 2));
 }
 
-console.log(`\n${passed}/8 node checks passed, ${failed} failed`);
+const withMention = serializeToAdf({
+  type: 'doc',
+  content: [{
+    type: 'paragraph',
+    content: [
+      { type: 'text', text: 'Hi ' },
+      { type: 'mention', attrs: { id: 'acc-1' }, text: '@Alex' },
+      { type: 'text', text: '!' },
+    ],
+  }],
+});
+try {
+  assert.deepEqual(withMention, {
+    type: 'doc',
+    version: 1,
+    content: [{
+      type: 'paragraph',
+      content: [
+        { type: 'text', text: 'Hi ' },
+        { type: 'text', text: '@Alex' },
+        { type: 'text', text: '!' },
+      ],
+    }],
+  });
+  passed += 1;
+  console.log('PASS  unknown inline node flattens to text, never nests a paragraph (S9-05)');
+} catch (e) {
+  failed += 1;
+  console.error('FAIL  unknown inline node flatten (S9-05)', JSON.stringify(withMention));
+}
+
+console.log(`\n${passed}/${passed + failed} node checks passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

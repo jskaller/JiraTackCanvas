@@ -7,7 +7,7 @@
     "build:dashboard": "vite build --config vite.dashboard.config.js",
     "build:spelling": "vite build --config vite.spelling.config.js",
     "build": "npm run build:bookmarklet && npm run build:dashboard && npm run build:spelling && node scripts/embed-sdk.js",
-    "deploy": "forge deploy -e development",
+    "deploy": "npm run build && npm run build:extension && forge deploy -e development",
     "tunnel": "forge tunnel",
     "build:extension": "node scripts/build-extension.js",
     "icons": "node scripts/make-icons.js",

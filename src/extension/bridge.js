@@ -358,10 +358,11 @@ window.addEventListener('message', function (event) {
   if (data.type === 'carry-overlay') {
     // One navigation only (D40): the reviewer clicked a ticket that lives on
     // another page, usually after closing the overlay, so the sticky flag
-    // alone cannot bring it back.
+    // alone cannot bring it back. Gated by the per-overlay probe token (S5-02).
     try {
       chrome.runtime.sendMessage({
         type: 'jiratack-carry-overlay',
+        probeToken: window.__jiratackProbeToken || '',
         url: typeof data.url === 'string' ? data.url : '',
       }, function () {
         void chrome.runtime.lastError;
@@ -464,6 +465,7 @@ window.addEventListener('message', function (event) {
   try {
     chrome.runtime.sendMessage({
       type: 'jiratack-resize',
+      probeToken: window.__jiratackProbeToken || '',
       width: width,
       chromeWidth: isFinite(chromeWidth) ? chromeWidth : 0,
       sidebarWidth: isFinite(sidebarWidth) ? sidebarWidth : 0,

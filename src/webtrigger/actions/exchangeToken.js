@@ -1,14 +1,17 @@
 import api, { route } from '@forge/api';
 import crypto from 'crypto';
 import { kvsGet, kvsSet, kvsDelete } from '../../lib/kvs.js';
+import { withLock } from '../../lib/kvsLock.js';
 import { readDisplayName, writeDisplayName } from '../../lib/displayNameCache.js';
 import { getInstallationConfig } from '../../lib/config.js';
+import { qaAccountAllowed } from '../../lib/qaAccess.js';
 import { generateSessionJwt } from '../../lib/tokens.js';
 import { pairingService } from '../../lib/credentials.js';
 import { parseCompositeToken } from '../../lib/tokenParser.js';
 import { invitationState, canPairNewDevice } from '../../lib/inviteModel.js';
 import { pairingIdFor } from '../../lib/credentialsModel.js';
 import { resolveGuestDeviceInvite } from '../../lib/guestCodes.js';
+import { resolveSponsorProfile } from '../../lib/sponsorProfile.js';
 import { enrichCanvasAccess } from '../../lib/canvasPages.js';
 import { errorResult, internalError } from '../../lib/errors.js';
 import { resolveWebtriggerUrls } from '../../lib/webtriggerUrls.js';
@@ -37,21 +40,6 @@ async function getDisplayName(accountId) {
     return null;
   }
   return null;
-}
-
-async function getUserProfile(accountId) {
-  if (!accountId) return { displayName: null, emailAddress: null };
-  try {
-    const res = await api.asApp().requestJira(route`/rest/api/3/user?accountId=${accountId}`);
-    if (!res.ok) return { displayName: null, emailAddress: null };
-    const data = await res.json();
-    return {
-      displayName: (data && data.displayName) || null,
-      emailAddress: (data && data.emailAddress) || null,
-    };
-  } catch (e) {
-    return { displayName: null, emailAddress: null };
-  }
 }
 
 async function getJiraBaseUrl() {
@@ -93,9 +81,10 @@ async function commonResponse(config, extra) {
       currentSdkVersion: SDK_VERSION,
       jiraBaseUrl,
       configVersion: config.configVersion || '',
-      // D51: the client hides the QA UI without this, and the server re-checks
-      // it on every QA write. It is a convenience for rendering, never proof.
-      qaAvailable: config.qaPackEnabled === true,
+      // D51/D144: the client hides the QA UI without this, and the server
+      // re-checks it on every QA action. Each branch sets it from the site
+      // switch plus the admin's explicit allowlist; never default open.
+      qaAvailable: false,
       ...extra,
     },
   };
@@ -126,7 +115,9 @@ export async function exchangeToken(payload, request) {
       return errorResult('TOKEN_EXPIRED', 'User token has expired.');
     }
 
-    let permittedProjects = '*';
+    // Fail closed: a record missing/corrupt permission fields grants nothing
+    // (S1-04), matching the canvas branch below.
+    let permittedProjects = [];
     if (typeof userRecord.permittedProjectsJson === 'string') {
       try {
         permittedProjects = JSON.parse(userRecord.permittedProjectsJson);
@@ -134,6 +125,7 @@ export async function exchangeToken(payload, request) {
         permittedProjects = [];
       }
     }
+    if (!Array.isArray(permittedProjects) && permittedProjects !== '*') permittedProjects = [];
 
     // Fail closed: every issuer stamps a scope, so a record without a valid one
     // is anomalous. Minting `create` for it would hand write access to a token
@@ -142,19 +134,21 @@ export async function exchangeToken(payload, request) {
       ? userRecord.scope
       : 'view';
 
-    let permittedCanvasKeys = 'all';
+    let permittedCanvasKeys = [];
     if (typeof userRecord.permittedCanvasKeysJson === 'string') {
       try {
         permittedCanvasKeys = JSON.parse(userRecord.permittedCanvasKeysJson);
       } catch (e) {
-        permittedCanvasKeys = 'all';
+        permittedCanvasKeys = [];
       }
     }
+    if (!Array.isArray(permittedCanvasKeys) && permittedCanvasKeys !== 'all') permittedCanvasKeys = [];
 
-    // D51: the claim is what every QA write re-checks. It must be minted here;
-    // the response body only controls rendering, and a body-only flag is why
-    // every decision save was refused with UPGRADE_REQUIRED.
+    // D51/D144: the claim is what every QA write re-checks. It must be minted
+    // here from the site switch plus the admin's allowlist; a body-only flag
+    // is why every decision save was refused with UPGRADE_REQUIRED.
     const config = await getInstallationConfig();
+    const qaAvailable = qaAccountAllowed(config, userRecord.userId);
     const sessionJwt = await generateSessionJwt({
       iss: 'jiratack',
       sub: userRecord.userId,
@@ -163,7 +157,7 @@ export async function exchangeToken(payload, request) {
       permittedCanvasKeys,
       permittedProjects,
       isAdmin: userRecord.isAdmin === true,
-      qaAvailable: config.qaPackEnabled === true,
+      qaAvailable,
       iat,
       exp,
     });
@@ -181,6 +175,7 @@ export async function exchangeToken(payload, request) {
       isAdmin: userRecord.isAdmin === true,
       displayName,
       accountId: userRecord.userId || null,
+      qaAvailable,
     });
   }
 
@@ -192,12 +187,25 @@ export async function exchangeToken(payload, request) {
   if (!parsed.malformedComposite && parsed.inviteToken) {
     // D126: a device that redeemed a newer guest code uses that invitation from
     // any of its older bookmarklets, so a new code updates access everywhere.
+    // The memory is scoped by the person's bindingId + device installId (S1-03):
+    // another guest using the same browser profile must not inherit this one's
+    // canvases or identity.
+    const presentedInvite = await kvsGet(`canvasTokens:${parsed.inviteToken}`);
     let effectiveInviteToken = parsed.inviteToken;
-    if (parsed.composite && parsed.installId) {
-      const latest = await resolveGuestDeviceInvite(parsed.installId);
+    if (parsed.composite && parsed.installId
+      && presentedInvite && presentedInvite.scope === 'guest_create'
+      && presentedInvite.bindingId) {
+      const latest = await resolveGuestDeviceInvite(parsed.installId, presentedInvite.bindingId);
       if (latest) effectiveInviteToken = latest;
     }
-    let invite = await kvsGet(`canvasTokens:${effectiveInviteToken}`);
+    let invite = effectiveInviteToken === parsed.inviteToken
+      ? presentedInvite
+      : await kvsGet(`canvasTokens:${effectiveInviteToken}`);
+    if (invite && invite.scope === 'guest_create' && effectiveInviteToken !== parsed.inviteToken
+      && presentedInvite && presentedInvite.bindingId
+      && invite.bindingId !== presentedInvite.bindingId) {
+      return errorResult('TOKEN_INVALID', 'This invitation is not valid for this browser.');
+    }
     if (invite && invite.scope === 'guest_create') {
       // A guest invite is only usable as a composite (`inviteToken.installId`).
       // A bare one would pair under installId '' — a pairing shared by every
@@ -226,22 +234,31 @@ export async function exchangeToken(payload, request) {
         );
       }
 
-      // Jira privacy often hides emailAddress at issuance. Retry once when the
-      // guest opens the link, and persist it so the installer/list can show it.
+      // Jira privacy often hides emailAddress at issuance. Resolve the sponsor
+      // profile per response for display only — never rewrite the invitation
+      // from this unauthenticated path, and re-read after the slow lookup so a
+      // concurrent revoke or pause is respected (S1-02).
+      let sponsorProfile = null;
       if (invite.issuer && (!invite.issuerEmail || !invite.issuedByName)) {
-        const profile = await getUserProfile(invite.issuer);
-        const patch = {};
-        if (!invite.issuerEmail && profile.emailAddress) patch.issuerEmail = profile.emailAddress;
-        if (!invite.issuedByName && profile.displayName) patch.issuedByName = profile.displayName;
-        if (Object.keys(patch).length > 0) {
-          invite = { ...invite, ...patch };
-          try {
-            await kvsSet(`canvasTokens:${effectiveInviteToken}`, invite);
-          } catch (e) {
-            // Advisory; never block the exchange.
-          }
+        sponsorProfile = await resolveSponsorProfile(invite.issuer);
+        const fresh = await kvsGet(`canvasTokens:${effectiveInviteToken}`);
+        if (!fresh || fresh.scope !== 'guest_create') {
+          return errorResult('TOKEN_INVALID', 'This invitation is no longer available.');
         }
+        if (fresh.revoked) {
+          return errorResult('TOKEN_INVALID', 'This invitation has been revoked.');
+        }
+        if (invitationState(fresh) === 'inactive') {
+          return errorResult('TOKEN_INVALID', 'This invitation is paused. Ask the person who sent it to reactivate it.');
+        }
+        invite = fresh;
       }
+      const issuerName = invite.issuedByName
+        || (sponsorProfile && sponsorProfile.displayName)
+        || null;
+      const issuerEmail = invite.issuerEmail
+        || (sponsorProfile && sponsorProfile.emailAddress)
+        || null;
 
       const pairingId = pairingIdFor(effectiveInviteToken, parsed.installId);
       const existing = await pairingService.getPairing(pairingId);
@@ -272,7 +289,7 @@ export async function exchangeToken(payload, request) {
         if (!created.ok) return errorResult(created.code, created.message);
       }
 
-      let permittedProjects = '*';
+      let permittedProjects = [];
       if (typeof invite.permittedProjectsJson === 'string') {
         try {
           permittedProjects = JSON.parse(invite.permittedProjectsJson);
@@ -280,6 +297,7 @@ export async function exchangeToken(payload, request) {
           permittedProjects = [];
         }
       }
+      if (!Array.isArray(permittedProjects) && permittedProjects !== '*') permittedProjects = [];
       const permittedCanvasKeys = Array.isArray(invite.permittedCanvasKeys) ? invite.permittedCanvasKeys : [];
       const canvasAccess = await enrichCanvasAccess(Array.isArray(invite.canvasAccess) ? invite.canvasAccess : []);
 
@@ -327,8 +345,8 @@ export async function exchangeToken(payload, request) {
         accountId: invite.issuer || null,
         guestName: invite.guestName || null,
         guestEmail: invite.guestEmail || null,
-        issuerName: invite.issuedByName || displayName || null,
-        issuerEmail: invite.issuerEmail || null,
+        issuerName: issuerName || displayName || null,
+        issuerEmail,
         // D51: guests never receive the QA pack, whatever the sponsor's
         // installation has. Stated here as well as enforced when QA actions land.
         qaAvailable: false,
@@ -370,6 +388,7 @@ export async function exchangeToken(payload, request) {
   const scope = record.scope === 'create' ? 'create' : 'view';
 
   const config = await getInstallationConfig();
+  const qaAvailable = qaAccountAllowed(config, record.userId);
   const sessionJwt = await generateSessionJwt({
     iss: 'jiratack',
     sub: record.userId,
@@ -379,7 +398,7 @@ export async function exchangeToken(payload, request) {
     scope,
     permittedProjects,
     isAdmin: record.isAdmin === true,
-    qaAvailable: config.qaPackEnabled === true,
+    qaAvailable,
     iat,
     exp,
   });
@@ -396,6 +415,7 @@ export async function exchangeToken(payload, request) {
     isAdmin: record.isAdmin === true,
     displayName,
     accountId: record.userId || null,
+    qaAvailable,
   });
 }
 
@@ -411,17 +431,27 @@ export async function exchangeLoginCode(payload, request) {
   }
 
   const key = `extensionLoginCodes:${code}`;
-  const record = await kvsGet(key);
-  if (!record) {
-    return errorResult('TOKEN_INVALID', 'This login code has expired or was already used. Sign in again from Jira.');
+  // Single use across concurrent requests (S1-07): the code record is read,
+  // checked and deleted under a per-code lock, so only the holder of the lock
+  // can mint. A concurrent exchange waits and then sees the code gone.
+  const outcome = await withLock(`extensionLoginCode:${code}`, async () => {
+    const fresh = await kvsGet(key);
+    if (!fresh) {
+      return { error: errorResult('TOKEN_INVALID', 'This login code has expired or was already used. Sign in again from Jira.') };
+    }
+    if (fresh.expiresAt && fresh.expiresAt < Date.now()) {
+      return { error: errorResult('TOKEN_EXPIRED', 'This login code has expired. Sign in again from Jira.') };
+    }
+    // Removed before minting so a lost reply costs a second sign-in rather
+    // than leaving a live code behind.
+    await kvsDelete(key);
+    return { record: fresh };
+  }, { ttlSeconds: 10, timeoutMs: 3000 });
+  if (!outcome.locked) {
+    return errorResult('RATE_LIMITED', 'Another sign-in is being exchanged. Try again.');
   }
-  if (record.expiresAt && record.expiresAt < Date.now()) {
-    return errorResult('TOKEN_EXPIRED', 'This login code has expired. Sign in again from Jira.');
-  }
-
-  // Single-use, and removed before minting so a lost reply costs a second
-  // sign-in rather than leaving a live code behind.
-  await kvsDelete(key);
+  if (outcome.value.error) return outcome.value.error;
+  const record = outcome.value.record;
 
   let permittedProjects = [];
   try {
@@ -467,5 +497,6 @@ export async function exchangeLoginCode(payload, request) {
     permittedCanvasKeys: 'all',
     displayName,
     expiresAt,
+    qaAvailable: qaAccountAllowed(config, record.accountId || ''),
   });
 }

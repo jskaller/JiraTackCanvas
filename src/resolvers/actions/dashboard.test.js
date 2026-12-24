@@ -12,12 +12,14 @@ import {
 } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, jsonResponse, apiCalls } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { addCanvasFolder } from '../../lib/canvasFolders.js';
+import { mutateInstallationConfig, resetConfigCache } from '../../lib/config.js';
 import { ensureCanvasRecord, readCanvasRecord, setCanvasThumbnail } from '../../lib/canvasRegistry.js';
 import { canvasTickets, dashboardAggregate, emptyCanvasSummary } from './dashboard.js';
 import { assignCanvasFolder } from './admin.js';
 import {
   ADMIN_CONTEXT,
   THUMBNAIL,
+  USER_CONTEXT,
   jiraIssue,
   pinMetadata,
   searchPage,
@@ -26,6 +28,7 @@ import {
 beforeEach(() => {
   resetKvs();
   resetApi();
+  resetConfigCache();
   onPath('/rest/api/3/serverInfo', () => jsonResponse(200, { baseUrl: 'https://stub.atlassian.net' }));
 });
 
@@ -75,6 +78,28 @@ test('a ticket without a canvas key is not counted', async () => {
   assert.equal(canvas.canvasName, 'Shopify + Example.com');
   assert.equal(canvas.ticketCount, 1);
   assert.equal(canvas.urlCount, 1);
+});
+
+test('qaAvailable follows the site switch plus the explicit allowlist, and cache invalidation follows changes', async () => {
+  stubSearch([]);
+  await mutateInstallationConfig((config) => ({
+    ...config,
+    qaPackEnabled: true,
+    qaAllowedUsers: [{ accountId: 'acc-user', displayName: 'QA user' }],
+  }));
+
+  const allowed = await dashboardAggregate(USER_CONTEXT, {});
+  assert.equal(allowed.ok, true);
+  assert.equal(allowed.data.qaAvailable, true);
+
+  const unlisted = await dashboardAggregate(ADMIN_CONTEXT, {});
+  assert.equal(unlisted.ok, true);
+  assert.equal(unlisted.data.qaAvailable, false);
+
+  await mutateInstallationConfig((config) => ({ ...config, qaAllowedUsers: [] }));
+  const revoked = await dashboardAggregate(USER_CONTEXT, {});
+  assert.equal(revoked.ok, true);
+  assert.equal(revoked.data.qaAvailable, false);
 });
 
 test('a keyed canvas carries its seed ticket linkage from KVS', async () => {
@@ -597,6 +622,58 @@ test('a zero-count summary keeps the target page for a new canvas', async () => 
   assert.equal(entry.urlCount, 1);
   assert.deepEqual(entry.urls, [{ url: 'https://example.com/new', ticketCount: 0 }]);
   assert.equal(entry.seedKey, 'KAN-149');
+});
+
+test('S3-05: dashboardAggregate refuses an unlicensed caller before any read or write', async () => {
+  const result = await dashboardAggregate({
+    accountId: 'acc-no-seat',
+    userAccess: { hasAccess: false, isAdmin: false },
+  }, {});
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'LICENSE_INACTIVE');
+  assert.deepEqual(apiCalls(), []);
+});
+
+test('S3-06: dashboardAggregate reports truncated when its 2,000-ticket scan hits the cap', async () => {
+  let page = 0;
+  onPath('/rest/api/3/search/jql', () => {
+    page += 1;
+    return jsonResponse(200, {
+      issues: Array.from({ length: 100 }, (_, index) => jiraIssue({
+        key: `TEST-${page}-${index}`,
+        metadata: null,
+      })),
+      isLast: false,
+      nextPageToken: `p-${page + 1}`,
+    });
+  }, { method: 'POST' });
+
+  const result = await dashboardAggregate(ADMIN_CONTEXT, { refresh: true });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.data.truncated, true);
+});
+
+test('S3-06: canvasTickets marks truncated when the site scan stops at its cap', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Cap canvas' });
+  let page = 0;
+  onPath('/rest/api/3/search/jql', () => {
+    page += 1;
+    return jsonResponse(200, {
+      issues: Array.from({ length: 100 }, (_, index) => jiraIssue({
+        key: `TEST-${page}-${index}`,
+        metadata: null,
+      })),
+      isLast: false,
+      nextPageToken: `p-${page + 1}`,
+    });
+  }, { method: 'POST' });
+
+  const result = await canvasTickets(ADMIN_CONTEXT, { canvasKey: record.key });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.data.truncated, true);
 });
 
 /**

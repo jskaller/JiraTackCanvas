@@ -44,7 +44,7 @@ One chokepoint, `src/webtrigger/middleware/auth.js`, correctly implemented:
 - `updateIssue`/`getTransitions` enforce per-issue canvas+project access (`lib/issueContext.js`), so a JWT is never the sole check for *which* issue.
 - No `asUser()` in any web trigger handler — the AGENTS.md constraint holds.
 - Resolver read surfaces are viewer-scoped: `issuePanelData` fetches the issue, attachments and newest screenshot with `asUser()` and proves browse access before the app-identity metadata lookup (C-2).
-- Extension probe messages (`link-check`, `asset-check`, `projects`) are gated by a per-overlay token held only in the bridge's ISOLATED world; link/asset fetches omit cookies and `loadProjects` is pinned to the stored Jira base URL (C-3).
+- Extension probe messages (`link-check`, `asset-check`, `projects`, plus `resize` and `carry-overlay` since S5-02) are gated by a per-overlay token held only in the bridge's ISOLATED world; link/asset fetches omit cookies and `loadProjects` is pinned to the stored Jira base URL (C-3).
 
 **Remaining gaps:** no `jti`/nonce and no session allowlist, so a captured JWT is replayable for its whole lifetime. CORS is implicit (see 1.6).
 
@@ -77,7 +77,7 @@ One chokepoint, `src/webtrigger/middleware/auth.js`, correctly implemented:
 Residual: raw `projectKey` is interpolated into `route` in `searchUsers`/`getIssueTypes` (Forge encodes it, but format-validation is cheap insurance); the issue panel renders a `data:` image URL, which is a CSP/size concern rather than an XSS one.
 
 ### 1.6 CORS
-No handler sets `Access-Control-Allow-Origin` (`api.js` sends `Content-Type` only; `sdk.js:6-9`; `install.js:6`). Cross-origin calls work because Forge serves web triggers from its own domain with permissive CORS. Not directly exploitable — auth is a bearer header, not a cookie, so CSRF has nothing to ride on — but the app depends on implicit platform behaviour, and the extension pivot should make the policy explicit rather than inherited.
+Historically no handler set `Access-Control-Allow-Origin` (`api.js` sends `Content-Type` only; `install.js:6`). Since D31 the SDK bundle endpoint sets `Access-Control-Allow-Origin: *` so the bookmarklet can fetch the bundle for inline fallback when the host page's CSP blocks `<script src>`; that endpoint is public and credential-free. The API web trigger itself still relies on Forge's implicit permissive CORS for browser origin calls and authenticates with a bearer JWT header, not cookies, so CSRF has nothing to ride on. The app still depends on implicit platform behaviour for API CORS; the extension's background transport makes its own policy explicit. This note is superseded in part by D31 (C-3/A-03 apply to the other headers).
 
 ---
 
@@ -145,7 +145,7 @@ Not a code defect, but the item a manual security reviewer and the Marketplace p
 
 1. **Console capture (`consoleProxy.js`).** Page console output from an arbitrary third-party site can be written into a Jira ticket description. Console logs are a known carrier of tokens, PII and stack details. Today it is opt-in per ticket (checkbox) and the buffer is capped (50 entries), but this is the single most likely thing to be flagged. Options: keep with explicit disclosure + a site-wide admin kill-switch (a `captureConsoleLogs` default exists), or default-off plus a visible content preview before submit.
 2. **Issue properties (`com.jiratack.metadata`).** Stores guest **name and email** plus page URL/selector on the Jira issue — durable, invisible in the Jira UI, and retained as long as the issue exists. Must be named in the privacy policy alongside a retention/deletion statement (deleting the ticket deletes the property).
-3. **Guest identity as a credential-shaped thing.** A 365-day guest token embedded in a URL and bookmark, whose JWT impersonates the **issuer's** browse access — the "who can see what" claim in the policy needs to reflect that a forwarded guest link carries the issuer's project access, not the guest's own.
+3. **Guest identity as a credential-shaped thing.** A 90-day guest link/token embedded in a URL and bookmark, whose JWT impersonates the **issuer's** browse access — the "who can see what" claim in the policy needs to reflect that a forwarded guest link carries the issuer's project access, not the guest's own (D43, amended from D26's 72 h).
 4. **Long-lived client-held JWTs.** Session JWTs live in `sessionStorage` on arbitrary third-party origins, so any script on the host page can read them; the 8 h validity window is therefore a real exposure, not a theoretical one.
 5. **Screenshots.** Full visual captures of the host page (which may show other users' data) are attached to Jira issues.
 6. **No egress.** After removing the unused `external.fetch` declaration (D16), all data stays between Forge, Jira and the user's browser — a genuinely strong talking point; say it explicitly.

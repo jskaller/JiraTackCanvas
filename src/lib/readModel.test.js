@@ -72,6 +72,22 @@ test('entries are capped, oldest first', async () => {
   assert.equal(bucket.length, MAX_KEYS_PER_ENTRY);
   assert.equal(bucket[bucket.length - 1], 'K-NEW');
   assert.ok(!bucket.includes('K-0'));
+  // Eviction demotes the entry so a dropped key is repaired rather than hidden.
+  assert.equal(isCompleteUrlBucket(await readUrlEntry('https://x.test/a'), 'c1'), null);
+});
+
+test('concurrent appends do not lose keys on a completed entry (S3-04)', async () => {
+  seedKvs({
+    [urlIndexKey('https://x.test/a')]: { byCanvas: { c1: { keys: ['OLD-1'], complete: true } }, updatedAt: 0 },
+    [canvasIndexKey('c1')]: { keys: ['OLD-1'], complete: true, updatedAt: 0 },
+  });
+  await Promise.all([
+    recordPinInIndex({ canvasKey: 'c1', url: 'https://x.test/a', issueKey: 'TEST-A' }),
+    recordPinInIndex({ canvasKey: 'c1', url: 'https://x.test/a', issueKey: 'TEST-B' }),
+  ]);
+  assert.deepEqual(urlKeys('https://x.test/a', 'c1').slice().sort(), ['OLD-1', 'TEST-A', 'TEST-B']);
+  assert.deepEqual(isCompleteUrlBucket(await readUrlEntry('https://x.test/a'), 'c1').slice().sort(), ['OLD-1', 'TEST-A', 'TEST-B']);
+  assert.deepEqual(isCompleteCanvasEntry(await readCanvasEntry('c1')).slice().sort(), ['OLD-1', 'TEST-A', 'TEST-B']);
 });
 
 test('incomplete entries are not served', async () => {

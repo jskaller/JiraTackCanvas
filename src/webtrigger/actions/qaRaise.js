@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import api, { route } from '@forge/api';
 import { errorResult } from '../../lib/errors.js';
 import { canAccessCanvas } from '../middleware/scope.js';
+import { responseHeader } from '../../lib/rateLimit.js';
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
 import { normalizeUrl, MAX_URL_CHARS } from '../../shared/urlNormalize.js';
 import { writeMetadata } from '../../lib/metadata.js';
@@ -183,16 +184,26 @@ async function userCanCreateIn(projectKey, accountId) {
   }
 }
 
-export async function projectIsAllowed(projectKey, claims) {
+export async function projectIsAllowed(projectKey, claims, options = {}) {
   const permitted = claims && claims.permittedProjects;
   if (permitted === '*') return true;
   // A token minted without the claim is not an unrestricted token. Fail closed.
   if (!Array.isArray(permitted)) return false;
-  if (permitted.includes(projectKey)) return true;
+  const inSnapshot = permitted.includes(projectKey);
+  // A view token is claim-held by design. A create token can ask Jira live:
+  // `requireLive` ignores the snapshot fast path so revoked project access is
+  // refused on the very next pin create (S2-03).
+  if (claims.scope === 'view') return inSnapshot;
+  if (options && options.requireLive && claims.scope === 'create') {
+    if (!claims.sub) return false;
+    const live = await userCanCreateIn(projectKey, claims.sub);
+    // An unavailable permission service keeps the snapshot answer rather than
+    // blocking every create; an explicit refusal always wins.
+    return live === null ? inSnapshot : live;
+  }
+  if (inSnapshot) return true;
   // An empty snapshot is not an allow-all; it goes through the live Jira check
   // below, just like a project missing from a non-empty snapshot.
-  if (claims.scope === 'view') return false;
-
   const allowed = await userCanCreateIn(projectKey, claims.sub);
   // null: the check was unavailable. The create still has to pass createmeta,
   // and a licensed user holding a canvas token is not an anonymous stranger.
@@ -261,7 +272,12 @@ export async function createQaIssue(fields) {  const post = (body) => api.asApp(
     } catch (e) {
       detail = '';
     }
-    return { ok: false, status: res.status, detail: detail.slice(0, 600) };
+    return {
+      ok: false,
+      status: res.status,
+      detail: detail.slice(0, 600),
+      retryAfter: responseHeader(res, 'Retry-After'),
+    };
   }
   const created = await res.json();
   if (!created || !created.key) return { ok: false, status: 500, detail: 'no key' };
@@ -284,7 +300,12 @@ export async function updateQaIssue(key, fields) {
   } catch (e) {
     detail = '';
   }
-  return { ok: false, status: res.status, detail: detail.slice(0, 600) };
+  return {
+    ok: false,
+    status: res.status,
+    detail: detail.slice(0, 600),
+    retryAfter: responseHeader(res, 'Retry-After'),
+  };
 }
 
 export async function issueExists(key) {

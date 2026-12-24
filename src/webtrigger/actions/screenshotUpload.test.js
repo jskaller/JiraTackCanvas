@@ -130,6 +130,26 @@ test('another account cannot see or append to an upload', async () => {
   assert.equal(append.error.code, 'NOT_FOUND');
 });
 
+test('S2-07: two guests of one sponsor cannot read or append each other’s uploads', async () => {
+  const sponsor = { sub: 'acc-sponsor', scope: 'guest_create', permittedProjects: '*' };
+  const guestOne = { ...sponsor, guestId: 'guest-one' };
+  const guestTwo = { ...sponsor, guestId: 'guest-two' };
+
+  const started = await beginScreenshotUpload(UPLOAD_BODY, guestOne);
+  assert.equal(started.ok, true, JSON.stringify(started));
+  const { uploadId } = started.data;
+  assert.equal((await uploadScreenshotChunk({ uploadId, index: 0, data: 'AAAA' }, guestOne)).ok, true);
+
+  const stolenRead = await readScreenshotUpload(uploadId, guestTwo);
+  assert.equal(stolenRead.ok, false);
+  const stolenAppend = await uploadScreenshotChunk({ uploadId, index: 1, data: 'BBBB' }, guestTwo);
+  assert.equal(stolenAppend.ok, false);
+  assert.equal(stolenAppend.error.code, 'NOT_FOUND');
+
+  const ownRead = await readScreenshotUpload(uploadId, guestOne);
+  assert.equal(ownRead.ok, true);
+});
+
 test('a chunk outside the declared range is refused', async () => {
   const { uploadId } = await startUpload();
 

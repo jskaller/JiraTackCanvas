@@ -6,13 +6,14 @@ Read this before any work in this repo.
 
 JiraTack is a Forge app that lets QA teams drop pins on web pages and turn them
 into Jira tickets. It is built and deployed to the development environment
-(app 4.92.0). Sprint plans in BUILD_PLAN.md are historical; current behaviour is
-defined by SPEC.md v3.0 and ARCHITECTURE.md v2.0.
+(current app/SDK version and deployed state live in `docs/BASELINE.md`). Sprint
+plans in BUILD_PLAN.md are historical; current behaviour is defined by SPEC.md
+and ARCHITECTURE.md, with decisions in DECISIONS.md.
 
 ## Read order
 
 1. `docs/BASELINE.md` — what is deployed versus the tree, and what is still open
-2. DECISIONS.md — authoritative on every decision (through D23)
+2. DECISIONS.md — authoritative on every decision
 3. CONTRACTS.md — wire-level contracts (signatures, shapes, error codes, manifest)
 4. SPEC.md — product behaviour of shipped code
 5. ARCHITECTURE.md — system shape, channels, storage, authorisation
@@ -100,8 +101,9 @@ SPEC. Do not restate the same rule in two documents — link instead.
 
 ## Build commands
 
-- `npm run build` — bundle bookmarklet + dashboard
-- `forge deploy -e development` — deploy
+- `npm run build` — bundle bookmarklet + dashboard + spelling, embed SDK
+- `npm run build:extension` — assemble `dist/extension-chrome` and `dist/extension-firefox`
+- `npm run deploy` — build, rebuild extension, then `forge deploy -e development`
 - `forge tunnel` — live reload during development
 - `forge logs -e development` — view logs
 - `forge register` — one-time, run before first deploy

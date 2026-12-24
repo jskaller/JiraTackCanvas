@@ -686,3 +686,27 @@ test('M-14: a canvas absent from the totals scan falls back to the epic count', 
     'a missing canvas in the scan falls back to the epic count, not another canvas\'s count',
   );
 });
+
+test('S3-06: epic queries paginate and warn when the 2,000-ticket cap is hit', async () => {
+  stubTotalsIssues([]);
+  stubServerInfo();
+  onRequest(isTeamQuery, () => jsonResponse(200, searchPage([])));
+  let page = 0;
+  onRequest(isCompanyQuery, () => {
+    page += 1;
+    return jsonResponse(200, {
+      issues: Array.from({ length: 100 }, (_, index) => ({
+        key: `EPIC-${page}-${index}`,
+        fields: {},
+        properties: {},
+      })),
+      isLast: false,
+      nextPageToken: `page-${page + 1}`,
+    });
+  });
+
+  const data = await panel();
+
+  assert.equal(page, 20, 'the epic query pages up to the shared 2,000-ticket cap');
+  assert.ok(data.warnings.includes('Epic tickets may be incomplete: the ticket scan hit its cap.'));
+});

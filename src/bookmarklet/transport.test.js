@@ -16,6 +16,9 @@ import { postDictRequest, postJson, postToSelf, bridgeTimeoutFor } from './trans
 // A create that also attaches a video needs room.
 assert.equal(bridgeTimeoutFor('createIssue'), 60000);
 
+// A QA submit can create/update up to 30 ticket groups; give it the create budget.
+assert.equal(bridgeTimeoutFor('qaSubmit'), 60000);
+
 // Upload legs are independent and retryable; they must not hold a form open.
 assert.equal(bridgeTimeoutFor('uploadScreenshotChunk'), 30000);
 assert.equal(bridgeTimeoutFor('beginScreenshotUpload'), 30000);

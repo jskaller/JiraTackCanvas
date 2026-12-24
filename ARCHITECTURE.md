@@ -1,9 +1,9 @@
-# ARCHITECTURE.md — v2.0
+# ARCHITECTURE.md — v2.1
 
 **Audience:** OpenCode, first read. Context document; precedes `CONTRACTS.md`.
 **Status:** Current. Describes shipped code only.
-**Verified against:** tag `baseline/pre-pivot-2026-10-30` (2026-10-30), app 5.0.0, SDK `b975e80725d7`.
-**Supersedes:** ARCHITECTURE.md v1.x (four custom fields, description marker, two web triggers).
+**Verified against:** development deploy **5.340.0** (`docs/BASELINE.md`), SDK `cef032aa2d6a`.
+**Supersedes:** ARCHITECTURE.md v2.0 and v1.x (four custom fields, description marker, two web triggers).
 
 Decisions referenced here are authoritative in `DECISIONS.md`. Wire-level shapes are authoritative in `CONTRACTS.md`.
 
@@ -25,8 +25,8 @@ Decisions referenced here are authoritative in `DECISIONS.md`. Wire-level shapes
 │    jira:entityProperty        → pin.canvasId indexed as `jiratackCanvas`│
 │                                                                        │
 │  Functions                                                             │
-│    resolver                   → 15 in-Jira resolvers                   │
-│    webtrigger-api             → POST /api, 14 client actions           │
+│    resolver                   → 49 in-Jira resolvers                  │
+│    webtrigger-api             → POST /api, 33 client actions          │
 │    webtrigger-sdk             → GET  /, minified SDK bundle            │
 │    webtrigger-install         → GET  /?code=…, guest installer (HTML)   │
 │                                                                        │
@@ -35,8 +35,9 @@ Decisions referenced here are authoritative in `DECISIONS.md`. Wire-level shapes
 │    canvasTokens:<token>       canvas and guest records                 │
 │    userTokens:<token>         personal-token records                   │
 │    jiratack_licensed_users:<accountId>                                 │
-│    sessionSigningSecret                                                │
 │    screenshot:<uploadId>[:NNN]  15-minute TTL                          │
+│  Secret store (kvs.getSecret/setSecret)                                │
+│    sessionSigningSecret, bindingSecret                                 │
 └────────────────────────────────────────────────────────────────────────┘
                     ▲                              ▲
                     │ HTTPS, Bearer <sessionJwt>   │ GET installer page
@@ -158,11 +159,13 @@ Guest receives the link and code
   → an existing guest can enter a newer code in the sidebar; exchangeGuestCode updates
     their session/config and the device's latest-invitation pointer (D126)
 Guest creates a ticket
-  → form requires name + email + a licensed JiraTack assignee
+  → the invitation already supplies the named guest identity and licensed
+    assignee default; the form requires a licensed assignee (guests never name themselves)
   → labels: ["jiratack", "jiratack-guest"]
-  → description header: [JiraTack Guest: <name>]
-  → metadata.guest: { name, email }
-  → server does NOT set reporter (there is no reporter identity)
+  → description header: [JiraTack Guest: <invited name>]
+  → metadata.guest: { name, email } + bindingId/pairingId links
+  → server sets reporter = claims.sub (the issuing sponsor), retrying without
+    reporter on a 400/422 with warning "reporter-not-set" (P-03, D29)
 ```
 
 **The delegation is real and recorded.** A guest link carries the issuer's browse access for the chosen canvases. A seat holder can expose projects they can see to someone with no Jira account. Canvas scoping plus the 90-day link expiry bound it; D19 records the trade-off rather than leaving it implicit (D43 amended D26's 72 h).
@@ -226,24 +229,35 @@ Admin status is resolved at issuance and frozen in the token. A demotion takes e
 
 | Key | Contents | TTL |
 | --- | --- | --- |
-| `installationConfig` | `viewPermissionMode`, `projects`, `deletedCanvasKeys`, `qaInstalledLanguages` (codes only), `configVersion`, `updatedAt`, `schemaVersion` — archive state lives on the canvas record | none |
-| `canvasTokens:<token>` | Canvas records (`canvasKey`, `canvasName` label, `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt`) and guest invite records (`issuer`, `permittedCanvasKeys`, `canvasAccess`, `linkExpiresAt`) | 30 d (canvas) / none (invite; link expiry is the field) |
+| `installationConfig` | `viewPermissionMode`, `projects`, `deletedCanvasKeys`, `canvasTicketProject`, `chromeStoreUrl`, `firefoxXpiUrl`, `qaPackEnabled`, `qaAllowedUsers`, `qaInstalledLanguages`, `configVersion`, `updatedAt`, `schemaVersion` | none |
+| `canvas:<key>` | Canvas registry record: `key`, current `name`/`names`, `folder`, `targetUrl`, `createdAt`, `createdBy`, `archived`, optional `styleGuideId`, `qaIgnore`, dashboard card `thumbnail` preview and note | none |
+| `canvasAux:<hash>` | Per-canvas field pre-fill values `{ fieldId, fieldName, value }` | none |
+| `canvasFolders` | Folder registry names | none |
+| `canvasRegistryStamp`, `canvasRegistryCache`, `canvasPreviewCache` | Launcher/dashboard snapshots and preview map (`at` checked on read) | 60 min (preview) |
+| `canvasTokens:<token>` | Canvas records (`canvasKey`, `canvasName` label, `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt`) and guest invite records (`issuer`, guest name/email, `permittedCanvasKeys`, `canvasAccess`, `linkExpiresAt`, `bindingId`, state/revocation) | 30 d (canvas) / none (invite; link expiry is the field) |
 | `userTokens:<token>` | `userId`, `scope`, `isAdmin`, `permittedProjectsJson`, `permittedCanvasKeysJson`, `expiresAt` | 90 d |
-| `guestCodeHashes:<sha256>` | `inviteToken`, `installationId`, `expiresAt` — the hash of a typed guest code (D46) | 90 d |
-| `guestDeviceInvite:<sha256(installId)[:32]>` | `{ inviteToken, updatedAt }` — latest invitation a device redeemed via code (D126); no credential | none |
+| `bindings:<bindingId>` | Named reviewer binding: email identity, issuer, canvases, state, counts/timestamps, `pairingId` | none |
+| `pairings:<pairingId>`, `pairingIndex:<inviteRef>:*` | Browser-profile pairing: `installId`, `userAgent`, state, seen timestamps | none (until revoked) |
+| `guestCodeHashes:<sha256>` | `inviteToken`, `installationId`, `expiresAt` — hash of a typed guest code (D46) | 90 d |
+| `guestDeviceInvite:<sha256(bindingId)>:<sha256(installId)>` | `{ inviteToken, updatedAt }` — newest invitation a device redeemed (D126/S1-03) | none |
 | `extensionLoginCodes:<code>` | One-time extension sign-in code: `accountId`, `installationId`, `isAdmin`, `permittedProjectsJson`, `scope`, `issuedAt`, `expiresAt` (D46) | 2 min (120 s, D108) |
-| `meterActive:<user\|guest>:<id>` | `{ kind, id, lastSeenAt }` — usage meter, one row per active identity; `id` is the account for a user and the reviewer binding for a guest (D47, D48) | 1 h |
+| `meterActive:<user\|guest>:<id>` | `{ kind, id, lastSeenAt }` — usage meter, one row per active identity (D47, D48) | 1 h |
 | `jiratack_licensed_users:<accountId>` | `true` — written whenever a seat holder uses a resolver | none |
-| `sessionSigningSecret` | 32-byte hex, HS256 key | none |
+| Forge secret store (`kvs.getSecret`/`setSecret`): `sessionSigningSecret`, `bindingSecret` | Server secrets; never sent to clients | none |
+| `qaDecisions:<hashes>` | Per-reviewer Keep/Stet decisions (`{ state, reason, by, at }`) for canvas+page+tool | 90 d |
+| `qaDraft:<hashes>`, `qaWizard:<hashes>` | Per-reviewer scan-wizard drafts (30 d) and submitted ticket records; `qaWork`, `qaWorkItem`, `qaEpic`, `qaSubmitEpic` bookkeeping | 30 d (draft); none (submitted) |
+| `qaCanvas:<hash>`, `qaDictionary:words`, `qaStyleGuides`, `qaGloss:<id>:*`, `qaGloss:index` | Shared canvas QA settings, Custom Terms, style guides and glossaries | none |
+| `canvasSummary:<account>`, `dashboardMeterCache`, `dashboardCreateProjects:<account>:<configVersion>`, `epicCanvasTotals:<account>`, `jiraBaseUrlCache` | Derived dashboard/panel caches with read-time freshness checks (D108/D109) | 5 min–24 h |
+| `pinDedupe:<hash>`, `uploadQuota:<identity>:<bucket>`, `guestCodeMisses:<hour>` | Duplicate-create claims, upload rate buckets, guest-code miss counter | 1 h / 60 s / 2 h |
 | `screenshot:<uploadId>` + `:NNN` | Upload manifest and base64 chunks | 15 min |
+| lock keys (`canvasRecord:`, `canvasName:`, `pinMeta:`, `qaEpicIndex:`, `canvasPreviewCacheLock`, `canvasFoldersLock`, `qaStyleGuidesLock`, `qaGlossaryIndexLock`, `qaCanvasConfig:`, `extensionLoginCode:`, `qaToggleFinding:`, `binding:`, `jiratackLock:*`, etc.) | `{ token, expiresAt }` leases (D106) | lease length |
 
 Notes:
 
 - KVS values are capped at 240 KiB; a web-trigger body is community-measured at ~5 MiB and undocumented. That combination is why screenshots are chunked (D20).
-- **A TTL is a requested residency, not a guarantee.** Forge removes expired data asynchronously (deletion may lag by up to 48 hours, and a read may still return an expired value), so every short-lived credential carries its own expiry field (`expiresAt`, or `linkExpiresAt` on guest invites) and is checked on read rather than relying on the key disappearing (D108). Short-lived non-credential rows — screenshot chunks, quota buckets, lock keys and the caches listed under CONTRACTS §12.3 — rely on the TTL or their own freshness field; access to them is owner-, id- or server-gated.
-
-- `sessionSigningSecret` is stored as a plain value, not with `kvs.setSecret`. Migration is tracked in the security review.
-
+- **A TTL is a requested residency, not a guarantee.** Forge removes expired data asynchronously (deletion may lag by up to 48 hours, and a read may still return an expired value), so every short-lived credential carries its own expiry field (`expiresAt`, or `linkExpiresAt` on guest invites) and is checked on read rather than relying on the key disappearing (D108). Short-lived non-credential rows — screenshot chunks, quota buckets, lock keys and the caches listed above — rely on the TTL or their own freshness field; access to them is owner-, id- or server-gated.
+- The detailed wire inventory, including QA/Custom Terms and lock names, lives in CONTRACTS Part 5 and §12.3. See `docs/PRIVACY.md` for the customer-facing description of stored personal data.
+- Display scans surface truncation rather than implying completeness: `dashboardAggregate` returns `truncated`, `canvasTickets` folds the site-scan cap into `truncated`, `issuePanelData` returns `relatedTicketsTruncated`, and `epicPanelData` paginates its epic queries and warns when either (or the totals scan) hits the 2,000-ticket cap (S3-06).
 - `installationConfig` reads throw on failure rather than returning defaults; writes go through `mutateInstallationConfig` (read and write in one window, 3 attempts). `kvs.transact()` is available for true compare-and-set; adopting it is follow-up work.
 
 - There is no pin storage, no URL index, and no per-canvas table. Everything derives from Jira search.
@@ -278,7 +292,7 @@ Consequences for this architecture:
 
 - **An iframe fallback does not help** — the web trigger sends `X-Frame-Options: deny`, strict sites block the frame with `frame-src`, and `srcdoc` inherits the parent policy.
 
-- **Where the bookmarklet itself is refused, only the extension works** — its isolated world is not subject to the page's `script-src`. Recorded in D22 and owned by the alignment document; no extension code exists in this repository.
+- **Where the bookmarklet itself is refused, the extension works** — its isolated world is not subject to the page's `script-src`; the built extension lives in `src/extension` and `dist/extension-*` (D22, D32, D39, `docs/EXTENSION.md`).
 
 Any change to the delivery mechanism must preserve the property that the SDK talks to the web trigger with a JWT and never to Jira directly.
 
@@ -328,8 +342,8 @@ Any change to the delivery mechanism must preserve the property that the SDK tal
 
 - No Jira custom fields, provisioning, mapping audit, description marker, or recovery (D18).
 
-- No extension code in this release; the channel decision is D22 and the implementation belongs to a separate body of work.
+- No separate server or external proxy; the browser extension is an optional client channel, not a second deployable.
 
 ---
 
-**End of ARCHITECTURE.md v2.0.**
+**End of ARCHITECTURE.md v2.1.**

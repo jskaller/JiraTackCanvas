@@ -1,4 +1,5 @@
 import { kvsGet, kvsSet } from './kvs.js';
+import { withLock } from './kvsLock.js';
 import { getBindingSecret } from './secrets.js';
 import { applyPin, bindingIdFor, createBinding } from './bindingModel.js';
 
@@ -58,9 +59,14 @@ export async function ensureBinding({ email, issuedBy, canvasKeys, now = Date.no
 export async function recordPinForBinding(bindingId, { canvasKey, now = Date.now() }) {
   if (typeof bindingId !== 'string' || bindingId.length === 0) return null;
   const key = bindingKey(bindingId);
-  const existing = await kvsGet(key);
-  if (!existing) return null;
-  const next = applyPin(existing, { canvasKey, now });
-  await kvsSet(key, next);
-  return next;
+  // Concurrent guest creates on one binding must both count (S4-02): the
+  // read-modify-write runs under a per-binding lease, re-reading inside it.
+  const outcome = await withLock(`binding:${bindingId}`, async () => {
+    const existing = await kvsGet(key);
+    if (!existing) return null;
+    const next = applyPin(existing, { canvasKey, now });
+    await kvsSet(key, next);
+    return next;
+  }, { ttlSeconds: 10, timeoutMs: 3000 });
+  return outcome.locked ? outcome.value : null;
 }

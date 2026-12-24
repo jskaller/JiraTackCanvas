@@ -1,10 +1,10 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { kvsKeys, resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { kvsKeys, readKvsTtl, resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
-import { draftStorageKey, readDraft, writeDraft } from '../../lib/qaWizard.js';
+import { DRAFT_TTL_DAYS, draftStorageKey, readDraft, writeDraft } from '../../lib/qaWizard.js';
 import { qaDraft } from './qaDraft.js';
 
 const PAGE = 'https://shopify.example/pricing?utm_source=mail';
@@ -86,6 +86,19 @@ test('a draft round-trips the ticket definition, staged set and edited descripti
   assert.equal(read.data.draft.staged[0].finding.severity, 'warning');
   assert.deepEqual(read.data.draft.skippedWords, ['Montefiore']);
   assert.equal(read.data.draft.scanAt, '2026-12-18T12:00:00.000Z');
+});
+
+test('S2-10: a draft record is written with a 30-day TTL', async () => {
+  await qaDraft(payload({
+    draft: {
+      ticket: DEFINITION,
+      staged: [{ label: '', finding: FINDING }],
+      descriptionText: 'Mine',
+    },
+  }), reviewer());
+  const ttl = readKvsTtl(draftStorageKey('acc-reviewer-1', canvasKey, PAGE, 'spelling'));
+  assert.equal(ttl.value, DRAFT_TTL_DAYS);
+  assert.equal(ttl.unit, 'DAYS');
 });
 
 test('drafts are scoped to reviewer, canvas, page and tool and the key leaks nothing', async () => {

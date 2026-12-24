@@ -4,23 +4,23 @@ A Forge app for dropping visual pins on web pages and turning them into Jira tic
 
 ## Status
 
-Development environment, app version **4.92.0** (SDK `b975e80725d7`). `package.json` version is `0.1.0`. Not yet submitted to the Marketplace.
+Development environment; current deployed app version, SDK hash and verification state are in [docs/BASELINE.md](./docs/BASELINE.md). `package.json` version is `0.1.0`. Not yet submitted to the Marketplace.
 
 ## Documentation — read in this order
 
 | Document | Purpose | Status |
 | --- | --- | --- |
-| [DECISIONS.md](./DECISIONS.md) | Decision log. Resolved and open, one entry per ID. | **Authoritative** on every decision (through D22) |
+| [DECISIONS.md](./DECISIONS.md) | Decision log. Resolved and open, one entry per ID. | **Authoritative** on every decision |
 | [CONTRACTS.md](./CONTRACTS.md) | Wire-level contracts: action shapes, error codes, JQL, manifest, `package.json`. | **Current** — wins on wire details |
-| [SPEC.md](./SPEC.md) | Product behaviour of shipped code (v3.0). | **Current** |
-| [ARCHITECTURE.md](./ARCHITECTURE.md) | System shape, channels, storage, authorisation, delivery constraints (v2.0). | **Current** |
-| [TEST_PLAN.md](./TEST_PLAN.md) | Per-sprint verification commands and assertions. | **Current** for Parts 2, 3, 5, 7, 8 |
+| [SPEC.md](./SPEC.md) | Product behaviour of shipped code. | **Current** |
+| [ARCHITECTURE.md](./ARCHITECTURE.md) | System shape, channels, storage, authorisation, delivery constraints. | **Current** |
+| [TEST_PLAN.md](./TEST_PLAN.md) | Verification commands and assertions. | **Current** for Parts 2, 3, 5, 7, 8 |
 | [AGENTS.md](./AGENTS.md) | Working rules and non-negotiables for agents. | **Current** |
-| [docs/BASELINE.md](./docs/BASELINE.md) | Deployed vs tree state, versions, verification status, open items. | **Snapshot** at `baseline/pre-pivot-2026-10-30` |
+| [docs/BASELINE.md](./docs/BASELINE.md) | Deployed vs tree state, versions, verification status, open items. | **Living deployment ledger** |
 | [docs/SECURITY-REVIEW.md](./docs/SECURITY-REVIEW.md) | Security findings, measurements and remediation ledger. | **Current** record of review |
 | [docs/AI-CONTEXT.md](./docs/AI-CONTEXT.md) | Dense brief for another AI context or a new engineer. | **Current** summary |
 | [docs/ALIGNMENT-DECISIONS.md](./docs/ALIGNMENT-DECISIONS.md) | Business decision list (P/M/B/PR/SU/A/O). Locked values, superseded entries marked. | **Draft** — verify before treating as authoritative |
-| [docs/TOKEN-DISCOVERY.md](./docs/TOKEN-DISCOVERY.md) | Token lifecycle, leakage inventory, signing options, secret migration. | **Current** analysis |
+| [docs/TOKEN-DISCOVERY.md](./docs/TOKEN-DISCOVERY.md) | Token lifecycle, leakage inventory, signing options, secret migration. | **Historical** — superseded by D26/D29/D43/D46/D113 |
 | [BUILD_PLAN.md](./BUILD_PLAN.md) | The original seven-sprint build plan. | **Historical** — describes the pre-guest, pre-D18 build. Do not cite as current. |
 | [PRIOR_BUILD_TRIAGE.md](./PRIOR_BUILD_TRIAGE.md) | What was reviewed from JiraTack2/3 and ported. | **Historical** reference only |
 | [CHANGELOG.md](./CHANGELOG.md) | Release notes. | Historical, append per release |
@@ -62,19 +62,20 @@ docs/                     draft Marketplace copy and privacy policy
 ## Build and deploy
 
 ```bash
-npm run build                 # bookmarklet + dashboard + SDK embed/version
-forge deploy -e development
-forge tunnel                 # live reload during development
-forge logs -e development    # logs
+npm run build                 # bookmarklet + dashboard + spelling, embed SDK/version
+npm run build:extension       # assemble unpacked Chrome/Firefox extension folders
+npm run deploy                # build + build:extension + forge deploy -e development
+forge tunnel                  # live reload during development
+forge logs -e development     # logs
 ```
 
-An SDK change requires re-dragging the bookmarklet: the version is a content hash baked into the bookmark at generation time (D13).
+`npm run deploy` runs the builds first so a stale bundle cannot silently ship. The deployed SDK version is served with `Cache-Control: no-cache` and an `ETag`; a bookmark's `?v=` is cache-busting, so an SDK-only update does not require re-dragging the bookmarklet (D31/D13). Re-drag only when the bookmarklet bootstrap itself changes.
 
 ## Tests
 
 ```bash
-node --test src/shared/urlNormalize.test.js src/shared/adfSerializer.test.js \
-            src/shared/adfText.test.js src/shared/safeUrl.test.js
+npm test                      # unit + resolver suites
+npm run test:extension        # real-Chrome extension harness
 ```
 
 Manual and integration assertions live in [TEST_PLAN.md](./TEST_PLAN.md).

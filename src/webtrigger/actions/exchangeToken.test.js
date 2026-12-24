@@ -6,11 +6,13 @@ import { readKvs, resetKvs, seedKvs, kvsKeys, kvsStats } from '../../../scripts/
 import { apiCalls, resetApi, onPath, jsonResponse, unmatchedRequests } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { exchangeToken } from './exchangeToken.js';
 import { rememberGuestDeviceInvite } from '../../lib/guestCodes.js';
+import { resetSponsorProfileCache } from '../../lib/sponsorProfile.js';
 import { getSigningSecret } from '../../lib/tokens.js';
 import { displayNameCacheSize } from '../../lib/displayNameCache.js';
 
 const TOKEN = 'a'.repeat(64);
 const GUEST_INSTALL = 'b'.repeat(32);
+const GUEST_BINDING = '1'.repeat(64);
 // A guest invite is only usable as a composite (D113).
 const GUEST_TOKEN = `${TOKEN}.${GUEST_INSTALL}`;
 const NOW = Date.now();
@@ -42,6 +44,7 @@ async function claimsOf(sessionJwt) {
 beforeEach(() => {
   resetKvs();
   resetApi();
+  resetSponsorProfileCache();
   onPath('/rest/api/3/user', () => jsonResponse(200, { displayName: 'Reviewer', emailAddress: 'r@example.com' }));
   onPath('/rest/api/3/serverInfo', () => jsonResponse(200, { baseUrl: 'https://stub.atlassian.net' }));
 });
@@ -97,7 +100,7 @@ test('a user token mints a session with no canvas and its permitted canvases', a
   assert.equal(claims.qaAvailable, false);
 });
 
-test('a user token carries the QA claim when the pack is enabled', async () => {
+test('a user token carries the QA claim only when enabled and explicitly allowed', async () => {
   seedKvs({
     [`userTokens:${TOKEN}`]: {
       userId: 'acc-2',
@@ -110,12 +113,41 @@ test('a user token carries the QA claim when the pack is enabled', async () => {
       permittedProjectsJson: '*',
       permittedCanvasKeysJson: '["KAN-1"]',
     },
-    installationConfig: { qaPackEnabled: true },
+    installationConfig: {
+      qaPackEnabled: true,
+      qaAllowedUsers: [{ accountId: 'acc-2', displayName: 'Allowed user' }],
+    },
   });
 
   const result = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
   assert.equal(result.ok, true);
+  assert.equal(result.data.qaAvailable, true);
   assert.equal((await claimsOf(result.data.sessionJwt)).qaAvailable, true);
+});
+
+test('a user token outside the QA allowlist has no QA claim even when the pack is enabled', async () => {
+  seedKvs({
+    [`userTokens:${TOKEN}`]: {
+      userId: 'acc-not-listed',
+      installationId: 'inst-1',
+      scope: 'universal',
+      isAdmin: false,
+      issuedAt: NOW,
+      expiresAt: NOW + 24 * 60 * 60 * 1000,
+      revoked: false,
+      permittedProjectsJson: '*',
+      permittedCanvasKeysJson: '["KAN-1"]',
+    },
+    installationConfig: {
+      qaPackEnabled: true,
+      qaAllowedUsers: [{ accountId: 'acc-2', displayName: 'Allowed user' }],
+    },
+  });
+
+  const result = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+  assert.equal(result.ok, true);
+  assert.equal(result.data.qaAvailable, false);
+  assert.equal((await claimsOf(result.data.sessionJwt)).qaAvailable, false);
 });
 
 test('a revoked token is refused', async () => {
@@ -252,7 +284,10 @@ test('a guest heartbeat is keyed by the guest, not the sponsor', async () => {
 // never proof - every QA write re-checks server-side.
 test('a guest session never carries QA availability, even when the site has the pack', async () => {
   seedKvs({
-    installationConfig: { qaPackEnabled: true },
+    installationConfig: {
+      qaPackEnabled: true,
+      qaAllowedUsers: [{ accountId: 'acc-issuer', displayName: 'Sponsor' }],
+    },
     [`canvasTokens:${TOKEN}`]: {
       scope: 'guest_create',
       guestName: 'Guest Reviewer',
@@ -275,7 +310,7 @@ test('a guest session never carries QA availability, even when the site has the 
   assert.equal((await claimsOf(result.data.sessionJwt)).qaAvailable, false);
 });
 
-test('qaAvailable follows the installation flag and defaults off', async () => {
+test('qaAvailable follows the site flag plus the explicit allowlist and defaults off', async () => {
   seedKvs({ [`canvasTokens:${TOKEN}`]: canvasRecord() });
 
   const off = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
@@ -288,13 +323,29 @@ test('qaAvailable follows the installation flag and defaults off', async () => {
   resetKvs();
   seedKvs({
     [`canvasTokens:${TOKEN}`]: canvasRecord(),
-    installationConfig: { qaPackEnabled: true },
+    installationConfig: {
+      qaPackEnabled: true,
+      qaAllowedUsers: [{ accountId: 'acc-1', displayName: 'Allowed reviewer' }],
+    },
   });
 
   const on = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
   assert.equal(on.ok, true);
   assert.equal(on.data.qaAvailable, true);
   assert.equal((await claimsOf(on.data.sessionJwt)).qaAvailable, true);
+
+  resetKvs();
+  seedKvs({
+    [`canvasTokens:${TOKEN}`]: canvasRecord(),
+    installationConfig: {
+      qaPackEnabled: true,
+      qaAllowedUsers: [],
+    },
+  });
+  const empty = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+  assert.equal(empty.ok, true);
+  assert.equal(empty.data.qaAvailable, false);
+  assert.equal((await claimsOf(empty.data.sessionJwt)).qaAvailable, false);
 });
 
 // D104: the display-name cache is process-global and capped, so a warm instance
@@ -480,6 +531,7 @@ test('an older guest bookmarklet follows the device latest redeemed code (D126)'
       scope: 'guest_create',
       guestName: 'Guest Reviewer',
       guestEmail: 'guest@example.com',
+      bindingId: GUEST_BINDING,
       issuer: 'acc-issuer',
       installationId: 'inst-1',
       permittedProjectsJson: '["TEST"]',
@@ -493,6 +545,7 @@ test('an older guest bookmarklet follows the device latest redeemed code (D126)'
       scope: 'guest_create',
       guestName: 'Guest Reviewer',
       guestEmail: 'guest@example.com',
+      bindingId: GUEST_BINDING,
       issuer: 'acc-issuer',
       installationId: 'inst-1',
       permittedProjectsJson: '["TEST"]',
@@ -506,7 +559,7 @@ test('an older guest bookmarklet follows the device latest redeemed code (D126)'
       revoked: false,
     },
   });
-  await rememberGuestDeviceInvite(GUEST_INSTALL, NEW_TOKEN);
+  await rememberGuestDeviceInvite(GUEST_INSTALL, NEW_TOKEN, GUEST_BINDING);
 
   const result = await exchangeToken({ canvasToken: GUEST_TOKEN }, { headers: {} });
   assert.equal(result.ok, true, JSON.stringify(result));
@@ -525,6 +578,7 @@ test('a revoked newer invitation stops the older bookmarklet instead of falling 
       scope: 'guest_create',
       guestName: 'Guest Reviewer',
       guestEmail: 'guest@example.com',
+      bindingId: GUEST_BINDING,
       issuer: 'acc-issuer',
       installationId: 'inst-1',
       permittedProjectsJson: '*',
@@ -538,6 +592,7 @@ test('a revoked newer invitation stops the older bookmarklet instead of falling 
       scope: 'guest_create',
       guestName: 'Guest Reviewer',
       guestEmail: 'guest@example.com',
+      bindingId: GUEST_BINDING,
       issuer: 'acc-issuer',
       installationId: 'inst-1',
       permittedProjectsJson: '*',
@@ -548,9 +603,133 @@ test('a revoked newer invitation stops the older bookmarklet instead of falling 
       revoked: true,
     },
   });
-  await rememberGuestDeviceInvite(GUEST_INSTALL, NEW_TOKEN);
+  await rememberGuestDeviceInvite(GUEST_INSTALL, NEW_TOKEN, GUEST_BINDING);
 
   const result = await exchangeToken({ canvasToken: GUEST_TOKEN }, { headers: {} });
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'TOKEN_INVALID');
+});
+
+test('another guest on the same browser profile does not inherit the device memory (S1-03)', async () => {
+  const TOKEN_B = 'e'.repeat(64);
+  const BINDING_B = '2'.repeat(64);
+  seedKvs({
+    [`canvasTokens:${TOKEN}`]: {
+      scope: 'guest_create',
+      guestName: 'Guest A',
+      guestEmail: 'a@example.com',
+      bindingId: GUEST_BINDING,
+      issuer: 'acc-issuer',
+      installationId: 'inst-1',
+      permittedProjectsJson: '*',
+      permittedCanvasKeys: ['KAN-7'],
+      canvasAccess: [{ key: 'KAN-7', name: 'A canvas' }],
+      issuedAt: NOW,
+      linkExpiresAt: NOW + 24 * 60 * 60 * 1000,
+      revoked: false,
+    },
+    [`canvasTokens:${TOKEN_B}`]: {
+      scope: 'guest_create',
+      guestName: 'Guest B',
+      guestEmail: 'b@example.com',
+      bindingId: BINDING_B,
+      issuer: 'acc-issuer',
+      installationId: 'inst-1',
+      permittedProjectsJson: '*',
+      permittedCanvasKeys: ['KAN-9'],
+      canvasAccess: [{ key: 'KAN-9', name: 'B canvas' }],
+      issuedAt: NOW,
+      linkExpiresAt: NOW + 24 * 60 * 60 * 1000,
+      revoked: false,
+    },
+  });
+  // Guest B redeems a newer code in the same browser profile.
+  await rememberGuestDeviceInvite(GUEST_INSTALL, TOKEN_B, BINDING_B);
+
+  const a = await exchangeToken({ canvasToken: GUEST_TOKEN }, { headers: {} });
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.equal(a.data.guestName, 'Guest A');
+  assert.deepEqual(a.data.permittedCanvasKeys, ['KAN-7']);
+
+  const b = await exchangeToken({ canvasToken: `${TOKEN_B}.${GUEST_INSTALL}` }, { headers: {} });
+  assert.equal(b.ok, true, JSON.stringify(b));
+  assert.equal(b.data.guestName, 'Guest B');
+  assert.deepEqual(b.data.permittedCanvasKeys, ['KAN-9']);
+});
+
+test('S1-04: a user token with missing or corrupt permission fields fails closed', async () => {
+  for (const overrides of [
+    { permittedProjectsJson: undefined, permittedCanvasKeysJson: undefined },
+    { permittedProjectsJson: '{', permittedCanvasKeysJson: '{' },
+  ]) {
+    resetKvs();
+    const record = {
+      userId: 'acc-2',
+      installationId: 'inst-1',
+      scope: 'create',
+      isAdmin: false,
+      issuedAt: NOW,
+      expiresAt: NOW + 24 * 60 * 60 * 1000,
+      revoked: false,
+      ...overrides,
+    };
+    if (overrides.permittedProjectsJson === undefined) delete record.permittedProjectsJson;
+    if (overrides.permittedCanvasKeysJson === undefined) delete record.permittedCanvasKeysJson;
+    seedKvs({ [`userTokens:${TOKEN}`]: record });
+
+    const result = await exchangeToken({ canvasToken: TOKEN }, { headers: {} });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.deepEqual(result.data.permittedProjects, []);
+    assert.deepEqual(result.data.permittedCanvasKeys, []);
+    const claims = await claimsOf(result.data.sessionJwt);
+    assert.deepEqual(claims.permittedProjects, []);
+    assert.deepEqual(claims.permittedCanvasKeys, []);
+  }
+});
+
+test('S1-04: a guest invite with a missing permitted-projects field fails closed', async () => {
+  const record = guestRecord();
+  delete record.permittedProjectsJson;
+  seedKvs({ [`canvasTokens:${TOKEN}`]: record });
+
+  const result = await exchangeToken({ canvasToken: GUEST_TOKEN }, { headers: {} });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.permittedProjects, []);
+  assert.deepEqual((await claimsOf(result.data.sessionJwt)).permittedProjects, []);
+});
+
+test('guest exchange resolves sponsor contact for response only and never rewrites the invitation (S1-02)', async () => {
+  seedKvs({
+    [`canvasTokens:${TOKEN}`]: guestRecord({
+      issuedByName: null,
+      issuerEmail: null,
+      bindingId: GUEST_BINDING,
+    }),
+  });
+
+  const result = await exchangeToken({ canvasToken: GUEST_TOKEN }, { headers: {} });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.data.issuerName, 'Reviewer');
+  assert.equal(result.data.issuerEmail, 'r@example.com');
+  const stored = readKvs(`canvasTokens:${TOKEN}`);
+  assert.equal(stored.issuedByName, null);
+  assert.equal(stored.issuerEmail, null);
+  assert.equal(stored.revoked, false);
+});
+
+test('a revoke during the sponsor lookup stops the guest exchange (S1-02)', async () => {
+  const key = `canvasTokens:${TOKEN}`;
+  seedKvs({ [key]: guestRecord({ issuedByName: null, issuerEmail: null, bindingId: GUEST_BINDING }) });
+  resetApi();
+  onPath('/rest/api/3/serverInfo', () => jsonResponse(200, { baseUrl: 'https://stub.atlassian.net' }));
+  onPath('/rest/api/3/user', () => {
+    const current = readKvs(key);
+    seedKvs({ [key]: { ...current, revoked: true, state: 'revoked' } });
+    return jsonResponse(200, { displayName: 'Reviewer', emailAddress: 'r@example.com' });
+  });
+
+  const result = await exchangeToken({ canvasToken: GUEST_TOKEN }, { headers: {} });
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'TOKEN_INVALID');
+  assert.equal(readKvs(key).revoked, true);
 });

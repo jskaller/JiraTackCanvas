@@ -1,5 +1,4 @@
 import crypto from 'crypto';
-import api, { route } from '@forge/api';
 import { kvsGet, kvsSet, kvsQueryAll } from './kvs.js';
 import { getBindingSecret } from './secrets.js';
 import { bindingIdFor } from './bindingModel.js';
@@ -10,6 +9,7 @@ import { tokenReference } from './tokenRef.js';
 import { getInstallationConfig } from './config.js';
 import { resolveWebtriggerUrls } from './webtriggerUrls.js';
 import { generateGuestCode, hashGuestCode, storeGuestCode, deleteGuestCode } from './guestCodes.js';
+import { resolveSponsorProfile } from './sponsorProfile.js';
 import {
   LINK_TTL_MS,
   invitationState,
@@ -89,7 +89,9 @@ export async function createInvite({
 }
 
 async function loadInvites() {
-  const entries = await kvsQueryAll(PREFIX);
+  // The prefix is shared with canvas tokens, so the default 1,000-row cap can
+  // hide live invitations (S1-05). Page the whole prefix rather than truncate.
+  const entries = await kvsQueryAll(PREFIX, { max: Infinity });
   return entries
     .filter((row) => row.value && row.value.scope === 'guest_create')
     .map((row) => ({
@@ -110,7 +112,7 @@ export function canManageInvite(viewerAccountId, isAdmin, invite) {
   return Boolean(invite && invite.issuer && invite.issuer === viewerAccountId);
 }
 
-async function resolveSponsor(record, cache, token) {
+async function resolveSponsor(record, cache) {
   if (!record.issuer) return record;
   if (record.issuedByName && record.issuerEmail) return record;
   if (cache.has(record.issuer)) {
@@ -121,33 +123,15 @@ async function resolveSponsor(record, cache, token) {
       issuerEmail: record.issuerEmail || cached.emailAddress,
     };
   }
-  let profile = { displayName: null, emailAddress: null };
-  try {
-    const res = await api.asApp().requestJira(route`/rest/api/3/user?accountId=${record.issuer}`);
-    if (res.ok) {
-      const data = await res.json();
-      profile = {
-        displayName: (data && data.displayName) || null,
-        emailAddress: (data && data.emailAddress) || null,
-      };
-    }
-  } catch (e) {
-    profile = { displayName: null, emailAddress: null };
-  }
+  const profile = await resolveSponsorProfile(record.issuer);
   cache.set(record.issuer, profile);
-  const next = {
+  // Response-only resolution: never rewrite the invitation from this read path
+  // (S1-02 — a concurrent revoke/pause must not be undone by a backfill).
+  return {
     ...record,
     issuedByName: record.issuedByName || profile.displayName,
     issuerEmail: record.issuerEmail || profile.emailAddress,
   };
-  if (next.issuedByName !== record.issuedByName || next.issuerEmail !== record.issuerEmail) {
-    try {
-      if (token) await kvsSet(inviteKey(token), next);
-    } catch (e) {
-      // advisory backfill only
-    }
-  }
-  return next;
 }
 
 export async function listInvites({ viewerAccountId, isAdmin, now = Date.now() }) {
@@ -165,7 +149,7 @@ export async function listInvites({ viewerAccountId, isAdmin, now = Date.now() }
 
   const sponsorCache = new Map();
   const rows = await Promise.all(visible.map(async (entry) => {
-    const record = await resolveSponsor(entry.record, sponsorCache, entry.token);
+    const record = await resolveSponsor(entry.record, sponsorCache);
     const pairings = await pairingService.countPairingsForInvite(parentRefOf(entry.token));
     const binding = record.bindingId ? await getBinding(record.bindingId) : null;
     return {

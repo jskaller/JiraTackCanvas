@@ -112,6 +112,23 @@ test('H-6 exploit: a 400 field PUT never reaches the transition', async () => {
   assert.deepEqual(writeOrder(), ['PUT issue', 'PUT issue']); // override-flag retry only
 });
 
+test('S2-04: a rejected update does not echo the raw Jira body to the client', async () => {
+  stubContext();
+  onPath('/rest/api/3/issue/TEST-1', () => jsonResponse(400, {
+    errorMessages: ['SECRET-JIRA-RAW-BODY'],
+  }), { method: 'PUT' });
+
+  const result = await updateIssue(
+    { issueKey: 'TEST-1', fields: { priorityId: '3' } },
+    CREATE_CLAIMS,
+  );
+
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.ok(!JSON.stringify(result).includes('SECRET-JIRA-RAW-BODY'));
+  assert.equal(result.error.details, null);
+});
+
 test('H-6 exploit: a 429 field PUT never reaches the transition', async () => {
   stubContext();
   onPath('/rest/api/3/issue/TEST-1', () => jsonResponse(429, {}, { 'Retry-After': '20' }), { method: 'PUT' });

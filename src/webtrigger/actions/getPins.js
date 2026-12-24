@@ -125,6 +125,11 @@ export async function getPinsForCanvasAndUrl(payload, claims) {
   const wantAll = Boolean(payload && payload.all);
 
   const pins = [];
+  // The read-model index is shared by every user of the installation, so the
+  // keys it heals must not depend on this caller's permittedProjects (S3-01).
+  // Project filtering applies only to the response pins.
+  const scannedKeys = [];
+  const scannedPairKeys = [];
   const considerIssue = (issue) => {
     const metadata = metadataFromIssue(issue);
     if (!metadata) return;
@@ -140,6 +145,11 @@ export async function getPinsForCanvasAndUrl(payload, claims) {
     // "Removed" is a permanent exclusion (D38): the client never sees it,
     // whatever the status filter toggle says.
     if (isRemovedStatus(issueFields.status)) return;
+
+    if (issue.key) {
+      scannedKeys.push(issue.key);
+      if (issueUrl && normalizeUrl(issueUrl) === normalizedUrl) scannedPairKeys.push(issue.key);
+    }
 
     const projectKey = issueFields.project && issueFields.project.key;
     if (!canAccessProject(claims.permittedProjects, projectKey)) return;
@@ -215,15 +225,13 @@ export async function getPinsForCanvasAndUrl(payload, claims) {
     return scanned.error;
   }
 
-  // Heal from what the scan saw. The scan always sees every pin for this
-  // (canvas, url) pair, so the bucket completes. Only a wantAll scan sees
-  // every canvas pin, so only it completes the canvas entry.
+  // Heal from what the scan saw — every matching pin, not just the ones this
+  // caller may see. The scan always sees every pin for this (canvas, url)
+  // pair, so the bucket completes. Only a wantAll scan sees every canvas pin,
+  // so only it completes the canvas entry.
   try {
-    const pairKeys = pins
-      .filter((pin) => pin.url && normalizeUrl(pin.url) === normalizedUrl)
-      .map((pin) => pin.key);
-    await healUrlBucket(canonical, canvasKey, pairKeys, !scanned.truncated);
-    await healCanvasEntry(canvasKey, pins.map((pin) => pin.key), wantAll && !scanned.truncated);
+    await healUrlBucket(canonical, canvasKey, scannedPairKeys, !scanned.truncated);
+    await healCanvasEntry(canvasKey, scannedKeys, wantAll && !scanned.truncated);
   } catch (e) {
     // Healing is best-effort; the pins are already in hand.
     console.error('[JiraTack] Read-model heal failed:', e && e.message ? e.message : e);

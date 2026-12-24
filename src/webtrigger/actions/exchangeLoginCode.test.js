@@ -1,7 +1,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs, seedKvs, readKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { kvsKeys, resetKvs, seedKvs, readKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, jsonResponse } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { exchangeLoginCode } from './exchangeToken.js';
 
@@ -86,6 +86,21 @@ test('a login code is single-use', async () => {
   assert.equal(second.ok, false);
   assert.equal(second.error.code, 'TOKEN_INVALID');
   assert.equal(readKvs(`extensionLoginCodes:${CODE}`), undefined);
+});
+
+test('S1-07: two concurrent exchanges of one login code mint only one token', async () => {
+  seedKvs({ [`extensionLoginCodes:${CODE}`]: loginRecord() });
+
+  const results = await Promise.all([
+    exchangeLoginCode({ code: CODE }, { headers: {} }),
+    exchangeLoginCode({ code: CODE }, { headers: {} }),
+  ]);
+
+  const ok = results.filter((result) => result.ok === true);
+  assert.equal(ok.length, 1, JSON.stringify(results));
+  const refused = results.find((result) => result.ok !== true);
+  assert.equal(refused.error.code, 'TOKEN_INVALID');
+  assert.equal(kvsKeys().filter((key) => key.startsWith('userTokens:')).length, 1);
 });
 
 test('an expired login code is refused', async () => {

@@ -1,6 +1,6 @@
-# Test script — S2 refactor + S4 + B1
+# Test script — S2 refactor + S4 + B1 (historical)
 
-**Status:** deployed as app 5.4.0 on 2026-11-02 (commit `993f478`). Cases 1-6 passed on earlier builds; D29 supersedes Case 4 and changes Case 7. The SDK changed (`9974a83d7b78`) when guest identity moved to issuance, so guest bookmarks must be re-dragged. Server-side and browser-harness checks pass (phase-1 redirect, installId persistence, not-found state, no CSP header). Cases 1–7 require a Jira session and remain to be run; case 9 partially covered.
+**Status:** deployed as app 5.4.0 on 2026-11-02 (commit `993f478`). **Historical script, superseded in part:** D29 moved guest identity to named issuance, D43 extended guest links from 72 h to **90 days** (and pairings last until the invitation is deactivated or revoked), D46 added short typed guest codes, D113 removed the bare-token/null `(invite, "")` pairing, and D126/D128 made code links exchange automatically. Where this script says 72 h or a null pairing, read the current `DECISIONS.md`/`CONTRACTS.md`. Cases 1–6 passed on earlier builds; D29 supersedes Case 4 and changes Case 7. The SDK changed (`9974a83d7b78`) when guest identity moved to issuance, so guest bookmarks must be re-dragged. Server-side and browser-harness checks pass. Cases 1–7 require a Jira session and remain to be run; case 9 partially covered.
 **Environment:** development (`jiratack.atlassian.net`), app 5.x, SDK `d5d8edafeda5`.
 **Prerequisites:** a guest-capable canvas; the dev site open in two browser profiles; DevTools available; `forge tunnel` or a deployed build.
 
@@ -138,7 +138,7 @@ If step 1 fails, the TTL is being enforced at the wrong layer (per-action rather
 | --- | --- |
 | Phase 1 inline script executes | Redirect to `…&installId=<32 hex>` |
 | `localStorage` blocked (simulate by throwing in console) | Redirect to `…&installId=`; page still usable |
-| `<noscript>` fallback | A working bookmarklet with the bare invite token; exchange creates the `(invite, "")` pairing |
+| `<noscript>` fallback | A working bookmarklet with the bare invite token — **superseded by D113:** the bare form is refused for `guest_create`; a device installId is required |
 | Reopen within 5 s | Legacy path (expected, documented) |
 
 ---
@@ -170,6 +170,8 @@ Bugs found by running the cases, both fixed and deployed:
 | 14 | Pairing survives link expiry | Shorten link TTL in dev, pair, wait past expiry, pin again | Succeeds until deactivated/revoked |
 
 ## Rollback notes
+
+These notes are historical (pre-D43/D113): current invites live for 90 days and require a composite `(invite, installId)` pairing, so a null pairing cannot be created.
 
 - Revert both commits; invites minted after cutover keep their 72 h TTL but remain readable by the old code path (bare token), because the composite is only produced by the installer.
 - Pairing records (`pairings:`, `pairingIndex:`) become orphaned but expire with their invite. No cleanup required.

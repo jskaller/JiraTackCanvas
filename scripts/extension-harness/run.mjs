@@ -151,7 +151,9 @@ async function main() {
 
     // Flow 1 (D46): the dashboard's relay message — not a pasted link — is what
     // signs this browser in. Start from no config, as a fresh install would.
-    await ext.evaluate('chrome.storage.local.remove("jiratackConfig")');
+    // The harness context is an extension page, the same internal trust class
+    // as the verified dashboard frame, so this is the one-click path.
+    await ext.evaluate('chrome.storage.local.remove(["jiratackConfig", "jiratackPendingConfig"])');
     const connectReply = JSON.parse(await ext.evaluate(`new Promise((resolve) => {
       chrome.runtime.sendMessage({
         type: 'jiratack-connect',
@@ -160,14 +162,17 @@ async function main() {
       }, (response) => resolve(JSON.stringify(response)));
     })`) || 'null');
     record(
-      'connect: the background accepts the dashboard code',
+      'connect: a first connection succeeds in one click',
       Boolean(connectReply && connectReply.ok === true),
       JSON.stringify(connectReply),
     );
-
     const connectedConfig = JSON.parse(await ext.evaluate(
-      'chrome.storage.local.get(["jiratackConfig"]).then((r) => JSON.stringify(r.jiratackConfig || null))',
+      'chrome.storage.local.get(["jiratackConfig", "jiratackPendingConfig"]).then((r) => JSON.stringify(r.jiratackConfig || null))',
     ) || 'null');
+    const pendingCleared = await ext.evaluate(
+      'chrome.storage.local.get(["jiratackPendingConfig"]).then((r) => !r.jiratackPendingConfig)',
+    );
+    record('connect: no pending config or options detour remains', pendingCleared === true, String(pendingCleared));
     record(
       'connect: a credential is stored',
       Boolean(connectedConfig && typeof connectedConfig.token === 'string' && connectedConfig.token.length > 0),
@@ -181,6 +186,15 @@ async function main() {
       'connect: the stored config is the launcher',
       Boolean(connectedConfig && connectedConfig.canvasId === 'universal' && connectedConfig.apiUrl === servers.apiUrl),
       JSON.stringify(connectedConfig && { canvasId: connectedConfig.canvasId, apiUrl: connectedConfig.apiUrl }),
+    );
+    const optionsStatus = await waitFor(async () => {
+      const text = await ext.evaluate('document.getElementById("status") ? document.getElementById("status").textContent : ""');
+      return text && text.startsWith('Connected to JiraTack on https://example.atlassian.net') ? text : null;
+    }, { timeout: 3000 });
+    record(
+      'options: the status reads as a connected sentence, not raw token and API',
+      Boolean(optionsStatus && !/token/i.test(optionsStatus)),
+      String(optionsStatus),
     );
 
     // Single use: replaying the same code must not mint a second credential.
@@ -5785,6 +5799,25 @@ async function main() {
           );
 
           // --- Cross-URL card: the overlay follows exactly one navigation ---
+          // Carry requires a live probe token and an open overlay (S5-02), so
+          // remint the token and reopen the overlay the way the toolbar does
+          // before posting the page-world message the bridge relays.
+          await ext.evaluate(`new Promise((resolve) => {
+            chrome.storage.session.set({ 'probeToken:${tabId}': ${JSON.stringify(probeToken)} }, function () {
+              chrome.scripting.executeScript({
+                target: { tabId: ${tabId} },
+                func: function (token) { window.__jiratackProbeToken = token; },
+                args: [${JSON.stringify(probeToken)}],
+              }, function () { void chrome.runtime.lastError; resolve('done'); });
+            });
+          })`);
+          await page.evaluate(`window.__jiratackInit(${JSON.stringify(pageConfig)})`);
+          const reopened = await waitFor(async () => {
+            const ok = await page.evaluate(`Boolean(document.getElementById('jiratack-overlay'))`);
+            return ok ? true : null;
+          }, { timeout: 10000, interval: 150 });
+          record('cross-URL: the overlay reopens before the carry is sent', reopened === true, String(reopened));
+          await sleep(300);
           // Base tab has the isolated-world bridge injected, so the carry
           // message reaches the background like a real sidebar click. The
           // overlay must come back on the new URL without the toolbar (D40).
@@ -8968,6 +9001,11 @@ async function main() {
 
     const calls = servers.state.calls.filter(Boolean);
     record('API received exchange', calls.includes('exchangeToken'), calls.join(',') || 'none');
+    record(
+      'API stub handled every action',
+      servers.state.unmatchedActions.length === 0,
+      servers.state.unmatchedActions.join(',') || 'none',
+    );
     if (!onlyFixture || onlyFixture === '/strict') {
       record('launcher mode lists canvases', calls.includes('listCanvasesForUser'), calls.join(',') || 'none');
     }

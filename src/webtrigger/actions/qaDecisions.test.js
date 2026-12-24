@@ -1,9 +1,9 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { kvsKeys, resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
+import { kvsKeys, readKvsTtl, resetKvs } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
-import { decisionsStorageKey, qaGetDecisions, qaSaveDecisions } from './qaDecisions.js';
+import { DECISIONS_TTL_DAYS, decisionsStorageKey, qaGetDecisions, qaSaveDecisions } from './qaDecisions.js';
 
 const CANVAS = 'Fixture canvas';
 const PAGE = 'https://shopify.example/pricing?utm_source=mail&currency=USD';
@@ -39,6 +39,14 @@ test('a saved decision comes back for the same reviewer, page and tool', async (
   assert.equal(read.data.decisions['spelling|dictionary|teh'].state, 'stet');
   assert.equal(read.data.decisions['spelling|dictionary|teh'].reason, 'brand term');
   assert.equal(read.data.decisions['spelling|dictionary|teh'].by, 'acc-reviewer-1');
+});
+
+test('S2-10: a decisions record is written with a 90-day TTL', async () => {
+  await qaSaveDecisions(payload({ decisions: { k1: { state: 'kept' } } }), reviewer());
+  const key = decisionsStorageKey('acc-reviewer-1', CANVAS, normalizeUrl(PAGE), 'spelling');
+  const ttl = readKvsTtl(key);
+  assert.equal(ttl.value, DECISIONS_TTL_DAYS);
+  assert.equal(ttl.unit, 'DAYS');
 });
 
 test('the caller cannot claim to be someone else', async () => {

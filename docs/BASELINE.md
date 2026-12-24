@@ -13,13 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.336.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-22T12:31Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.342.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-24T17:25Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `767acc01e0c5` | served `ETag`, `src/lib/version.js` |
-| SDK hash (tree) | `4dfe4e03ab3e` | `src/lib/version.js` |
-| Extension manifest version | **5.336.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
-| Bookmarklet bundle (tree) | 620,381 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (byte-identical across rebuilds; `SDK_VERSION` is its SHA-256 prefix) |
+| SDK hash (deployed) | `dcee6584245c` | served `ETag`, `src/lib/version.js` |
+| Extension manifest version | **5.342.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Bookmarklet bundle (tree) | 1,019,283 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (reproducible; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
 | Scopes (deployed) | `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user` | `forge version details` |
@@ -28,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-22.** Development runs the current tree as app **5.336.0**, SDK `767acc01e0c5`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-24.** Development runs the current tree as app **5.342.0**, SDK `dcee6584245c`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -256,6 +255,12 @@
 | Fix Scan button leaking into QA tool workspace (D141 amendment): the list row line has inline display:flex which overrode hidden; showRowHead now toggles hidden and inline display so the workspace hides the list row head and restores it on All tools. Harness asserts row head hidden/Scan not visible in workspace and restored after back. Extension manifests move to 5.334.0. | working tree (uncommitted) | **Deployed** 2026-12-22 as 5.334.0 |
 | Remove unbuilt Status automation placeholder from QA tool list (D142): QA_TOOLS now lists the eleven implemented tools and footer counts from QA_TOOLS.length; docs updated. Harness row-count assertions adjusted to eleven. Extension manifests move to 5.335.0. | working tree (uncommitted) | **Deployed** 2026-12-22 as 5.335.0 |
 | Locate on Page fixes (D143): post-scroll covered measurement so below-fold locates do not hide the sidebar; Locate toggles pressed state and second click clears highlight; Esc clears highlight then detail bar; element outline drawn outside with no fill and in-place redraw, label offset; genuine covered auto-hide shows top-centre status toast and guaranteed visible Show Sidebar restore. Harness covers below-fold stay-open, toggle, Esc staging and covered toast/restore. Extension manifests move to 5.336.0. | working tree (uncommitted) | **Deployed** 2026-12-22 as 5.336.0 |
+| QA per-user admin allowlist and one-click dashboard connect: admin QA pack section searches Jira users and stores installationConfig.qaAllowedUsers (default empty; QA availability requires site switch + explicit account id; every QA action re-checks the current allowlist; guests excluded); connect.js verifies the Forge dashboard iframe and stores/replaces in one click, with an in-page confirmation modal fallback instead of opening options; options status reads human-readable. Extension manifests move to 5.337.0. | working tree (uncommitted) | **Deployed** 2026-12-23 as 5.337.0 |
+| QA tools default visible for admin-allocated users (per-browser preference hides only when unchecked); accurate account-level QA hint; SDK re-embedded. Extension manifests move to 5.338.0. | working tree (uncommitted) | **Deployed** 2026-12-23 as 5.338.0 |
+| Review remediation batch (S1-02 invite sponsor read-only + re-read, S1-03 person-scoped device invite memory, S2-01 bounded pinPosition validation in create/metadata, S3-03 paged project browse without * collapse, S3-04 locked read-model appends and eviction demotes complete, S6-01 textPreview unresolved fix, S8-01 epic panel shared bookmarklet builder). Extension manifests move to 5.339.0. | working tree (uncommitted) | **Deployed** 2026-12-23 as 5.339.0 |
+| Code-review remediation batch 2: S2-02 QA submit epic retry/429, S2-03 live createIssue project check, S3-02 deleteCanvas fail-closed scan, S4-01 canvasTickets lock leases, S5-02 probe-gated carry/resize, S9-01 seed identity by key; docs updated | working tree (uncommitted) | **Deployed** 2026-12-24 as 5.340.0 |
+| Code-review remediation batch 3 (Low A): S1-04 fail-closed permission fields, S1-05 invite scans past 1,000 rows, S1-06 signing secret in KVS secret store, S1-07 locked login-code single use, S2-04 no raw Jira body leak, S2-05 launcher project filtering, S2-06 Part 9 HTTP statuses, S2-07 per-guest upload ownership, S2-08 locked qaToggleFinding, S2-09 qaSubmit 30-group cap/60s bridge, S2-10 QA decisions/draft TTLs; docs/tests updated | working tree (uncommitted) | **Deployed** 2026-12-24 as 5.341.0 |
+| Code-review remediation final batch (Low B): S3-05 dashboard seat gate/admin-only meter, S3-06 truncation flags across dashboard/canvasTickets/issue/epic, S3-07 admin token paging, S4-02 binding pin lock, S4-03 label clash full scan, S5-03 crypto probe token, S6-02 resilient attachments/recording ceiling, S7-01/02 QA listener and dead state cleanup, S8-02 ping stops on connect, S9-02 QA description parity/accepted stet, S9-03 depth-based config parse, S9-04 code-unit URL sort, S9-05 inline ADF flatten; docs/tests updated | working tree (uncommitted) | **Deployed** 2026-12-24 as 5.342.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
@@ -273,66 +278,70 @@ Regenerate with `forge webtrigger list -f <key> -s jiratack.atlassian.net -p Jir
 
 ## 4. Verification status
 
+**Last verified 2026-12-24 against the current tree** (see §2 for deployed version/SDK).
+
 | Check | Result |
 | --- | --- |
-| `npm run build` | Clean; idempotent (`SDK_VERSION` stable across rebuilds) |
+| `npm test` | 549 unit + 625 resolver tests pass |
+| `npm run test:extension` | 451/451 pass in real Chrome |
+| `npm run baseline:check` | Passes when ledger, manifests and built artifacts are fresh (fails on stale bundle/dashboard/extension, S10-01/S11-05) |
 | `forge lint` | 0 issues |
-| Unit suites (`node --test src/shared/*.test.js src/lib/*.test.js src/bookmarklet/*.test.js`) | 24 tests pass; 55 URL vectors, plus ADF/text/safeUrl and popover geometry |
-| Extension harness (`npm run test:extension`) | 131/131 pass (immediate composer, defaults, grouped sections, New Pin state, standalone text-change card, preview, card switch) |
 | Manual: current-tab recording without a picker (D37) | **Not run in the headless harness** — requires a real Chrome tab with an audible page and the extension invoked |
 | Manual: status rule in project settings (D38) | **Not run against a live project** — settings UI, explicit status list, Removed status, and View All on a real canvas |
-| Manual: pin drop on a heavy page (mlb.com) at 5.43.0 | **Awaiting verification** — capture now happens on Add, after the composer is dismissed |
-| Manual: TEST_PLAN §2.20 resolver authorisation | **Not run** |
-| Manual: TEST_PLAN §2.21 screenshot upload and URL safety | **Not run** |
-| Manual: TEST_PLAN §3.12 CSP failure card | **Not run on a live strict-CSP site** (verified against a synthetic CSP page) |
-| Manual: TEST_PLAN §3.13 match modes | **Not run against a real canvas** (verified in a stubbed harness) |
+| Manual: TEST_PLAN §2.20 resolver authorisation | **Not run live** — covered by resolver tests |
+| Manual: TEST_PLAN §2.21 screenshot upload and URL safety | **Not run live** — covered by unit/resolver tests |
+| Manual: TEST_PLAN §3.12 CSP failure card | **Not run on a live strict-CSP site** (verified against a synthetic CSP page; extension harness covers CSP-hostile fixtures) |
+| Manual: TEST_PLAN §3.13 match modes | **Not run against a real canvas** (verified in unit tests and harness) |
 
 ## 5. What is built
 
 - Forge app, five surfaces: dashboard (Custom UI), admin page, project settings, epic panel, issue panel.
-- Three web triggers: client API (12 actions), SDK bundle, public guest installer page.
-- Three client channels: canvas bookmarklet (30 d), personal launcher bookmarklet (90 d), guest link (365 d).
+- Three web triggers: client API (33 actions), SDK bundle, public guest installer page.
+- Three client channels: canvas bookmarklet (30 d), personal launcher bookmarklet/extension (90 d), guest link (90 d) with typed guest codes and named invitations.
+- Browser extension for Chrome/Edge/Firefox (`dist/extension-chrome`, `dist/extension-firefox`): one-click dashboard connect, probe-gated bridge, overlay carry across navigation, viewport presets, QA pack tools.
 - Pin data in `com.jiratack.metadata`; labels `jiratack` / `jiratack-guest`; `jiratackCanvas` search alias.
-- Per-operation authorisation: resolver `requireAdmin`, web-trigger `isAdmin` claim, seat-gated guest minting.
+- Per-operation authorisation: resolver `requireAdmin`, web-trigger `isAdmin` claim, seat-gated guest minting, per-user QA allowlist (D144).
 - Chunked screenshot upload (≤200 KiB base64 chunks, 15-min TTL), http(s) URL allowlist.
-- Inline editing incl. summary and description, dual layout modes, launcher and guest canvases.
+- Inline editing incl. summary and description, dual layout modes, launcher and guest canvases, QA scan wizard and ticket workflow (D125).
+- Canvas dashboard with canvas registry, folders, previews, style guides and QA settings.
 
-Deliberately **not** built: browser extension (D22), data migration/backfill (D18), custom fields (removed), Run-on-Atlassian eligibility (D16).
+Deliberately **not** built: data migration/backfill (D18), custom fields (removed), Run-on-Atlassian eligibility (D16), Safari extension, website status automation (D142).
 
 ## 6. Open items
 
 Ordered by what would embarrass a demo or a review, not by effort.
 
-1. **Deploy is outstanding and bumps the major version.** Run `forge install --upgrade -e development`, then `forge deploy`. Update the version line in this file and the doc headers afterwards.
-2. **Strict-CSP sites cannot run the bookmarklet** (github.com, accounts.google.com, developer.mozilla.org, en.wikipedia.org). The failure is now explained, not fixed. Real coverage needs the extension (D22).
+1. ~~Deploy is outstanding and bumps the major version.~~ **Closed 2026-12-24:** development is deployed and recorded in §1/§2; `npm run deploy` now builds before deploying and `baseline:check` fails on stale artifacts.
+2. **Strict-CSP sites cannot run the bookmarklet** (github.com, accounts.google.com, developer.mozilla.org, en.wikipedia.org). The failure is explained; the built browser extension is the supported path there (`docs/EXTENSION.md`).
 3. **Guest links delegate the issuer's browse access** for the selected canvases (D19). Accepted and recorded; needs to appear in Marketplace/privacy copy before review.
 4. **Revocation lag ≤8 h** (D11) and **admin-claim staleness** at demotion (D21). Both are inherent to the token design; document, don't debug.
 5. **`universal` is a vestigial scope.** Accepted in web-trigger allowlists and SDK scope checks, never minted by any generator. Dead capability; remove in a cleanup pass.
-6. **`sessionSigningSecret` is stored as a plain KVS value**, not via `kvs.setSecret`. Migration documented in the security review, not applied.
-7. **Epic panel queries do not paginate.** `searchIssues` in `epic.js` requests `maxResults: 100` with no page loop, so an epic with more than 100 children is silently truncated. The canvas-total scan does paginate; the epic queries do not.
-8. **Scan caps.** Canvas reads stop at 2,000 tickets. `getPinsForCanvasAndUrl` reports `truncated`; dashboard and panels do not surface a partial-result signal.
+6. ~~**`sessionSigningSecret` is stored as a plain KVS value**, not via `kvs.setSecret`.~~ **Closed 2026-12-24 (S1-06):** moved to the Forge secret store (`kvsGetSecret` / `kvsSetSecretIfAbsent`), with no plain-KVS fallback.
+7. ~~**Epic panel queries do not paginate.**~~ **Closed 2026-12-24 (S3-06):** both epic queries paginate up to the shared 2,000-ticket cap and the panel warns when either hits it; the totals scan still paginates.
+8. **Scan caps.** Canvas reads stop at 2,000 tickets; every display surface now reports truncation (`truncated`, `relatedTicketsTruncated`, panel warnings; S3-06).
 9. **Duplicate helpers and dead code** (security review §5): `fetchJiraBaseUrl` ×3, `mapUser` ×2, `escapeJql` ×2; `readMetadata`, `successResponse`, and the never-written `config.webtriggerUrls` read.
 10. **Marketplace materials are drafts.** `docs/PRIVACY.md` and `docs/MARKETPLACE.md` reflect current behaviour but need a final review pass, screenshots, support URLs, categories and pricing.
 11. **No visual assets.** Every diagram in the docs is ASCII; there are no screenshots of the overlay, dashboard or guest flow.
 12. **Property alias is not retroactive.** `jiratackCanvas` indexes from deployment forward; in-memory filtering remains the primary path for older tickets.
-13. **The pivot itself is undecided.** D22 records the extension as the chosen CSP-resilient channel, but there is no scope, effort estimate or sequencing for it.
+13. **Extension distribution is not yet published.** The extension is built and harness-verified, but Chrome Web Store / AMO listings must exist before the dashboard's extension links resolve; until then the bookmarklet remains the fallback (D22/D32/D39/D40).
 
 ## 7. What this baseline does not capture
 
 - **Dev KVS contents and test tickets.** Transient; D18 already chose no backfill.
 - **`dist/` output.** Reproducible with `npm run build`; committing it would create a second source of truth.
 - **Screenshots.** None exist.
-- **The deployed bundle bytes.** Recorded only as a hash (`a2f3d8630170`), which is sufficient to detect drift.
+- **The deployed bundle bytes.** Recorded only as a hash (`cef032aa2d6a` in §1), which is sufficient to detect drift.
 
 ## 8. How to re-verify this baseline
 
 ```bash
 git rev-parse baseline/pre-pivot-2026-10-30
-git status --porcelain                  # expect empty
-npm run build                           # expect SDK_VERSION 276425585326
-node --test src/shared/*.test.js src/lib/*.test.js src/bookmarklet/*.test.js   # expect all suites pass
-forge lint                              # expect 0 errors
-forge environments list --json          # expect development deployed
+npm run build && npm run build:extension   # expect clean; SDK_VERSION matches docs/BASELINE.md row
+npm test                                   # expect 549 unit + 625 resolver tests pass
+npm run test:extension                     # expect 451/451 pass; refuses a stale build
+npm run baseline:check                     # expect ledger + manifests + fresh artifacts
+forge lint                                 # expect 0 issues
+forge environments list --json             # expect development deployed
 forge install list -s jiratack.atlassian.net -p Jira -e development --json   # expect majorVersion 5
 forge version details -e development --non-interactive --json   # expect appVersion 5 and exactly four scopes
 ```

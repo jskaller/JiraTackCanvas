@@ -10,7 +10,7 @@ When something settles, it graduates to its owner and is deleted from here:
 
 | Settles as | Goes to |
 | --- | --- |
-| A choice between options | `DECISIONS.md` (next id: D126) |
+| A choice between options | `DECISIONS.md` (next id: D145) |
 | A request/response, metadata field or manifest change | `CONTRACTS.md` |
 | Product behaviour | `SPEC.md` |
 | A per-tool rule or build note | `docs/QA-PACK.md` |
@@ -84,7 +84,7 @@ Known gaps found while reviewing the code:
 - [x] Diff check uses `window.prompt` for the expected text.
 - [ ] Style guide has no uploaded/entered guide, only the page's own `:root`.
 - [ ] No per-tool ticket body: every finding raises its own ticket today.
-- [ ] `docs/QA-PACK.md` status line is stale (says tool 5 is unbuilt).
+- [x] `docs/QA-PACK.md` status line is stale (says tool 5 is unbuilt) — corrected 2026-12-24.
 
 ### 1.1 Remaining work inventory
 
@@ -438,14 +438,14 @@ codify.
 | From | Decision |
 | --- | --- |
 | Q1 | Master and subtasks are **reused across cycles**; superseded findings are archived as **comments**, not new tickets. One master per canvas+page, one subtask per tool. |
-| Q2 | The QA top level is a **Task**; tool groups are **Sub-tasks**. Under an Epic, standard nesting applies (Epic → Task → Sub-task). **User-configurable.** |
+| Q2 | The QA top level is a **Task**; tool groups are **Sub-tasks**. Under an Epic, standard nesting applies (Epic → Task → Sub-task). **User-configurable.** **Superseded by D118/D125:** each QA tool creates its own ticket (Task by default, or the reviewer's chosen type) with no sub-task hierarchy; copy-diff creates/updates one ticket per comparison label. |
 | Q3 | The **project is chosen at raise time** — canvases can span projects, so never infer it. Default to the canvas's project or the last choice. |
-| Q4 | The master is created **at suite start**, so a crashed run leaves evidence. |
+| Q4 | The master is created **at suite start**, so a crashed run leaves evidence. **Superseded by D125:** ticket definitions are saved as server-side drafts; no Jira issue exists until the reviewer sends the reviewed ticket after the scan. |
 | Q5 | A closed subtask **reopens** when new findings appear; a clean cycle **moves it to Done** and says so. |
 | Q6 | **All tools** are in the default suite, link checker last, with an explicit crawl message in the consent line. |
 | Q7 | Review decisions are **per reviewer account**, synced across that reviewer's browsers, **never shared between reviewers**. The ticket is the shared audit trail. |
 | Q9 | Panel order is **alphabetical**. The numbered tool list stays as the reference numbering in docs. |
-| Q10 | Page identity **strips query strings by default**, configurable per canvas for pages where the query selects content. |
+| Q10 | Page identity **strips query strings by default**, configurable per canvas for pages where the query selects content. **Superseded by D23:** `src/shared/urlNormalize.js` canonical storage keeps non-deep-link query parameters (sorted) and strips only tracking/deep-link params; matching offers Smart/Exact/Whole page on the client. |
 | Q11 | QA issues are **normal tickets** — they appear in the dashboard and listing — but are **excluded from the card preview** so a thumbnail is never replaced by a QA subtask. |
 | Q12 | **No QA cycles for guests** (D49). |
 | Q13 | Issue creation **re-checks `qaAvailable`**; same `UPGRADE_REQUIRED` path as every QA write. |

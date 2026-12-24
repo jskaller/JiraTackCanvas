@@ -44,6 +44,15 @@ check('accepts bare JSON', parseBookmarkletConfig(JSON.stringify({ token: 't', a
   sdkVersion: '',
 });
 
+check('round-trips a canvas name containing the bootstrap terminator (S9-03)', parseBookmarkletConfig(buildBookmarklet({
+  token: 'invite.install',
+  apiUrl: 'https://api.example/x1/actions',
+  sdkUrl: 'https://sdk.example/x1/sdk',
+  sdkVersion: 'abc123',
+  canvasId: 'KAN-1',
+  canvasName: 'Fix };if(window.x crash "quoted" \\',
+})).canvasName, 'Fix };if(window.x crash "quoted" \\');
+
 check('rejects empty input', parseBookmarkletConfig(''), null);
 check('rejects a non-JiraTack link', parseBookmarkletConfig('javascript:alert(1)'), null);
 check('rejects a token without an api', parseBookmarkletConfig(JSON.stringify({ token: 't' })), null);

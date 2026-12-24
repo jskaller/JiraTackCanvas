@@ -114,20 +114,29 @@ export const GUEST_CODE_TTL_DAYS = CODE_TTL_DAYS;
 
 // D126: a guest can receive a new code later to add or change canvases. The
 // device install id (already embedded in the bookmarklet/extension token) is
-// remembered against the newest invitation, so an older bookmarklet on another
-// origin uses the latest grant rather than sticking to its original canvases.
+// remembered against the newest invitation for that person (bindingId), so an
+// older bookmarklet on another origin uses the latest grant without letting a
+// different guest on the same browser inherit it (S1-03).
 const DEVICE_INVITE_PREFIX = 'guestDeviceInvite:';
+const HEX_64_RE = /^[a-f0-9]{64}$/;
+const HEX_32_RE = /^[a-f0-9]{32}$/;
 
-function deviceInviteKey(installId) {
-  return `${DEVICE_INVITE_PREFIX}${crypto.createHash('sha256').update(String(installId)).digest('hex').slice(0, 32)}`;
+function digest32(value) {
+  return crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, 32);
 }
 
-export async function rememberGuestDeviceInvite(installId, inviteToken) {
-  if (!/^[a-f0-9]{32}$/.test(String(installId || ''))) return false;
-  if (!/^[a-f0-9]{64}$/.test(String(inviteToken || ''))) return false;
+function deviceInviteKey(bindingId, installId) {
+  return `${DEVICE_INVITE_PREFIX}${digest32(bindingId)}:${digest32(installId)}`;
+}
+
+export async function rememberGuestDeviceInvite(installId, inviteToken, bindingId) {
+  if (!HEX_32_RE.test(String(installId || ''))) return false;
+  if (!HEX_64_RE.test(String(inviteToken || ''))) return false;
+  if (!HEX_64_RE.test(String(bindingId || ''))) return false;
   try {
-    await kvsSet(deviceInviteKey(installId), {
+    await kvsSet(deviceInviteKey(bindingId, installId), {
       inviteToken: String(inviteToken),
+      bindingId: String(bindingId),
       updatedAt: Date.now(),
     });
     return true;
@@ -138,11 +147,13 @@ export async function rememberGuestDeviceInvite(installId, inviteToken) {
   }
 }
 
-export async function resolveGuestDeviceInvite(installId) {
-  if (!/^[a-f0-9]{32}$/.test(String(installId || ''))) return '';
+export async function resolveGuestDeviceInvite(installId, bindingId) {
+  if (!HEX_32_RE.test(String(installId || ''))) return '';
+  if (!HEX_64_RE.test(String(bindingId || ''))) return '';
   try {
-    const row = await kvsGet(deviceInviteKey(installId));
-    return row && /^[a-f0-9]{64}$/.test(String(row.inviteToken || '')) ? row.inviteToken : '';
+    const row = await kvsGet(deviceInviteKey(bindingId, installId));
+    if (!row || row.bindingId !== String(bindingId)) return '';
+    return HEX_64_RE.test(String(row.inviteToken || '')) ? row.inviteToken : '';
   } catch (e) {
     return '';
   }

@@ -23,7 +23,11 @@ import { normalizeUrl } from '../shared/urlNormalize.js';
 
 const RECORD_VERSION = 1;
 const TOOL_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const TICKET_KEY_RE = /^[A-Z][A-Z0-9_]{0,15}-\d{1,9}$/;
 const MAX_LABEL = 120;
+// An unfinished draft is abandoned state, not an audit record; expire it so
+// per-page draft rows cannot grow unbounded (S2-10).
+export const DRAFT_TTL_DAYS = 30;
 
 function digest(value, length) {
   return crypto.createHash('sha256').update(String(value == null ? '' : value)).digest('hex').slice(0, length);
@@ -58,6 +62,64 @@ export function wizardStorageKey(canvasKey, pageUrl, tool, label = '') {
 
 export function wizardScopePrefix(canvasKey, pageUrl) {
   return `qaWizard:${digest(canvasKey, 12)}:${pagePart(pageUrl)}:`;
+}
+
+/**
+ * The epic a wizard submit created for this canvas/page/tool (D125). Written
+ * before the task loop so a mid-loop failure and retry reuse that epic instead
+ * of creating another one (S2-02).
+ */
+export function submitEpicStorageKey(canvasKey, pageUrl, tool) {
+  const id = cleanTool(tool);
+  if (!id) return null;
+  return `qaSubmitEpic:${digest(canvasKey, 12)}:${pagePart(pageUrl)}:${id}`;
+}
+
+export async function readSubmitEpic(canvasKey, pageUrl, tool) {
+  const key = submitEpicStorageKey(canvasKey, pageUrl, tool);
+  if (!key) return null;
+  let stored;
+  try {
+    stored = await kvsGet(key);
+  } catch (e) {
+    console.error('[JiraTack] QA submit epic read failed:', e && e.message ? e.message : e);
+    return null;
+  }
+  if (!stored || typeof stored !== 'object' || !TICKET_KEY_RE.test(String(stored.key || ''))) return null;
+  return {
+    key: String(stored.key),
+    projectKey: typeof stored.projectKey === 'string' ? stored.projectKey.toUpperCase() : '',
+    updatedAt: typeof stored.updatedAt === 'string' ? stored.updatedAt : null,
+  };
+}
+
+export async function writeSubmitEpic(canvasKey, pageUrl, tool, record) {
+  const key = submitEpicStorageKey(canvasKey, pageUrl, tool);
+  if (!key || !record || !TICKET_KEY_RE.test(String(record.key || ''))) return null;
+  const stored = {
+    key: String(record.key),
+    projectKey: typeof record.projectKey === 'string' ? record.projectKey.toUpperCase() : '',
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    await kvsSet(key, stored);
+    return stored;
+  } catch (e) {
+    console.error('[JiraTack] QA submit epic write failed:', e && e.message ? e.message : e);
+    return null;
+  }
+}
+
+export async function deleteSubmitEpic(canvasKey, pageUrl, tool) {
+  const key = submitEpicStorageKey(canvasKey, pageUrl, tool);
+  if (!key) return false;
+  try {
+    await kvsDelete(key);
+    return true;
+  } catch (e) {
+    console.error('[JiraTack] QA submit epic delete failed:', e && e.message ? e.message : e);
+    return false;
+  }
 }
 
 export async function readDraft(accountId, canvasKey, pageUrl, tool) {
@@ -102,7 +164,7 @@ export async function writeDraft(accountId, canvasKey, pageUrl, tool, record) {
     updatedAt,
   };
   try {
-    await kvsSet(key, stored);
+    await kvsSet(key, stored, { ttl: { value: DRAFT_TTL_DAYS, unit: 'DAYS' } });
     return stored;
   } catch (e) {
     console.error('[JiraTack] QA draft write failed:', e && e.message ? e.message : e);

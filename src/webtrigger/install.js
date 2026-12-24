@@ -267,8 +267,9 @@ window.__jiratackConfig = {
   sdkVersion: ${jsonForScript(SDK_VERSION)}
 };
 
-// If the extension is published and known, enrol without any click. The
-// extension still validates the token before storing it.
+// If the extension is published and known, enroll without any click. The
+// extension still validates the token and waits for confirmation on its
+// options page before storing anything (S5-01).
 var JT_EXTENSION_ID = ${jsonForScript(EXTENSION_ID)};
 if (JT_EXTENSION_ID && typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
   try {
@@ -276,11 +277,13 @@ if (JT_EXTENSION_ID && typeof chrome !== 'undefined' && chrome.runtime && chrome
       type: 'jiratack-enroll',
       config: window.__jiratackConfig
     }, function (response) {
+      var s = document.getElementById('jt-status');
       if (response && response.ok) {
         var d = document.getElementById('jt-dot');
-        var s = document.getElementById('jt-status');
         if (d) d.className = 'dot on';
         if (s) s.textContent = 'Connected — use the JiraTack toolbar icon on the page you review';
+      } else if (response && response.reason === 'confirmation-required' && s) {
+        s.textContent = 'Confirm the connection in the JiraTack extension settings tab.';
       }
     });
   } catch (e) {

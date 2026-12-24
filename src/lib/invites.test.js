@@ -1,11 +1,12 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resetKvs, readKvs, setKvsFailure } from '../../scripts/test-support/stubs/forge-kvs.mjs';
-import { resetApi } from '../../scripts/test-support/stubs/forge-api.mjs';
-import { createInvite, regenerateInvite, revokeGuestByRef } from './invites.js';
+import { resetKvs, readKvs, setKvsFailure, seedKvs } from '../../scripts/test-support/stubs/forge-kvs.mjs';
+import { resetApi, onPath, jsonResponse } from '../../scripts/test-support/stubs/forge-api.mjs';
+import { createInvite, listInvites, regenerateInvite, revokeGuestByRef } from './invites.js';
 import { tokenReference } from './tokenRef.js';
 import { hashGuestCode, codeIndexKey } from './guestCodes.js';
+import { resetSponsorProfileCache } from './sponsorProfile.js';
 
 const BASE = {
   issuer: 'acc-sponsor',
@@ -21,6 +22,7 @@ const BASE = {
 beforeEach(() => {
   resetKvs();
   resetApi();
+  resetSponsorProfileCache();
 });
 
 test('revoking a guest ends every invitation for that person, and only that person', async () => {
@@ -156,4 +158,46 @@ test('a new invite record carries no mintedAfterCutover field (L-1)', async () =
 
   assert.equal('mintedAfterCutover' in invite.record, false);
   assert.equal('mintedAfterCutover' in readKvs(`canvasTokens:${invite.token}`), false);
+});
+
+test('S1-05: an invitation past 1,000 canvasTokens rows is still listed and revocable', async () => {
+  const invite = await createInvite(BASE);
+  const filler = {};
+  for (let index = 0; index < 1005; index += 1) {
+    filler[`canvasTokens:${index.toString(16).padStart(64, '0')}`] = {
+      scope: 'create',
+      userId: `acc-${index}`,
+      expiresAt: Date.now() + 86400000,
+    };
+  }
+  seedKvs(filler);
+
+  const rows = await listInvites({ viewerAccountId: 'acc-sponsor', isAdmin: false });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].guestEmail, 'jane@example.com');
+
+  const revoked = await revokeGuestByRef({
+    ref: tokenReference(invite.token),
+    viewerAccountId: 'acc-sponsor',
+    isAdmin: false,
+  });
+  assert.equal(revoked.ok, true);
+  assert.equal(readKvs(`canvasTokens:${invite.token}`).revoked, true);
+});
+
+test('listing resolves missing sponsor contact without rewriting the invitation (S1-02)', async () => {
+  const invite = await createInvite({ ...BASE, issuedByName: null, issuerEmail: null });
+  onPath('/rest/api/3/user', () => jsonResponse(200, {
+    displayName: 'Sponsor Resolved',
+    emailAddress: 'sponsor@example.com',
+  }));
+
+  const rows = await listInvites({ viewerAccountId: 'acc-sponsor', isAdmin: false });
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].issuedByName, 'Sponsor Resolved');
+  assert.equal(rows[0].issuerEmail, 'sponsor@example.com');
+  const stored = readKvs(`canvasTokens:${invite.token}`);
+  assert.equal(stored.issuedByName, null);
+  assert.equal(stored.issuerEmail, null);
 });

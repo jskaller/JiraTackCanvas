@@ -22,25 +22,40 @@ async function fetchJiraBaseUrl() {
   return null;
 }
 
-async function searchIssues(jql, fields, maxResults) {
-  const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+const TOTAL_SCAN_CAP = 2000;
+const EPIC_TRUNCATED_WARNING = 'Epic tickets may be incomplete: the ticket scan hit its cap.';
+
+async function searchIssues(jql, fields) {
+  const issues = [];
+  let nextPageToken = null;
+  let scanned = 0;
+  let truncated = false;
+  do {
+    const body = {
       jql,
       fields,
       properties: [METADATA_PROPERTY_KEY],
-      maxResults,
-    }),
-  });
-  if (!res.ok) {
-    throw new Error(`JQL query failed with HTTP ${res.status}.`);
-  }
-  const data = await res.json();
-  return (data && data.issues) || [];
+      maxResults: 100,
+    };
+    if (nextPageToken) body.nextPageToken = nextPageToken;
+    const res = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      throw new Error(`JQL query failed with HTTP ${res.status}.`);
+    }
+    const data = await res.json();
+    const batch = (data && data.issues) || [];
+    issues.push(...batch);
+    scanned += batch.length;
+    nextPageToken = data && !data.isLast ? data.nextPageToken : null;
+    truncated = scanned >= TOTAL_SCAN_CAP && Boolean(nextPageToken);
+    if (!nextPageToken || batch.length === 0) break;
+  } while (scanned < TOTAL_SCAN_CAP);
+  return { issues, truncated };
 }
-
-const TOTAL_SCAN_CAP = 2000;
 
 // The totals scan is up to 20 Jira requests. The panel resolves on every render
 // of an epic, so the result is cached per viewer for the same window the
@@ -176,10 +191,12 @@ export async function epicPanelData(context, payload) {
 
   const issuesByKey = new Map();
   const warnings = [];
+  let epicScanTruncated = false;
 
   try {
-    const companyIssues = await searchIssues(companyJql, ['project'], 100);
-    companyIssues.forEach((issue) => issuesByKey.set(issue.key, issue));
+    const company = await searchIssues(companyJql, ['project']);
+    if (company.truncated) epicScanTruncated = true;
+    company.issues.forEach((issue) => issuesByKey.set(issue.key, issue));
   } catch (e) {
     // Raw error text stays in the log (D98): the client gets fixed copy.
     console.error('[JiraTack] Company-managed epic query failed:', e);
@@ -187,8 +204,9 @@ export async function epicPanelData(context, payload) {
   }
 
   try {
-    const teamIssues = await searchIssues(teamJql, ['project'], 100);
-    teamIssues.forEach((issue) => issuesByKey.set(issue.key, issue));
+    const team = await searchIssues(teamJql, ['project']);
+    if (team.truncated) epicScanTruncated = true;
+    team.issues.forEach((issue) => issuesByKey.set(issue.key, issue));
   } catch (e) {
     console.error('[JiraTack] Team-managed epic query failed:', e);
     warnings.push('Team-managed query failed.');
@@ -197,6 +215,7 @@ export async function epicPanelData(context, payload) {
   if (warnings.length === 2) {
     return internalError(new Error('Both epic queries failed.'), 'epicPanelData');
   }
+  if (epicScanTruncated) warnings.push(EPIC_TRUNCATED_WARNING);
 
   const canvases = new Map();
 

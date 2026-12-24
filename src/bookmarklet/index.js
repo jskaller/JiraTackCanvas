@@ -788,7 +788,7 @@ function handleStatusAll() {
 
 function handleStatusNone() {
   if (!current) return;
-  const pins = (current.pins || []).filter((pin) => !isSeedPin(pin));
+  const pins = (current.pins || []).filter((pin) => !isSeedPin(pin, current.canvasKey));
   applyStatusRule(statusesOnCanvas(pins).map((group) => group.name));
 }
 
@@ -1218,10 +1218,10 @@ function renderPinsAndSidebar() {
     if (guest) return null;
     if (!session) return null;
     if (session.qaAvailable !== true) {
-      return 'The QA pack is not enabled for this site — a Jira admin can turn it on in the JiraTack admin settings.';
+      return 'QA tools are not enabled for this account — ask a Jira admin to enable the pack and add you in the JiraTack admin settings.';
     }
     if (config.qaTools !== true) {
-      return 'QA tools are off for this browser — enable them in the extension options (Extensions → JiraTack → Details → Extension options).';
+      return 'QA tools are hidden for this browser — turn them on in the extension options (Extensions → JiraTack → Details → Extension options).';
     }
     return null;
   })();
@@ -1375,9 +1375,9 @@ function renderPinsAndSidebar() {
   const pageUrl = getPageUrl();
   const canWrite = Boolean(session)
     && ['create', 'universal', 'guest_create'].includes(session.scope);
-  // The canvas seed ticket is bookkeeping, not a pin: it has position 0,0 and
-  // would otherwise draw a card and a marker at the document origin.
-  const withSeedRemoved = (current.pins || []).filter((pin) => !isSeedPin(pin));
+  // The canvas seed ticket is bookkeeping, not a pin: compare its key to the
+  // canvas key, not its summary label (S9-01).
+  const withSeedRemoved = (current.pins || []).filter((pin) => !isSeedPin(pin, current.canvasKey));
 
   // Status filter (D38, amended): the project rule is the DEFAULT, the reviewer
   // owns a per-canvas choice, and View All is a temporary peek at everything.
@@ -1947,7 +1947,7 @@ async function runPageLinkCheck() {
 function computeDefaults() {
   if (!current || !current.session) return {};
   const session = current.session;
-  const pins = (current.pins || []).filter((pin) => !isSeedPin(pin));
+  const pins = (current.pins || []).filter((pin) => !isSeedPin(pin, current.canvasKey));
   const sorted = pins.slice().sort((a, b) => {
     const aTime = a && a.createdAt ? Date.parse(a.createdAt) : 0;
     const bTime = b && b.createdAt ? Date.parse(b.createdAt) : 0;
@@ -2329,6 +2329,9 @@ function openTicketForm(options) {
       } else if (result.warning === 'screenshot-not-attached'
         || (Array.isArray(result.warnings) && result.warnings.includes('screenshot-not-attached'))) {
         showToast(`${result.key} was created but its screenshot was lost. The capture log is in the sidebar tooltip.`);
+      } else if (result.warning === 'attachment-failed'
+        || (Array.isArray(result.warnings) && result.warnings.includes('attachment-failed'))) {
+        showToast(`${result.key} was created, but one or more attachments could not be uploaded.`);
       } else {
         showToast(`Created ${result.key}`);
       }

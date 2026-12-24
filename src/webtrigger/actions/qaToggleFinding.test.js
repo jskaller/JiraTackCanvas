@@ -185,6 +185,24 @@ test('copy diff comparisons keep separate work items and tickets by label', asyn
   assert.equal((await readWorkItem(canvasKey, 'epic:ET-1', PAGE, 'copy-diff', 'Pricing')).findings.length, 1);
 });
 
+test('S2-08: two simultaneous clicks on different findings both survive on one ticket', async () => {
+  const [first, second] = await Promise.all([
+    qaToggleFinding(payload({ finding: finding('Montefiore') }), reviewer()),
+    qaToggleFinding(payload({ finding: finding('Necrology') }), reviewer()),
+  ]);
+
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.equal(second.ok, true, JSON.stringify(second));
+  assert.equal(created, 1, 'only one ticket is filed');
+  assert.equal(first.data.key, second.data.key);
+  const work = await readWorkItem(canvasKey, 'epic:ET-1', PAGE, 'spelling');
+  assert.equal(work.findings.length, 2, 'both findings survive the concurrent clicks');
+  assert.deepEqual(
+    work.findings.map((entry) => entry.key).sort(),
+    ['spelling:Montefiore', 'spelling:Necrology'],
+  );
+});
+
 test('a second click adds to the same ticket instead of creating another', async () => {
   await qaToggleFinding(payload(), reviewer());
   const second = await qaToggleFinding(payload({ finding: finding('Necrology') }), reviewer());

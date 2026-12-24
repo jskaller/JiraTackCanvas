@@ -40,13 +40,9 @@ link:
 2. The dashboard posts the code to its parent window. A content script declared
    for Jira origins relays it to the background worker, which is the only part
    allowed to make the network call and write storage.
-3. The background exchanges the code with `exchangeLoginCode` and stores the
-   resulting 90-day credential in `chrome.storage.local`.
+3. The background exchanges the code with `exchangeLoginCode`, checks that the response's Jira site matches the page, and the verified Forge dashboard iframe stores the resulting 90-day credential in `chrome.storage.local` in one click — no options page. (An unverified Atlassian child frame shows an in-page confirmation modal instead.)
 
-The credential is still a personal token: it carries the installation, the user,
-the permitted projects/canvases and the admin claim resolved at issuance. The
-extension holds one connection at a time; connecting a different installation
-replaces it, and a stale `apiUrl` is repaired by connecting again.
+The credential is still a personal token: it carries the installation, the user, the permitted projects/canvases and the admin claim resolved at issuance. The extension holds one connection at a time; clicking **Connect this browser** on another Jira site replaces it in one click, and a stale `apiUrl` is repaired by connecting again.
 
 ## Host permissions
 
@@ -67,9 +63,12 @@ revoke and pause take effect immediately rather than when a session expires.
 Guest links last 90 days and pair up to 10 devices; each new link reconnects in
 one step.
 
-## Zero-click enrollment
+## Installer enrollment
 
 The Chrome manifest lists `externally_connectable` for the Forge and Jira
-origins, and the background accepts a `jiratack-enroll` message. The installer
-page sends it when `EXTENSION_ID` is filled in (after publication). Until then
-the toolbar click is the enrollment step.
+origins, and the background accepts an `jiratack-enroll` message. The installer
+page sends it only when `EXTENSION_ID` is filled in (after publication). The
+background requires the sender origin to match the candidate `apiUrl` origin,
+validates the token, and always stages the connection for confirmation on the
+extension options page rather than storing it silently. Until `EXTENSION_ID` is
+set, the toolbar click is the enrollment step.

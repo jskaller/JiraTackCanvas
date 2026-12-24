@@ -23,7 +23,7 @@ export const CREATE_CLAIMS = {
 
 export const THUMBNAIL = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQ==';
 
-export function pinMetadata({ canvas, canvasId, url, position = '{"x":100,"y":200}', selector = null }) {
+export function pinMetadata({ canvas, canvasId, url, position = '100,200', selector = null }) {
   const pin = { canvas, url, position, selector };
   if (canvasId) pin.canvasId = canvasId;
   return { version: 1, pin };

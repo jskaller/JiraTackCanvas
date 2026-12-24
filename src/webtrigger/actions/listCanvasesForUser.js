@@ -117,6 +117,14 @@ export async function listCanvasesForUser(payload, claims) {
         const metadata = metadataFromIssue(issue);
         if (!metadata) continue;
 
+        const issueFields = issue.fields || {};
+        const projectKey = issueFields.project && issueFields.project.key;
+        // A launcher only learns page URLs and project keys from tickets in
+        // projects the viewer may browse (S2-05); mixed-project canvases must
+        // not leak the inaccessible side through the count or target URL.
+        if (typeof projectKey !== 'string' || !projectKey) continue;
+        if (permittedProjects !== '*' && !permittedProjects.includes(projectKey)) continue;
+
         // Identity is the key on the ticket. A ticket without one is not
         // attributable and is ignored.
         const canvasKey = metadata.pin && metadata.pin.canvasId;
@@ -130,10 +138,7 @@ export async function listCanvasesForUser(payload, claims) {
           canvases.set(canvasKey, entry);
         }
 
-        const issueFields = issue.fields || {};
-        if (issueFields.project && issueFields.project.key) {
-          entry.projectKeys.add(issueFields.project.key);
-        }
+        entry.projectKeys.add(projectKey);
 
         if (metadata.pin.url) {
           entry.urls.add(normalizeUrl(metadata.pin.url));

@@ -43,7 +43,11 @@ test('a QA seat can add terms but only an admin can remove them', async () => {
   const denied = await addCanvasQaTerm(USER_CONTEXT, { canvasKey: canvas.key, word: 'Montefiore' });
   assert.equal(denied.error.code, 'INSUFFICIENT_SCOPE');
 
-  await mutateInstallationConfig((config) => ({ ...config, qaPackEnabled: true }));
+  await mutateInstallationConfig((config) => ({
+    ...config,
+    qaPackEnabled: true,
+    qaAllowedUsers: [{ accountId: 'acc-user', displayName: 'QA user' }],
+  }));
 
   const added = await addCanvasQaTerm(USER_CONTEXT, {
     canvasKey: canvas.key,
@@ -152,13 +156,31 @@ test('a plain user cannot open QA settings', async () => {
   const denied = await getQaSettings(USER_CONTEXT);
   assert.equal(denied.error.code, 'INSUFFICIENT_SCOPE');
 
-  await mutateInstallationConfig((config) => ({ ...config, qaPackEnabled: true }));
+  await mutateInstallationConfig((config) => ({
+    ...config,
+    qaPackEnabled: true,
+    qaAllowedUsers: [{ accountId: 'acc-user', displayName: 'QA user' }],
+  }));
   const allowed = await getQaSettings(USER_CONTEXT);
   assert.equal(allowed.ok, true);
 });
 
+test('a user not on the QA allowlist cannot open QA settings even when the pack is on', async () => {
+  await mutateInstallationConfig((config) => ({
+    ...config,
+    qaPackEnabled: true,
+    qaAllowedUsers: [{ accountId: 'acc-other', displayName: 'Other QA user' }],
+  }));
+  const denied = await getQaSettings(USER_CONTEXT);
+  assert.equal(denied.error.code, 'INSUFFICIENT_SCOPE');
+});
+
 test('a QA user can add a glossary, and it appears in QA settings and on a canvas', async () => {
-  await mutateInstallationConfig((config) => ({ ...config, qaPackEnabled: true }));
+  await mutateInstallationConfig((config) => ({
+    ...config,
+    qaPackEnabled: true,
+    qaAllowedUsers: [{ accountId: 'acc-user', displayName: 'QA user' }],
+  }));
   const canvas = await seedCanvas();
 
   const saved = await uploadQaGlossary(USER_CONTEXT, {

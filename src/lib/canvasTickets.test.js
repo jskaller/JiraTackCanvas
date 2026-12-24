@@ -52,6 +52,31 @@ test('a live guard skips search and create', async () => {
   assert.ok(!apiCalls().some((c) => c.method === 'POST' && c.path === '/rest/api/3/issue'), 'nothing created');
 });
 
+test('S4-01: a stale master lock lease is taken over instead of wedging', async () => {
+  stubGuard('TEST-10');
+  seedKvs({ 'jiratackLock:master:TEST': { token: 'dead-holder', expiresAt: Date.now() - 5000 } });
+  onPath('/rest/api/3/issue/TEST-10?fields=', (request) => jsonResponse(200,
+    request.path.includes('description')
+      ? {
+          key: 'TEST-10',
+          fields: {
+            description: {
+              type: 'doc', version: 1, content: [{
+                type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', type: 'file', collection: '' } }],
+              }],
+            },
+            attachment: [{ id: '20001', filename: 'jiratack-pin.png' }],
+          },
+        }
+      : { key: 'TEST-10', fields: { project: { key: 'TEST' }, labels: ['jiratack-canvas-index'] } }),
+  { method: 'GET' });
+
+  const result = await ensureMasterTicket('TEST');
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data, { key: 'TEST-10', created: false });
+});
+
 test('a guard moved out of the project is not branded or returned', async () => {
   stubGuard('OTHER-1');
   onPath('/rest/api/3/issue/OTHER-1?fields=', () => jsonResponse(200, {

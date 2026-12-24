@@ -4,13 +4,15 @@ import assert from 'node:assert/strict';
 import { resetKvs, seedKvs, readKvs, kvsKeys } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
 import { resetApi, onPath, jsonResponse } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { exchangeGuestCode } from './exchangeGuestCode.js';
-import { hashGuestCode, codeIndexKey, resolveGuestDeviceInvite } from '../../lib/guestCodes.js';
+import { hashGuestCode, codeIndexKey, resolveGuestDeviceInvite, rememberGuestDeviceInvite } from '../../lib/guestCodes.js';
+import { resetSponsorProfileCache } from '../../lib/sponsorProfile.js';
 import { ensureCanvasRecord } from '../../lib/canvasRegistry.js';
 import { jiraIssue, pinMetadata, searchPage } from '../../../scripts/test-support/fixtures.mjs';
 
 const CODE = 'JT-4F9K-2XQ7';
 const TOKEN = 'e'.repeat(64);
 const INSTALL_ID = 'f'.repeat(32);
+const BINDING = '1'.repeat(64);
 const DAY = 24 * 60 * 60 * 1000;
 
 function inviteRecord(overrides = {}) {
@@ -21,6 +23,7 @@ function inviteRecord(overrides = {}) {
     issuerEmail: 'sponsor@example.com',
     guestName: 'Guest User',
     guestEmail: 'guest@example.com',
+    bindingId: BINDING,
     permittedCanvasKeys: ['KAN-1'],
     canvasAccess: [{ key: 'KAN-1', name: 'Canvas A' }],
     permittedProjectsJson: '["TEST"]',
@@ -49,6 +52,7 @@ function seedCode(overrides = {}, index = {}) {
 beforeEach(() => {
   resetKvs();
   resetApi();
+  resetSponsorProfileCache();
 });
 
 test('a guest code becomes the composite guest credential', async () => {
@@ -173,12 +177,23 @@ test('a valid installId still yields a composite token with its suffix (D113 con
   assert.equal(pairings[0].installId, INSTALL_ID);
 });
 
-test('redeeming a code remembers it as the latest invitation for this device (D126)', async () => {
+test('redeeming a code remembers it as the latest invitation for this device and person (D126, S1-03)', async () => {
   seedCode();
   const result = await exchangeGuestCode({ code: CODE, installId: INSTALL_ID }, { headers: {} });
   assert.equal(result.ok, true);
-  assert.equal(await resolveGuestDeviceInvite(INSTALL_ID), TOKEN);
-  assert.equal(await resolveGuestDeviceInvite('a'.repeat(32)), '');
+  assert.equal(await resolveGuestDeviceInvite(INSTALL_ID, BINDING), TOKEN);
+  assert.equal(await resolveGuestDeviceInvite('a'.repeat(32), BINDING), '');
+  // Another guest on the same browser profile cannot resolve this memory.
+  assert.equal(await resolveGuestDeviceInvite(INSTALL_ID, '2'.repeat(64)), '');
+});
+
+test('device memory is scoped by person: another guest on the same profile does not see it', async () => {
+  const OTHER_BINDING = '3'.repeat(64);
+  const OTHER_TOKEN = '4'.repeat(64);
+  await rememberGuestDeviceInvite(INSTALL_ID, TOKEN, BINDING);
+  await rememberGuestDeviceInvite(INSTALL_ID, OTHER_TOKEN, OTHER_BINDING);
+  assert.equal(await resolveGuestDeviceInvite(INSTALL_ID, BINDING), TOKEN);
+  assert.equal(await resolveGuestDeviceInvite(INSTALL_ID, OTHER_BINDING), OTHER_TOKEN);
 });
 
 test('canvas access carries the root target and represented pages (D126)', async () => {

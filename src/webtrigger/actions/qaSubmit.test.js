@@ -63,6 +63,7 @@ let createdFields;
 let updates;
 let createdCount;
 let createdEpicCount;
+let taskRateLimit;
 
 function taskFields() {
   const fields = TASK_FIELDS.slice();
@@ -102,6 +103,7 @@ beforeEach(async () => {
   updates = [];
   createdCount = 0;
   createdEpicCount = 0;
+  taskRateLimit = 0;
 
   onRequest(
     (request) => request.method === 'GET' && request.path.endsWith('/issuetypes'),
@@ -134,6 +136,16 @@ beforeEach(async () => {
     }),
   );
   onRequest(
+    (request) => request.method === 'GET' && request.path.includes('/rest/api/3/issue/ET-41?fields='),
+    () => jsonResponse(200, {
+      fields: {
+        summary: 'Sprint 14 QA',
+        project: { key: 'TEST' },
+        issuetype: { name: 'Epic', hierarchyLevel: 1 },
+      },
+    }),
+  );
+  onRequest(
     (request) => request.method === 'POST' && request.path.includes('/rest/api/3/issue?'),
     (request) => {
       const fields = request.body && request.body.fields;
@@ -141,6 +153,10 @@ beforeEach(async () => {
       if (fields && fields.issuetype && fields.issuetype.id === '10000') {
         createdEpicCount += 1;
         return jsonResponse(201, { key: `ET-${40 + createdEpicCount}`, self: 'https://example/browse/epic' });
+      }
+      if (taskRateLimit > 0) {
+        taskRateLimit -= 1;
+        return jsonResponse(429, { errorMessages: ['rate limited'] }, { 'Retry-After': '7' });
       }
       const index = createdCount;
       createdCount += 1;
@@ -263,6 +279,34 @@ test('submit creates a ticket with the reviewed fields, parent and generated des
   assert.ok(apiCalls().some((call) => call.method === 'PUT' && call.path.includes('/properties/')));
 });
 
+test('S2-09: copy-diff with more than 30 comparison labels is refused before any Jira write', async () => {
+  const staged = Array.from({ length: 31 }, (_, index) => ({
+    label: `Comparison ${index}`,
+    finding: finding({
+      key: `copy-diff:${index}`,
+      rule: 'wording',
+      evidence: {
+        actual: `Old line ${index}`,
+        expected: `New line ${index}`,
+        comparison: `c${index}`,
+      },
+    }),
+  }));
+
+  const result = await qaSubmit(payload({
+    tool: 'copy-diff',
+    toolName: 'Copy diff',
+    staged,
+  }), reviewer());
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'VALIDATION_ERROR');
+  assert.match(result.error.message, /30 ticket groups/);
+  assert.equal(createdCount, 0);
+  assert.equal(updates.length, 0);
+  assert.deepEqual(apiCalls(), [], 'no Jira call is made for an oversized submit');
+});
+
 test('a hand-edited description is sent verbatim as the body text', async () => {
   const result = await qaSubmit(payload({
     description: { text: 'Manual reviewed description\nSecond line', edited: true },
@@ -357,6 +401,36 @@ test('create-new-epic creates the epic only when its type needs summary/assignee
   const states = await listWizardTickets(canvasKey, PAGE);
   assert.equal(states[0].ticket.parent.mode, 'existing');
   assert.equal(states[0].ticket.parent.epicKey, 'ET-41');
+});
+
+test('a mid-loop 429 keeps the created epic and a retry reuses it without a duplicate (S2-02)', async () => {
+  const parentCreate = ticket({
+    parent: { mode: 'create', epicKey: '', newEpicSummary: 'Sprint 14 QA' },
+  });
+  taskRateLimit = 1;
+
+  const first = await qaSubmit(payload({ ticket: parentCreate }), reviewer());
+  assert.equal(first.ok, false, JSON.stringify(first));
+  assert.equal(first.error.code, 'RATE_LIMITED');
+  assert.deepEqual(first.error.details, { retryAfterSec: 7 });
+  assert.equal(createdEpicCount, 1);
+  assert.equal(createdCount, 0);
+
+  const retry = await qaSubmit(payload({ ticket: parentCreate }), reviewer());
+  assert.equal(retry.ok, true, JSON.stringify(retry));
+  assert.equal(createdEpicCount, 1, 'the retry must not create a second epic');
+  assert.equal(createdCount, 1);
+  assert.equal(retry.data.ticket.parent.mode, 'existing');
+  assert.equal(retry.data.ticket.parent.epicKey, 'ET-41');
+  const taskCreate = createdFields.find((fields) => fields.issuetype && fields.issuetype.id === '10001');
+  assert.equal(taskCreate.parent.key, 'ET-41');
+
+  // After a successful submit the recorded epic is cleared, so a later fresh
+  // create asks Jira for a new epic instead of silently reusing an old one.
+  const next = await qaSubmit(payload({ ticket: parentCreate }), reviewer());
+  assert.equal(next.ok, true, JSON.stringify(next));
+  assert.equal(createdEpicCount, 2);
+  assert.equal(next.data.ticket.parent.epicKey, 'ET-42');
 });
 
 test('create-new-epic is refused with the missing field names when the epic type needs more', async () => {

@@ -26,7 +26,9 @@ function chunkKey(id, index) {
 }
 
 function ownerOf(claims) {
-  return (claims && claims.sub) || '';
+  // A guest session's `sub` is the sponsor, so every guest on one invitation
+  // would share upload ownership. The session's guestId is the reviewer.
+  return (claims && (claims.guestId || claims.sub)) || '';
 }
 
 function isUploadId(value) {

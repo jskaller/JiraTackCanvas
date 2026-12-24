@@ -63,7 +63,9 @@ the bookmarklet and Safari has no extension here to fall back on.
 
 1. Open the JiraTack dashboard in Jira and click **Connect this browser** in the
    browser-extension card (D46). The dashboard mints a one-time code; the
-   extension trades it for a 90-day credential and stores it.
+   extension verifies the Forge dashboard iframe and exchanges it for a 90-day
+   credential in one click, staying on the Jira tab. An unverified frame gets an
+   in-page confirmation modal instead of an options page.
 2. Click the toolbar icon on any page: overlay opens. Click again: it closes.
 
 The options page keeps a paste box as **Repair connection** — the parser is
@@ -77,7 +79,7 @@ link. If the extension is not configured, the icon opens the options page.
 | `storage` | Holds the credential and endpoints. |
 | `scripting` | Injects the SDK into the tab you clicked, and the connect relay into Jira tabs that were open before installation. |
 | `activeTab` | Grants access to the clicked tab. |
-| `<all_urls` | Deliberate (D40): re-injects the overlay after a navigation and keeps `captureVisibleTab` working outside the initial `activeTab` grant. This is the broad install prompt the Web Store listing must justify. |
+| `<all_urls>` | Deliberate (D40): re-injects the overlay after a navigation and keeps `captureVisibleTab` working outside the initial `activeTab` grant. This is the broad install prompt the Web Store listing must justify. |
 | content script (Jira origins) | `connect.js` relays the dashboard's one-time sign-in code to the background. It runs on `*.atlassian.net` and `*.hello.atlassian-dev.net` only, and cannot touch other origins. |
 
 The SDK is injected **on demand**, into the page's world, not declared as a
@@ -104,8 +106,8 @@ token.
 
 | Browser | Package | Verified |
 | --- | --- | --- |
-| Chrome 156 | `./extension` | Injected on Instagram, GitHub, LinkedIn; overlay rendered |
-| Edge | `./extension` | Same Chromium package; not separately run |
+| Chrome 156 | `./dist/extension-chrome` | Injected on Instagram, GitHub, LinkedIn; overlay rendered |
+| Edge | `./dist/extension-chrome` | Same Chromium package; not separately run |
 | Firefox 159 | `dist/extension-firefox` | Installs as a temporary add-on (`jiratack@local`); click path not exercised |
 
 The remote debugging protocols cannot click a toolbar icon, so Firefox and

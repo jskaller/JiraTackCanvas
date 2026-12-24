@@ -52,10 +52,16 @@ function parse(input) {
   }
 }
 
+function codeUnitCompare(a, b) {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
 function writeQuery(url, entries) {
   const sorted = entries.slice().sort(([aKey, aValue], [bKey, bValue]) => {
-    if (aKey === bKey) return aValue.localeCompare(bValue);
-    return aKey.localeCompare(bKey);
+    if (aKey === bKey) return codeUnitCompare(aValue, bValue);
+    return codeUnitCompare(aKey, bKey);
   });
   const params = new URLSearchParams();
   sorted.forEach(([key, value]) => params.append(key, value));

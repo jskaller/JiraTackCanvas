@@ -52,9 +52,10 @@ const DEFAULT_CONFIG = {
   // Extension publication URLs (D43). Empty until the listings exist.
   chromeStoreUrl: '',
   firefoxXpiUrl: '',
-  // QA pack availability (D51). Stands in for the edition check until App
-  // Editions exist; when they do, this becomes the licence read.
+  // QA pack availability (D51, D144). Stands in for the edition check until
+  // App Editions exist. The allowlist is the only grant; empty means nobody.
   qaPackEnabled: false,
+  qaAllowedUsers: [],
   // Languages the installation has installed permanently (D94). Codes only:
   // the dictionary bytes are fetched from the free catalogue, never stored.
   qaInstalledLanguages: [],
@@ -114,6 +115,9 @@ function cloneForMutation(config) {
   return {
     ...config,
     projects: { ...(config.projects || {}) },
+    qaAllowedUsers: Array.isArray(config.qaAllowedUsers)
+      ? config.qaAllowedUsers.map((entry) => ({ ...entry }))
+      : [],
     deletedCanvasKeys: Array.isArray(config.deletedCanvasKeys) ? [...config.deletedCanvasKeys] : [],
   };
 }

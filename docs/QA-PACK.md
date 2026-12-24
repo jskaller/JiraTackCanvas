@@ -4,13 +4,13 @@ Working reference for the QA pack while it is being built. The **decisions** liv
 `DECISIONS.md` (D49 pack, D50 pricing) and `docs/ALIGNMENT-DECISIONS.md` (PR-21 edition).
 This file owns the **tool list, the rules each tool applies, and the build notes**.
 
-**Status:** design settled. Built: the gated QA shell (D51), tools 1 (spelling), 2 (grammar v2
-— 24 high-confidence rules with POS-aware homophone checks and suggestions, D134), 3
-(readability), 4 (diff), 6 (links, depth 2), 7 (missing assets), 8 (accessibility), 13 (large
-assets), 14 (style guide), 15 (page hygiene), plus the capture-context line in the ticket
-description. Common grammar still has curated style rules and per-rule toggles to build.
-Unbuilt: 5 (copy doc), 9–10 (status automation — #10 is not shown in the QA tool panel while
-unbuilt), 11 (capture context is stored but not surfaced anywhere new).
+**Status:** design settled and shipped. Built: the gated QA shell (D51/D144) and tools 1 (spelling),
+2 (grammar v2 — 24 high-confidence rules with POS-aware homophone checks and suggestions, D134), 3
+(readability), 4 (copy diff — absorbed tool 5 copy doc into comparison labels), 6 (links, depth 2),
+7 (missing assets), 8 (accessibility), 11 (capture-context line in the ticket description), 12
+(network failures), 13 (large assets), 14 (style guide), 15 (page hygiene). Unbuilt and not shown in
+the QA tool panel: 9–10 (status automation, D142). Common grammar's curated style rules and
+per-rule toggles remain future work.
 
 ---
 
@@ -18,15 +18,18 @@ unbuilt), 11 (capture context is stored but not surfaced anywhere new).
 
 - **Extension only.** Every tool needs the service worker, the offscreen document, or a
   content script. The bookmarklet cannot host them.
-- **Edition-gated.** Availability comes from the installation's edition; the server puts
-  `qaAvailable` in the session at exchange and re-checks it on every QA action, returning
-  `UPGRADE_REQUIRED` rather than a silent failure.
-- **Per-browser preference.** A toggle in options/first-run controls whether the flyout
-  appears here. No per-user admin grant.
+- **Edition-gated and admin-assigned (D51, D144).** Availability comes from the
+  installation's edition (`qaPackEnabled`); the server puts `qaAvailable` in the session at
+  exchange only when that is on **and** the caller's account id is on
+  `installationConfig.qaAllowedUsers`. Jira admins maintain that explicit list on the admin
+  page (Jira user search + Add/Remove; default empty, admins add themselves too). Every QA
+  action re-checks the claim and the current allowlist, returning `UPGRADE_REQUIRED` rather
+  than a silent failure, so removing a user blocks their next call.
+- **Per-browser preference only.** Allocated users see the flyout by default in the extension;
+  the options checkbox hides it for that browser when unchecked. It does not grant entitlement.
 - **Guests never receive it.** A guest session's `sub` is the sponsor; the check must
   exclude `scope === 'guest_create'`.
-- Findings become pins. Every tool's output is a list of findings with a *Raise as
-  pin* action, reusing the existing ticket flow. No second data model.
+- Findings are staged into the per-tool scan-wizard draft (D118/D125) and become one Jira ticket per tool — copy-diff groups by comparison label — when the reviewer sends the reviewed definition. Every finding is triaged Keep or Stet or Left as is; `Add to ticket / Remove from ticket / Leave as is` writes nothing to Jira until Send. No second data model.
 
 - **Triage (built):** every finding is Keep or Stet, per reviewer, synced through
   `qaGetDecisions`/`qaSaveDecisions` and keyed by canvas+page+tool. The review queue walks

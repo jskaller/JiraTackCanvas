@@ -152,6 +152,8 @@ check(
 
 // The property is dropped when the issue carries none
 check('no property', metadataFromIssue({ properties: {} }), null);
+check('a non-x,y position is refused on write', normalizeMetadata({ pin: { ...base.pin, position: '{"x":10,"y":20}' } }), null);
+check('an overlong position is refused on write', normalizeMetadata({ pin: { ...base.pin, position: `${'1'.repeat(50)},2` } }), null);
 
 console.log(`\n${passed}/${passed + failed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

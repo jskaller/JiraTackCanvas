@@ -1,4 +1,6 @@
-# Token lifecycle: current state and migration options
+# Token lifecycle: historical analysis (superseded)
+
+> **Status: historical.** This document records the 2026-10 pre-decision analysis. Its recommendations were not shipped: guest links are **90 days** (D43, amended from D26's 72 h), guest codes are short typed credentials (D46), pairings live until deactivated/revoked (D29), and bare invite tokens cannot create pairings (D113). Use `DECISIONS.md` (D26/D29/D43/D46/D113), `SECURITY-REVIEW.md` and `CONTRACTS.md` for current behaviour.
 
 ## 1. Current-state map
 
@@ -53,7 +55,7 @@ Smallest diff (server-only):
 - No bookmarklet/SDK change; existing bookmarks (raw) keep working through dual-read.
 - If instead signing were mandatory for all tokens, every existing bookmarklet would break — incompatible with the demo constraint.
 
-## 4. TTL impact: guest 365 d → 72 h
+## 4. TTL impact: guest 365 d → 72 h (historical proposal — shipped as D43 90 days)
 
 What breaks
 
@@ -84,7 +86,7 @@ Honest caveat: the token is already 256-bit random, so forgery is not the threat
 
 (b) **Separate short-lived bootstrap exchanged for the existing long-lived token.** As literally specified, the exchange would hand the long-lived token back to the client — no reduction in §2 exposure, just an extra hop. To actually improve things the bootstrap must exchange for a session JWT only, with the long-lived credential never leaving the server; that requires a per-use bootstrap (re-open the installer each session) and a client-flow change, which conflicts with a saved bookmarklet.
 
-**Recommendation: (a) as the interim.** Reasoning tied to your items: §3 shows the exchange endpoint needs no client change, so signing + TTL is a two-deploy, demo-safe change; §4 shows 72 h does not break the in-window flow because only bootstrap expiry is fatal, and the 8 h session refresh already works. (b) is the right end state, but it is a UX + client change and should ride with the extension (no page CSP, no bookmark-held secret).
+**Recommendation: (a) as the interim (historical — superseded by D43/D46/D113).** Reasoning tied to your items: §3 shows the exchange endpoint needs no client change, so signing + TTL is a two-deploy, demo-safe change; §4 shows 72 h does not break the in-window flow because only bootstrap expiry is fatal, and the 8 h session refresh already works. (b) is the right end state, but it is a UX + client change and should ride with the extension (no page CSP, no bookmark-held secret).
 
 ## 7. Secret migration: kvsSet → kvs.setSecret
 

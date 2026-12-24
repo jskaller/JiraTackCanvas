@@ -24,6 +24,10 @@ const MAX_KEY_LENGTH = 400;
 const MAX_REASON = 200;
 const MAX_VALUE_BYTES = 128 * 1024;
 const RECORD_VERSION = 1;
+// Reviewer triage state is not a permanent system of record; a TTL bounds the
+// per-page rows an account can accumulate (S2-10). The ticket is the durable
+// audit trail.
+export const DECISIONS_TTL_DAYS = 90;
 
 function digest(value, length) {
   return crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, length);
@@ -206,7 +210,7 @@ export async function qaSaveDecisions(payload, claims) {
     }
 
     try {
-      await kvsSet(request.key, record);
+      await kvsSet(request.key, record, { ttl: { value: DECISIONS_TTL_DAYS, unit: 'DAYS' } });
     } catch (e) {
       console.error('[JiraTack] qa decisions write failed:', e && e.message ? e.message : e);
       return { error: errorResult('INTERNAL', 'The review decisions could not be saved.') };

@@ -17,6 +17,8 @@ import { invoke, router } from '@forge/bridge';
 const DEFAULT_CONFIG = {
   viewPermissionMode: 'per_user_projects',
   canvasTicketProject: '',
+  qaPackEnabled: false,
+  qaAllowedUsers: [],
 };
 
 const STATUS_APPEARANCE = {
@@ -60,6 +62,11 @@ const AdminApp = () => {
   const [storeSaved, setStoreSaved] = useState(false);
   const [ticketProject, setTicketProject] = useState('');
   const [ticketProjectSaved, setTicketProjectSaved] = useState(false);
+  const [qaQuery, setQaQuery] = useState('');
+  const [qaResults, setQaResults] = useState([]);
+  const [qaSearchError, setQaSearchError] = useState(null);
+  const [qaAccessError, setQaAccessError] = useState(null);
+  const [qaBusy, setQaBusy] = useState(false);
 
   const loadInvites = async () => {
     try {
@@ -123,8 +130,8 @@ const AdminApp = () => {
     }
   };
 
-  // D51: the installation-level gate. The client shows the QA launcher only when
-  // this is on AND the user turned it on for their browser.
+  // D51/D144: the installation switch gates QA tools for a site, and only the
+  // Jira admins' explicit allowlist decides who on the site may use them.
   const setQaPack = async (enabled) => {
     setError(null);
     try {
@@ -134,6 +141,58 @@ const AdminApp = () => {
       }
     } catch (err) {
       setError(err && err.message ? err.message : 'Unknown error');
+    }
+  };
+
+  const allowedQaUsers = Array.isArray(config.qaAllowedUsers) ? config.qaAllowedUsers : [];
+
+  const saveQaAllowedUsers = async (nextUsers) => {
+    setQaAccessError(null);
+    setQaBusy(true);
+    try {
+      const res = await invoke('setInstallationConfig', { qaAllowedUsers: nextUsers });
+      if (res && res.ok && res.data) {
+        setConfig({ ...DEFAULT_CONFIG, ...res.data });
+      } else {
+        setQaAccessError((res && res.error && res.error.message) || 'Could not save QA access.');
+      }
+    } catch (err) {
+      setQaAccessError(err && err.message ? err.message : 'Could not save QA access.');
+    } finally {
+      setQaBusy(false);
+    }
+  };
+
+  const addQaUser = (user) => {
+    if (!user || !user.accountId || allowedQaUsers.some((entry) => entry.accountId === user.accountId)) return;
+    return saveQaAllowedUsers([...allowedQaUsers, {
+      accountId: user.accountId,
+      displayName: user.displayName || '',
+    }]);
+  };
+
+  const removeQaUser = (accountId) => (
+    saveQaAllowedUsers(allowedQaUsers.filter((entry) => entry.accountId !== accountId))
+  );
+
+  const searchForQaUsers = async () => {
+    const query = qaQuery.trim();
+    if (!query) return;
+    setQaSearchError(null);
+    setQaBusy(true);
+    try {
+      const res = await invoke('searchQaUsers', { query });
+      if (res && res.ok && res.data) {
+        setQaResults(Array.isArray(res.data.users) ? res.data.users : []);
+      } else {
+        setQaResults([]);
+        setQaSearchError((res && res.error && res.error.message) || 'Could not search Jira users.');
+      }
+    } catch (err) {
+      setQaResults([]);
+      setQaSearchError(err && err.message ? err.message : 'Could not search Jira users.');
+    } finally {
+      setQaBusy(false);
     }
   };
 
@@ -405,14 +464,66 @@ const AdminApp = () => {
       <Stack space="space.100">
         <Heading level="h4">QA pack</Heading>
         <Text>
-          Makes the QA tools available to every user on this site. Each person still turns them on in
-          their own browser, and guests never receive them. Sold as an edition, never per user.
+          Makes the QA tools available only to the people you add below. Each person can still
+          choose whether to show the panel in their own browser, and guests never receive QA tools.
+          Sold as a site edition, never per user.
         </Text>
         <Checkbox
           label={config.qaPackEnabled ? 'QA pack is enabled for this site' : 'QA pack is disabled'}
           isChecked={config.qaPackEnabled === true}
           onChange={() => setQaPack(config.qaPackEnabled !== true)}
         />
+        <Text>People with QA access</Text>
+        {allowedQaUsers.length === 0 ? (
+          <Text>No one has QA access yet.</Text>
+        ) : (
+          <Stack space="space.050">
+            {allowedQaUsers.map((user) => (
+              <Inline key={user.accountId} space="space.100" alignBlock="center">
+                <Text>{user.displayName ? `${user.displayName} (${user.accountId})` : user.accountId}</Text>
+                <Button
+                  appearance="subtle"
+                  isDisabled={qaBusy}
+                  onClick={() => removeQaUser(user.accountId)}
+                >
+                  Remove
+                </Button>
+              </Inline>
+            ))}
+          </Stack>
+        )}
+        <Inline space="space.100" alignBlock="end">
+          <Textfield
+            label="Add Jira user"
+            value={qaQuery}
+            placeholder="Search name or email"
+            onChange={(value) => setQaQuery(value && value.target ? value.target.value : value)}
+          />
+          <Button isDisabled={qaBusy || !qaQuery.trim()} onClick={searchForQaUsers}>
+            Search
+          </Button>
+        </Inline>
+        {qaSearchError && <SectionMessage appearance="error" title="User search">{qaSearchError}</SectionMessage>}
+        {qaResults.length > 0 && (
+          <Stack space="space.050">
+            {qaResults.map((user) => {
+              const already = allowedQaUsers.some((entry) => entry.accountId === user.accountId);
+              return (
+                <Inline key={user.accountId} space="space.100" alignBlock="center">
+                  <Text>{user.displayName ? `${user.displayName} (${user.accountId})` : user.accountId}</Text>
+                  <Button
+                    appearance={already ? 'default' : 'primary'}
+                    isDisabled={already || qaBusy}
+                    onClick={() => addQaUser(user)}
+                  >
+                    {already ? 'Added' : 'Add'}
+                  </Button>
+                </Inline>
+              );
+            })}
+          </Stack>
+        )}
+        {qaAccessError && <SectionMessage appearance="error" title="QA access">{qaAccessError}</SectionMessage>}
       </Stack>
 
       <Stack space="space.100">

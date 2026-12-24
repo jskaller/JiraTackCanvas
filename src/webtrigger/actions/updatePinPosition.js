@@ -1,5 +1,6 @@
 import api, { route } from '@forge/api';
 import { errorResult } from '../../lib/errors.js';
+import { isPinPosition } from '../../shared/pinPosition.js';
 import { loadJiraTackIssue } from '../../lib/issueContext.js';
 import { readMetadataBySearch, writeMetadata } from '../../lib/metadata.js';
 import { withLock } from '../../lib/kvsLock.js';
@@ -13,7 +14,6 @@ import { readScreenshotUpload, deleteScreenshotUpload } from './screenshotUpload
 import { attachScreenshot } from './attachments.js';
 import { recordWriteSpend } from '../../lib/spendLedger.js';
 
-const POSITION_RE = /^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/;
 const MAX_SELECTOR = 2000;
 
 /**
@@ -83,7 +83,7 @@ export async function updatePinPosition(payload, claims) {
   if (typeof issueKey !== 'string' || issueKey.length === 0) {
     return errorResult('BAD_REQUEST', 'issueKey is required.');
   }
-  if (typeof pinPosition !== 'string' || !POSITION_RE.test(pinPosition) || pinPosition.length > 40) {
+  if (!isPinPosition(pinPosition)) {
     return errorResult('VALIDATION_ERROR', 'pinPosition must be "relX,relY" or "absX,absY".');
   }
   if (rawSelector !== undefined && rawSelector !== null) {

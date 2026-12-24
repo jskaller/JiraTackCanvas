@@ -426,7 +426,9 @@ export async function ensureCanvasRecord({ name, seedKey, createdBy, folder, tar
 export async function findCanvasKeyByLabel(name) {
   const target = normaliseCanvasName(name);
   if (!target) return null;
-  const records = await loadCanvasRecords();
+  // The clash check must see every record, not only the first 2,000: past that
+  // cap a duplicate label would slip through (S4-03).
+  const records = await loadCanvasRecords({ max: Infinity });
   const match = [...records.values()].find((candidate) => (
     candidate
     && candidate.archived !== true
@@ -482,7 +484,7 @@ export async function renameCanvasRecord(key, newName) {
     const fresh = await readCanvasRecord(key);
     if (!fresh) return { failed: { ok: false, reason: 'NOT_FOUND' } };
     try {
-      const records = await loadCanvasRecords();
+      const records = await loadCanvasRecords({ max: Infinity });
       // Compare with the same normalisation the lock key uses, so labels that
       // differ only in case or internal whitespace are the same label.
       const wanted = normaliseCanvasName(trimmed);

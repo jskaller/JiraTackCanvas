@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { kvsGet, kvsSet } from './kvs.js';
+import { withLock } from './kvsLock.js';
 import { hashId } from './usage.js';
 
 /**
@@ -93,55 +94,81 @@ export async function readCanvasEntry(canvasKey) {
   }
 }
 
-async function appendUrlKey(canonical, canvasKey, issueKey) {
-  let entry = null;
+async function withIndexLock(key, fn) {
   try {
-    entry = await kvsGet(urlIndexKey(canonical));
-  } catch (e) {
-    return false;
-  }
-  const byCanvas = entry && entry.byCanvas && typeof entry.byCanvas === 'object' ? { ...entry.byCanvas } : {};
-  if (canvasKey) {
-    const bucket = byCanvas[String(canvasKey)] && typeof byCanvas[String(canvasKey)] === 'object'
-      ? { keys: [], complete: false, ...byCanvas[String(canvasKey)] }
-      : { keys: [], complete: false };
-    const keys = Array.isArray(bucket.keys) ? bucket.keys.slice() : [];
-    if (!keys.includes(issueKey)) {
-      keys.push(issueKey);
-      while (keys.length > MAX_KEYS_PER_ENTRY) keys.shift();
-    }
-    byCanvas[String(canvasKey)] = { keys, complete: bucket.complete === true };
-  }
-  try {
-    await kvsSet(urlIndexKey(canonical), { byCanvas, updatedAt: Date.now() });
-    return true;
+    const outcome = await withLock(`rmLock:${key}`, fn, { ttlSeconds: 5, timeoutMs: 3000 });
+    return outcome.locked ? outcome.value : false;
   } catch (e) {
     return false;
   }
 }
 
+async function appendUrlKey(canonical, canvasKey, issueKey) {
+  const key = urlIndexKey(canonical);
+  return withIndexLock(key, async () => {
+    let entry = null;
+    try {
+      entry = await kvsGet(key);
+    } catch (e) {
+      return false;
+    }
+    const byCanvas = entry && entry.byCanvas && typeof entry.byCanvas === 'object' ? { ...entry.byCanvas } : {};
+    let complete = false;
+    if (canvasKey) {
+      const bucket = byCanvas[String(canvasKey)] && typeof byCanvas[String(canvasKey)] === 'object'
+        ? { keys: [], complete: false, ...byCanvas[String(canvasKey)] }
+        : { keys: [], complete: false };
+      const keys = Array.isArray(bucket.keys) ? bucket.keys.slice() : [];
+      complete = bucket.complete === true;
+      if (!keys.includes(issueKey)) {
+        keys.push(issueKey);
+        while (keys.length > MAX_KEYS_PER_ENTRY) {
+          keys.shift();
+          // An evicted key means this entry is no longer authoritative (S3-04).
+          complete = false;
+        }
+      }
+      byCanvas[String(canvasKey)] = { keys, complete };
+    }
+    try {
+      await kvsSet(key, { byCanvas, updatedAt: Date.now() });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  });
+}
+
 async function appendCanvasKey(canvasKey, issueKey) {
-  let entry = null;
-  try {
-    entry = await kvsGet(canvasIndexKey(canvasKey));
-  } catch (e) {
-    return false;
-  }
-  const keys = entry && Array.isArray(entry.keys) ? entry.keys.slice() : [];
-  if (!keys.includes(issueKey)) {
-    keys.push(issueKey);
-    while (keys.length > MAX_KEYS_PER_ENTRY) keys.shift();
-  }
-  try {
-    await kvsSet(canvasIndexKey(canvasKey), {
-      keys,
-      complete: entry ? entry.complete === true : false,
-      updatedAt: Date.now(),
-    });
-    return true;
-  } catch (e) {
-    return false;
-  }
+  const key = canvasIndexKey(canvasKey);
+  return withIndexLock(key, async () => {
+    let entry = null;
+    try {
+      entry = await kvsGet(key);
+    } catch (e) {
+      return false;
+    }
+    const keys = entry && Array.isArray(entry.keys) ? entry.keys.slice() : [];
+    let complete = entry ? entry.complete === true : false;
+    if (!keys.includes(issueKey)) {
+      keys.push(issueKey);
+      while (keys.length > MAX_KEYS_PER_ENTRY) {
+        keys.shift();
+        // Eviction demotes the entry so the next read repairs (S3-04).
+        complete = false;
+      }
+    }
+    try {
+      await kvsSet(key, {
+        keys,
+        complete,
+        updatedAt: Date.now(),
+      });
+      return true;
+    } catch (e) {
+      return false;
+    }
+  });
 }
 
 /**
@@ -152,7 +179,8 @@ async function appendCanvasKey(canvasKey, issueKey) {
  */
 export async function healUrlBucket(canonical, canvasKey, issueKeys, complete = true) {
   if (!canonical || !canvasKey) return false;
-  const found = Array.from(new Set((issueKeys || []).filter(Boolean))).slice(-MAX_KEYS_PER_ENTRY);
+  const unique = Array.from(new Set((issueKeys || []).filter(Boolean)));
+  const found = unique.slice(-MAX_KEYS_PER_ENTRY);
   let entry = null;
   try {
     entry = await kvsGet(urlIndexKey(canonical));
@@ -163,9 +191,10 @@ export async function healUrlBucket(canonical, canvasKey, issueKeys, complete = 
   const prior = byCanvas[String(canvasKey)] && typeof byCanvas[String(canvasKey)] === 'object'
     ? byCanvas[String(canvasKey)]
     : null;
-  const merged = Array.from(new Set([...(prior && Array.isArray(prior.keys) ? prior.keys : []), ...found]))
-    .slice(-MAX_KEYS_PER_ENTRY);
-  byCanvas[String(canvasKey)] = { keys: merged, complete: complete === true };
+  const mergedAll = Array.from(new Set([...(prior && Array.isArray(prior.keys) ? prior.keys : []), ...found]));
+  const merged = mergedAll.slice(-MAX_KEYS_PER_ENTRY);
+  const dropped = unique.length > found.length || mergedAll.length > merged.length;
+  byCanvas[String(canvasKey)] = { keys: merged, complete: complete === true && !dropped };
   try {
     await kvsSet(urlIndexKey(canonical), { byCanvas, updatedAt: Date.now() });
     return true;
@@ -181,7 +210,8 @@ export async function healUrlBucket(canonical, canvasKey, issueKeys, complete = 
  */
 export async function healCanvasEntry(canvasKey, issueKeys, complete) {
   if (!canvasKey) return false;
-  const found = Array.from(new Set((issueKeys || []).filter(Boolean))).slice(-MAX_KEYS_PER_ENTRY);
+  const unique = Array.from(new Set((issueKeys || []).filter(Boolean)));
+  const found = unique.slice(-MAX_KEYS_PER_ENTRY);
   let entry = null;
   try {
     entry = await kvsGet(canvasIndexKey(canvasKey));
@@ -189,13 +219,14 @@ export async function healCanvasEntry(canvasKey, issueKeys, complete) {
     return false;
   }
   const prior = entry && Array.isArray(entry.keys) ? entry.keys : [];
-  const keys = complete
-    ? found
-    : Array.from(new Set([...prior, ...found])).slice(-MAX_KEYS_PER_ENTRY);
+  const mergedAll = Array.from(new Set([...prior, ...found]));
+  const keys = complete === true ? found : mergedAll.slice(-MAX_KEYS_PER_ENTRY);
+  const dropped = unique.length > found.length
+    || (complete !== true && mergedAll.length > keys.length);
   try {
     await kvsSet(canvasIndexKey(canvasKey), {
       keys,
-      complete: complete === true || (entry ? entry.complete === true : false),
+      complete: !dropped && (complete === true || (entry ? entry.complete === true : false)),
       updatedAt: Date.now(),
     });
     return true;

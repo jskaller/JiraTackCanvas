@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
-import { kvsGet, kvsSetIfAbsent } from './kvs.js';
+import { kvsGetSecret, kvsSetSecretIfAbsent } from './kvs.js';
 
 const SECRET_KEY = 'sessionSigningSecret';
 const ALGORITHM = 'HS256';
@@ -8,7 +8,10 @@ const ALGORITHM = 'HS256';
 let secretPromise = null;
 
 async function loadOrCreateSecret() {
-  const existing = await kvsGet(SECRET_KEY);
+  // The HS256 signing key lives in Forge's dedicated secret store, not as a
+  // plain KVS value a storage dump would expose (S1-06). No fallback to the
+  // old plain key: the session is re-exchanged on next contact.
+  const existing = await kvsGetSecret(SECRET_KEY);
   if (existing) return existing;
 
   const secret = crypto.randomBytes(32).toString('hex');
@@ -16,10 +19,10 @@ async function loadOrCreateSecret() {
     // Conditional create: two cold-starting instances cannot each mint a secret
     // and orphan each other's JWTs. Uses keyPolicy, which is the API's real CAS;
     // the previous `{ version: { type: 'must_be_missing' } }` option was ignored.
-    await kvsSetIfAbsent(SECRET_KEY, secret);
+    await kvsSetSecretIfAbsent(SECRET_KEY, secret);
     return secret;
   } catch (e) {
-    const winner = await kvsGet(SECRET_KEY);
+    const winner = await kvsGetSecret(SECRET_KEY);
     if (winner) return winner;
     throw e;
   }

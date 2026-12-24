@@ -2,7 +2,8 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { resetKvs, seedKvs, readKvs, kvsKeys, kvsStats } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
-import { resetApi, onPath, jsonResponse, unmatchedRequests } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { resetApi, onPath, jsonResponse, unmatchedRequests, apiCalls } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { tokenReference } from '../../lib/tokenRef.js';
 import {
   ensureCanvasRecord,
   findCanvasKeyByLabel,
@@ -20,7 +21,9 @@ import {
   generateUserToken,
   getCanvasConfig,
   listAvailableTextFields,
+  listCanvasTokens,
   renameCanvas,
+  revokeCanvasToken,
   setCanvasQaLanguage,
   setQaInstalledLanguages,
 } from './admin.js';
@@ -361,6 +364,37 @@ test('deleteCanvas still refuses while a non-seed ticket is open', async () => {
   assert.ok(await readCanvasRecord(record.key));
 });
 
+test('S3-02: deleteCanvas refuses when the site scan hits its cap instead of assuming empty', async () => {
+  const record = await seedCanvas({ name: 'Cap canvas' });
+  let page = 0;
+  onPath('/rest/api/3/search/jql', () => {
+    page += 1;
+    const batch = Array.from({ length: 100 }, (_, index) => jiraIssue({
+      key: `OTHER-${page}-${index}`,
+      metadata: pinMetadata({
+        canvas: 'Other',
+        canvasId: 'c-other',
+        url: 'https://example.com/',
+      }),
+      statusCategory: 'done',
+    }));
+    return jsonResponse(200, {
+      issues: batch,
+      isLast: false,
+      nextPageToken: `page-${page + 1}`,
+    });
+  });
+
+  const result = await deleteCanvas(ADMIN_CONTEXT, { canvasKey: record.key });
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'CANVAS_NOT_EMPTY');
+  assert.deepEqual(result.error.details, { truncated: true });
+  assert.ok(await readCanvasRecord(record.key), 'the canvas is not deleted on an incomplete proof');
+  assert.ok(apiCalls().some((call) => call.as === 'app' && call.path.includes('/search/jql')),
+    'the proof scans as the app, not through the admin\u2019s visibility');
+});
+
 test('a ticket with the same label but another key does not block deletion', async () => {
   const record = await seedCanvas();
   seedKvs({ 'installationConfig': { projects: {}, deletedCanvasKeys: [] } });
@@ -518,6 +552,40 @@ test('rename and archive patch the cached summary instead of dropping it', async
   assert.equal(archived.ok, true);
   cached = readKvs(cacheKey);
   assert.equal(cached.canvases[0].archived, true);
+});
+
+test('S3-07: admin token list and revoke-by-ref page past 1,000 canvasTokens rows', async () => {
+  const target = 'f'.repeat(64);
+  const filler = {};
+  for (let index = 0; index < 1005; index += 1) {
+    filler[`canvasTokens:${index.toString(16).padStart(64, '0')}`] = {
+      canvasKey: `c-${index}`,
+      canvasName: `Canvas ${index}`,
+      userId: 'acc-user',
+      scope: 'create',
+      issuedAt: index,
+      expiresAt: Date.now() + 86400000,
+      revoked: false,
+    };
+  }
+  filler[`canvasTokens:${target}`] = {
+    canvasKey: 'c-target',
+    canvasName: 'Old target',
+    userId: 'acc-user',
+    scope: 'create',
+    issuedAt: 1,
+    expiresAt: Date.now() + 86400000,
+    revoked: false,
+  };
+  seedKvs(filler);
+
+  const listed = await listCanvasTokens(ADMIN_CONTEXT);
+  assert.equal(listed.ok, true, JSON.stringify(listed));
+  assert.ok(listed.data.tokens.some((row) => row.canvasName === 'Old target'));
+
+  const revoked = await revokeCanvasToken(ADMIN_CONTEXT, { tokenRef: tokenReference(target) });
+  assert.equal(revoked.ok, true, JSON.stringify(revoked));
+  assert.equal(readKvs(`canvasTokens:${target}`).revoked, true);
 });
 
 // L-1 / D113: the per-project `projects[key].textFields` union from the first

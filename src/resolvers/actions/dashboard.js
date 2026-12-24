@@ -1,6 +1,7 @@
 import api, { route } from '@forge/api';
 import { mergeFolderNames, readCanvasFolders } from '../../lib/canvasFolders.js';
 import { getInstallationConfig } from '../../lib/config.js';
+import { qaAccountAllowed } from '../../lib/qaAccess.js';
 import { errorResult, internalError } from '../../lib/errors.js';
 import { normalizeUrl, stripDeepLinkParams } from '../../shared/urlNormalize.js';
 import { trackLicensedUser } from '../../lib/license.js';
@@ -280,6 +281,7 @@ async function computeAggregate(context) {
   }
   let nextPageToken = null;
   let fetched = 0;
+  let scanTruncated = false;
 
   try {
     do {
@@ -360,6 +362,7 @@ async function computeAggregate(context) {
       fetched += issues.length;
       pages.count += 1;
       nextPageToken = data && !data.isLast ? data.nextPageToken : null;
+      if (fetched >= MAX_TICKETS && nextPageToken) scanTruncated = true;
       if (!nextPageToken || issues.length === 0) break;
     } while (fetched < MAX_TICKETS);
 
@@ -413,10 +416,12 @@ async function computeAggregate(context) {
 
     const scanMs = Date.now() - scanStarted;
     const hasAccess = !(context && context.userAccess && context.userAccess.hasAccess === false);
-    // The QA pack is an installation switch plus a seat (D51). The dashboard
-    // uses this to keep QA-only surfaces out of the way of normal reviewers.
+    // The QA pack is an installation switch plus the admin's explicit
+    // allowlist (D51, D144). The dashboard uses this to keep QA-only surfaces
+    // out of the way of everyone else.
     const qaPackEnabled = config.qaPackEnabled === true;
-    const qaAvailable = qaPackEnabled && hasAccess;
+    const accountId = (context && (context.accountId || context.userId)) || '';
+    const qaAvailable = hasAccess && qaAccountAllowed(config, accountId);
     const [jiraBaseUrl, createProjects] = await Promise.all([jiraBasePromise, createProjectsPromise]);
 
     // Master linkage, read from KVS only (Phase 5): the guard row written at
@@ -454,6 +459,7 @@ async function computeAggregate(context) {
         canvases: summaries,
         folders,
         previews,
+        truncated: scanTruncated,
         configVersion: config.configVersion || '',
         hasAccess,
         isAdmin,
@@ -512,6 +518,7 @@ export async function canvasTickets(context, payload) {
   const tickets = [];
   let nextPageToken = null;
   let fetched = 0;
+  let scanTruncated = false;
   try {
     do {
       const body = { jql, fields, properties: [METADATA_PROPERTY_KEY], maxResults: 100 };
@@ -551,12 +558,13 @@ export async function canvasTickets(context, payload) {
         if (tickets.length >= max) break;
       }
       nextPageToken = page && !page.isLast ? page.nextPageToken : null;
+      if (fetched >= 2000 && nextPageToken) scanTruncated = true;
       if (tickets.length >= max) break;
     } while (nextPageToken && fetched < 2000);
 
     return {
       ok: true,
-      data: { tickets, truncated: tickets.length >= max },
+      data: { tickets, truncated: tickets.length >= max || scanTruncated },
     };
   } catch (e) {
     return internalError(e, 'canvasTickets');
@@ -564,10 +572,15 @@ export async function canvasTickets(context, payload) {
 }
 
 export async function dashboardAggregate(context, payload) {
+  // The dashboard carries installation-wide data (the activity meter, folder
+  // registry, QA/config flags), not only the viewer's Jira-visible tickets.
+  // Refuse callers without a seat before any read or write (S3-05).
+  if (context && context.userAccess && context.userAccess.hasAccess === false) {
+    return errorResult('LICENSE_INACTIVE', 'JiraTack license is not active.');
+  }
   await trackLicensedUser(context);
 
   const startedAt = Date.now();
-  const meterPromise = readMeterCached();
   const config = await getInstallationConfig();
   const accountId = (context && (context.accountId || context.userId)) || 'unknown';
   const cacheKey = `${CACHE_PREFIX}${accountId}`;
@@ -586,9 +599,12 @@ export async function dashboardAggregate(context, payload) {
   const configTicketProject = typeof config.canvasTicketProject === 'string' && config.canvasTicketProject.trim()
     ? config.canvasTicketProject.trim().toUpperCase()
     : null;
+  const hasAccessNow = !(context && context.userAccess && context.userAccess.hasAccess === false);
+  const qaAvailableNow = hasAccessNow && qaAccountAllowed(config, accountId);
   const configChanged = Boolean(cached && (
     cached.configVersion !== (config.configVersion || '')
     || (cached.qaPackEnabled === true) !== (config.qaPackEnabled === true)
+    || (cached.qaAvailable === true) !== qaAvailableNow
     || (cached.ticketProject || null) !== configTicketProject
     || (cached.store && cached.store.chrome || '') !== (config.chromeStoreUrl || '')
     || (cached.store && cached.store.firefox || '') !== (config.firefoxXpiUrl || '')
@@ -681,6 +697,7 @@ export async function dashboardAggregate(context, payload) {
       accountId,
       cachedAt: snapshot.at,
       stale,
+      truncated: snapshot.truncated === true,
       configVersion: snapshot.configVersion,
       hasAccess: snapshot.hasAccess,
       isAdmin: snapshot.isAdmin,
@@ -699,8 +716,8 @@ export async function dashboardAggregate(context, payload) {
         firefox: config.firefoxXpiUrl || '',
       },
       // D47: distinct identities seen inside the activity window. Measurement
-      // only — no ceiling is applied here or anywhere else yet.
-      meter: await meterPromise,
+      // only, and only admins receive it (S3-05): the usage meter is global.
+      meter: snapshot.isAdmin === true ? await readMeterCached() : null,
     },
   };
 }

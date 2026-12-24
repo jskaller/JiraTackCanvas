@@ -167,6 +167,7 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [qaAvailable, setQaAvailable] = useState(false);
   const [meter, setMeter] = useState(null);
+  const [truncated, setTruncated] = useState(false);
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -226,6 +227,7 @@ export default function App() {
     setIsAdmin(data.isAdmin === true);
     setQaAvailable(data.qaAvailable === true);
     setMeter(data.meter || null);
+    setTruncated(data.truncated === true);
     setCacheAt(data.cachedAt || Date.now());
     hasDataRef.current = true;
   }, []);
@@ -331,6 +333,9 @@ export default function App() {
   // this browser already has it. Stops once connected, and is harmless when the
   // page is not embedded (askExtension resolves null immediately).
   useEffect(() => {
+    // Stop polling for the extension once this browser is connected: the
+    // connection is durable until replaced from another Jira site (S8-02).
+    if (extension.status === 'connected') return undefined;
     let cancelled = false;
     let timer = null;
     async function ping() {
@@ -352,7 +357,7 @@ export default function App() {
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-  }, []);
+  }, [extension.status]);
 
   function switchView(next) {
     setView(next);
@@ -755,6 +760,11 @@ export default function App() {
       )}
 
       {error && <div className="jt-banner jt-banner-error">{error}</div>}
+      {truncated && (
+        <div className="jt-banner jt-banner-info" role="status">
+          Counts and lists may be incomplete: the ticket scan stopped at the 2,000-ticket cap.
+        </div>
+      )}
 
       <section className="jt-section" id="install" hidden={route.view !== 'install'}>
         <h2>Start using JiraTack</h2>

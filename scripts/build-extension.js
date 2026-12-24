@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 /**
  * Assembles loadable extension folders from the built SDK.
@@ -10,7 +11,24 @@ import path from 'node:path';
  */
 const bundle = path.resolve('dist/bookmarklet/jiratack.js');
 if (!fs.existsSync(bundle)) {
-  console.error('[JiraTack] SDK bundle missing. Run `npm run build:bookmarklet` first.');
+  console.error('[JiraTack] SDK bundle missing. Run `npm run build` first.');
+  process.exit(1);
+}
+
+// S10-02: never stamp the copied bundle with a hash that belongs to another
+// build. The raw dist bundle still carries the placeholder, so its SHA-256 is
+// the same value embed-sdk.js wrote to version.js. A mismatch means
+// build:bookmarklet ran without embed-sdk (or the bundle was replaced).
+const rawBundle = fs.readFileSync(bundle, 'utf8');
+const bundleVersion = crypto.createHash('sha256').update(rawBundle).digest('hex').slice(0, 12);
+const versionFile = path.resolve('src/lib/version.js');
+const versionSource = fs.existsSync(versionFile) ? fs.readFileSync(versionFile, 'utf8') : '';
+const declaredVersion = (versionSource.match(/SDK_VERSION\s*=\s*'([^']+)'/) || [])[1];
+if (!declaredVersion || declaredVersion !== bundleVersion) {
+  console.error(
+    `[JiraTack] SDK version mismatch: dist/bookmarklet/jiratack.js hashes to ${bundleVersion} but `
+    + `src/lib/version.js declares ${declaredVersion || 'nothing'}. Run \`npm run build\` first.`,
+  );
   process.exit(1);
 }
 
@@ -62,21 +80,15 @@ for (const target of targets) {
   // Spelling engine (D51): its own bundle, injected on first use.
   const spellingSource = path.resolve('dist/spelling/spelling.js');
   if (!fs.existsSync(spellingSource)) {
-    console.error('[JiraTack] spelling bundle missing. Run `npm run build:spelling`.');
+    console.error('[JiraTack] spelling bundle missing. Run `npm run build` first.');
     process.exit(1);
   }
   copy(spellingSource, path.join(target.dir, 'spelling.js'));
 
   // dist keeps the placeholder; the extension must self-identify (D13/5.19).
-  const versionFile = path.resolve('src/lib/version.js');
-  if (fs.existsSync(versionFile)) {
-    const version = (fs.readFileSync(versionFile, 'utf8').match(/SDK_VERSION\s*=\s*'([^']+)'/) || [])[1];
-    if (version) {
-      const sdkPath = path.join(target.dir, 'sdk.js');
-      const source = fs.readFileSync(sdkPath, 'utf8');
-      fs.writeFileSync(sdkPath, source.split('__JIRATACK_SDK_VERSION__').join(version));
-    }
-  }
+  const sdkPath = path.join(target.dir, 'sdk.js');
+  const source = fs.readFileSync(sdkPath, 'utf8');
+  fs.writeFileSync(sdkPath, source.split('__JIRATACK_SDK_VERSION__').join(bundleVersion));
 
   for (const file of shared) {
     copy(path.join(SOURCE, file), path.join(target.dir, file));

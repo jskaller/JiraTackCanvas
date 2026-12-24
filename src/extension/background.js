@@ -99,6 +99,75 @@ function sameOrigin(a, b) {
   }
 }
 
+// The webtrigger host is shared by every Jira site using this app, so same
+// origin alone does not identify an installation. The server-supplied
+// jiraBaseUrl does: a candidate for another Jira site is a different
+// installation and needs confirmation.
+function sameJiraSite(a, b) {
+  var aBase = serverJiraBaseUrl(a);
+  var bBase = serverJiraBaseUrl(b);
+  if (!aBase || !bBase) return false;
+  try {
+    return new URL(aBase).origin === new URL(bBase).origin;
+  } catch (e) {
+    return false;
+  }
+}
+
+function pageSiteOrigin(sender) {
+  if (!sender || !sender.tab) return null;
+  var raw = sender.url || (sender.tab && sender.tab.url) || '';
+  try {
+    var url = new URL(String(raw));
+    return url.protocol === 'https:' ? url.origin : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function externalPageOrigin(sender) {
+  if (!sender) return null;
+  var raw = sender.origin || sender.url || '';
+  try {
+    var url = new URL(String(raw));
+    return url.protocol === 'https:' ? url.origin : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function isExtensionPage(sender) {
+  var url = sender && sender.url ? String(sender.url) : '';
+  return /^(chrome-extension|moz-extension):\/\//i.test(url);
+}
+
+// A config that passed an exchange may replace the stored one only when it is
+// the same Jira site and webtrigger host. Anything else is staged for explicit
+// confirmation on the options page; no web page or frame can silently replace
+// or establish the connection (S1-01/S5-01).
+function applyVerifiedConfig(config, options, cb) {
+  var opts = options || {};
+  withConfig(function (stored) {
+    var same = stored && sameOrigin(config, stored) && sameJiraSite(config, stored);
+    var direct = same
+      || (!stored && opts.allowFreshStore)
+      || (stored && opts.allowReplace);
+    if (!opts.requireConfirmation && direct) {
+      chrome.storage.local.set({ jiratackConfig: config }, function () {
+        chrome.storage.local.remove(['jiratackPendingConfig'], function () {
+          clearDictCache();
+          if (cb) cb({ ok: true, stored: true, config: config });
+        });
+      });
+      return;
+    }
+    chrome.storage.local.set({ jiratackPendingConfig: config }, function () {
+      chrome.runtime.openOptionsPage();
+      if (cb) cb({ ok: false, pending: true, hadStored: Boolean(stored) });
+    });
+  });
+}
+
 // Supplied configs are only trusted after the real API accepts the token: an
 // exchange against the submitted apiUrl either succeeds for the whole config
 // or the config is rejected. This is what makes the page-supplied path safe.
@@ -153,7 +222,7 @@ function trustedSender(sender) {
 // Trade the dashboard's one-time code for the credential the SDK already knows
 // how to use. The layout is identical to a pasted canvas link, so nothing
 // downstream changes — only how the credential arrives.
-function connectExtension(message, sendResponse) {
+function connectExtension(message, sendResponse, sender) {
   var apiUrl = typeof message.apiUrl === 'string' ? message.apiUrl : '';
   var code = typeof message.code === 'string' ? message.code : '';
   // Production endpoints are HTTPS. Loopback HTTP exists only so the extension
@@ -163,6 +232,24 @@ function connectExtension(message, sendResponse) {
 
   if (!acceptable || !/^[a-f0-9]{64}$/.test(code)) {
     sendResponse({ ok: false, reason: 'That connection request was not valid.' });
+    return;
+  }
+
+  // A web page sender must be the Jira site the exchange response names. The
+  // dashboard always runs on the site it is connecting, so a mismatch is a
+  // stop rather than a fallthrough (S1-01). Extension pages (options, harness)
+  // are internal and have no Jira tab site.
+  var internal = isExtensionPage(sender);
+  var siteOrigin = internal ? null : pageSiteOrigin(sender);
+  if (!internal && sender && sender.tab && !siteOrigin) {
+    sendResponse({ ok: false, reason: 'Untrusted origin.' });
+    return;
+  }
+  // Web-origin connect must carry either proof that connect.js matched the
+  // JiraTack Forge dashboard iframe, or the user's confirmation from the
+  // in-page prompt. A bare message from any Atlassian frame is refused.
+  if (!internal && !(message.verifiedDashboard === true || message.userConfirmed === true)) {
+    sendResponse({ ok: false, reason: 'Untrusted origin.' });
     return;
   }
 
@@ -185,6 +272,19 @@ function connectExtension(message, sendResponse) {
       sendResponse({ ok: false, reason: 'JiraTack did not return a credential.' });
       return;
     }
+    var base = serverJiraBaseUrl(data);
+    if (siteOrigin) {
+      var baseOrigin = '';
+      try {
+        baseOrigin = base ? new URL(base).origin : '';
+      } catch (e) {
+        baseOrigin = '';
+      }
+      if (!baseOrigin || baseOrigin !== siteOrigin) {
+        sendResponse({ ok: false, reason: 'The sign-in response did not match this Jira site.' });
+        return;
+      }
+    }
     var config = {
       token: data.token,
       apiUrl: data.apiUrl || apiUrl,
@@ -194,12 +294,24 @@ function connectExtension(message, sendResponse) {
       canvasId: 'universal',
       canvasName: 'JiraTack',
       sdkVersion: data.currentSdkVersion || '',
-      jiraBaseUrl: data.jiraBaseUrl || '',
+      jiraBaseUrl: base,
       accountId: data.accountId || null,
       displayName: data.displayName || null,
       connectedVia: 'extension_login',
     };
-    chrome.storage.local.set({ jiratackConfig: config }, function () {
+    applyVerifiedConfig(config, {
+      allowFreshStore: true,
+      allowReplace: true,
+    }, function (outcome) {
+      if (!outcome.ok) {
+        sendResponse({
+          ok: false,
+          reason: outcome.hadStored
+            ? 'A different JiraTack installation is asking to connect. Confirm it in the extension settings tab.'
+            : 'Confirm this connection in the JiraTack extension settings tab.',
+        });
+        return;
+      }
       sendResponse({ ok: true, displayName: config.displayName, accountId: config.accountId });
     });
   }, function () {
@@ -1164,7 +1276,7 @@ function ensureOffscreen(cb) {
  * clicked for the reviewer; this is the one path where "open canvas" arrives
  * with the overlay already running.
  */
-function openCanvasTab(message, sendResponse) {
+function openCanvasTab(message, sendResponse, sender) {
   var url = typeof message.url === 'string' ? message.url : '';
   if (!/^https?:\/\//i.test(url)) {
     sendResponse({ ok: false, reason: 'That page cannot be opened.' });
@@ -1174,6 +1286,20 @@ function openCanvasTab(message, sendResponse) {
     if (!stored) {
       sendResponse({ ok: false, reason: 'not-connected' });
       return;
+    }
+    // Only the connected Jira site may drive this tab-opening relay (S1-01).
+    if (sender && sender.tab && !isExtensionPage(sender)) {
+      var siteOrigin = pageSiteOrigin(sender);
+      var storedOrigin = '';
+      try {
+        storedOrigin = new URL(serverJiraBaseUrl(stored)).origin;
+      } catch (e) {
+        storedOrigin = '';
+      }
+      if (!siteOrigin || !storedOrigin || siteOrigin !== storedOrigin) {
+        sendResponse({ ok: false, reason: 'Untrusted origin.' });
+        return;
+      }
     }
     chrome.tabs.create({ url: url }, function (tab) {
       if (chrome.runtime.lastError || !tab || !tab.id) {
@@ -1209,7 +1335,9 @@ function startOverlay(tabId, config, resume) {
   chrome.storage.local.get(['jiratackQaTools'], function (pref) {
     void chrome.runtime.lastError;
     var withQa = Object.assign({}, config, {
-      qaTools: Boolean(pref && pref.jiratackQaTools === true),
+      // D144: an admin-allocated user sees QA tools by default; the options
+      // checkbox only hides them for this browser when explicitly unchecked.
+      qaTools: !(pref && pref.jiratackQaTools === false),
     });
     startOverlayWithConfig(tabId, withQa, resume);
   });
@@ -1306,26 +1434,34 @@ function injectOverlaySdk(tabId, config, resume) {
   });
 }
 
-// Zero-click enrollment from an allowed web origin (D43). The page still has to
-// present a config the real API accepts, and an existing installation can only
-// be replaced with the same-origin rule (otherwise it becomes a pending choice
-// on the options page).
+// Enrollment from an allowed web origin (D43). The page still has to present a
+// config the real API accepts, the page origin must match the API's webtrigger
+// origin, and the user must confirm it on the extension's options page — a
+// fresh install is never silently enrolled by an Atlassian page (S5-01).
 chrome.runtime.onMessageExternal.addListener(function (message, sender, sendResponse) {
   if (!message || message.type !== 'jiratack-enroll') return false;
   var candidate = pickEnrollConfig(message.config);
   if (!candidate) { sendResponse({ ok: false, reason: 'invalid' }); return false; }
-  withConfig(function (stored) {
-    if (stored && !sameOrigin(candidate, stored)) {
-      chrome.storage.local.set({ jiratackPendingConfig: candidate });
-      sendResponse({ ok: false, reason: 'different-installation' });
-      return;
-    }
-    validateEnrollConfig(candidate, function (ok, reason, data) {
-      if (!ok) { sendResponse({ ok: false, reason: 'rejected' }); return; }
-      chrome.storage.local.set({ jiratackConfig: configWithServerBase(candidate, data) }, function () {
-        clearDictCache();
-        sendResponse({ ok: true });
-      });
+  var senderOrigin = externalPageOrigin(sender);
+  var apiOrigin = '';
+  try {
+    apiOrigin = new URL(candidate.apiUrl).origin;
+  } catch (e) {
+    apiOrigin = '';
+  }
+  if (!senderOrigin || !apiOrigin || senderOrigin !== apiOrigin) {
+    sendResponse({ ok: false, reason: 'origin-mismatch' });
+    return false;
+  }
+  validateEnrollConfig(candidate, function (ok, reason, data) {
+    if (!ok) { sendResponse({ ok: false, reason: 'rejected' }); return; }
+    var config = configWithServerBase(candidate, data);
+    applyVerifiedConfig(config, { requireConfirmation: true }, function (outcome) {
+      if (!outcome.ok) {
+        sendResponse({ ok: false, reason: 'confirmation-required' });
+        return;
+      }
+      sendResponse({ ok: true });
     });
   });
   return true;
@@ -1428,7 +1564,11 @@ function probeTokenKey(tabId) {
 }
 
 function makeProbeToken() {
-  return 'probe-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  var bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  var out = '';
+  for (var i = 0; i < bytes.length; i++) out += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+  return 'probe-' + out;
 }
 
 function setProbeToken(tabId, token, cb) {
@@ -1617,7 +1757,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       sendResponse({ ok: false, reason: 'Untrusted origin.' });
       return false;
     }
-    connectExtension(message, sendResponse);
+    connectExtension(message, sendResponse, sender);
     return true;
   }
 
@@ -1626,7 +1766,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       sendResponse({ ok: false, reason: 'Untrusted origin.' });
       return false;
     }
-    openCanvasTab(message, sendResponse);
+    openCanvasTab(message, sendResponse, sender);
     return true;
   }
 
@@ -1655,8 +1795,11 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   if (message.type === 'jiratack-carry-overlay' && sender && sender.tab) {
-    carryOverlay[sender.tab.id] = { url: message.url || '' };
-    return;
+    withProbeGate(sender, message, sendResponse, function () {
+      carryOverlay[sender.tab.id] = { url: message.url || '' };
+      sendResponse({ ok: true });
+    });
+    return true;
   }
 
   if (message.type === 'jiratack-guest-config' && sender && sender.tab) {
@@ -1712,7 +1855,9 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     // A close ends the probe capability: the isolated-world token is cleared,
     // so a page script cannot re-open the gate by posting overlay-state
     // open:true after the reviewer closed the overlay (RB-5). Re-opening goes
-    // through the toolbar, which mints a fresh token.
+    // through the toolbar, which mints a fresh token. Any pending carry is
+    // dropped too (S5-02).
+    delete carryOverlay[sender.tab.id];
     rememberTabConfig(sender.tab.id, null);
     clearProbeToken(sender.tab.id, function () {
       setOverlayOpen(sender.tab.id, false, function () {
@@ -1918,31 +2063,54 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   if (message.type === 'jiratack-connect-config') {
+    if (!isExtensionPage(sender)) {
+      sendResponse({ ok: false, reason: 'Untrusted origin.' });
+      return false;
+    }
     var connectCandidate = pickEnrollConfig(message.config);
     if (!connectCandidate) { sendResponse({ ok: false, reason: 'That link is not a JiraTack canvas link.' }); return true; }
     validateEnrollConfig(connectCandidate, function (ok, reason, data) {
       if (!ok) { sendResponse({ ok: false, reason: reason || 'That token was rejected.' }); return; }
       chrome.storage.local.set({ jiratackConfig: configWithServerBase(connectCandidate, data) }, function () {
-        clearDictCache();
-        sendResponse({ ok: true });
+        chrome.storage.local.remove(['jiratackPendingConfig'], function () {
+          clearDictCache();
+          sendResponse({ ok: true });
+        });
       });
     });
     return true;
   }
 
   if (message.type === 'jiratack-replace-config') {
+    if (!isExtensionPage(sender)) {
+      sendResponse({ ok: false, reason: 'Untrusted origin.' });
+      return false;
+    }
     chrome.storage.local.get(['jiratackPendingConfig'], function (result) {
       var candidate = result && result.jiratackPendingConfig;
-      if (!candidate) return;
+      if (!candidate || typeof candidate !== 'object') {
+        sendResponse({ ok: false, reason: 'There is no pending connection to confirm.' });
+        return;
+      }
+      if (typeof candidate.apiUrl !== 'string' || typeof candidate.token !== 'string'
+        || !candidate.apiUrl || !candidate.token) {
+        sendResponse({ ok: false, reason: 'That connection request was not valid.' });
+        return;
+      }
       validateEnrollConfig(candidate, function (ok, reason, data) {
-        if (!ok) return;
+        if (!ok) {
+          sendResponse({ ok: false, reason: reason || 'That connection could not be verified.' });
+          return;
+        }
         chrome.storage.local.set({ jiratackConfig: configWithServerBase(candidate, data) }, function () {
-          chrome.storage.local.remove(['jiratackPendingConfig']);
-          clearDictCache();
+          chrome.storage.local.remove(['jiratackPendingConfig'], function () {
+            clearDictCache();
+            sendResponse({ ok: true });
+          });
         });
       });
     });
-    return;
+    return true;
   }
 
   if (message.type === 'jiratack-api' && sender && sender.tab) {
@@ -2132,6 +2300,8 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   }
 
   if (message.type !== 'jiratack-resize' || !sender || !sender.tab) return;
+  withProbeGate(sender, message, sendResponse, function () {
+  sendResponse({ ok: true });
   var windowId = sender.tab.windowId;
 
   if (message.width === null) {
@@ -2202,6 +2372,8 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     }
     apply();
   });
+  });
+  return true;
 });
 
 chrome.action.onClicked.addListener(function (tab) {
@@ -2219,15 +2391,6 @@ chrome.action.onClicked.addListener(function (tab) {
         // this page is demonstrably working, so a diverging stored config is
         // the stale one (a moved webtrigger URL, an old canvas link).
         if (candidate && configDiffers(candidate, stored)) {
-          if (stored && !sameOrigin(candidate, stored)) {
-            // A different origin cannot take over an existing installation
-            // silently (D39). Keep the stored config running and let the
-            // reviewer confirm a replacement on the options page (D43).
-            chrome.storage.local.set({ jiratackPendingConfig: candidate }, function () {
-              chrome.runtime.openOptionsPage();
-            });
-            return;
-          }
           validateEnrollConfig(candidate, function (ok, reason, data) {
             if (!ok) {
               // Keep the stored config; the page's copy could not be verified.
@@ -2236,8 +2399,13 @@ chrome.action.onClicked.addListener(function (tab) {
               return;
             }
             var enrolled = configWithServerBase(candidate, data);
-            chrome.storage.local.set({ jiratackConfig: enrolled }, function () {
-              startOverlay(tab.id, enrolled);
+            applyVerifiedConfig(enrolled, { allowFreshStore: true }, function (outcome) {
+              if (outcome.ok) {
+                startOverlay(tab.id, outcome.config);
+                return;
+              }
+              // A different site/host cannot replace the stored config
+              // silently (D39): it waits on the options page for confirmation.
             });
           });
           return;

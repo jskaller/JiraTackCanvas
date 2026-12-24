@@ -28,6 +28,8 @@ const vectors = [
   ['https://example.com/page?cat=x', 'https://example.com/page?cat=x'],
   ['https://example.com/page?b=2&a=1', 'https://example.com/page?a=1&b=2'],
   ['https://example.com/?cat=x', 'https://example.com/?cat=x'],
+  // Code-unit order, independent of host locale (S9-04): A < Z < a < ä.
+  ['https://example.com/p?ä=1&a=2&Z=3&A=4', 'https://example.com/p?A=4&Z=3&a=2&%C3%A4=1'],
 
   // Keep-list beats value shape: a hash-shaped sku is still a sku
   ['https://example.com/p?sku=ABC123456789012345', 'https://example.com/p?sku=ABC123456789012345'],

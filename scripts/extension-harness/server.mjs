@@ -489,6 +489,7 @@ function apiServer(state) {
             apiUrl: state.apiUrl,
             sdkUrl: state.sdkUrl,
             currentSdkVersion: state.sdkVersion,
+            jiraBaseUrl: 'https://example.atlassian.net',
           },
         });
         return;
@@ -741,6 +742,45 @@ function apiServer(state) {
           mimeType: upload && upload.mimeType ? upload.mimeType : '',
         });
         send({ ok: true, data: { ticketKey: key, attached: true, filename: upload && upload.filename } });
+        return;
+      }
+
+      if (action === 'getPriorities') {
+        send({
+          ok: true,
+          data: {
+            priorities: [
+              { id: '3', name: 'Medium' },
+              { id: '2', name: 'High' },
+              { id: '4', name: 'Low' },
+            ],
+          },
+        });
+        return;
+      }
+
+      if (action === 'getTransitions') {
+        send({
+          ok: true,
+          data: {
+            transitions: [{
+              id: '31',
+              name: 'In Progress',
+              to: { id: '3', name: 'In Progress', statusCategory: { key: 'indeterminate' } },
+            }],
+            descriptionText: null,
+          },
+        });
+        return;
+      }
+
+      if (action === 'getStyleGuide') {
+        send({ ok: true, data: { colours: [], fonts: [] } });
+        return;
+      }
+
+      if (action === 'qaGetIgnore') {
+        send({ ok: true, data: { terms: [] } });
         return;
       }
 
@@ -1241,7 +1281,11 @@ function apiServer(state) {
         return;
       }
 
-      send({ ok: true, data: {} });
+      state.unmatchedActions.push(action);
+      send({
+        ok: false,
+        error: { code: 'STUB_NO_HANDLER', message: `No harness stub exists for ${action}.` },
+      });
     });
   });
 }
@@ -1258,6 +1302,7 @@ function listen(server) {
 export async function startServers({ sdkVersion, sdkUrl }) {
   const state = {
     calls: [],
+    unmatchedActions: [],
     pins: [],
     sdkVersion,
     sdkUrl: sdkUrl || null,

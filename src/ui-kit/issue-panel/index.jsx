@@ -133,6 +133,9 @@ const IssuePanel = () => {
       ) : (
         <Text>No related tickets on this page.</Text>
       )}
+      {data.relatedTicketsTruncated && (
+        <Text>Related tickets may be incomplete: the ticket scan hit its cap or the list cap.</Text>
+      )}
     </Stack>
   );
 };

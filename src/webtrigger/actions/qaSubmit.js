@@ -5,7 +5,6 @@ import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js
 import { writeMetadata } from '../../lib/metadata.js';
 import { buildIssueDescription } from '../../lib/issueDescription.js';
 import {
-  qaEmptyBody,
   qaEpicBody,
   qaEpicSummary,
   qaTaskBody,
@@ -17,9 +16,13 @@ import {
 } from '../../lib/qaTickets.js';
 import {
   deleteDraft,
+  deleteSubmitEpic,
+  readSubmitEpic,
   readWizardTicket,
+  writeSubmitEpic,
   writeWizardTicket,
 } from '../../lib/qaWizard.js';
+import { rateLimitedResult } from '../../lib/rateLimit.js';
 import {
   createQaIssue,
   epicLinkField,
@@ -276,6 +279,8 @@ function bodyHashOf({ summary, descriptionText, fields, findings }) {
   return crypto.createHash('sha256').update(payload).digest('hex').slice(0, 32);
 }
 
+const MAX_SUBMIT_GROUPS = 30;
+
 function groupStaged(tool, staged, fallbackLabel) {
   if (tool !== 'copy-diff') {
     return [{ label: fallbackLabel || '', findings: staged.map((entry) => entry.finding), entries: staged }];
@@ -312,6 +317,16 @@ export async function qaSubmit(payload, claims) {
   if (!allowed) return errorResult('INSUFFICIENT_SCOPE', 'You cannot create tickets in that project.');
 
   const staged = sanitizeStagedList(payload && payload.staged);
+  // Copy-diff files one ticket per comparison label; the rest file one ticket.
+  // Bound the whole submit before any Jira write (S2-09), matching qaRaise's
+  // 30-work-item ceiling so a single Send cannot fan out to 100 tickets.
+  const groups = groupStaged(request.tool, staged, request.label);
+  if (groups.length > MAX_SUBMIT_GROUPS) {
+    return errorResult(
+      'VALIDATION_ERROR',
+      `A single QA submission can create at most ${MAX_SUBMIT_GROUPS} ticket groups. Split the comparisons into smaller scans.`,
+    );
+  }
   const skippedWords = sanitizeSkippedWords(payload && payload.skippedWords);
   const descriptionIn = payload && payload.description && typeof payload.description === 'object'
     ? payload.description
@@ -322,6 +337,7 @@ export async function qaSubmit(payload, claims) {
   const scanAt = sanitizeIsoOrNull(payload && payload.scanAt);
   const toolName = request.toolName || request.tool;
   const existingTicketKey = payload && isTicketKey(payload.ticketKey) ? payload.ticketKey : null;
+  const accepted = Math.max(0, Math.min(100, Math.floor(Number(payload && payload.accepted) || 0)));
 
   const typeFields = await readTypeFields(ticket.projectKey, ticket.issueTypeId);
   if (!typeFields.ok) {
@@ -336,25 +352,17 @@ export async function qaSubmit(payload, claims) {
   // field payload once for validation, then set the per-ticket description.
   const firstDescription = descriptionEdited
     ? buildIssueDescription({ bodyText: descriptionText, pageUrl: request.pageUrl })
-    : (staged.length === 0
-      ? qaEmptyBody({
-        toolName,
-        label: request.label,
-        pageUrl: request.pageUrl,
-        cycleAt,
-        reviewerName: request.reviewerName,
-        message: request.tool === 'spelling' ? 'No spelling suggestions at this time.' : `Reviewed for ${toolName} \u2014 no findings.`,
-      })
-      : qaTaskBody({
-        toolId: request.tool,
-        toolName,
-        label: request.label,
-        findings: staged.map((entry) => entry.finding),
-        pageUrl: request.pageUrl,
-        cycleAt,
-        reviewerName: request.reviewerName,
-        skippedWords,
-      }));
+    : qaTaskBody({
+      toolId: request.tool,
+      toolName,
+      label: request.label,
+      findings: staged.map((entry) => entry.finding),
+      pageUrl: request.pageUrl,
+      cycleAt,
+      reviewerName: request.reviewerName,
+      accepted,
+      skippedWords,
+    });
 
   const baseLabels = ['jiratack', 'jiratack-qa', `jiratack-qa-${request.tool}`];
   const built = buildWizardFields({
@@ -397,6 +405,20 @@ export async function qaSubmit(payload, claims) {
     }
     parentKey = ticket.parent.epicKey;
   } else if (ticket.parent.mode === 'create') {
+    // Retry safety (S2-02): a previously created epic for this canvas/page/tool
+    // is reused when it still exists in the same project, so a failed task loop
+    // followed by a resubmit cannot duplicate the epic.
+    const recorded = await readSubmitEpic(canvasKey, request.pageUrl, request.tool);
+    if (recorded && recorded.projectKey === ticket.projectKey) {
+      const previous = await readEpicIssue(recorded.key);
+      const previousProject = String((previous && previous.fields && previous.fields.project && previous.fields.project.key) || '').toUpperCase();
+      if (previous && isEpicType(previous) && (!previousProject || previousProject === ticket.projectKey)) {
+        parentKey = recorded.key;
+        parentCreated = true;
+      }
+    }
+  }
+  if (!parentKey && ticket.parent.mode === 'create') {
     const types = await readProjectIssueTypes(ticket.projectKey);
     if (!types.ok) return errorResult('INTERNAL', 'The project ticket types could not be read.');
     const epicType = types.issueTypes.find((type) => type.isEpic);
@@ -436,6 +458,9 @@ export async function qaSubmit(payload, claims) {
       ...(ticketAssignee ? { assignee: { accountId: ticketAssignee } } : {}),
     });
     if (!epicCreated.ok) {
+      if (Number(epicCreated.status) === 429) {
+        return rateLimitedResult(epicCreated.status, () => epicCreated.retryAfter, 'parent epic create');
+      }
       return errorResult('INTERNAL', 'The parent epic could not be created.', {
         status: epicCreated.status,
         detail: epicCreated.detail,
@@ -459,6 +484,10 @@ export async function qaSubmit(payload, claims) {
         reviewer: request.accountId,
       },
     });
+    await writeSubmitEpic(canvasKey, request.pageUrl, request.tool, {
+      key: parentKey,
+      projectKey: ticket.projectKey,
+    });
   }
 
   if (parentKey) {
@@ -474,7 +503,6 @@ export async function qaSubmit(payload, claims) {
     };
   }
 
-  const groups = groupStaged(request.tool, staged, request.label);
   const tickets = await listTickets(canvasKey, request.pageUrl);
   const results = [];
   let totalCount = 0;
@@ -502,27 +530,17 @@ export async function qaSubmit(payload, claims) {
       : ticket.summary;
     const description = descriptionEdited
       ? buildIssueDescription({ bodyText: descriptionText, pageUrl: request.pageUrl })
-      : (group.findings.length === 0
-        ? qaEmptyBody({
-          toolName,
-          label: groupLabel || request.label,
-          pageUrl: request.pageUrl,
-          cycleAt,
-          reviewerName: request.reviewerName,
-          message: request.tool === 'spelling'
-            ? 'No spelling suggestions at this time.'
-            : `Reviewed for ${toolName} \u2014 no findings.`,
-        })
-        : qaTaskBody({
-          toolId: request.tool,
-          toolName,
-          label: groupLabel || request.label,
-          findings: group.findings,
-          pageUrl: request.pageUrl,
-          cycleAt,
-          reviewerName: request.reviewerName,
-          skippedWords,
-        }));
+      : qaTaskBody({
+        toolId: request.tool,
+        toolName,
+        label: groupLabel || request.label,
+        findings: group.findings,
+        pageUrl: request.pageUrl,
+        cycleAt,
+        reviewerName: request.reviewerName,
+        accepted,
+        skippedWords,
+      });
 
     const fields = { ...built.fields, summary, description };
     const groupEntries = group.entries.map((entry) => ({
@@ -543,6 +561,9 @@ export async function qaSubmit(payload, claims) {
       delete updateFields.reporter;
       const updated = await updateQaIssue(existingKey, updateFields);
       if (!updated.ok) {
+        if (Number(updated.status) === 429) {
+          return rateLimitedResult(updated.status, () => updated.retryAfter, 'ticket update');
+        }
         return errorResult('INTERNAL', 'The ticket could not be updated.', {
           status: updated.status,
           detail: updated.detail,
@@ -577,6 +598,9 @@ export async function qaSubmit(payload, claims) {
     } else {
       const created = await createQaIssue(fields);
       if (!created.ok) {
+        if (Number(created.status) === 429) {
+          return rateLimitedResult(created.status, () => created.retryAfter, 'ticket create');
+        }
         return errorResult('INTERNAL', 'The ticket could not be created.', {
           status: created.status,
           detail: created.detail,
@@ -629,6 +653,9 @@ export async function qaSubmit(payload, claims) {
   }
 
   await deleteDraft(request.accountId, canvasKey, request.pageUrl, request.tool);
+  // The epic record is retry state, not a permanent binding: once every group
+  // has succeeded a fresh submit that asks to create an epic makes a new one.
+  await deleteSubmitEpic(canvasKey, request.pageUrl, request.tool);
 
   return {
     ok: true,

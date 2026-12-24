@@ -7,7 +7,7 @@ import {
   setKvsFailure,
   setKvsQueryFailure,
 } from '../../scripts/test-support/stubs/forge-kvs.mjs';
-import { ensureCanvasRecord, loadCanvasRecords } from './canvasRegistry.js';
+import { ensureCanvasRecord, findCanvasKeyByLabel, loadCanvasRecords } from './canvasRegistry.js';
 
 beforeEach(() => {
   resetKvs();
@@ -49,6 +49,18 @@ test('a healthy record query returns every canvas: record with normalised names'
 // L-3: a failed record write is not a created canvas. HEAD swallowed the write
 // error and resolved with the unwritten record, so the caller reported success
 // for a canvas that did not exist.
+test('S4-03: the label clash scan pages past the 2,000-record display cap', async () => {
+  const rows = {};
+  for (let index = 0; index < 2005; index += 1) {
+    const key = `c-${index.toString(16).padStart(8, '0')}`;
+    rows[`canvas:${key}`] = { key, name: `Canvas ${index}` };
+  }
+  rows['canvas:zzzz-late'] = { key: 'zzzz-late', name: 'Late canvas' };
+  seedKvs(rows);
+
+  assert.equal(await findCanvasKeyByLabel('Late canvas'), 'zzzz-late');
+});
+
 test('a failed canvas record write rejects instead of resolving (L-3)', async () => {
   setKvsFailure(['canvas:']);
 

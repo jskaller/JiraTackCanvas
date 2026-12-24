@@ -62,7 +62,7 @@ function linkItemText(finding) {
   const parts = [];
   if (evidence.status) parts.push(clean(evidence.status, 40));
   if (evidence.anchor) parts.push(`\u201c${clean(evidence.anchor, 120)}\u201d`);
-  if (evidence.url) parts.push(`\u00b7 ${clean(evidence.url, 300)}`);
+  if (evidence.url) parts.push(`\u00b7 ${clean(evidence.url, 2000)}`);
   if (evidence.redirect) parts.push(`\u2192 ${clean(evidence.redirect, 200)}`);
   const context = contextOf(finding);
   if (context) parts.push(`\u00b7 ${context}`);
@@ -107,8 +107,12 @@ function diffItemText(finding) {
   const evidence = (finding && finding.evidence) || null;
   if (!evidence || (!evidence.actual && !evidence.expected)) return defaultItemText(finding);
   const segments = Array.isArray(evidence.segments) ? evidence.segments : [];
+  const near = !evidence.actual && finding && finding.target
+    ? `near \u201c${clean(finding.target, 80)}\u201d \u00b7 `
+    : '';
   if (segments.length === 0) {
     const parts = [];
+    if (near) parts.push(near.trim());
     if (evidence.actual) parts.push(`current \u201c${clean(evidence.actual)}\u201d`);
     if (evidence.expected) parts.push(`\u2192 should read \u201c${clean(evidence.expected)}\u201d`);
     return `- ${parts.join(' ')}`;
@@ -116,6 +120,7 @@ function diffItemText(finding) {
   const current = segmentsSide(segments, 'removed');
   const proposed = segmentsSide(segments, 'added');
   const parts = [];
+  if (near) parts.push(near);
   if (current) parts.push(`current \u201c${current}\u201d`);
   if (proposed) parts.push(`${current ? ' \u2192 should read \u201c' : 'missing \u201c'}${proposed}\u201d`);
   else if (current) parts.push('\u2192 not in the reference');
@@ -202,6 +207,7 @@ export function buildQaDescriptionText({
   findings,
   cycleAt,
   reviewerName,
+  accepted = 0,
   skippedWords = [],
 } = {}) {
   const list = (Array.isArray(findings) ? findings : []).filter(Boolean);
@@ -222,8 +228,12 @@ export function buildQaDescriptionText({
       lines.push('The reference did not closely match the page passage; treat these as possible mismatches.');
     }
   }
+  const acceptedCount = Math.max(0, Math.floor(Number(accepted) || 0));
+  if (acceptedCount > 0) {
+    lines.push(`${acceptedCount} further ${acceptedCount === 1 ? 'finding was' : 'findings were'} accepted (stet) and are not listed.`);
+  }
   if (list.length === 0) {
-    lines.push(`Reviewed for ${clean(toolName || 'this tool', 80)} \u2014 no findings.`);
+    lines.push('No kept findings.');
   } else {
     lines.push(...findingLines(toolId, list));
   }

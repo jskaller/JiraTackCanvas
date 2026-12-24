@@ -96,7 +96,7 @@
 |---|---|---|
 | A-01 | Delegator generates invite link from inside Jira, scoped to a project (optionally delegator identity for attribution). | H |
 | A-02 | **Superseded:** setup page is a **public webtrigger-rendered HTML page**, not a Forge Custom UI page. Custom UI full-page requires auth context; unauthenticated guests do not have it. | † |
-| A-03 | Invite URL carries a **signed, short-lived token (24–72h)** — not a raw email. **Current implementation is opaque unsigned bearer with 30/90/365d TTLs; remediation via TD §8(a).** | H |
+| A-03 | Invite URL carries a **signed, short-lived token (24–72h)** — not a raw email. **Current implementation (amended 2026-12-23):** opaque 256-bit bearer invite link valid **90 days** (D43, amended from D26's 72 h) gating new devices only; guest access exchanges a short typed code (D46) and remains valid until the invitation is deactivated or revoked (D29); a bare invite token cannot create a pairing (D113). | H |
 | A-04 | Forge page validates signature and resolves email server-side. Email never in address bar. **Deferred: current implementation carries token in installer URL and history.** | H |
 | A-05 | **Email is an attribution label, not an authentication factor.** No magic-link gate before first pin. Unverified emails still count as slots. | H |
 | A-06 | Bookmarklet generated on the fly with token embedded, drag-to-bar. **CSP handling:** failure card (commit 027d590), detect onerror / Trusted Types / init-timeout; show reason + Dismiss. | H |
@@ -113,7 +113,7 @@
 | A-17 | **Delegator-side one-click regeneration** via in-app notification. notify → regenerate → redeem loop is the primary self-healing path. | H |
 | A-18 | **Token resolution rate-limited** (enumeration + notify-spam protection). Submitted tokens never echoed back or in diagnostics. | H |
 | A-19 | **Every dead end emits a reason code.** "Dead ends converting to redemption within 24h" is a tracked product metric. | H |
-| A-20 | **Invite token is multi-use, capped at 10 pairings per token.** Pairing = (inviteToken, installId). The cap is a blast-radius control, not enforcement: installId is client-chosen, so anyone holding the link can pair up to 10 times by clearing storage. *Amendment 2026-11-02: pairings live until the invitation is deactivated or revoked, not until the link expires. The 72h link gates new devices only.* Cap resets only on delegator regeneration. | H |
+| A-20 | **Invite token is multi-use, capped at 10 pairings per token.** Pairing = (inviteToken, installId). The cap is a blast-radius control, not enforcement: installId is client-chosen, so anyone holding the link can pair up to 10 times by clearing storage. *Amendment 2026-11-02: pairings live until the invitation is deactivated or revoked, not until the link expires. The 90-day link gates new devices only (D43, amended from D26's 72 h).* Cap resets only on delegator regeneration. | H |
 | A-21 | **Pairing count, not device identity.** UI says "devices"; implementation counts pairings. *Footnote 2026-10-31: a pairing is keyed by a browser-profile-scoped installId (32 lowercase hex), not a hardware device. Two browser profiles are two installIds; clearing storage produces a new one.* | H |
 | A-22 | **Pairing rows carry:** installId, userAgent (captured server-side at first exchange — audit label only, spoofable, not a fingerprint), firstSeenAt, lastSeenAt. pinCount is **computed on demand** by joining tickets whose metadata `pairingId` matches the row; it is not stored. Individual pairing revocation is deferred; `state: "revoked"` exists on the schema but no setter ships. *Amendment 2026-11-02: the invitation list also shows the sponsor (issuer + display name) so admins can follow up with the delegator.* | H |
 | A-23 | **Guest email is a bound record**, not per-ticket free text. *Amendment 2026-11-02: the sponsor supplies guest name and email when issuing the link; the guest no longer enters them. The binding is created at issuance and the client cannot supply identity.* Prerequisite for PR-03. | H |
@@ -149,7 +149,7 @@
 | O-23 | Message hierarchy per audience. | † resolved by P-02 reframe and M-14 |
 | O-24 | Launch-readiness sequence. | Open |
 | O-25 | Time-to-first-pin target. | Open — recommendation: under 2 minutes from opening invite link to first pin submitted |
-| O-26 | Guest token bootstrap vs. sign-in-place. | † resolved TD §8(a): sign + 72h |
+| O-26 | Guest token bootstrap vs. sign-in-place. | † resolved TD §8(a) as a historical proposal; shipped instead as **90-day guest links** (D43), short typed guest codes (D46) and composite guest credentials (D113). |
 
 ## How to use this document
 

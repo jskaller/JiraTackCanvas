@@ -66,7 +66,7 @@ test('M-1: every resolver define() catch uses internalError with its action name
   const file = path.resolve('src/resolvers/index.js');
   const src = fs.readFileSync(file, 'utf8');
   const blocks = [...src.matchAll(/resolver\.define\(\s*'([a-zA-Z0-9_]+)'\s*,[\s\S]*?\n\}\);/g)];
-  assert.equal(blocks.length, 48, 'all resolver definitions must be checked');
+  assert.equal(blocks.length, 49, 'all resolver definitions must be checked');
   const missing = [];
   for (const [, name] of blocks) {
     const expected = `return internalError(e, '${name}');`;

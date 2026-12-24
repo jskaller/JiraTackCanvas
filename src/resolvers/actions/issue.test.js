@@ -120,6 +120,23 @@ test('permission denial (404): app-identity metadata/screenshot reads never run 
   assert.deepEqual(unmatchedRequests(), []);
 });
 
+test('S3-06: related tickets report truncation when the scan or result cap stops the list', async () => {
+  const rows = Array.from({ length: 21 }, (_, index) => ({
+    key: `REL-${index}`,
+    properties: { 'com.jiratack.metadata': METADATA },
+  }));
+  onRequest(isUserIssueGet, () => jsonResponse(200, { fields: { attachment: [] } }));
+  onRequest(isAppMetadataSearch, () => jsonResponse(200, metadataSearchPage()));
+  onRequest(isUserRelatedSearch, () => jsonResponse(200, { issues: rows, isLast: true }));
+  onRequest(isUserServerInfo, () => jsonResponse(200, { baseUrl: 'https://example.atlassian.net' }));
+
+  const result = await issuePanelData({}, { issueKey: ISSUE_KEY });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.data.relatedTickets.length, 20);
+  assert.equal(result.data.relatedTicketsTruncated, true);
+});
+
 test('happy path: viewer issue GET first, then app metadata search, then viewer reads (in order)', async () => {
   // A superseding screenshot filename that screenshotTimestamp() recognises.
   // NOTE: the originally suggested `jiratack-TEST-1.1000.png` is the pre-D33

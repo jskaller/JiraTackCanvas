@@ -25,7 +25,15 @@ export function serializeInline(node) {
     if (marks) out.marks = marks;
     return out;
   }
-  return serializeNode(node);
+  // A paragraph's content may only hold inline nodes. An unknown inline node
+  // (mention, emoji, inlineCard…) must flatten to text, never recurse into
+  // serializeNode and nest a paragraph inside a paragraph (S9-05).
+  const text = typeof node.text === 'string' ? node.text : '';
+  if (!text) return null;
+  const out = { type: 'text', text };
+  const marks = serializeMarks(node.marks);
+  if (marks) out.marks = marks;
+  return out;
 }
 
 export function serializeNode(node) {

@@ -13,6 +13,7 @@ import { invitationState, canPairNewDevice } from '../../lib/inviteModel.js';
 import { pairingIdFor } from '../../lib/credentialsModel.js';
 import { buildCompositeToken } from '../../lib/tokenParser.js';
 import { errorResult } from '../../lib/errors.js';
+import { resolveSponsorProfile } from '../../lib/sponsorProfile.js';
 import { SDK_VERSION } from '../../lib/version.js';
 
 const INSTALL_ID_RE = /^[a-f0-9]{32}$/;
@@ -111,11 +112,15 @@ export async function exchangeGuestCode(payload, request) {
   });
   if (!paired.ok) return errorResult(paired.code, paired.message);
 
-  await rememberGuestDeviceInvite(installId, row.inviteToken);
+  await rememberGuestDeviceInvite(installId, row.inviteToken, invite.bindingId);
   const canvasAccess = await enrichCanvasAccess(Array.isArray(invite.canvasAccess) ? invite.canvasAccess : []);
 
   const config = await getInstallationConfig();
   const { apiUrl, sdkUrl, installUrl } = await resolveWebtriggerUrls(config);
+  let sponsorProfile = null;
+  if (invite.issuer && (!invite.issuerEmail || !invite.issuedByName)) {
+    sponsorProfile = await resolveSponsorProfile(invite.issuer);
+  }
 
   return {
     ok: true,
@@ -129,8 +134,8 @@ export async function exchangeGuestCode(payload, request) {
       guestName: invite.guestName,
       guestEmail: invite.guestEmail,
       issuer: invite.issuer,
-      issuerName: invite.issuedByName || null,
-      issuerEmail: invite.issuerEmail || null,
+      issuerName: invite.issuedByName || (sponsorProfile && sponsorProfile.displayName) || null,
+      issuerEmail: invite.issuerEmail || (sponsorProfile && sponsorProfile.emailAddress) || null,
       permittedCanvasKeys: Array.isArray(invite.permittedCanvasKeys) ? invite.permittedCanvasKeys : [],
       canvasAccess,
       expiresAt: invite.linkExpiresAt,

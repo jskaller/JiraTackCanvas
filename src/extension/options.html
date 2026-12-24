@@ -51,22 +51,22 @@
     <h1>JiraTack</h1>
     <p>Click the toolbar icon on any page to drop pins. No bookmarklet, so it works on sites whose security policy blocks one.</p>
     <p>Supported: Chrome, Edge and Firefox. Safari is not supported in this release; use one of those three.</p>
-    <p>JiraTack is connected to one Jira site at a time. To switch, open this same JiraTack page on the new Jira site and click <strong>Connect this browser</strong>. The new connection replaces the current one.</p>
+    <p>JiraTack is connected to one Jira site at a time. To switch, open this same JiraTack page on the new Jira site and click <strong>Connect this browser</strong>. After you confirm here, the new connection replaces the current one.</p>
 
     <div id="pending" hidden style="margin:16px 0;padding:12px;border:1px solid #ffab00;border-radius:6px;background:#fff7e6;">
-      <strong>Another JiraTack installation is asking to connect.</strong>
-      <p style="margin:6px 0;">This page belongs to <span id="pending-detail"></span>, which is different from the installation this extension is connected to. Replace the connection?</p>
+      <strong id="pending-title">Confirm the JiraTack connection.</strong>
+      <p id="pending-copy" style="margin:6px 0;"></p>
       <div class="row" style="margin-top:0;">
-        <button id="replace">Replace connection</button>
-        <button id="keep">Keep current</button>
+        <button id="replace">Connect this browser</button>
+        <button id="keep">Cancel</button>
       </div>
     </div>
 
     <label>QA tools</label>
     <p>
       Adds the QA panel to the overlay: style guide, accessibility, links, spelling and the
-      rest. Available only when your Jira site has the QA pack; turn it off if you do not
-      review pages.
+      rest. Your Jira admin chooses who can use QA tools on this site. Allowed users see the
+      panel by default in this browser; uncheck this to hide it. Guests never receive QA tools.
     </p>
     <div class="row" style="margin-top:0;">
       <label style="display:flex;align-items:center;gap:8px;font-weight:600;">

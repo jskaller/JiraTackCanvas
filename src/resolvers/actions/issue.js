@@ -80,12 +80,14 @@ async function loadScreenshot(attachments, issueKey) {
 }
 
 async function loadRelatedTickets(issueKey, canvasId, url) {
+  const empty = { tickets: [], truncated: false };
   // Canvas identity is the key (D42/D93). A label is a display value and is
   // never matched: a rename used to break every related-ticket list.
-  if (!url || !canvasId) return [];
+  if (!url || !canvasId) return empty;
   const results = [];
   let nextPageToken = null;
   let scanned = 0;
+  let truncated = false;
 
   try {
     do {
@@ -106,6 +108,8 @@ async function loadRelatedTickets(issueKey, canvasId, url) {
 
       const data = await res.json();
       const issues = (data && data.issues) || [];
+      nextPageToken = data && !data.isLast ? data.nextPageToken : null;
+      scanned += issues.length;
 
       for (const issue of issues) {
         if (issue.key === issueKey) continue;
@@ -122,18 +126,19 @@ async function loadRelatedTickets(issueKey, canvasId, url) {
           status: { name: (fields.status && fields.status.name) || '' },
           issueType: { name: (fields.issuetype && fields.issuetype.name) || '' },
         });
-        if (results.length >= MAX_RELATED) return results;
+        if (results.length >= MAX_RELATED) {
+          return { tickets: results, truncated: true };
+        }
       }
 
-      scanned += issues.length;
-      nextPageToken = data && !data.isLast ? data.nextPageToken : null;
       if (!nextPageToken || issues.length === 0) break;
     } while (scanned < MAX_SCANNED);
+    truncated = scanned >= MAX_SCANNED && Boolean(nextPageToken);
   } catch (e) {
-    return results;
+    return { tickets: results, truncated };
   }
 
-  return results;
+  return { tickets: results, truncated };
 }
 
 export async function issuePanelData(context, payload) {
@@ -175,6 +180,8 @@ export async function issuePanelData(context, payload) {
   const canvasId = metadata.pin.canvasId;
   const url = metadata.pin.url;
 
+  const screenshot = await loadScreenshot(issueFields.attachment, issueKey);
+  const related = await loadRelatedTickets(issueKey, canvasId, url);
   return {
     ok: true,
     data: {
@@ -184,8 +191,9 @@ export async function issuePanelData(context, payload) {
       guest: metadata.guest || null,
       pin: metadata.pin,
       textChange: metadata.textChange || null,
-      screenshot: await loadScreenshot(issueFields.attachment, issueKey),
-      relatedTickets: await loadRelatedTickets(issueKey, canvasId, url),
+      screenshot,
+      relatedTickets: related.tickets,
+      relatedTicketsTruncated: related.truncated,
       deepLink: appendTicketParam(url, issueKey),
       jiraBaseUrl: await fetchJiraBaseUrl(),
     },

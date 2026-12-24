@@ -1,6 +1,7 @@
 import api, { route } from '@forge/api';
 import { errorResult, internalError } from './errors.js';
-import { kvsGet, kvsSet, kvsSetIfAbsent, kvsDelete } from './kvs.js';
+import { kvsGet, kvsSet } from './kvs.js';
+import { withLock } from './kvsLock.js';
 import { rateLimitedResult, responseHeader } from './rateLimit.js';
 import { attachScreenshot } from '../webtrigger/actions/attachments.js';
 import { PIN_IMAGE_DATA_URL } from './brandImage.js';
@@ -101,53 +102,24 @@ async function brandQuietly(issueKey) {
 }
 
 const LOCK_PREFIX = 'jiratackLock:';
-const LOCK_TTL_MINUTES = 5;
+const LOCK_TTL_SECONDS = 5 * 60;
 const LOCK_WAIT_MS = 2000;
-const LOCK_RETRY_MS = 100;
-
-function pause(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 /**
- * Create-if-absent lease with a native KVS TTL. A crashed invocation cannot
- * leave a permanent row, and normal callers release immediately. Jira's
- * create/brand sequence is bounded well inside the five-minute lease.
+ * Lease-in-value lock (D105/S4-01): a crashed invocation's stale lease can be
+ * taken over after its expiresAt, instead of remaining visible to
+ * FAIL_IF_EXISTS until Forge's async TTL sweep (up to 48 h).
  */
-async function acquireLock(name) {
-  const key = `${LOCK_PREFIX}${name}`;
-  const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  while (Date.now() < deadline) {
-    try {
-      await kvsSetIfAbsent(key, { token }, { ttl: { value: LOCK_TTL_MINUTES, unit: 'MINUTES' } });
-      return { key, token };
-    } catch (e) {
-      // Another invocation owns the lease; retry until the wait budget ends.
-    }
-    await pause(Math.min(LOCK_RETRY_MS, Math.max(0, deadline - Date.now())));
-  }
-  return null;
-}
-
-async function releaseLock(lock) {
-  if (!lock) return;
-  try {
-    const current = await kvsGet(lock.key);
-    if (current && current.token === lock.token) await kvsDelete(lock.key);
-  } catch (e) {
-    // The native TTL is the backstop when a release cannot reach KVS.
-  }
+async function withCanvasLock(name, fn) {
+  return withLock(`${LOCK_PREFIX}${name}`, fn, {
+    ttlSeconds: LOCK_TTL_SECONDS,
+    timeoutMs: LOCK_WAIT_MS,
+  });
 }
 
 async function ensureInlineImage(args) {
-  const lock = await acquireLock(`inline:${args.issueKey}`);
-  if (!lock) return { ok: false, attached: false, described: false };
-  try {
-    return await ensureInlineImageUnlocked(args);
-  } finally {
-    await releaseLock(lock);
-  }
+  const outcome = await withCanvasLock(`inline:${args.issueKey}`, () => ensureInlineImageUnlocked(args));
+  return outcome.locked ? outcome.value : { ok: false, attached: false, described: false };
 }
 
 async function ensureInlineImageUnlocked({ issueKey, filename, dataUrl, what }) {
@@ -434,15 +406,11 @@ export async function ensureMasterTicket(projectKey) {
   if (typeof projectKey !== 'string' || projectKey.length === 0) {
     return errorResult('BAD_REQUEST', 'A config project is required.');
   }
-  const lock = await acquireLock(`master:${projectKey}`);
-  if (!lock) {
+  const outcome = await withCanvasLock(`master:${projectKey}`, () => ensureMasterTicketUnlocked(projectKey));
+  if (!outcome.locked) {
     return errorResult('INTERNAL', 'The canvas index is being ensured elsewhere. Try again.');
   }
-  try {
-    return await ensureMasterTicketUnlocked(projectKey);
-  } finally {
-    await releaseLock(lock);
-  }
+  return outcome.value;
 }
 
 async function ensureMasterTicketUnlocked(projectKey) {

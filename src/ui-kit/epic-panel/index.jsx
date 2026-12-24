@@ -9,21 +9,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke, router } from '@forge/bridge';
 import { toSafeHttpUrl } from '../../shared/safeUrl';
-
-function buildBookmarklet(data) {
-  const canvasName = data.canvasName || 'Canvas';
-  const canvasId = data.canvasId;
-  const config = {
-    token: data.token,
-    apiUrl: data.apiUrl,
-    sdkUrl: data.sdkUrl,
-    canvasId,
-    canvasName,
-    sdkVersion: data.sdkVersion,
-  };
-  const code = `(function(){var c=${JSON.stringify(config)};if(window.__jiratackActiveCanvas===c.canvasId){window.__jiratackClose();return;}var s=document.createElement('script');s.src=c.sdkUrl+'?v='+c.sdkVersion;s.onload=function(){window.__jiratackInit(c);};document.head.appendChild(s);})();`;
-  return `javascript:${code}`;
-}
+import { buildBookmarklet } from '../../shared/bookmarklet.js';
 
 function buildJqlUrl(jiraBaseUrl, canvasKey) {
   if (!jiraBaseUrl || !canvasKey) return null;
@@ -42,6 +28,7 @@ const EpicPanel = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [canvases, setCanvases] = useState([]);
+  const [warnings, setWarnings] = useState([]);
   const [jiraBaseUrl, setJiraBaseUrl] = useState(null);
   const [bookmarklet, setBookmarklet] = useState(null);
   const [generating, setGenerating] = useState(null);
@@ -58,6 +45,7 @@ const EpicPanel = () => {
         if (!mounted) return;
         if (res && res.ok && res.data) {
           setCanvases(res.data.canvases || []);
+          setWarnings(Array.isArray(res.data.warnings) ? res.data.warnings : []);
           setJiraBaseUrl(res.data.jiraBaseUrl || null);
         } else {
           setError((res && res.error && res.error.message) || 'Failed to load canvases.');
@@ -111,6 +99,11 @@ const EpicPanel = () => {
     <Stack space="space.200">
       <Text>JiraTack Canvases referenced by this epic</Text>
       {error && <Text>{error}</Text>}
+      {warnings.length > 0 && (
+        <SectionMessage appearance="warning" title="Some counts may be incomplete">
+          <Text>{warnings.join(' ')}</Text>
+        </SectionMessage>
+      )}
       {canvases.map((canvas) => (
         <Stack key={canvas.canvasKey} space="space.100">
           <Text>{canvas.canvasName}</Text>

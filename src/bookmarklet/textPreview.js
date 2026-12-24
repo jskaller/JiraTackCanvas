@@ -568,6 +568,7 @@ export function createTextPreview() {
     const byNode = new Map();
     const fallbacks = [];
     let firstRange = null;
+    let unresolved = 0;
 
     list.forEach((item) => {
       const replacement = typeof item.replacement === 'string' ? item.replacement.trim() : '';

@@ -102,6 +102,57 @@ function checkChangeTable(text) {
   return problems;
 }
 
+function newestMtime(target) {
+  if (target.endsWith('.test.js')) return 0;
+  const stat = fs.statSync(target);
+  if (!stat.isDirectory()) return stat.mtimeMs;
+  let newest = 0;
+  for (const entry of fs.readdirSync(target, { withFileTypes: true })) {
+    if (entry.name.endsWith('.test.js')) continue;
+    const full = path.join(target, entry.name);
+    const time = entry.isDirectory() ? newestMtime(full) : fs.statSync(full).mtimeMs;
+    if (time > newest) newest = time;
+  }
+  return newest;
+}
+
+/**
+ * A build that is older than its source ships the previous overlay/dashboard
+ * (S10-01/S11-05). `baseline:check` is run after every deploy and by `record`,
+ * so catch it here rather than letting the ledger attest to a stale artifact.
+ */
+function checkBuildFreshness() {
+  const problems = [];
+  const checkPair = (label, artifact, sources, command) => {
+    if (!fs.existsSync(artifact)) {
+      problems.push(`${label} is missing (${artifact}); run \`${command}\`.`);
+      return;
+    }
+    const artifactTime = fs.statSync(artifact).mtimeMs;
+    const sourceTime = Math.max(...sources.filter((source) => fs.existsSync(source)).map(newestMtime));
+    if (sourceTime > artifactTime) {
+      problems.push(`${label} is stale (${artifact} is older than its sources); run \`${command}\`.`);
+    }
+  };
+  checkPair('bookmarklet bundle', 'dist/bookmarklet/jiratack.js', [
+    'src/bookmarklet', 'src/shared',
+  ], 'npm run build');
+  checkPair('embedded SDK', 'src/lib/sdk-bundle.js', [
+    'dist/bookmarklet/jiratack.js', 'scripts/embed-sdk.js',
+  ], 'npm run build');
+  checkPair('dashboard bundle', 'dist/dashboard/index.html', [
+    'src/custom-ui/dashboard', 'src/shared',
+  ], 'npm run build');
+  checkPair('spelling bundle', 'dist/spelling/spelling.js', [
+    'src/extension/spelling-entry.js', 'src/extension/dictionary', 'src/lib/dictionaryValidate.js',
+  ], 'npm run build');
+  checkPair('extension package', 'dist/extension-chrome/manifest.json', [
+    'src/extension', 'src/shared', 'dist/bookmarklet/jiratack.js', 'dist/spelling/spelling.js',
+    'scripts/build-extension.js',
+  ], 'npm run build && npm run build:extension');
+  return problems;
+}
+
 function check(text, sdk) {
   const problems = [];
   const { parsed, missing } = parse(text);
@@ -137,6 +188,7 @@ function check(text, sdk) {
   }
 
   problems.push(...checkChangeTable(text));
+  problems.push(...checkBuildFreshness());
   return problems;
 }
 

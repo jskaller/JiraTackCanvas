@@ -2812,7 +2812,6 @@ export function createQaLauncher({
       initialized: false,
       saveTimer: null,
       saveSeq: 0,
-      justSubmitted: false,
     };
   }
 
@@ -3354,6 +3353,12 @@ export function createQaLauncher({
     openWizardSection(entry, 'scan');
   }
 
+  function acceptedCountOf(entry) {
+    return (entry && Array.isArray(entry.rows) ? entry.rows : [])
+      .filter((row) => row && row.finding && kindOf(entry, row) === DECISION.STET)
+      .length;
+  }
+
   function wizardGeneratedDescription(entry) {
     const w = entry.wizard;
     const entries = stagedEntriesOf(entry);
@@ -3365,6 +3370,7 @@ export function createQaLauncher({
       findings: entries.map((item) => item.finding),
       cycleAt,
       reviewerName: reviewerName || '',
+      accepted: acceptedCountOf(entry),
       skippedWords: w.skippedWords,
     });
   }
@@ -4813,6 +4819,7 @@ export function createQaLauncher({
         values: { ...w.ticket.values },
       },
       staged: stagedEntriesOf(entry).map((item) => ({ label: item.label || '', finding: item.finding })),
+      accepted: acceptedCountOf(entry),
       skippedWords: w.skippedWords.slice(),
       description: { text: w.descriptionText, edited: w.descriptionEdited },
       cycleAt: w.cycleAt || w.scanAt || new Date().toISOString(),
@@ -4831,7 +4838,6 @@ export function createQaLauncher({
       w.submittedBaseline = baselineString(entry);
       w.submittedLabel = data.updated && !data.created ? 'Updated' : 'Submitted';
       w.descriptionEdited = w.descriptionEdited;
-      w.justSubmitted = true;
       w.dirty = false;
       w.submitting = false;
       if (w.saveTimer) {
@@ -7090,7 +7096,6 @@ export function createQaLauncher({
       entry.resultAt = null;
       entry.resultUrl = null;
       if (entry.wizard) {
-        entry.wizard.scanning = false;
         renderWizardChrome(entry);
         renderWizardLayout(entry);
       }
@@ -7130,7 +7135,6 @@ export function createQaLauncher({
 
     if (entry.wizard) {
       const w = entry.wizard;
-      w.scanning = false;
       w.scanAt = entry.resultAt.toISOString();
       w.cycleAt = w.scanAt;
       w.scanCompleted = true;
@@ -7250,7 +7254,6 @@ export function createQaLauncher({
     if (entry.reviewButton) entry.reviewButton.hidden = true;
 
     if (entry.wizard) {
-      entry.wizard.scanning = true;
       renderWizardChrome(entry);
       renderWizardLayout(entry);
     }
@@ -7693,7 +7696,7 @@ export function createQaLauncher({
   host.appendChild(panel);
 
   // A dictionary fetch can take a moment; the row says what it is waiting for.
-  window.addEventListener('jiratack:qa-phase', (event) => {
+  function onQaPhase(event) {
     const detail = (event && event.detail) || {};
     const entry = rows.get(detail.tool);
     if (!entry || !detail.label) return;
@@ -7703,7 +7706,8 @@ export function createQaLauncher({
     entry.state.hidden = false;
     entry.state.textContent = `Running\u2026 ${detail.label}`;
     entry.state.dataset.qaKind = 'running';
-  });
+  }
+  window.addEventListener('jiratack:qa-phase', onQaPhase);
 
   let open = false;
   function setOpen(value) {
@@ -7822,7 +7826,6 @@ export function createQaLauncher({
         w.scanAt = null;
         w.cycleAt = null;
         w.scanCompleted = false;
-        w.scanning = false;
         w.dirty = false;
         w.ticketMode = 'setup';
         w.initialized = false;
@@ -7842,7 +7845,6 @@ export function createQaLauncher({
         w.submitError = '';
         w.setupError = '';
         w.savedError = '';
-        w.justSubmitted = false;
 
         const toolSubmitted = submitted
           .filter((record) => record && record.tool === entry.tool.id)
@@ -7911,6 +7913,7 @@ export function createQaLauncher({
       document.removeEventListener('keydown', handleGlobalEscape);
       if (selectionTracker) selectionTracker.destroy();
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('jiratack:qa-phase', onQaPhase);
       panel.remove();
     },
   };

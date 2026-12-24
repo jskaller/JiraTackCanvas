@@ -208,6 +208,38 @@ test('a non-admin launcher still waits for a visible ticket', async () => {
   assert.deepEqual(result.data.canvases, []);
 });
 
+test('S2-05: tickets in projects the viewer cannot access contribute no URLs or project keys', async () => {
+  const { record } = await ensureCanvasRecord({ name: 'Mixed canvas' });
+  setIssues([
+    jiraIssue({
+      key: 'TEST-1',
+      projectKey: 'TEST',
+      metadata: pinMetadata({
+        canvas: 'Mixed canvas',
+        canvasId: record.key,
+        url: 'https://visible.example/page',
+      }),
+    }),
+    jiraIssue({
+      key: 'SECRET-1',
+      projectKey: 'SECRET',
+      metadata: pinMetadata({
+        canvas: 'Mixed canvas',
+        canvasId: record.key,
+        url: 'https://secret.example/leak',
+      }),
+    }),
+  ]);
+
+  const result = await listCanvasesForUser({}, launcherClaims({ permittedProjects: ['TEST'] }));
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.data.canvases.length, 1);
+  assert.deepEqual(result.data.canvases[0].urls, ['https://visible.example/page']);
+  assert.equal(result.data.canvases[0].urlCount, 1);
+  assert.ok(!JSON.stringify(result).includes('secret.example'));
+});
+
 test('the launcher carries each canvas folder for grouping', async () => {
   const { record } = await ensureCanvasRecord({ name: 'Foldered canvas', folder: 'Production -Nero' });
   setIssues([

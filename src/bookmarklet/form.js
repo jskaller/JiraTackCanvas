@@ -17,7 +17,11 @@ import {
   getAttachmentLimits,
 } from './api.js';
 import { createTextPreview } from './textPreview.js';
-import { MAX_ATTACHMENTS_PER_TICKET } from '../shared/attachmentLimits.js';
+import {
+  MAX_ATTACHMENTS_PER_TICKET,
+  MAX_UPLOAD_BASE64_CHARS,
+  MAX_UPLOAD_BYTES,
+} from '../shared/attachmentLimits.js';
 import { remainingSlots, takeNewFiles, clampFilesForRecording } from '../shared/evidenceSlots.js';
 import { openTextPopover } from './capturePopover.js';
 import { supportsTabRecording, recordCurrentTab } from './recording.js';
@@ -80,6 +84,11 @@ export function renderTicketForm(container, options) {
   // screenshot on the ticket: the create call says so and the envelope can
   // warn instead of dropping it silently (D61).
   let screenshotUploadFailed = false;
+  // Files/recording whose upload failed before an id existed: the ticket can
+  // still be created, and the create call carries this count so the envelope
+  // can return `attachment-failed` instead of silently dropping the evidence
+  // (S6-02).
+  let failedAttachmentUploads = 0;
   let submitting = false;
   let destroyed = false;
   const pageUrl = normalizeUrl(stripDeepLinkParams(window.location.href));
@@ -653,7 +662,7 @@ export function renderTicketForm(container, options) {
   // clip is ~2 MB and crashed the browser anyway, so size is NOT the cause
   // (D68 was based on a wrong extrapolation). Do not re-cap duration or
   // bitrate to chase that crash.
-  const MAX_RECORDING_CHARS = 40000000;
+  const MAX_RECORDING_CHARS = MAX_UPLOAD_BASE64_CHARS + 64;
 
   // A clip that arrives fills a slot, so any surplus file is dropped and named.
   function clampFilesForClip() {
@@ -703,7 +712,7 @@ export function renderTicketForm(container, options) {
   }
 
   function setRecordedBlob(blob) {
-    if (blob.size > 30000000) {
+    if (blob.size > MAX_UPLOAD_BYTES) {
       videoBlob = null;
       videoDataUrl = null;
       videoPreview.removeAttribute('src');
@@ -1432,6 +1441,7 @@ export function renderTicketForm(container, options) {
         canvasThumbnail,
         canvasThumbnailNote,
         attachmentUploadIds: attachmentIds,
+        attachmentFailures: failedAttachmentUploads,
         consoleLog,
         issueTypeId,
         projectKey,
@@ -1494,21 +1504,25 @@ export function renderTicketForm(container, options) {
   }
 
   function validateAttachmentSizes(files, recordingDataUrl, recordingBlob) {
-    if (attachmentLimit) {
-      const mb = Math.round(attachmentLimit / (1024 * 1024));
-      for (const file of files) {
-        if (file.size > attachmentLimit) return `${file.name} is larger than allowed (${mb} MB).`;
-      }
-      // Strip the `data:...;base64,` prefix before the 3/4 estimate: counting
-      // it made a recording within ~23 bytes of the ceiling look too large (RC-4).
-      const recordingBase64 = recordingDataUrl
-        ? recordingDataUrl.slice(recordingDataUrl.indexOf(',') + 1)
-        : '';
-      const bytes = recordingDataUrl
-        ? Math.round((recordingBase64.length * 3) / 4)
-        : (recordingBlob ? recordingBlob.size : 0);
-      if (bytes > attachmentLimit) return `The recording is larger than allowed (${mb} MB).`;
+    const mb = Math.round((attachmentLimit > 0 ? attachmentLimit : MAX_UPLOAD_BYTES) / (1024 * 1024));
+    const byteLimit = attachmentLimit > 0 ? Math.min(attachmentLimit, MAX_UPLOAD_BYTES) : MAX_UPLOAD_BYTES;
+    for (const file of files) {
+      if (file.size > byteLimit) return `${file.name} is larger than allowed (${mb} MB).`;
     }
+    // Strip the `data:...;base64,` prefix before the 3/4 estimate: counting
+    // it made a recording within ~23 bytes of the ceiling look too large (RC-4).
+    const recordingBase64 = recordingDataUrl
+      ? recordingDataUrl.slice(recordingDataUrl.indexOf(',') + 1)
+      : '';
+    const bytes = recordingDataUrl
+      ? Math.round((recordingBase64.length * 3) / 4)
+      : (recordingBlob ? recordingBlob.size : 0);
+    // The shared upload ceiling applies even before Jira answers the per-file
+    // limit, and to the base64 transport itself (S6-02).
+    if (recordingDataUrl && recordingBase64.length > MAX_UPLOAD_BASE64_CHARS) {
+      return `The recording is larger than allowed (${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB).`;
+    }
+    if (bytes > byteLimit) return `The recording is larger than allowed (${mb} MB).`;
     return null;
   }
 
@@ -1528,24 +1542,40 @@ export function renderTicketForm(container, options) {
   }
 
   async function uploadFileIfAny(file) {
-    const dataUrl = await readFileAsDataUrl(file);
-    const uploadId = await uploadAttachment(config, session, {
-      dataUrl,
-      filename: file.name,
-      mimeType: file.type || 'application/octet-stream',
-    });
-    console.log(`[JiraTack] attachment upload: ${file.name} ${file.type || '(no type)'} ${file.size}B -> ${uploadId || 'NO ID'}`);
-    return uploadId || null;
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const uploadId = await uploadAttachment(config, session, {
+        dataUrl,
+        filename: file.name,
+        mimeType: file.type || 'application/octet-stream',
+      });
+      console.log(`[JiraTack] attachment upload: ${file.name} ${file.type || '(no type)'} ${file.size}B -> ${uploadId || 'NO ID'}`);
+      if (!uploadId) failedAttachmentUploads += 1;
+      return uploadId || null;
+    } catch (e) {
+      // One file's upload failure must not abort the whole ticket (S6-02).
+      failedAttachmentUploads += 1;
+      jlog(`[JiraTack] attachment upload failed: ${file.name} (${e && e.code ? `${e.code}: ` : ''}${e && e.message ? e.message : String(e)})`);
+      return null;
+    }
   }
 
   async function uploadRecordingIfAny(dataUrl, blob) {
     if (!dataUrl && !blob) return null;
-    const recordingDataUrl = dataUrl || await readFileAsDataUrl(blob);
-    return uploadAttachment(config, session, {
-      dataUrl: recordingDataUrl,
-      filename: `jiratack-recording-${Date.now()}.webm`,
-      mimeType: 'video/webm',
-    });
+    try {
+      const recordingDataUrl = dataUrl || await readFileAsDataUrl(blob);
+      const uploadId = await uploadAttachment(config, session, {
+        dataUrl: recordingDataUrl,
+        filename: `jiratack-recording-${Date.now()}.webm`,
+        mimeType: 'video/webm',
+      });
+      if (!uploadId) failedAttachmentUploads += 1;
+      return uploadId || null;
+    } catch (e) {
+      failedAttachmentUploads += 1;
+      jlog(`[JiraTack] recording upload failed: (${e && e.code ? `${e.code}: ` : ''}${e && e.message ? e.message : String(e)})`);
+      return null;
+    }
   }
 
   form.addEventListener('submit', handleSubmit);

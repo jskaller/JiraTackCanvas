@@ -121,6 +121,40 @@ test('M-11(b) admin: a browsable canvas ticket still issues a token, scoped to t
   assert.deepEqual(unmatchedRequests(), []);
 });
 
+test('S3-03: a viewer with 120 browsable projects gets the full list, not "*"', async () => {
+  const record = await seedCanvas('Old label');
+  const page1 = Array.from({ length: 100 }, (_, index) => `P-${index}`);
+  const page2 = Array.from({ length: 20 }, (_, index) => `P-${100 + index}`);
+  const starts = [];
+  onRequest(isProjectBrowse, (request) => {
+    const start = Number(new URL(request.path, 'https://x.test').searchParams.get('startAt') || 0);
+    starts.push(start);
+    if (start === 0) {
+      return jsonResponse(200, {
+        values: page1.map((key) => ({ key })), total: 120, startAt: 0, maxResults: 100, isLast: false,
+      });
+    }
+    return jsonResponse(200, {
+      values: page2.map((key) => ({ key })), total: 120, startAt: 100, maxResults: 100, isLast: true,
+    });
+  });
+  onRequest(isCanvasScan, () => jsonResponse(200, searchPage([
+    jiraIssue({
+      key: 'TEST-9',
+      projectKey: 'P-115',
+      metadata: pinMetadata({ canvas: 'Old label', canvasId: record.key, url: CART }),
+    }),
+  ])));
+
+  const result = await generateCanvasToken(USER_CONTEXT, { canvasKey: record.key, scope: 'create' });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(starts, [0, 100], 'browse pages were followed to completion');
+  assert.equal(Array.isArray(result.data.permittedProjects), true, 'never collapses to "*"');
+  assert.equal(result.data.permittedProjects.length, 120);
+  assert.deepEqual(result.data.permittedProjects.slice(-3), ['P-117', 'P-118', 'P-119']);
+});
+
 test('M-11(c) admin: the same label on another canvas key does not contribute its project', async () => {
   // No rename here: the canvas keeps the label the tickets carry, which is the
   // shape the old label match accepted.

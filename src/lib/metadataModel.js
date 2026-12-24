@@ -1,4 +1,5 @@
 import { MAX_URL_CHARS } from '../shared/urlNormalize.js';
+import { isPinPosition } from '../shared/pinPosition.js';
 
 export const METADATA_PROPERTY_KEY = 'com.jiratack.metadata';
 export const METADATA_VERSION = 1;
@@ -43,7 +44,7 @@ export function normalizeMetadata(input) {
   // Same ceiling the description and createIssue enforce (D102). A longer URL is
   // refused rather than sliced: a truncated pin URL would never match its page.
   if (pin.url.length > MAX_URL_CHARS) return null;
-  if (typeof pin.position !== 'string' || pin.position.length === 0) return null;
+  if (!isPinPosition(pin.position)) return null;
 
   const metadata = {
     pin: {

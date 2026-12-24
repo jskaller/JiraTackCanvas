@@ -37,7 +37,7 @@ function payload(extra = {}) {
   return {
     canvasId: CANVAS_KEY,
     url: 'https://shopify.example/page',
-    pinPosition: '{"x":10,"y":20}',
+    pinPosition: '10,20',
     summary: 'Broken button',
     issueTypeId: '10001',
     projectKey: 'TEST',
@@ -60,6 +60,13 @@ test('stores the canvas preview on the record at the first ticket', async () => 
   assert.equal(record.thumbnail, THUMBNAIL);
   assert.equal(record.thumbnailVersion, 2);
   assert.deepEqual(unmatchedRequests(), []);
+});
+
+test('S6-02: a declared pre-id upload failure surfaces attachment-failed on the created ticket', async () => {
+  const result = await createIssue(payload({ attachmentFailures: 2 }), CREATE_CLAIMS);
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.ok(result.data.warnings.includes('attachment-failed'));
 });
 
 test('never overwrites a preview the canvas already has', async () => {
@@ -104,7 +111,7 @@ test('the ticket metadata carries the canvas key and the label', async () => {
   const metadata = metadataWrite();
   assert.equal(metadata.pin.canvas, 'Shopify + Example.com');
   assert.equal(metadata.pin.canvasId, CANVAS_KEY);
-  assert.equal(metadata.pin.position, '{"x":10,"y":20}');
+  assert.equal(metadata.pin.position, '10,20');
 });
 
 test('a display name is not an identity: a name-shaped id is refused', async () => {
@@ -431,6 +438,48 @@ test('a hostile description payload is bounded before it reaches Jira (M-3)', as
 
 // --- M-3/Warning 2: the page URL is a bounded input too (D100) ---
 
+test('S2-03: a create token with stale project access is refused by the live Jira check', async () => {
+  resetApi();
+  onPath('/rest/api/3/project/TEST', () => jsonResponse(200, { id: '10001', key: 'TEST' }));
+  onPath('/rest/api/3/permissions/check', () => jsonResponse(200, {
+    projectPermissions: [{ permissions: ['CREATE_ISSUES'], projects: [] }],
+  }), { method: 'POST' });
+
+  const result = await createIssue(payload(), {
+    sub: 'acc-removed',
+    scope: 'create',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.error.code, 'INSUFFICIENT_SCOPE');
+  assert.ok(apiCalls().some((call) => call.path.includes('/permissions/check')));
+  assert.ok(!apiCalls().some((call) => call.method === 'POST' && call.path.includes('/rest/api/3/issue')));
+});
+
+test('S2-03: a live CREATE_ISSUES permission allows a project missing from the snapshot', async () => {
+  resetApi();
+  onPath('/rest/api/3/project/NEW', () => jsonResponse(200, { id: '10002', key: 'NEW' }));
+  onPath('/rest/api/3/permissions/check', () => jsonResponse(200, {
+    projectPermissions: [{ permissions: ['CREATE_ISSUES'], projects: [{ id: '10002' }] }],
+  }), { method: 'POST' });
+  onPath('/rest/api/3/issue?', () => jsonResponse(201, {
+    id: '10001',
+    key: 'NEW-9',
+    self: 'https://stub.atlassian.net/rest/api/3/issue/10001',
+  }), { method: 'POST' });
+  onPath('/properties/', () => jsonResponse(200, {}), { method: 'PUT' });
+
+  const result = await createIssue(payload({ projectKey: 'NEW' }), {
+    sub: 'acc-new',
+    scope: 'create',
+    permittedProjects: ['TEST'],
+  });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.ok(apiCalls().some((call) => call.path.includes('/permissions/check')));
+});
+
 test('a page URL over the character cap is refused before anything is written', async () => {
   const result = await createIssue(
     payload({ url: `https://example.com/${'a'.repeat(2048)}` }),
@@ -735,6 +784,16 @@ test('a guest create still sets reporter.accountId to the issuer (L-2)', async (
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.deepEqual(createFields.reporter, { accountId: 'acc-issuer' });
   assert.ok(!result.data.warnings.includes('reporter-not-set'));
+});
+
+test('pinPosition must be a bounded x,y pair and is refused before Jira is called (S2-01)', async () => {
+  for (const pinPosition of ['left top', '{"x":10,"y":20}', `${'1'.repeat(50)},2`]) {
+    resetApi();
+    const result = await createIssue(payload({ pinPosition }), CREATE_CLAIMS);
+    assert.equal(result.ok, false, JSON.stringify(result));
+    assert.equal(result.error.code, 'VALIDATION_ERROR');
+    assert.deepEqual(apiCalls(), [], 'no issue or property write for invalid position');
+  }
 });
 
 for (const status of [400, 422]) {
