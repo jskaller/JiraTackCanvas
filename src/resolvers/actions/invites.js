@@ -2,7 +2,6 @@ import { errorResult, internalError } from '../../lib/errors.js';
 import { isJiraAdmin } from '../../lib/access.js';
 import { listInvites, setInviteState, revokeInvite, revokeGuestByRef, regenerateInvite } from '../../lib/invites.js';
 import { resolveWebtriggerUrls } from '../../lib/webtriggerUrls.js';
-import { getInstallationConfig } from '../../lib/config.js';
 
 function viewerOf(context) {
   return (context && (context.accountId || context.userId)) || '';
@@ -88,26 +87,17 @@ export async function regenerateGuestInvite(context, payload) {
     return errorResult('BAD_REQUEST', 'tokenRef is required.');
   }
 
-  let installationId = '';
-  try {
-    const config = await getInstallationConfig();
-    void config;
-  } catch (e) {
-    installationId = '';
-  }
-
   const result = await regenerateInvite({
     ref,
     viewerAccountId: viewer,
     isAdmin: admin,
-    installationId: installationId || (context && context.installationId) || '',
+    installationId: (context && context.installationId) || '',
   });
   if (!result.ok) return errorResult(result.code, result.message);
 
   let installerUrl = null;
   try {
-    const config = await getInstallationConfig();
-    const { installUrl } = await resolveWebtriggerUrls(config);
+    const { installUrl } = await resolveWebtriggerUrls();
     installerUrl = installUrl && result.data.code
       ? `${installUrl}${installUrl.includes('?') ? '&' : '?'}code=${encodeURIComponent(result.data.code)}`
       : null;

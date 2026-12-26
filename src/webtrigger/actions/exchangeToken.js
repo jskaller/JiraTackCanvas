@@ -15,6 +15,7 @@ import { resolveSponsorProfile } from '../../lib/sponsorProfile.js';
 import { enrichCanvasAccess } from '../../lib/canvasPages.js';
 import { errorResult, internalError } from '../../lib/errors.js';
 import { resolveWebtriggerUrls } from '../../lib/webtriggerUrls.js';
+import { fetchAppJiraBaseUrl } from '../../lib/jiraBaseUrl.js';
 import { heartbeat } from '../../lib/metering.js';
 import { SDK_VERSION } from '../../lib/version.js';
 
@@ -22,7 +23,6 @@ const SESSION_TTL_SECONDS = 8 * 60 * 60;
 // Matches USER_TOKEN_TTL_DAYS in the resolver: the credential the extension
 // stores after login is the same family the pasted link used to carry.
 const USER_TOKEN_TTL_DAYS = 90;
-let cachedJiraBaseUrl = null;
 
 async function getDisplayName(accountId) {
   if (!accountId) return null;
@@ -42,20 +42,6 @@ async function getDisplayName(accountId) {
   return null;
 }
 
-async function getJiraBaseUrl() {
-  if (cachedJiraBaseUrl) return cachedJiraBaseUrl;
-  try {
-    const res = await api.asApp().requestJira(route`/rest/api/3/serverInfo`);
-    if (res.ok) {
-      const data = await res.json();
-      cachedJiraBaseUrl = data && data.baseUrl ? data.baseUrl : null;
-    }
-  } catch (e) {
-    cachedJiraBaseUrl = null;
-  }
-  return cachedJiraBaseUrl;
-}
-
 function tokenFromPayload(payload) {
   if (!payload) return '';
   return payload.canvasToken || payload.userToken || payload.token || '';
@@ -70,8 +56,8 @@ function headerValue(request, name) {
 }
 
 async function commonResponse(config, extra) {
-  const { apiUrl, sdkUrl, installUrl } = await resolveWebtriggerUrls(config);
-  const jiraBaseUrl = await getJiraBaseUrl();
+  const { apiUrl, sdkUrl, installUrl } = await resolveWebtriggerUrls();
+  const jiraBaseUrl = await fetchAppJiraBaseUrl();
   return {
     ok: true,
     data: {

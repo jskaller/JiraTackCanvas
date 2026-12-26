@@ -1068,7 +1068,7 @@ export async function generateCanvasToken(context, payload) {
     return internalError(e, 'generateCanvasToken');
   }
 
-  const { apiUrl, sdkUrl } = await resolveWebtriggerUrls(config);
+  const { apiUrl, sdkUrl } = await resolveWebtriggerUrls();
 
   return {
     ok: true,
@@ -1162,7 +1162,7 @@ export async function generateGuestToken(context, payload) {
 
   let installUrl = null;
   try {
-    ({ installUrl } = await resolveWebtriggerUrls(config));
+    ({ installUrl } = await resolveWebtriggerUrls());
   } catch (e) {
     installUrl = null;
   }
@@ -1334,7 +1334,7 @@ export async function generateUserToken(context, payload) {
     return internalError(e, 'generateUserToken');
   }
 
-  const { apiUrl, sdkUrl } = await resolveWebtriggerUrls(config);
+  const { apiUrl, sdkUrl } = await resolveWebtriggerUrls();
 
   return {
     ok: true,
@@ -1402,7 +1402,7 @@ export async function createExtensionLogin(context) {
     return internalError(e, 'createExtensionLogin');
   }
 
-  const { apiUrl, sdkUrl } = await resolveWebtriggerUrls(config);
+  const { apiUrl, sdkUrl } = await resolveWebtriggerUrls();
 
   return {
     ok: true,

@@ -77,7 +77,7 @@ test('a user token mints a session with no canvas and its permitted canvases', a
     [`userTokens:${TOKEN}`]: {
       userId: 'acc-2',
       installationId: 'inst-1',
-      scope: 'universal',
+      scope: 'create',
       isAdmin: true,
       issuedAt: NOW,
       expiresAt: NOW + 24 * 60 * 60 * 1000,
@@ -105,7 +105,7 @@ test('a user token carries the QA claim only when enabled and explicitly allowed
     [`userTokens:${TOKEN}`]: {
       userId: 'acc-2',
       installationId: 'inst-1',
-      scope: 'universal',
+      scope: 'create',
       isAdmin: false,
       issuedAt: NOW,
       expiresAt: NOW + 24 * 60 * 60 * 1000,
@@ -130,7 +130,7 @@ test('a user token outside the QA allowlist has no QA claim even when the pack i
     [`userTokens:${TOKEN}`]: {
       userId: 'acc-not-listed',
       installationId: 'inst-1',
-      scope: 'universal',
+      scope: 'create',
       isAdmin: false,
       issuedAt: NOW,
       expiresAt: NOW + 24 * 60 * 60 * 1000,

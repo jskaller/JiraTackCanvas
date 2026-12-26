@@ -88,7 +88,6 @@ Residual risk: an unnamed parameter with a short meaningful value can still merg
 - Admin status is a point-in-time claim; demotion applies at next issuance or session expiry (D21).
 - Canvas reads cap at 2,000 tickets; the overlay reports `truncated`, the dashboard and panels do not.
 - Epic panel epic queries do not paginate (`maxResults: 100`), so an epic with more than 100 children is silently truncated.
-- `universal` is a vestigial scope: accepted in allowlists and SDK checks, never minted.
 - `sessionSigningSecret` is a plain KVS value, not `kvs.setSecret`.
 - Property indexing (`jiratackCanvas`) is not retroactive.
 

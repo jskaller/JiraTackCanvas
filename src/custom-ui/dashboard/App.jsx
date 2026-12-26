@@ -1301,7 +1301,7 @@ export default function App() {
             setBookmarkOpen(false);
             setModal({
               data: { ...data, canvasId: 'universal', canvasName: 'JiraTack Launcher' },
-              scope: 'universal',
+              scope: 'launcher',
             });
           }}
         />

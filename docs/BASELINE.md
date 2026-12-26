@@ -13,12 +13,12 @@
 | | Value | Source |
 | --- | --- | --- |
 | Tagged commit (pre-deploy snapshot) | `git rev-parse baseline/pre-pivot-2026-10-30` | git |
-| App version (deployed) | **5.342.0** | `forge deploy` output, `forge install list` |
-| Development last deployed | 2026-12-24T17:25Z (scopes unchanged unless stated) | `forge deploy list` |
+| App version (deployed) | **5.343.0** | `forge deploy` output, `forge install list` |
+| Development last deployed | 2026-12-26T16:11Z (scopes unchanged unless stated) | `forge deploy list` |
 | Installation | upgraded to major 5 | `forge install --upgrade` |
-| SDK hash (deployed) | `dcee6584245c` | served `ETag`, `src/lib/version.js` |
-| Extension manifest version | **5.342.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
-| Bookmarklet bundle (tree) | 1,019,283 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (reproducible; `SDK_VERSION` is its SHA-256 prefix) |
+| SDK hash (deployed) | `18d4d9d2788e` | served `ETag`, `src/lib/version.js` |
+| Extension manifest version | **5.343.0** | `src/extension/manifest.chrome.json`, `manifest.firefox.json` |
+| Bookmarklet bundle (tree) | 1,019,236 bytes (`dist/bookmarklet/jiratack.js`) | `npm run build` (reproducible; `SDK_VERSION` is its SHA-256 prefix) |
 | Bookmarklet URL length | ~3,500 chars with a 64-char token | `buildBookmarklet()` |
 | Runtime | `nodejs24.x`, JavaScript only | `manifest.yml` |
 | Scopes (deployed) | `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user` | `forge version details` |
@@ -27,7 +27,7 @@
 
 ## 2. Deployed vs tree
 
-**Deployed 2026-12-24.** Development runs the current tree as app **5.342.0**, SDK `dcee6584245c`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
+**Deployed 2026-12-26.** Development runs the current tree as app **5.343.0**, SDK `18d4d9d2788e`, four scopes. No `forge install --upgrade` was needed: scopes were unchanged since 5.0.0.
 
 | Change | Commits | Status |
 | --- | --- | --- |
@@ -261,6 +261,7 @@
 | Code-review remediation batch 2: S2-02 QA submit epic retry/429, S2-03 live createIssue project check, S3-02 deleteCanvas fail-closed scan, S4-01 canvasTickets lock leases, S5-02 probe-gated carry/resize, S9-01 seed identity by key; docs updated | working tree (uncommitted) | **Deployed** 2026-12-24 as 5.340.0 |
 | Code-review remediation batch 3 (Low A): S1-04 fail-closed permission fields, S1-05 invite scans past 1,000 rows, S1-06 signing secret in KVS secret store, S1-07 locked login-code single use, S2-04 no raw Jira body leak, S2-05 launcher project filtering, S2-06 Part 9 HTTP statuses, S2-07 per-guest upload ownership, S2-08 locked qaToggleFinding, S2-09 qaSubmit 30-group cap/60s bridge, S2-10 QA decisions/draft TTLs; docs/tests updated | working tree (uncommitted) | **Deployed** 2026-12-24 as 5.341.0 |
 | Code-review remediation final batch (Low B): S3-05 dashboard seat gate/admin-only meter, S3-06 truncation flags across dashboard/canvasTickets/issue/epic, S3-07 admin token paging, S4-02 binding pin lock, S4-03 label clash full scan, S5-03 crypto probe token, S6-02 resilient attachments/recording ceiling, S7-01/02 QA listener and dead state cleanup, S8-02 ping stops on connect, S9-02 QA description parity/accepted stet, S9-03 depth-based config parse, S9-04 code-unit URL sort, S9-05 inline ADF flatten; docs/tests updated | working tree (uncommitted) | **Deployed** 2026-12-24 as 5.342.0 |
+| Text cleanup: remove vestigial universal scope from web-trigger allowlists and SDK write checks; remove never-written config.webtriggerUrls fallback; consolidate Jira base URL and user mappers; tests/docs updated | working tree (uncommitted) | **Deployed** 2026-12-26 as 5.343.0 |
 
 **Deployed scopes are the four in `manifest.yml`.** Confirmed with `forge version details -e development --non-interactive --json`: `storage:app`, `read:jira-work`, `write:jira-work`, `read:jira-user`. The two `manage:jira-*` scopes were dropped before 5.0.0.
 
@@ -278,11 +279,11 @@ Regenerate with `forge webtrigger list -f <key> -s jiratack.atlassian.net -p Jir
 
 ## 4. Verification status
 
-**Last verified 2026-12-24 against the current tree** (see §2 for deployed version/SDK).
+**Last verified 2026-12-26 against the current tree** (see §2 for deployed version/SDK).
 
 | Check | Result |
 | --- | --- |
-| `npm test` | 549 unit + 625 resolver tests pass |
+| `npm test` | 554 unit + 627 resolver tests pass |
 | `npm run test:extension` | 451/451 pass in real Chrome |
 | `npm run baseline:check` | Passes when ledger, manifests and built artifacts are fresh (fails on stale bundle/dashboard/extension, S10-01/S11-05) |
 | `forge lint` | 0 issues |
@@ -315,11 +316,11 @@ Ordered by what would embarrass a demo or a review, not by effort.
 2. **Strict-CSP sites cannot run the bookmarklet** (github.com, accounts.google.com, developer.mozilla.org, en.wikipedia.org). The failure is explained; the built browser extension is the supported path there (`docs/EXTENSION.md`).
 3. **Guest links delegate the issuer's browse access** for the selected canvases (D19). Accepted and recorded; needs to appear in Marketplace/privacy copy before review.
 4. **Revocation lag ≤8 h** (D11) and **admin-claim staleness** at demotion (D21). Both are inherent to the token design; document, don't debug.
-5. **`universal` is a vestigial scope.** Accepted in web-trigger allowlists and SDK scope checks, never minted by any generator. Dead capability; remove in a cleanup pass.
+5. ~~**`universal` is a vestigial scope.**~~ **Closed 2026-12-26:** removed from every web-trigger allowlist and SDK write check; only `create`, `view` and `guest_create` remain. `canvasId: "universal"` remains the launcher-mode marker.
 6. ~~**`sessionSigningSecret` is stored as a plain KVS value**, not via `kvs.setSecret`.~~ **Closed 2026-12-24 (S1-06):** moved to the Forge secret store (`kvsGetSecret` / `kvsSetSecretIfAbsent`), with no plain-KVS fallback.
 7. ~~**Epic panel queries do not paginate.**~~ **Closed 2026-12-24 (S3-06):** both epic queries paginate up to the shared 2,000-ticket cap and the panel warns when either hits it; the totals scan still paginates.
 8. **Scan caps.** Canvas reads stop at 2,000 tickets; every display surface now reports truncation (`truncated`, `relatedTicketsTruncated`, panel warnings; S3-06).
-9. **Duplicate helpers and dead code** (security review §5): `fetchJiraBaseUrl` ×3, `mapUser` ×2, `escapeJql` ×2; `readMetadata`, `successResponse`, and the never-written `config.webtriggerUrls` read.
+9. ~~**Duplicate helpers and dead code** (security review §5): `fetchJiraBaseUrl` ×3, `mapUser` ×2, `escapeJql` ×2; `readMetadata`, `successResponse`, and the never-written `config.webtriggerUrls` read.~~ **Closed 2026-12-26:** `fetchJiraBaseUrl` and `mapJiraUser` live in `src/lib/jiraBaseUrl.js` and `src/lib/jiraUser.js`; `escapeJql` has one definition in `epic.js`; `readMetadata` and `successResponse` were already removed; the `config.webtriggerUrls` read is gone.
 10. **Marketplace materials are drafts.** `docs/PRIVACY.md` and `docs/MARKETPLACE.md` reflect current behaviour but need a final review pass, screenshots, support URLs, categories and pricing.
 11. **No visual assets.** Every diagram in the docs is ASCII; there are no screenshots of the overlay, dashboard or guest flow.
 12. **Property alias is not retroactive.** `jiratackCanvas` indexes from deployment forward; in-memory filtering remains the primary path for older tickets.
@@ -337,7 +338,7 @@ Ordered by what would embarrass a demo or a review, not by effort.
 ```bash
 git rev-parse baseline/pre-pivot-2026-10-30
 npm run build && npm run build:extension   # expect clean; SDK_VERSION matches docs/BASELINE.md row
-npm test                                   # expect 549 unit + 625 resolver tests pass
+npm test                                   # expect 554 unit + 627 resolver tests pass
 npm run test:extension                     # expect 451/451 pass; refuses a stale build
 npm run baseline:check                     # expect ledger + manifests + fresh artifacts
 forge lint                                 # expect 0 issues

@@ -4,22 +4,10 @@ import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js';
 import { readCanvasRecord } from '../../lib/canvasRegistry.js';
 import { kvsGet, kvsSet } from '../../lib/kvs.js';
+import { fetchJiraBaseUrl } from '../../lib/jiraBaseUrl.js';
 
 function escapeJql(value) {
   return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-}
-
-async function fetchJiraBaseUrl() {
-  try {
-    const res = await api.asUser().requestJira(route`/rest/api/3/serverInfo`);
-    if (res.ok) {
-      const data = await res.json();
-      return data && data.baseUrl ? data.baseUrl : null;
-    }
-  } catch (e) {
-    return null;
-  }
-  return null;
 }
 
 const TOTAL_SCAN_CAP = 2000;

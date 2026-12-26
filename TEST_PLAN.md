@@ -3,7 +3,7 @@
 **Audience:** OpenCode, human tester. Per-sprint verification commands and assertions.
 **Precedence:** If a test conflicts with CONTRACTS.md, CONTRACTS.md wins. This document tells you *how* to verify; CONTRACTS.md tells you *what* the correct behavior is.
 **Rule:** A sprint is not complete until every assertion in its section passes. Do not proceed to the next sprint on partial passes.
-**Verified against:** development deploy 5.340.0 (`docs/BASELINE.md`), SDK `cef032aa2d6a`; original baseline tag `baseline/pre-pivot-2026-10-30` (2026-10-30). Parts 1 and 6 were pruned of the retired custom-field/provisioning/audit/recovery tests (D18); Parts 2, 3, 5, 7 and 8 carry the current assertions. §3.13 covers the D23 match modes; §3.14 covers the D33 pin move; §3.12d covers the December 2026 remediation batch.
+**Verified against:** development deploy 5.343.0 (`docs/BASELINE.md`), SDK `18d4d9d2788e`; original baseline tag `baseline/pre-pivot-2026-10-30` (2026-10-30). Parts 1 and 6 were pruned of the retired custom-field/provisioning/audit/recovery tests (D18); Parts 2, 3, 5, 7 and 8 carry the current assertions. §3.13 covers the D23 match modes; §3.14 covers the D33 pin move; §3.12d covers the December 2026 remediation batch.
 
 ---
 
@@ -450,7 +450,7 @@ curl ... updateIssue {"issueKey":"<KEY>","fields":{"descriptionText":"line one\n
 # Assert: console block (if present) still sits immediately before the footer
 # Assert: a ticket whose description lacks the [JiraTack…] header → 422 VALIDATION_ERROR
 
-# Authorization (all scopes, including create/universal):
+# Authorization (all scopes: create, view, guest_create):
 
 # - non-jiratack issueKey → 403 INSUFFICIENT_SCOPE
 # - issue in a project outside permittedProjects → 403 INSUFFICIENT_SCOPE
@@ -537,7 +537,7 @@ Run each as a **non-admin** Jira user from the dashboard/project-settings page, 
 9. SDK auto-reauth: let a session JWT expire, trigger any authenticated action, and assert it self-heals (one re-exchange + retry) instead of surfacing `TOKEN_EXPIRED`.
 
 10. **Guest JWT → `createCanvas`:** returns **403 `INSUFFICIENT_SCOPE`**. Assert the response is the 403 envelope (not 200, not a validation error) and that **no seed ticket is created**. Also decode the guest JWT and assert `isAdmin === false`.
-11. **Licensed non-admin JWT (`create` or `universal`) → `createCanvas`:** returns **403 `INSUFFICIENT_SCOPE`**; no seed ticket. The dashboard `createCanvas` resolver returns the same for the same user (the check is not bypassable by switching surfaces).
+11. **Licensed non-admin JWT (`create`) → `createCanvas`:** returns **403 `INSUFFICIENT_SCOPE`**; no seed ticket. The dashboard `createCanvas` resolver returns the same for the same user (the check is not bypassable by switching surfaces).
 12. **Admin JWT → `createCanvas`:** succeeds (200, seed ticket created). Decode the JWT first and assert `isAdmin === true`. Re-issue a bookmarklet before this test, because tokens minted before D21 carry no claim and fail closed.
 13. **Claim staleness:** demote a user (or use a token issued while they were admin) and confirm `createCanvas` still succeeds until the JWT expires — the documented D21 limitation, not a regression.
 
@@ -785,6 +785,7 @@ Assert the generated URL:
 - Unit: concurrent `recordPinForBinding` calls both count (`bindings.test.js`); the label-clash scan finds a duplicate past 2,000 records (`canvasRegistry.test.js`).
 - Unit/structural: the session secret uses the KVS secret store (`tokens.test.js`); `makeProbeToken` uses `crypto.getRandomValues` (no `Math.random`/`Date.now`); the form catches per-upload failures, pre-checks recording size against `MAX_UPLOAD_BASE64_CHARS`/`MAX_UPLOAD_BYTES`, sends `attachmentFailures`, and `createIssue` surfaces `attachment-failed`; the QA phase listener is removed on destroy and `scanning`/`justSubmitted` are gone; the dashboard ping effect stops on `connected` and shows the truncation banner (`extensionRemediation.test.js`, `createIssue.test.js`).
 - Unit: `qaDescriptionText` mirrors the 2,000-char link cap, copy-diff `near "<target>" ·`, the accepted-stet line and `No kept findings.`; `adfSerializer` flattens unknown inline nodes to text; `urlNormalize` sorts parameters by code unit with a mixed-case/non-ASCII vector; `extensionConfig` parses a canvas name containing `};if(window.` (`qaDescriptionText.test.js`, `adfSerializer.test.js`, `urlNormalize.test.js`, `extensionConfig.test.js`).
+- Unit: the removed `universal` scope is refused by the web-trigger allowlists (`INSUFFICIENT_SCOPE`, no Jira call), the SDK write checks only accept `create`/`guest_create`, `.webtriggerUrls` config is ignored, and the shared Jira base URL/user mappers are covered (`apiHandler.test.js`, `exchangeToken.scope.test.js`, `installPage.test.js`, `jiraBaseUrl.test.js`, `jiraUser.test.js`).
 
 ### 3.13 URL match modes (D23)
 

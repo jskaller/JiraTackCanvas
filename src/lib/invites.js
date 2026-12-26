@@ -6,7 +6,6 @@ import { ensureBinding, getBinding } from './bindings.js';
 import { parentRefOf } from './credentialsModel.js';
 import { pairingService } from './credentials.js';
 import { tokenReference } from './tokenRef.js';
-import { getInstallationConfig } from './config.js';
 import { resolveWebtriggerUrls } from './webtriggerUrls.js';
 import { generateGuestCode, hashGuestCode, storeGuestCode, deleteGuestCode } from './guestCodes.js';
 import { resolveSponsorProfile } from './sponsorProfile.js';
@@ -138,8 +137,7 @@ export async function listInvites({ viewerAccountId, isAdmin, now = Date.now() }
   const invites = await loadInvites();
   let installUrl = null;
   try {
-    const config = await getInstallationConfig();
-    ({ installUrl } = await resolveWebtriggerUrls(config));
+    ({ installUrl } = await resolveWebtriggerUrls());
   } catch (e) {
     installUrl = null;
   }

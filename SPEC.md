@@ -134,7 +134,7 @@ The property is the machine-readable truth; the description is for humans.
 
 Web triggers have no user identity and never call `userAccess` or `api.asUser()`. They enforce the JWT `scope`, the `permittedProjects`/`permittedCanvasKeys` claims, and for admin-only actions the `isAdmin` claim.
 
-**`universal` is vestigial.** `src/webtrigger/api.js` still lists `universal` in several action allowlists, and the SDK treats `scope === 'universal'` as write-capable, but no token generator ever mints it. The string `universal` also appears as `canvasId` to mark the personal launcher; that is a different thing. Cleanup is tracked in the security review ledger; this document does not describe `universal` as a scope.
+**Session scopes are `create`, `view` and `guest_create`.** Every web-trigger allowlist and SDK write check names exactly those values; a `create` scope is not proof of admin rights (D19/D21). `canvasId: "universal"` is a separate launcher-mode marker, not a scope (see §6.5).
 
 ### 3.4 Removed since v1.1
 
@@ -488,7 +488,7 @@ A guest session renders only its `canvasAccess` entries (`{ key, name, targetUrl
 | `getPinsForCanvasAndUrl` | `create`, `view`, `guest_create` | `canAccessCanvas` |
 | `createIssue` | `create`, `guest_create` | `canAccessCanvas`, `canAccessProject` |
 | `updateIssue` | `create`, `guest_create` | `canAccessCanvas`, `canAccessProject` |
-| `updatePinPosition` | `create`, `universal`, `guest_create` | `canAccessCanvas`, `canAccessProject` |
+| `updatePinPosition` | `create`, `guest_create` | `canAccessCanvas`, `canAccessProject` |
 | `getTransitions` | `create`, `view`, `guest_create` | `canAccessCanvas` |
 | `searchUsers` | `create`, `guest_create` | `canAccessProject` |
 | `getPriorities` | `create`, `guest_create` | — |

@@ -35,13 +35,13 @@ function bodyOfSize(bytes) {
   return body;
 }
 
-async function signedHeaders() {
+async function signedHeaders(scope = 'create') {
   const now = Math.floor(Date.now() / 1000);
   const token = await generateSessionJwt({
     iss: 'jiratack',
     sub: 'acc-1',
     aud: AUD,
-    scope: 'create',
+    scope,
     isAdmin: false,
     iat: now,
     exp: now + 3600,
@@ -165,6 +165,20 @@ test('an empty body is not a size refusal', async () => {
 
   assert.equal(response.statusCode, 400);
   assert.equal(JSON.parse(response.body).error.message, 'Missing action.');
+});
+
+test('the removed universal scope is refused by the action allowlists', async () => {
+  const headers = await signedHeaders('universal');
+  const response = await handler({
+    method: 'POST',
+    body: JSON.stringify({ action: 'attachmentLimits', payload: {} }),
+    headers,
+    context: { installContext: AUD },
+  }, {});
+
+  assert.equal(response.statusCode, 403);
+  assert.equal(JSON.parse(response.body).error.code, 'INSUFFICIENT_SCOPE');
+  assert.deepEqual(apiCalls(), [], 'a universal-scope session must not reach Jira');
 });
 
 test('S2-06: action errors use the Part 9 HTTP status, not a forced 200', async () => {

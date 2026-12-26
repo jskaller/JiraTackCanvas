@@ -86,8 +86,6 @@ All three run the same SDK; only the embedded token and `canvasId` differ.
 
 The personal channel is not a scope. It mints `create` or `view` — whichever the user's seat allows — and the SDK branches on `canvasId === 'universal'`. The guest channel is a scope (`guest_create`) *and* a claim set (`issuer`, `permittedCanvasKeys`, `canvasAccess`, `isAdmin: false`). A guest `canvasId` is never the literal `guest`; the client picks a real key.
 
-`universal` also appears as a *scope* string in some web-trigger allowlists and SDK checks. No generator ever mints it; treat it as vestigial and remove it during the next cleanup pass.
-
 ---
 
 ## 4. Token classes and enforcement points

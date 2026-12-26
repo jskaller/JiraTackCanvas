@@ -3,6 +3,7 @@ import { errorResult, internalError } from '../../lib/errors.js';
 import { normalizeUrl } from '../../shared/urlNormalize.js';
 import { METADATA_PROPERTY_KEY, metadataFromIssue, readMetadataBySearch } from '../../lib/metadata.js';
 import { screenshotTimestamp } from '../../shared/pinMove.js';
+import { fetchJiraBaseUrl } from '../../lib/jiraBaseUrl.js';
 
 const MAX_RELATED = 20;
 const MAX_SCANNED = 2000;
@@ -17,19 +18,6 @@ function appendTicketParam(url, issueKey) {
     const separator = url.includes('?') ? '&' : '?';
     return `${url}${separator}jiratack_ticket=${encodeURIComponent(issueKey)}`;
   }
-}
-
-async function fetchJiraBaseUrl() {
-  try {
-    const res = await api.asUser().requestJira(route`/rest/api/3/serverInfo`);
-    if (res.ok) {
-      const data = await res.json();
-      return data && data.baseUrl ? data.baseUrl : null;
-    }
-  } catch (e) {
-    return null;
-  }
-  return null;
 }
 
 /**

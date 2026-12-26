@@ -213,8 +213,8 @@ test('failing closed changes only the scope, not the rest of the session', async
 // writes) and refuses anything not on it. Pre-fix a scope-less record minted
 // `create` (user branch) or signed no scope at all (canvas branch), so these
 // sessions reached or bricked the write path instead of being read-only.
-const WRITE_SCOPES = ['create', 'universal', 'guest_create'];
-const READ_SCOPES = ['create', 'view', 'universal', 'guest_create'];
+const WRITE_SCOPES = ['create', 'guest_create'];
+const READ_SCOPES = ['create', 'view', 'guest_create'];
 
 /** Gate a freshly minted session the way api.js does for one action. */
 function gateAs(apiWouldDo) {

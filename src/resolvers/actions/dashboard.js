@@ -14,6 +14,8 @@ import {
   loadPreviewCache,
 } from '../../lib/canvasRegistry.js';
 import { kvsGet, kvsSet } from '../../lib/kvs.js';
+import { fetchCachedJiraBaseUrl } from '../../lib/jiraBaseUrl.js';
+import { mapJiraUser } from '../../lib/jiraUser.js';
 import { countActive } from '../../lib/metering.js';
 
 const PAGE_SIZE = 100;
@@ -25,38 +27,9 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_PREFIX = 'canvasSummary:';
 const METER_CACHE_KEY = 'dashboardMeterCache';
 const METER_TTL_MS = 60 * 1000;
-const BASE_URL_CACHE_KEY = 'jiraBaseUrlCache';
-const BASE_URL_TTL_MS = 24 * 60 * 60 * 1000;
 const CREATE_PROJECTS_PREFIX = 'dashboardCreateProjects:';
 const CREATE_PROJECTS_TTL_MS = 60 * 60 * 1000;
 const CACHE_MAX_CHARS = 220000;
-
-async function fetchJiraBaseUrl() {
-  try {
-    const cached = await kvsGet(BASE_URL_CACHE_KEY);
-    if (cached && cached.at && Date.now() - cached.at < BASE_URL_TTL_MS) {
-      return cached.baseUrl || null;
-    }
-  } catch (e) {
-    // Fall through to the live call.
-  }
-  try {
-    const res = await api.asUser().requestJira(route`/rest/api/3/serverInfo`);
-    if (res.ok) {
-      const data = await res.json();
-      const baseUrl = data && data.baseUrl ? data.baseUrl : null;
-      try {
-        await kvsSet(BASE_URL_CACHE_KEY, { at: Date.now(), baseUrl });
-      } catch (e) {
-        // Caching the base URL is an optimisation.
-      }
-      return baseUrl;
-    }
-  } catch (e) {
-    return null;
-  }
-  return null;
-}
 
 /**
  * The New-canvas project list changes only when Jira projects or settings do,
@@ -180,15 +153,6 @@ async function computeIsAdmin(context) {
   return false;
 }
 
-function mapUser(user) {
-  if (!user || !user.accountId) return null;
-  return {
-    accountId: user.accountId,
-    displayName: user.displayName || null,
-    avatarUrl: (user.avatarUrls && user.avatarUrls['48x48']) || null,
-  };
-}
-
 /**
  * Rebuild the preview map from the records, then store it. The marker is cleared
  * *before* the read, so the map this writes covers every capture that preceded
@@ -220,7 +184,7 @@ async function rebuildPreviews() {
 async function computeAggregate(context) {
   const startedAt = Date.now();
   const config = await getInstallationConfig();
-  const jiraBasePromise = fetchJiraBaseUrl();
+  const jiraBasePromise = fetchCachedJiraBaseUrl();
   const createProjectsPromise = loadCreateProjects(context, config);
   // A deleted canvas leaves a key tombstone; its tickets stay in Jira. Archived
   // state lives on the record, so there is no second list to keep in step.
@@ -352,7 +316,7 @@ async function computeAggregate(context) {
         }
 
         for (const user of [issueFields.assignee, issueFields.reporter]) {
-          const mapped = mapUser(user);
+          const mapped = mapJiraUser(user);
           if (mapped && entry.participants.size < MAX_PARTICIPANTS && !entry.participants.has(mapped.accountId)) {
             entry.participants.set(mapped.accountId, mapped);
           }
@@ -550,8 +514,8 @@ export async function canvasTickets(context, payload) {
           status: (issueFields.status && issueFields.status.name) || '',
           statusCategory,
           updated: issueFields.updated || null,
-          assignee: mapUser(issueFields.assignee),
-          reporter: mapUser(issueFields.reporter),
+          assignee: mapJiraUser(issueFields.assignee),
+          reporter: mapJiraUser(issueFields.reporter),
           project: (issueFields.project && issueFields.project.key) || null,
           url: pin.url || null,
         });

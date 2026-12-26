@@ -1374,7 +1374,7 @@ function renderPinsAndSidebar() {
 
   const pageUrl = getPageUrl();
   const canWrite = Boolean(session)
-    && ['create', 'universal', 'guest_create'].includes(session.scope);
+    && ['create', 'guest_create'].includes(session.scope);
   // The canvas seed ticket is bookkeeping, not a pin: compare its key to the
   // canvas key, not its summary label (S9-01).
   const withSeedRemoved = (current.pins || []).filter((pin) => !isSeedPin(pin, current.canvasKey));
@@ -3543,7 +3543,7 @@ async function init(config) {
         && !(current.qaLauncher
           && typeof current.qaLauncher.isCapturingSelection === 'function'
           && current.qaLauncher.isCapturingSelection())
-        && ['create', 'universal', 'guest_create'].includes(current.session.scope)
+        && ['create', 'guest_create'].includes(current.session.scope)
       ),
       onSuggest: handleTextSuggest,
     });

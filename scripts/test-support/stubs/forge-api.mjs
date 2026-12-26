@@ -15,6 +15,7 @@ const handlers = [];
 // existing tests are unaffected. A test can opt in with
 // setRouteEncoder(encodeURIComponent) to simulate the real encoding (H-1).
 let routeEncoder = null;
+const webTriggerUrlOverrides = new Map();
 
 export function setRouteEncoder(fn) {
   routeEncoder = fn;
@@ -63,6 +64,7 @@ export function resetApi() {
   calls.length = 0;
   handlers.length = 0;
   routeEncoder = null;
+  webTriggerUrlOverrides.clear();
   responseDelay = null;
   inFlight = 0;
   peakInFlight = 0;
@@ -200,9 +202,13 @@ export function getAppContext() {
   return { installContext: 'ari:cloud:ecosystem::installation/stub-installation' };
 }
 
+export function setWebTriggerUrl(moduleKey, url) {
+  webTriggerUrlOverrides.set(moduleKey, url);
+}
+
 export const webTrigger = {
   async getUrl(moduleKey) {
-    return `https://stub.invalid/${moduleKey}`;
+    return webTriggerUrlOverrides.get(moduleKey) || `https://stub.invalid/${moduleKey}`;
   },
 };
 

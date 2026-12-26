@@ -12,6 +12,8 @@ Single decision log for JiraTack. Every open and resolved decision appears exact
 
 **Status:** Resolved (2026-10-22)
 **Resolution:** Two-token model. Canvas token (30-day TTL, embedded in bookmarklet URL, carries scope). Session JWT (8-hour TTL, HS256, stored in `sessionStorage`). Two scopes: `create` and `view`.
+
+**Amended 2026-12-26 — vestigial `universal` scope removed.** `create`, `view` and `guest_create` are the only session scopes; every web-trigger allowlist and SDK write check now names exactly those values. `canvasId: "universal"` remains the launcher-mode marker only (D43/D97). The obsolete `config.webtriggerUrls` fallback was also removed; URLs come from `webTrigger.getUrl`.
 **Rejected alternatives:** Popup-based re-auth every session; opaque session tokens requiring KVS lookup per call.
 **Applies to:** SPEC §5, ARCHITECTURE §3–§4, CONTRACTS §2, CONTRACTS §3.
 
@@ -116,7 +118,7 @@ Single decision log for JiraTack. Every open and resolved decision appears exact
 ### D21 — Admin enforcement in web triggers via an issuance-bound claim
 
 **Status:** Resolved (2026-10-29)
-**Resolution:** A web trigger has no user identity, so `api.asUser()` cannot be used there (an explicit AGENTS.md constraint) and a live `ADMINISTER` lookup is impossible. Admin-dependent web-trigger actions therefore enforce an `isAdmin` claim that is resolved at token issuance in resolver context (`userAccess.isAdmin`, falling back to `mypermissions?permissions=ADMINISTER`), persisted in the token record, and copied into every session JWT for canvas/user tokens; guest tokens are always `false`. `createCanvas` is admin-only in both the web trigger (`requireAdminClaims`, before business logic) and the dashboard resolver (`requireAdmin`), closing the gap where `create`/`universal` scope was mistaken for admin rights. Missing claim ⇒ treated as non-admin (fail closed).
+**Resolution:** A web trigger has no user identity, so `api.asUser()` cannot be used there (an explicit AGENTS.md constraint) and a live `ADMINISTER` lookup is impossible. Admin-dependent web-trigger actions therefore enforce an `isAdmin` claim that is resolved at token issuance in resolver context (`userAccess.isAdmin`, falling back to `mypermissions?permissions=ADMINISTER`), persisted in the token record, and copied into every session JWT for canvas/user tokens; guest tokens are always `false`. `createCanvas` is admin-only in both the web trigger (`requireAdminClaims`, before business logic) and the dashboard resolver (`requireAdmin`), closing the gap where a `create` scope was mistaken for admin rights. Missing claim ⇒ treated as non-admin (fail closed).
 **Rejected alternatives:** Calling `asUser()` from the web trigger (impossible — no user identity, and forbidden); a per-request KVS admin allowlist keyed by `sub` (still cannot distinguish a legitimate admin from a token holder, and adds a read per call); leaving the resolver path open (would make the web-trigger check bypassable).
 **Known limitations:** Admin status is a point-in-time claim, so a demotion takes effect only on the next token issuance or session expiry (≤8 h, consistent with D9/D11). Tokens issued before this decision carry no claim and cannot create canvases until re-issued.
 **Applies to:** SPEC §7.2, §11, CONTRACTS §2.2, §3.9, §4.0; TEST_PLAN §2.20.
@@ -661,7 +663,7 @@ Firefox 159 accepts the package as a temporary add-on (`installTemporaryAddon` o
 
 **Rejected alternatives:** keeping the name as identity (renames and collisions stay broken); a random UUID (unreadable, and the seed key already exists); rewriting every ticket property on rename (an expensive background job for no user-visible gain, and legacy tickets are out of scope); a modal per action (the original clutter); a project selector in creation (the canvas is the product, the seed project is an implementation detail).
 
-**Known limitations:** the dashboard still derives counts by scanning `labels = "jiratack"` (2,000-issue cap) rather than a maintained index; the bookmarklet scope picker (selected-canvases default, "All canvases" option, typeahead) and extension canvas discoverability are the next phase, so the install card still issues the universal launcher token; the guest picker remains a modal; folders exist in the record shape but have no UI yet; thumbnails are not implemented (they need a capture-time product, not a dashboard-time fetch).
+**Known limitations:** the dashboard still derives counts by scanning `labels = "jiratack"` (2,000-issue cap) rather than a maintained index; the guest picker remains a modal; folders exist in the record shape but have no UI yet; thumbnails are not implemented (they need a capture-time product, not a dashboard-time fetch).
 
 **Applies to:** SPEC §8.1, §8.1b, §14.1b; CONTRACTS §1.1 (`pin.canvasId`), §3.3, §3.9, §4.2 (`dashboardAggregate`), §4.8/§4.8b/§4.8c (canvas resolvers), §4.9 (`textFields` at installation level); `src/lib/canvasRegistry.js`, `src/lib/canvas.js`, `src/lib/metadataModel.js`, `src/webtrigger/actions/createIssue.js`, `src/resolvers/actions/{admin,dashboard,config}.js`, `src/resolvers/index.js`, `src/ui-kit/admin/index.jsx`, `src/custom-ui/dashboard/**`; TEST_PLAN §5.3b, §5.5.
 

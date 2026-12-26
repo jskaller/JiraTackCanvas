@@ -446,8 +446,7 @@ async function renderInstallPage(req) {
 
   let urls;
   try {
-    const config = await getInstallationConfig();
-    urls = await resolveWebtriggerUrls(config);
+    urls = await resolveWebtriggerUrls();
   } catch (e) {
     return unavailable();
   }

@@ -133,7 +133,7 @@ function tooltipHeading(text) {
 export function installPinMode(options = {}) {
   const { header, session, onCapture } = options;
   const canCreate = session
-    && (session.scope === 'create' || session.scope === 'universal' || session.scope === 'guest_create');
+    && (session.scope === 'create' || session.scope === 'guest_create');
   if (!header || !canCreate) return null;
 
   const shell = document.createElement('div');

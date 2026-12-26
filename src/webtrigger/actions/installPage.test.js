@@ -2,7 +2,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { resetKvs, seedKvs, setKvsGetFailure } from '../../../scripts/test-support/stubs/forge-kvs.mjs';
-import { resetApi } from '../../../scripts/test-support/stubs/forge-api.mjs';
+import { resetApi, setWebTriggerUrl } from '../../../scripts/test-support/stubs/forge-api.mjs';
 import { handler } from '../install.js';
 import { captureConsoleError } from '../../../scripts/test-support/internalErrorHelpers.mjs';
 
@@ -102,19 +102,19 @@ test('a valid 64-hex token still renders phase one with a safe token literal', a
 
 // C-1 second layer: jsonForScript must neutralise all five hazards from a
 // non-token interpolation, not just </script>. Drive resolveWebtriggerUrls
-// through the config stub so the apiUrl baked into the inline script carries
-// <, >, &, U+2028, U+2029 and a </script><script> break-out. Without the fix
-// this used JSON.stringify, which left every one of them raw.
-test('a config apiUrl escapes all five script hazards inside the inline-script JSON', async () => {
+// through the platform webTrigger URL so the apiUrl baked into the inline
+// script carries <, >, &, U+2028, U+2029 and a </script><script> break-out.
+// Without the fix this used JSON.stringify, which left every one of them raw.
+test('a webtrigger apiUrl escapes all five script hazards inside the inline-script JSON', async () => {
   const LSEP = String.fromCharCode(0x2028);
   const PSEP = String.fromCharCode(0x2029);
   const evilApi = `https://stub.invalid/api?lt=<&gt=>&amp=&sep=${LSEP}${PSEP}&x=</script><script>alert(1)</script>`;
   const escapedForms = ['\\u003c', '\\u003e', '\\u0026', '\\u2028', '\\u2029'];
 
   seedKvs({
-    installationConfig: { webtriggerUrls: { api: evilApi } },
     [`canvasTokens:${TOKEN}`]: { revoked: false },
   });
+  setWebTriggerUrl('jiratack-api', evilApi);
 
   const res = await handler({ queryParameters: { token: TOKEN, installId: INSTALL_ID } });
 
@@ -145,6 +145,20 @@ test('a config apiUrl escapes all five script hazards inside the inline-script J
   for (const [, content] of scriptBlocks) {
     assert.ok(!content.includes(LSEP) && !content.includes(PSEP), 'no raw U+2028/U+2029 inside a <script> element');
   }
+});
+
+test('a never-written installationConfig.webtriggerUrls value is ignored', async () => {
+  const stale = 'https://stale.invalid/api';
+  seedKvs({
+    installationConfig: { webtriggerUrls: { api: stale } },
+    [`canvasTokens:${TOKEN}`]: { revoked: false },
+  });
+
+  const res = await handler({ queryParameters: { token: TOKEN, installId: INSTALL_ID } });
+
+  assert.equal(res.statusCode, 200);
+  assert.ok(!res.body.includes(stale), 'the obsolete config field must not override platform discovery');
+  assert.ok(res.body.includes('https://stub.invalid/jiratack-api'));
 });
 
 // L-1 / D113: `mintedAfterCutover` was deleted from every invitation record and

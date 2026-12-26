@@ -1,10 +1,9 @@
 import { webTrigger } from '@forge/api';
 
-export async function resolveWebtriggerUrls(config) {
-  const cached = (config && config.webtriggerUrls) || {};
-  let apiUrl = cached.api || null;
-  let sdkUrl = cached.sdk || null;
-  let installUrl = cached.install || null;
+export async function resolveWebtriggerUrls() {
+  let apiUrl = null;
+  let sdkUrl = null;
+  let installUrl = null;
 
   if (!apiUrl) {
     try {

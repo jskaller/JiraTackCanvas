@@ -1,5 +1,4 @@
 import { kvsGet } from '../../lib/kvs.js';
-import { getInstallationConfig } from '../../lib/config.js';
 import { resolveWebtriggerUrls } from '../../lib/webtriggerUrls.js';
 import {
   resolveGuestCode,
@@ -115,8 +114,7 @@ export async function exchangeGuestCode(payload, request) {
   await rememberGuestDeviceInvite(installId, row.inviteToken, invite.bindingId);
   const canvasAccess = await enrichCanvasAccess(Array.isArray(invite.canvasAccess) ? invite.canvasAccess : []);
 
-  const config = await getInstallationConfig();
-  const { apiUrl, sdkUrl, installUrl } = await resolveWebtriggerUrls(config);
+  const { apiUrl, sdkUrl, installUrl } = await resolveWebtriggerUrls();
   let sponsorProfile = null;
   if (invite.issuer && (!invite.issuerEmail || !invite.issuedByName)) {
     sponsorProfile = await resolveSponsorProfile(invite.issuer);

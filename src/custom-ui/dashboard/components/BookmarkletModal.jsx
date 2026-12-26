@@ -22,7 +22,7 @@ export default function BookmarkletModal({ data, scope, onClose }) {
         <h2>
           {scope === 'create'
             ? 'Write bookmarklet'
-            : scope === 'universal'
+            : scope === 'launcher'
               ? 'JiraTack bookmarklet'
               : 'Review bookmarklet'}
         </h2>
@@ -30,7 +30,7 @@ export default function BookmarkletModal({ data, scope, onClose }) {
 
         {scope === 'create' ? (
           <p>Anyone with this bookmarklet can add pins to this canvas. Keep it in your bookmarks bar.</p>
-        ) : scope === 'universal' ? (
+        ) : scope === 'launcher' ? (
           <p>
             This is your personal JiraTack bookmarklet. Click it on any page, then choose a canvas from the
             sidebar to view or add pins.

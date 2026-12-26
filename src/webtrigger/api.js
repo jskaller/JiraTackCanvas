@@ -158,74 +158,74 @@ export const handler = async (req, context) => runWithUsage(async () => {
     }
 
     if (action === 'getPinsForCanvasAndUrl') {
-      const auth = await authed(req, context, ['create', 'view', 'universal', 'guest_create'], payload);
+      const auth = await authed(req, context, ['create', 'view', 'guest_create'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await getPinsForCanvasAndUrl(payload, auth.claims));
     }
 
     if (action === 'createIssue') {
-      const auth = await authed(req, context, ['create', 'universal', 'guest_create'], payload);
+      const auth = await authed(req, context, ['create', 'guest_create'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await createIssue(payload, auth.claims));
     }
 
     if (action === 'beginScreenshotUpload') {
-      const auth = await authed(req, context, ['create', 'universal', 'guest_create'], payload);
+      const auth = await authed(req, context, ['create', 'guest_create'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await beginScreenshotUpload(payload, auth.claims));
     }
 
     if (action === 'uploadScreenshotChunk') {
-      const auth = await authed(req, context, ['create', 'universal', 'guest_create'], payload);
+      const auth = await authed(req, context, ['create', 'guest_create'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await uploadScreenshotChunk(payload, auth.claims));
     }
 
     if (action === 'attachmentLimits') {
-      const auth = await authed(req, context, ['create', 'universal', 'guest_create'], payload);
+      const auth = await authed(req, context, ['create', 'guest_create'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await attachmentLimits());
     }
 
     if (action === 'getTransitions') {
-      const auth = await authed(req, context, ['create', 'view', 'universal', 'guest_create'], payload);
+      const auth = await authed(req, context, ['create', 'view', 'guest_create'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await getTransitions(payload, auth.claims));
     }
 
     if (action === 'updateIssue') {
-      const auth = await authed(req, context, ['create', 'universal', 'guest_create'], payload);
+      const auth = await authed(req, context, ['create', 'guest_create'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await updateIssue(payload, auth.claims));
     }
 
     if (action === 'updatePinPosition') {
-      const auth = await authed(req, context, ['create', 'universal', 'guest_create'], payload);
+      const auth = await authed(req, context, ['create', 'guest_create'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await updatePinPosition(payload, auth.claims));
     }
 
     if (action === 'searchUsers') {
-      const auth = await authed(req, context, ['create', 'universal', 'guest_create'], payload);
+      const auth = await authed(req, context, ['create', 'guest_create'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await searchUsers(payload, auth.claims));
     }
 
     if (action === 'getPriorities') {
-      const auth = await authed(req, context, ['create', 'universal', 'guest_create'], payload);
+      const auth = await authed(req, context, ['create', 'guest_create'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await getPriorities(payload, auth.claims));
     }
 
     if (action === 'getIssueTypes') {
-      const auth = await authed(req, context, ['create', 'universal', 'guest_create'], payload);
+      const auth = await authed(req, context, ['create', 'guest_create'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await getIssueTypes(payload, auth.claims));
     }
 
     // D51: the QA pack is not available to guests, so neither is its config.
     if (action === 'getStyleGuide') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await getStyleGuide(payload, auth.claims));
     }
@@ -233,13 +233,13 @@ export const handler = async (req, context) => runWithUsage(async () => {
     // Q7: a reviewer's decisions follow them between browsers and are never
     // shared, so the store is keyed by account and guests have no access.
     if (action === 'qaGetDecisions') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaGetDecisions(payload, auth.claims));
     }
 
     if (action === 'qaSaveDecisions') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaSaveDecisions(payload, auth.claims));
     }
@@ -247,20 +247,20 @@ export const handler = async (req, context) => runWithUsage(async () => {
     // Q17: the ignore list is shared canvas config, written only by people who
     // can already use the pack on that canvas.
     if (action === 'qaGetIgnore') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaGetIgnore(payload, auth.claims));
     }
 
     if (action === 'qaSetIgnore') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaSetIgnore(payload, auth.claims));
     }
 
     // Q1: one epic per canvas, one task per work item, updated in place.
     if (action === 'qaRaise') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaRaise(payload, auth.claims));
     }
@@ -268,28 +268,28 @@ export const handler = async (req, context) => runWithUsage(async () => {
     // Where this canvas raises into: an epic, or a project. Chosen deliberately,
     // because a raise must never invent a target.
     if (action === 'qaContainer') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaContainer(payload, auth.claims));
     }
 
     // One finding, one click, written straight to the work item's ticket.
     if (action === 'qaToggleFinding') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaToggleFinding(payload, auth.claims));
     }
 
     // Sector word packs: the catalogue, one pack's words, and the canvas switch.
     if (action === 'qaWordPacks') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaWordPacks(payload, auth.claims));
     }
 
     // The site's spelling dictionary: correct words, shared by every canvas.
     if (action === 'qaDictionary') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaDictionary(payload, auth.claims));
     }
@@ -297,56 +297,56 @@ export const handler = async (req, context) => runWithUsage(async () => {
     // The tickets this page has already been raised to, so the panel can link
     // to them and attach a re-added comparison to one after a reload.
     if (action === 'qaDictionaries') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaDictionaries(payload, auth.claims));
     }
 
     if (action === 'qaGetTickets') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaGetTickets(payload, auth.claims));
     }
 
     if (action === 'qaGetTicket') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaGetTicket(payload, auth.claims));
     }
 
     // D125: the scan wizard — create schema, drafts, reviewed submit, attach.
     if (action === 'qaCreateMeta') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaCreateMeta(payload, auth.claims));
     }
 
     if (action === 'qaDraft') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaDraft(payload, auth.claims));
     }
 
     if (action === 'qaSubmit') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaSubmit(payload, auth.claims));
     }
 
     if (action === 'qaAttach') {
-      const auth = await qaAuthed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await qaAuthed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await qaAttach(payload, auth.claims));
     }
 
     if (action === 'listCanvasesForUser') {
-      const auth = await authed(req, context, ['create', 'view', 'universal'], payload);
+      const auth = await authed(req, context, ['create', 'view'], payload);
       if (!auth.ok) return finish(auth);
       return finish(await listCanvasesForUser(payload, auth.claims));
     }
 
     if (action === 'createCanvas') {
-      const auth = await authed(req, context, ['create', 'universal'], payload);
+      const auth = await authed(req, context, ['create'], payload);
       if (!auth.ok) return finish(auth);
       // Scope alone is not proof of admin rights; the claim is resolved at
       // issuance because web triggers have no user identity for asUser().

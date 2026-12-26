@@ -202,7 +202,7 @@ Guest records have no `canvasName` and no `userId`. `listCanvasTokens` returns t
 
 **`isAdmin` (D21).** Resolved at issuance from resolver context (`userAccess.isAdmin`, falling back to `mypermissions?permissions=ADMINISTER`), persisted in the record and copied into every session JWT. Guests are always `false`. A missing claim is treated as `false`, so tokens minted before D21 cannot perform admin-only actions until re-issued.
 
-**`universal` is not a minted scope.** No generator issues it; some web-trigger allowlists and SDK scope checks still tolerate the string as vestigial. The auth lines in this document list only scopes a token can actually carry.
+**Session scopes.** Only `create`, `view` and `guest_create` are accepted. Every web-trigger allowlist and SDK scope check names exactly those values; any other scope is refused. `canvasId: "universal"` is a separate launcher-mode marker, not a scope.
 
 **Validation.** Verify signature and `exp > now`, then require a non-empty string `claims.aud` that equals the current installation ARI (falling back to `req.context.installContext`/`installationId`). A missing `aud`, an unknown installation audience (neither source yields a value), or a mismatch is `TOKEN_INVALID`; there is no allow-all default (D99). Reject missing/malformed headers, expired signatures (`TOKEN_EXPIRED`), and disallowed scopes (`INSUFFICIENT_SCOPE`).
 

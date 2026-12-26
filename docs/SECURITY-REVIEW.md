@@ -96,7 +96,7 @@ Historically no handler set `Access-Control-Allow-Origin` (`api.js` sends `Conte
 ### 3.1 KVS
 - **Looped reads:** `searchUsers.js:36` fans `isLicensedUser` over up to 50 candidates — one `kvs.get` each, on every debounced keystroke. Batchable.
 - **Write amplification:** `setInstallationConfig` rewrites the whole blob and rehashes `configVersion`; the config is read on nearly every request.
-- **Uncached platform calls:** `lib/webtriggerUrls.js:4` reads `config.webtriggerUrls`, which is **never written**, so every `exchangeToken`/`generateCanvasToken` performs up to three `webTrigger.getUrl()` calls.
+- **Uncached platform calls:** `lib/webtriggerUrls.js` calls `webTrigger.getUrl()` up to three times per `exchangeToken`/`generateCanvasToken`; the never-written `config.webtriggerUrls` fallback was removed in the 2026-12-26 cleanup.
 
 ### 3.2 Races
 - **Config read-modify-write (real):** `setProjectConfig` and the `setInstallationConfig` resolver do get → mutate → set with no guard; two admins editing different projects lose one change. Same for `archivedCanvases`/`deletedCanvases`.
@@ -132,8 +132,8 @@ Historically no handler set `Access-Control-Allow-Origin` (`api.js` sends `Conte
 ## 5. Architecture & Code Quality
 
 - **Complexity:** `index.js` as above; `applyLayoutMode` nests teardown → install → fallback → render and recurses via `onBelowFloor`. `runHydration` (budgeted, token-checked) and the `select`/`setHover`/`flash` triad are the good models to copy.
-- **Duplication:** `fetchJiraBaseUrl()` three times (`dashboard.js`, `issue.js`, `epic.js`); `mapUser()` twice; `escapeJql()` twice; `getSession()` reimplemented in `epic.js`.
-- **Dead code:** `readMetadata` (superseded by `readMetadataBySearch`), `successResponse` (`errors.js:37`), `config.webtriggerUrls` read of a never-written key.
+- **Duplication:** `fetchJiraBaseUrl()` and `mapUser()` were consolidated into `src/lib/jiraBaseUrl.js` and `src/lib/jiraUser.js`; `escapeJql()` remains single in `epic.js`.
+- **Dead code:** `readMetadata`, `successResponse`, and the `config.webtriggerUrls` read have been removed.
 - **Error handling — mostly good:** typed `{ok,error}` envelope with correct HTTP mapping (`api.js:16-38`), fail-closed authorisation, optimistic-update-with-revert in `inlineEdit.js`. Two systemic flaws: **silent defaulting** (§3.2/finding 6 — a KVS blip becomes a config wipe, (the retirement mechanism that motivated the silent-defaulting example was removed in D38)) and **cause conflation** (`readMetadataBySearch` maps "lookup failed" and "no property" to the same `null`, surfacing as `INSUFFICIENT_SCOPE: "This issue is not managed by JiraTack"` — the misleading message that cost a debug cycle).
 - **Privacy-by-design:** `consoleProxy.js` buffers arbitrary third-party page console output into a Jira ticket (see §6).
 
@@ -198,7 +198,7 @@ Execution order agreed with the app owner: P0 authorisation → P1 integrity/rev
 | 7 — screenshots through the trigger body | **Closed (§9.2)** | Chunked upload + `screenshotUploadId`; see D20 |
 | 9 — 2000-issue scans | **Open** | The fix is canvas-scoped queries via the new `jiratackCanvas` alias plus caching; needs care because entity-property indexing lags and legacy tickets were never indexed |
 | 12 — SDK/controller split | **Partially closed (§9.3)** | API + auth are now DOM-free and injectable (`createApiClient`, `createSessionManager`). The `index.js` orchestrator/DOM host extraction remains the pre-extension milestone |
-| — duplication | **Open** | `fetchJiraBaseUrl`, `mapUser`, `escapeJql` still copy-pasted across `dashboard.js`/`issue.js`/`epic.js`; low risk, worth folding into a `lib/jira.js` during the §4 refactor |
+| — duplication | **Closed** | `fetchJiraBaseUrl`, `mapUser` and `escapeJql` were consolidated: `src/lib/jiraBaseUrl.js`, `src/lib/jiraUser.js`, and the single remaining JQL escaper in `epic.js`; `config.webtriggerUrls` read removed |
 | — CORS explicitness | **Open** | Still relies on the platform's implicit permissive CORS; decide the policy as part of the extension pivot |
 | — marketplace privacy wording | **Open** | §6 items need to land in `docs/PRIVACY.md`/listing copy before submission |
 
@@ -276,9 +276,9 @@ Because URLs originate from pin metadata written by any seat holder, a `javascri
 
 The manual review flagged `createCanvas` as reachable with only a scope check, and recommended a live `ADMINISTER` lookup via `api.asUser()`. Two corrections and one real finding:
 
-1. **Guest cannot reach it.** `createCanvas` is allowlisted to `['create', 'universal']`; guest tokens carry `guest_create`, so `authenticate` rejects them at the scope gate (verified in `middleware/auth.js`). The "guest token with `create` scope" premise is not how issuance works — `generateGuestToken` always stamps `guest_create`.
+1. **Guest cannot reach it.** `createCanvas` is allowlisted to `['create']`; guest tokens carry `guest_create`, so `authenticate` rejects them at the scope gate (verified in `middleware/auth.js`). The "guest token with `create` scope" premise is not how issuance works — `generateGuestToken` always stamps `guest_create`.
 2. **The proposed check is not implementable.** A web trigger has no user identity; `api.asUser()` cannot act as an arbitrary account from one, and AGENTS.md forbids it outright. A live per-request admin lookup is therefore impossible on this surface.
-3. **The real gap is exactly as suspected in substance:** `create`/`universal` scope only proves a licensed user, not an admin, and `createCanvas` had no admin check — neither in the web trigger nor in the dashboard resolver.
+3. **The real gap is exactly as suspected in substance:** a `create` scope only proves a licensed user, not an admin, and `createCanvas` had no admin check — neither in the web trigger nor in the dashboard resolver.
 
 **Fix (D21):** resolve admin at **issuance** (resolver context, `userAccess.isAdmin` with an `ADMINISTER` fallback), persist `isAdmin` on the canvas/user token record, and copy it into every session JWT. Guest records are `isAdmin: false`; a missing claim is treated as false (fail closed). The web trigger then enforces `requireAdminClaims(claims)` **before** business logic, and the dashboard resolver uses `requireAdmin(context)`, so the check cannot be bypassed by switching surfaces. `CONTRACTS §2.2/§3.9/§4.0` and `TEST_PLAN §2.20` (cases 10–13) were updated.
 

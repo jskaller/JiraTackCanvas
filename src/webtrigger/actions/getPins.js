@@ -8,6 +8,7 @@ import { METADATA_PROPERTY_KEY, metadataFromIssue } from '../../lib/metadata.js'
 import { canvasIdsFromPayload, resolveCanvas } from '../../lib/canvasIdentity.js';
 import { projectOfSeedKey } from '../../lib/canvasTickets.js';
 import { setUsageRepair } from '../../lib/usage.js';
+import { mapJiraUser } from '../../lib/jiraUser.js';
 import {
   urlIndexKey,
   canvasIndexKey,
@@ -23,15 +24,6 @@ import {
 const PAGE_SIZE = 100;
 const MAX_SCANNED = 2000;
 const KEY_IN_CHUNK = 100;
-
-function mapUser(user) {
-  if (!user) return null;
-  return {
-    accountId: user.accountId || null,
-    displayName: user.displayName || null,
-    avatarUrl: (user.avatarUrls && user.avatarUrls['48x48']) || null,
-  };
-}
 
 function mapPin(issue, metadata, projectConfig) {
   const fields = issue.fields || {};
@@ -50,8 +42,8 @@ function mapPin(issue, metadata, projectConfig) {
     priority: fields.priority ? { id: fields.priority.id, name: fields.priority.name } : null,
     priorityId: fields.priority && fields.priority.id ? String(fields.priority.id) : null,
     issueTypeId: fields.issuetype && fields.issuetype.id ? String(fields.issuetype.id) : null,
-    assignee: mapUser(fields.assignee),
-    reporter: mapUser(fields.reporter),
+    assignee: mapJiraUser(fields.assignee),
+    reporter: mapJiraUser(fields.reporter),
     pinPosition: metadata.pin.position,
     selector: metadata.pin.selector,
     textChange: metadata.textChange || null,

@@ -2,6 +2,7 @@ import api, { route } from '@forge/api';
 import { errorResult } from '../../lib/errors.js';
 import { findLicensedUsers } from '../../lib/license.js';
 import { canAccessProject } from '../middleware/scope.js';
+import { mapJiraUser } from '../../lib/jiraUser.js';
 
 export async function searchUsers(payload, claims) {
   const projectKey = payload && payload.projectKey;
@@ -29,11 +30,7 @@ export async function searchUsers(payload, claims) {
 
   const data = await res.json();
   const values = Array.isArray(data) ? data : ((data && data.values) || []);
-  let users = values.map((u) => ({
-    accountId: u.accountId,
-    displayName: u.displayName,
-    avatarUrl: (u.avatarUrls && u.avatarUrls['48x48']) || null,
-  }));
+  let users = values.map(mapJiraUser).filter(Boolean);
 
   if (guest) {
     // Guests may only assign tickets to users known to hold a JiraTack license.
